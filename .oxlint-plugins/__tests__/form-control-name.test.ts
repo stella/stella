@@ -249,3 +249,30 @@ const form = <>
 </>;`;
   expect(await lintSingleRule(RULE, code, SOURCE)).toEqual([5, 9]);
 });
+
+test("an alias captures the id before a dependency is reassigned", async () => {
+  const code = `${IMPORTS}const id=useId();
+let suffix='old';
+const alias=id+suffix;
+suffix='new';
+const form=<>
+  <Label htmlFor={alias}>Previous</Label><Input id={\`\${id}\${suffix}\`}/>
+  <Input id={alias}/>
+  <Label htmlFor={id+'-'+suffix}>Current</Label><Input id={\`\${id}-\${suffix}\`}/>
+</>;`;
+  expect(await lintSingleRule(RULE, code, SOURCE)).toEqual([8]);
+});
+
+test("identical calls and updates can produce different ids, but a captured value can be reused", async () => {
+  const code = `${IMPORTS}const captured=nextId()+'-captured';
+function Form(props) {
+  return <>
+    <Label htmlFor={nextId()+'-field'}>Name</Label><Input id={\`\${nextId()}-field\`}/>
+    <Label htmlFor={++index+'-n'}>Index</Label><Input id={\`\${++index}-n\`}/>
+    <Label htmlFor={read().id+'-nested'}>Nested</Label><Input id={\`\${read().id}-nested\`}/>
+    <Label htmlFor={captured}>Captured</Label><Input id={captured}/>
+    <Label htmlFor={props.id+'-prop'}>Prop</Label><Input id={\`\${props.id}-prop\`}/>
+  </>;
+}`;
+  expect(await lintSingleRule(RULE, code, SOURCE)).toEqual([6, 7, 8]);
+});

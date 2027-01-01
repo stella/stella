@@ -25,7 +25,7 @@
 // such as a prop, is taken to have its label there. A Field with a label is
 // taken to hold one control.
 
-import type { Context, Fixer, Plugin } from "@oxlint/plugins";
+import type { Context, Fixer, Plugin, Variable } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import type { AstNode } from "./utils.ts";
@@ -190,7 +190,39 @@ const isUseId = (context: Context, node: AstNode) => {
 type IdPart =
   | string
   | { origin: "react" | "binding"; offset: number }
-  | { origin: "opaque"; text: string };
+  | { origin: "opaque"; text: string }
+  | { origin: "opaque"; offset: number };
+
+const EFFECTFUL_EXPRESSIONS = new Set([
+  "AssignmentExpression",
+  "AwaitExpression",
+  "CallExpression",
+  "ImportExpression",
+  "NewExpression",
+  "TaggedTemplateExpression",
+  "UpdateExpression",
+  "YieldExpression",
+]);
+
+// Stable prop reads can match by spelling. Re-evaluating a call or update
+// can change the value, even when it appears inside a member expression.
+const opaqueIdPart = (context: Context, node: AstNode): IdPart =>
+  someNode(node, (part) => EFFECTFUL_EXPRESSIONS.has(part.type))
+    ? { origin: "opaque", offset: node.range[0] }
+    : { origin: "opaque", text: sourceOf(context.sourceCode.text, node) };
+
+// An alias captures its initializer's reads. A later assignment separates
+// the two values even though both references resolve to the same binding.
+const lastWriteBefore = (variable: Variable, node: AstNode) => {
+  let offset = variable.identifiers.at(0)?.range[0] ?? node.range[0];
+  for (const reference of variable.references) {
+    const start = reference.identifier.range[0];
+    if (start < node.range[0] && reference.isWrite()) {
+      offset = Math.max(offset, start);
+    }
+  }
+  return offset;
+};
 
 const nonStringId = (context: Context, node: AstNode) => {
   if (
@@ -230,7 +262,10 @@ const idBinding = (context: Context, node: AstNode) => {
   ) {
     return { type: "initializer", value: init } as const;
   }
-  return { type: "reference", offset: def.name.range[0] } as const;
+  return {
+    type: "reference",
+    offset: lastWriteBefore(variable, node),
+  } as const;
 };
 
 // A shared budget bounds cycles and repeated interpolation of the same alias.
@@ -308,22 +343,14 @@ const idParts = (context: Context, value: unknown) => {
       }
       return true;
     }
-    parts.push({
-      origin: "opaque",
-      text: sourceOf(context.sourceCode.text, node),
-    });
+    parts.push(opaqueIdPart(context, node));
     return false;
   };
   const expression = attributeExpression(value);
   if (expression) {
     visit(expression, "attribute");
     if (remaining < 0) {
-      return [
-        {
-          origin: "opaque",
-          text: sourceOf(context.sourceCode.text, expression),
-        },
-      ] satisfies IdPart[];
+      return [opaqueIdPart(context, expression)];
     }
   }
   return parts;

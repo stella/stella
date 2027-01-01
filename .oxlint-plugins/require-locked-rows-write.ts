@@ -538,16 +538,25 @@ const isKeyValue = (value: unknown): boolean => {
 
 // A list of keys (`ids`, `[...ids]`); a constant list (`OPEN_STATUSES`) is a
 // set of states.
-const isKeyList = (value: unknown): boolean => {
+const isKeyList = (
+  input: unknown,
+  actual = unwrapExpression,
+  ancestors: readonly AstNode[] = [],
+): boolean => {
+  const value = actual(input);
   if (isIdentifier(value)) {
     return !CONSTANT_NAME.test(value.name);
   }
-  if (isAstNode(value) && value.type === "ArrayExpression") {
+  if (value?.type === "ArrayExpression") {
+    // Following defaults can return to the same array through a spread.
+    if (ancestors.includes(value)) {
+      return false;
+    }
     const elements = Array.isArray(value.elements) ? value.elements : [];
     return elements.every((element) =>
       isAstNode(element) && element.type === "SpreadElement"
-        ? isKeyList(element.argument)
-        : isKeyValue(element),
+        ? isKeyList(element.argument, actual, [...ancestors, value])
+        : isKeyValue(actual(element)),
     );
   }
   return isKeyValue(value);
@@ -570,6 +579,14 @@ const mappedOperand = (operand: AstNode, arrayInput: boolean): AstNode => {
     ? callback.body
     : operand;
 };
+
+const usesParameterDefault = (
+  context: ScopeContext,
+  argument: AstNode | null,
+) =>
+  argument === null ||
+  (isIdentifier(argument, "undefined") &&
+    !bindingOf(context, argument)?.defs.length);
 
 // A predicate that names rows by identity, never by state: `eq(table.col,
 // key)`, `inArray(table.col, keys)`, and `and` / `or` of those. Every existing
@@ -620,13 +637,13 @@ const isKeyShaped = (
   }
   // A helper's formal parameter may stand for a literal state or a list of
   // states. Carry the actual value through nested helpers by binding identity.
-  const actual = (input: unknown) => {
+  const actual = (input: unknown, bindings = parameters) => {
     const value = unwrapExpression(input);
-    if (!parameters) {
+    if (!bindings) {
       return value;
     }
     const formal = bindingOf(context, value);
-    return formal ? (parameters.get(formal) ?? value) : value;
+    return formal ? (bindings.get(formal) ?? value) : value;
   };
   if (!ID_PINS.has(operator)) {
     const helper = initializerOf(context, node.callee);
@@ -641,11 +658,17 @@ const isKeyShaped = (
     const supplied = new Map(parameters);
     const args = argumentsOf(node);
     for (const [index, param] of helper.params.entries()) {
-      const arg = actual(args.at(index));
+      const defaulted = isAstNode(param) && param.type === "AssignmentPattern";
+      const passed = actual(args.at(index));
+      // A default can refer to an earlier parameter in this same call.
+      const arg =
+        defaulted && usesParameterDefault(context, passed)
+          ? actual(param.right, supplied)
+          : passed;
       if (!arg || arg.type === "SpreadElement") {
         return false;
       }
-      const parameter = bindingOf(context, param);
+      const parameter = bindingOf(context, defaulted ? param.left : param);
       if (parameter) {
         supplied.set(parameter, arg);
       } else if (!isIdentifier(arg) && arg.type !== "MemberExpression") {
@@ -665,10 +688,11 @@ const isKeyShaped = (
     );
   }
   const [column, operand] = argumentsOf(node);
-  const value = actual(operand);
   return (
     columnOf(context, column, table) !== null &&
-    (operator === "inArray" ? isKeyList(value) : isKeyValue(value))
+    (operator === "inArray"
+      ? isKeyList(operand, actual)
+      : isKeyValue(actual(operand)))
   );
 };
 

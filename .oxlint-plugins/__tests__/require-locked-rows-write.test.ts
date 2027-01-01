@@ -17,6 +17,9 @@ const lint = async (body: string) =>
     `async function run(tx, ids, id, w) {\n${body}\n}`,
   );
 
+const repeated = (predicate: string) =>
+  `await tx.select().from(t).where(${predicate}).for("update"); await tx.delete(t).where(${predicate});`;
+
 describe("require-locked-rows-write", () => {
   test("reports a write that repeats a filtered lock's WHERE", async () => {
     expect(
@@ -153,8 +156,6 @@ await tx.update(t).set({ x: 1 }).where(eq(t.id, id));`),
   });
 
   test("classifies local predicate helpers using their call-site arguments", async () => {
-    const repeated = (predicate: string) =>
-      `await tx.select().from(t).where(${predicate}).for("update"); await tx.delete(t).where(${predicate});`;
     expect(
       await lint(
         [
@@ -174,6 +175,35 @@ await tx.update(t).set({ x: 1 }).where(eq(t.id, id));`),
         ].join("\n"),
       ),
     ).toEqual([7, 8, 9, 10, 11]);
+  });
+
+  test("resolves list elements, spreads and parameter defaults through predicate helpers", async () => {
+    expect(
+      await lint(
+        [
+          "const byStatuses = states => inArray(t.status, [...states]);",
+          "const byStatus = state => inArray(t.status, [state]);",
+          'const DEFAULT_OWNER_ID = "owner-123";',
+          "const byOwner = (owner = DEFAULT_OWNER_ID) => eq(t.ownerId, owner);",
+          'const byDefault = (state = "open") => eq(t.status, state);',
+          "const forwarded = (first, second = first) => byStatuses([second]);",
+          repeated('byStatuses(["open"])'),
+          repeated('byStatus("open")'),
+          repeated('byStatuses([...["open"]])'),
+          repeated("byDefault()"),
+          repeated("byDefault(undefined)"),
+          repeated('forwarded("open")'),
+          repeated("byOwner()"),
+          repeated("byOwner(DEFAULT_OWNER_ID)"),
+          repeated("byOwner(id)"),
+          repeated("byStatuses(ids)"),
+          repeated("byStatus(id)"),
+          repeated("forwarded(id)"),
+          "const cyclic = (states = [...states]) => inArray(t.status, states);",
+          repeated("cyclic()"),
+        ].join("\n"),
+      ),
+    ).toEqual([8, 9, 10, 11, 12, 13, 21]);
   });
 
   test("reports a key write whose lock filtered on state", async () => {
