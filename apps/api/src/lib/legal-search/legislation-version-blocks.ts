@@ -2,7 +2,6 @@ import { panic, Result, TaggedError } from "better-result";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
 import type { PublicCountrySurface } from "@stll/api-contract/public-country-capability";
-import type { StoredRawResultReader } from "@stll/case-law-ingestion-core/ingestion-types";
 import { mapWithConcurrency } from "@stll/concurrency";
 import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
 import type { EmptyAst } from "@stll/legal-ast/document-types";
@@ -30,11 +29,6 @@ import {
   derivedAiLegislationVersion,
   redistributableLegislationVersionFor,
 } from "@/api/lib/legal-search/legislation-redistribution";
-import {
-  RAW_SOURCE_FAMILY,
-  rawSourcePayloadKey,
-} from "@/api/lib/legal-search/raw-source-storage";
-import { readStoredRawFromS3 } from "@/api/lib/legal-search/stored-raw";
 import type { LegislationReadDb } from "@/api/lib/legislation-public-read-db";
 import { LIMITS } from "@/api/lib/limits";
 
@@ -224,43 +218,6 @@ export const matchesStoredReading = async ({
       );
     return match !== undefined;
   });
-
-/** Only this source's content-addressed, complete originals can prove wording. */
-export const readLegislationOriginal = async ({
-  sourceId,
-  key,
-  read = readStoredRawFromS3,
-}: {
-  sourceId: SafeId<"legislationSource">;
-  key: string;
-  read?: StoredRawResultReader | undefined;
-}) => {
-  const owner = { family: RAW_SOURCE_FAMILY.LEGISLATION, sourceId } as const;
-  const prefix = `${owner.family}/raw/${sourceId}/`;
-  if (
-    !key.startsWith(prefix) ||
-    !/^[0-9a-f]{64}$/u.test(key.slice(prefix.length))
-  ) {
-    return { type: "unproven" } as const;
-  }
-  const original = await read(key);
-  if (original.isErr()) {
-    return { type: "read-failed", error: original.error } as const;
-  }
-  if (
-    original.value === null ||
-    rawSourcePayloadKey({ owner, data: original.value }) !== key
-  ) {
-    return { type: "unproven" } as const;
-  }
-  const bytes = original.value;
-  const decoded = Result.try(() =>
-    new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes),
-  );
-  return decoded.isOk()
-    ? ({ type: "original", data: decoded.value } as const)
-    : ({ type: "unproven" } as const);
-};
 
 /** Corpus index projection reads the selected legislation version. */
 export const readLegislationProjectionText = async (key: string) =>

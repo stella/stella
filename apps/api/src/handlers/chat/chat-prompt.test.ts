@@ -623,6 +623,11 @@ describe("active statute prompt", () => {
     const warning =
       "powers and indices may be missing in this text; check the official text";
     expect(buildActiveStatutePrompt(input)).toContain(warning);
+    for (const withoutText of [{ fulltext: "" }, { maxTextChars: 0 }]) {
+      expect(
+        buildActiveStatutePrompt({ ...input, ...withoutText }),
+      ).not.toContain(warning);
+    }
     expect(
       buildActiveStatutePrompt({ ...input, inlineScriptVersion: 1 }),
     ).not.toContain(warning);

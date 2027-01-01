@@ -108,10 +108,8 @@ import type {
   LegislationInlineScripts,
   LegislationSourceAdapter,
 } from "@/api/lib/legal-search/legislation-ingestion-types";
-import {
-  matchesStoredReading,
-  readLegislationOriginal,
-} from "@/api/lib/legal-search/legislation-version-blocks";
+import { readLegislationOriginal } from "@/api/lib/legal-search/legislation-stored-original";
+import { matchesStoredReading } from "@/api/lib/legal-search/legislation-version-blocks";
 import { recoverVersionChanges } from "@/api/lib/legal-search/legislation-version-changes-recovery";
 import { syncLegislationWorkIdentifiersTx } from "@/api/lib/legal-search/legislation-work-identifiers";
 import { syncLegislationWorkNamesTx } from "@/api/lib/legal-search/legislation-work-names";

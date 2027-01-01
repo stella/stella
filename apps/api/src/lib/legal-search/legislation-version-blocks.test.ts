@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { type SQL, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
@@ -9,16 +9,11 @@ import { envBase } from "@/api/env-base";
 import { toSafeId } from "@/api/lib/branded-types";
 import { CORPUS_STORAGE_MODES } from "@/api/lib/corpus-storage-mode";
 import {
-  readLegislationOriginal,
   readVersionAst,
   readVersionBlocks,
   versionAstColumns,
   versionTextColumns,
 } from "@/api/lib/legal-search/legislation-version-blocks";
-import {
-  RAW_SOURCE_FAMILY,
-  rawSourcePayloadKey,
-} from "@/api/lib/legal-search/raw-source-storage";
 import type { LegislationReadDb } from "@/api/lib/legislation-public-read-db";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
@@ -113,22 +108,4 @@ describe("stored legislation version ASTs", () => {
       ["par_1-2", "§ 1 continued"],
     ]);
   });
-});
-
-test("an original with invalid UTF-8 cannot establish publisher wording", async () => {
-  const sourceId = toSafeId<"legislationSource">(
-    "0198e331-e578-7000-8000-0000000003a1",
-  );
-  const data = new Uint8Array([0xc3, 0x28]);
-  const key = rawSourcePayloadKey({
-    owner: { family: RAW_SOURCE_FAMILY.LEGISLATION, sourceId },
-    data,
-  });
-  expect(
-    await readLegislationOriginal({
-      sourceId,
-      key,
-      read: async () => await Promise.resolve(Result.ok(data)),
-    }),
-  ).toEqual({ type: "unproven" });
 });
