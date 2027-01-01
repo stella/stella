@@ -189,6 +189,16 @@ export const requestDocxEditorLeave = ({
   );
 };
 
+/** Whether the document was closed: the host finishes it by itself, and nobody
+ *  has an editor left to go back to. */
+export const isDocxEditorReleased = (
+  document: Omit<DocxEditorDocument, "propertyId">,
+): boolean => {
+  const entry =
+    useDocxEditorHostStore.getState().registry[docxEditorHostKey(document)];
+  return entry !== undefined && entry.releasedAt !== null;
+};
+
 export const retryDocxEditorRelease = async (hostKey: string) => {
   const { registry } = useDocxEditorHostStore.getState();
   const entry = registry[hostKey];

@@ -15,6 +15,7 @@ import { downloadFile } from "@/lib/utils";
 import { leavesAppFrame } from "@/routes/-route-pending-view";
 
 import { getDocxLeaveAction } from "./docx-browser-editor.logic";
+import { isDocxEditorReleased } from "./docx-editor-host-store";
 import { writeDocumentCopy } from "./editor-snapshot";
 import type { FolioCollaborationRoom } from "./folio-collaboration-lifecycle";
 import type { DocxBrowserCollaboration } from "./use-docx-browser-collaboration";
@@ -41,8 +42,11 @@ type UseDocxSessionLeaveOptions = UseDocxSessionFinishOptions & {
     | "hasUnsentText"
     | "requestCollaboration"
   >;
-  editSession: { record: Pick<EditSession["record"], "holdsUnsavedWork"> };
+  editSession: Pick<EditSession, "holdsUnfinishedEdit"> & {
+    record: Pick<EditSession["record"], "holdsUnsavedWork">;
+  };
   surface: DocxEditorSurface;
+  workspaceId: string;
 };
 
 /**
@@ -61,9 +65,12 @@ export const useDocxSessionLeave = (options: UseDocxSessionLeaveOptions) => {
     },
     editSession,
     editorRef,
+    entityId,
+    fieldId,
     onClose,
     previewFile,
     surface,
+    workspaceId,
   } = options;
   const { handleFinalize: finish, leaveWithCopy } =
     useDocxSessionFinish(options);
@@ -130,14 +137,24 @@ export const useDocxSessionLeave = (options: UseDocxSessionLeaveOptions) => {
     isDirty:
       unpublishableRoom !== null ||
       (hasUnsentText && collaborationState.status !== "synced"),
+    leavesWork: (move) => leavesAppFrame(router.routesById, move),
     // The document's own page finishes its edit before any way off the page.
     // A second way out, taken while the first one saves, waits for that save.
     ...(surface === "inspector" &&
-      getDocxLeaveAction(editSession.state) === "finalize" && {
-        isDirtyNow: editSession.record.holdsUnsavedWork,
-      }),
-    leavesWork: (move) => leavesAppFrame(router.routesById, move),
-    onSessionChange: { type: "covered" },
+    getDocxLeaveAction(editSession.state) === "finalize"
+      ? {
+          isDirtyNow: editSession.record.holdsUnsavedWork,
+          // Stored text becomes the document's version only with the finish.
+          isUnfinished: () =>
+            editSession.holdsUnfinishedEdit() &&
+            !isDocxEditorReleased({
+              workspaceId,
+              entityId,
+              fileFieldId: fieldId,
+            }),
+          onSessionChange: { type: "save", save: handleFinalize },
+        }
+      : { onSessionChange: { type: "covered" } }),
     shouldBlockNavigation: async () =>
       hasUnsentText && unpublishableRoom === null
         ? (await askOnce()) === "stay"

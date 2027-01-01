@@ -1100,6 +1100,10 @@ export const useEditSession = ({
     open,
     /** Whether the server has the document the editor shows. */
     record,
+    /** Whether the edit holds text no version has yet, stored or not. */
+    holdsUnfinishedEdit: () =>
+      record.holdsUnsavedWork() ||
+      (sessionRef.current !== null && hasDraft.current),
     /** Keep the text of a document the editor could not write. */
     keepUnwritten,
     watchMember,
