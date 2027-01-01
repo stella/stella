@@ -209,6 +209,23 @@ test.each(["Right ⌘", "Right ⌥", "Ctrl+Alt+Space"])(
   },
 );
 
+test("a locked card without a working key still says how to cancel", async () => {
+  const { container, change } = openPanel({ stage: "listening", text: "" });
+  await act(nextMacrotask);
+  await change({ stage: "locked", text: "" });
+  await waitFor(() => {
+    expect(
+      Array.from(
+        container.querySelectorAll('[data-slot="dictation-footer"] kbd'),
+        (kbd) => kbd.textContent,
+      ),
+    ).toEqual(["Esc"]);
+  });
+  const region = container.querySelector("[aria-live=polite]");
+  expect(region?.textContent).toContain("Esc Cancel");
+  expect(region?.textContent).not.toContain("Finish");
+});
+
 test("the fixed card footer shows the right keycaps for each stage and cancel state", async () => {
   const { container, change } = openPanel({
     stage: "listening",

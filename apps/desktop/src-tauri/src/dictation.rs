@@ -1332,6 +1332,18 @@ pub fn hold_key(app: &AppHandle) -> HoldChoice {
   app.state::<DictationState>().update(|inner| inner.hold_key)
 }
 
+fn finish_key_choice(hold_key: HoldChoice, shortcut_taken: bool) -> Option<HoldChoice> {
+  (!shortcut_taken).then_some(hold_key)
+}
+
+/// The key that finishes a locked dictation, or `None` when another app holds it.
+pub fn finish_key(app: &AppHandle) -> Option<String> {
+  app
+    .state::<DictationState>()
+    .update(|inner| finish_key_choice(inner.hold_key, inner.shortcut_taken))
+    .map(HoldChoice::named)
+}
+
 /// What a dictation into the app focused at the press runs with.
 pub struct ForApp {
   pub cleanup: bool,
@@ -4179,5 +4191,18 @@ pub(crate) mod tests {
       true,
       BarPlacement::UnderIcon == BarPlacement::Floating,
     ));
+  }
+
+  #[test]
+  fn finish_key_is_omitted_when_another_app_holds_the_shortcut() {
+    assert_eq!(finish_key_choice(HoldChoice::Combination, true), None);
+    assert_eq!(
+      finish_key_choice(HoldChoice::Combination, false),
+      Some(HoldChoice::Combination)
+    );
+    assert_eq!(
+      finish_key_choice(HoldChoice::Fn, false),
+      Some(HoldChoice::Fn)
+    );
   }
 }

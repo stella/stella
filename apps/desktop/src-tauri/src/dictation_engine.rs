@@ -893,7 +893,7 @@ fn act(
       active.open(app, OpeningEvent::HoldReached);
       active.capture.keying = Keying::Locked;
       active.warm_up(app);
-      dictation_preview::lock(app, dictation::hold_key(app).named(), active.id);
+      dictation_preview::lock(app, dictation::finish_key(app), active.id);
       Some(active)
     }
     Action::Pause | Action::Resume => {
@@ -8643,7 +8643,7 @@ mod tests {
     ] {
       let mut preview = crate::dictation_preview::Preview::default();
       preview.start();
-      assert!(preview.lock("Right Option".to_string()));
+      assert!(preview.lock(Some("Right Option".to_string())));
       assert_eq!(
         preview.snapshot().stage,
         crate::dictation_preview::Stage::Locked

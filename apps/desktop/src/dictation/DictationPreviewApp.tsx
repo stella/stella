@@ -365,21 +365,23 @@ const DictationPreviewApp = () => {
         ),
       };
     }
-    if (stage === "locked" && finishKey !== null) {
+    if (stage === "locked") {
       return {
         kind: "locked" as const,
         content: (
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-              {t.rich("finishHint", {
-                key: () => (
-                  <Keycaps
-                    caps={[{ id: "finish", label: finishKey }]}
-                    size="sm"
-                  />
-                ),
-              })}
-            </span>
+            {finishKey === null ? null : (
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                {t.rich("finishHint", {
+                  key: () => (
+                    <Keycaps
+                      caps={[{ id: "finish", label: finishKey }]}
+                      size="sm"
+                    />
+                  ),
+                })}
+              </span>
+            )}
             <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
               {t.rich("cancelHint", {
                 key: (chunks) => (

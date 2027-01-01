@@ -38,6 +38,9 @@ import "./floating-dictation.css";
 
 type Action = "pause" | "resume" | "discard" | "finish";
 
+// Long shortcuts crowd the microphone warning inside the 380 px panel.
+const MAX_KEYCAP_WITH_WARNING = 4;
+
 const roundedRegion = (node: HTMLElement) => {
   const { x, y, width, height } = node.getBoundingClientRect();
   const corner = getComputedStyle(node).borderTopLeftRadius;
@@ -271,13 +274,30 @@ export const FloatingDictationBar = ({
             ) : null}
           </div>
           {interactive ? (
-            <BarButton action="finish" id={id} control={control} />
+            <>
+              <FinishKey label={snapshot.finishKey} warning={warning} />
+              <BarButton action="finish" id={id} control={control} />
+            </>
           ) : null}
         </section>
       )}
     </>
   );
 };
+
+const FinishKey = ({
+  label,
+  warning,
+}: {
+  label: string | null;
+  warning: boolean;
+}) =>
+  label === null ||
+  (warning && label.length > MAX_KEYCAP_WITH_WARNING) ? null : (
+    <span data-slot="dictation-finish-key" aria-hidden="true">
+      <InlineKeycap label={label} />
+    </span>
+  );
 
 const BarButton = ({
   action,

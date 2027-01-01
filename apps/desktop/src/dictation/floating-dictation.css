@@ -66,6 +66,7 @@
   padding-top: 7px;
 }
 
+[data-slot="dictation-capsule"] kbd,
 [data-slot="dictation-speech"] kbd {
   background: var(--dictation-menu-hover);
   border-color: var(--dictation-edge);
@@ -223,6 +224,14 @@
   [data-slot="dictation-middle"]:has([data-slot="dictation-buttons"])
   [data-slot="dictation-reading"] {
   visibility: hidden;
+}
+
+[data-slot="dictation-finish-key"] {
+  display: flex;
+  flex: none;
+  align-items: center;
+  white-space: nowrap;
+  margin-inline-end: -4px;
 }
 
 [data-slot="dictation-capsule"] button[data-action] {
