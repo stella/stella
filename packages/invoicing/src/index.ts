@@ -12,7 +12,40 @@ export {
   buildEpcQrPaymentPayload,
   type EpcQrPaymentResult,
 } from "./epc-qr-payment";
-export { invoiceTransferScheme, isSepaIban } from "./transfer-scheme";
+export {
+  invoiceTransferScheme,
+  isSepaIban,
+  settlementAccountTransferScheme,
+} from "./transfer-scheme";
+export {
+  formatSettlementAccountSummary,
+  formatUkSortCode,
+  parseBic,
+  parseSettlementAccountCoordinates,
+  parseUkAccountNumber,
+  parseUkSortCode,
+  parseUsAccountNumber,
+  parseUsRoutingNumber,
+  SETTLEMENT_ACCOUNT_SCHEMES,
+  US_BANK_ACCOUNT_TYPES,
+  type IbanSettlementAccountCoordinates,
+  type SettlementAccountCoordinates,
+  type SettlementAccountScheme,
+  type UkDomesticSettlementAccountCoordinates,
+  type UsBankAccountType,
+  type UsDomesticSettlementAccountCoordinates,
+} from "./payment-fields";
+export {
+  formatRfReference,
+  generateRfReference,
+  normalizeRfReference,
+  parseRfReference,
+  resolvePaymentReference,
+  rfReferenceFromInvoiceNumber,
+  type PaymentReference,
+  type ResolvePaymentReferenceInput,
+  type RfReferenceFromInvoiceInput,
+} from "./rf-reference";
 export { normalizeIban, parseIban } from "./iban";
 export { parseNip } from "./nip";
 export {

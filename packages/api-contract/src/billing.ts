@@ -578,3 +578,16 @@ export const BILLING_CAP_MINUTES_MAX = 2_147_483_647;
 
 /** A write against an empty arrangement must still check that no one created it first. */
 export const EMPTY_ARRANGEMENT_REVISION = 0;
+
+/** Supported routing schemes for operating settlement accounts. */
+export const SETTLEMENT_ACCOUNT_SCHEMES = [
+  "iban",
+  "uk_domestic",
+  "us_domestic",
+] as const;
+export type SettlementAccountScheme =
+  (typeof SETTLEMENT_ACCOUNT_SCHEMES)[number];
+
+/** Account types for US domestic bank routing. */
+export const US_BANK_ACCOUNT_TYPES = ["checking", "savings"] as const;
+export type UsBankAccountType = (typeof US_BANK_ACCOUNT_TYPES)[number];

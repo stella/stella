@@ -1,3 +1,7 @@
+import { panic } from "better-result";
+
+import type { SettlementAccountCoordinates } from "./payment-fields";
+
 const EEA_IBAN_COUNTRIES = new Set([
   "AT",
   "BE",
@@ -76,4 +80,25 @@ export const invoiceTransferScheme = ({
     return "zbp";
   }
   return currency.toUpperCase() === "EUR" && isSepaIban(iban) ? "epc" : null;
+};
+
+/** Select the QR transfer convention from structured settlement coordinates. */
+export const settlementAccountTransferScheme = ({
+  coordinates,
+  currency,
+}: {
+  coordinates: SettlementAccountCoordinates;
+  currency: string;
+}) => {
+  switch (coordinates.scheme) {
+    case "iban":
+      return invoiceTransferScheme({ iban: coordinates.iban, currency });
+    case "uk_domestic":
+    case "us_domestic":
+      return null;
+    default: {
+      coordinates satisfies never;
+      return panic("Unknown settlement account scheme");
+    }
+  }
 };
