@@ -105,7 +105,7 @@ test("each request is checked, not only the first", async () => {
 test("neither names, audio nor text go out once another one is answered for", async () => {
   const sent: string[] = [];
   const fetch: Fetch = async (input) => {
-    sent.push(String(input));
+    sent.push(input);
     return await Promise.resolve(new Response(null, { status: 500 }));
   };
   const source = () => sourceOf([IN_B], "org-a");

@@ -120,16 +120,16 @@ describe("access tokens", () => {
   test("a stored session adopted after a refusal does not unlearn the organization", async () => {
     const memory = memoryStore({ ...SESSION, refreshToken: "refresh-2" });
     const source = createAccessTokenSource({
-      fetch: async (_input, init) =>
-        await Promise.resolve(
-          String(init?.body).includes("refresh-1")
-            ? Response.json({ error: "invalid_grant" }, { status: 400 })
-            : Response.json({
-                access_token: "opaque",
-                expires_in: 900,
-                token_type: "Bearer",
-              }),
-        ),
+      fetch: async (_input, init) => {
+        const asked = await new Response(init?.body).text();
+        return asked.includes("refresh-1")
+          ? Response.json({ error: "invalid_grant" }, { status: 400 })
+          : Response.json({
+              access_token: "opaque",
+              expires_in: 900,
+              token_type: "Bearer",
+            });
+      },
       initialAccess: undefined,
       now: () => 0,
       session: { ...SESSION, organizationId: "org-a" },
@@ -168,7 +168,6 @@ describe("access tokens", () => {
       store: memory.store,
     });
     for (const known of [undefined, "org-a", "org-a"]) {
-      // oxlint-disable-next-line no-await-in-loop -- one refresh after another
       await source.accessToken();
       expect(source.session()?.organizationId).toBe(known);
       expect(memory.stored()?.organizationId).toBe(known);
