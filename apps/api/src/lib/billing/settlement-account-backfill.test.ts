@@ -609,6 +609,45 @@ describe("settlement account online backfills", () => {
     });
   });
 
+  test("issued invoices get their account when the invoice backfill runs first", async () => {
+    await using database = new PGlite();
+    await seedTables(database);
+    await database.exec(`
+      INSERT INTO public.seller_profiles (id, organization_id, default_currency, iban) VALUES
+        ('00000000-0000-0000-0000-000000000001', 'org-1', 'CZK', 'CZ6508000000192000145399');
+
+      INSERT INTO public.invoices (id, organization_id, seller_profile_id, status, finalized_at, currency, created_at) VALUES
+        ('00000000-0000-0000-0000-000000000101', 'org-1', '00000000-0000-0000-0000-000000000001', 'finalized', '2026-10-01T00:00:00Z', 'CZK', '2026-10-01T00:00:00Z'),
+        ('00000000-0000-0000-0000-000000000102', 'org-1', '00000000-0000-0000-0000-000000000001', 'finalized', '2026-10-02T00:00:00Z', 'EUR', '2026-10-02T00:00:00Z');
+    `);
+    const connection = pgliteConnection(database);
+    for (const backfill of [
+      ISSUED_INVOICE_SETTLEMENT_SNAPSHOT_BACKFILL,
+      SELLER_SETTLEMENT_ACCOUNTS_BACKFILL,
+    ]) {
+      expect(await backfill.repair(connection)).toEqual({ type: "complete" });
+    }
+    for (const backfill of [
+      SELLER_SETTLEMENT_ACCOUNTS_BACKFILL,
+      ISSUED_INVOICE_SETTLEMENT_SNAPSHOT_BACKFILL,
+    ]) {
+      expect((await backfill.readCompletion(connection)).type).toBe("complete");
+    }
+    expect(
+      (
+        await database.query(`
+          SELECT i.currency AS invoice_currency, sa.currency AS account_currency
+          FROM public.invoices i
+          LEFT JOIN public.settlement_accounts sa ON sa.id = i.settlement_account_id
+          ORDER BY i.id
+        `)
+      ).rows,
+    ).toEqual([
+      { invoice_currency: "CZK", account_currency: "CZK" },
+      { invoice_currency: "EUR", account_currency: "EUR" },
+    ]);
+  });
+
   test("issued invoice backfill preserves domestic-only invoices without deriving a new IBAN", async () => {
     await using database = new PGlite();
     await seedTables(database);

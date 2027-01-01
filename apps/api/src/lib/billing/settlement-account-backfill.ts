@@ -520,6 +520,9 @@ export const ISSUED_INVOICE_SETTLEMENT_SNAPSHOT_BACKFILL = {
     }
   },
   repair: async (connection) => {
+    // A stamped invoice no longer counts toward its seller's currencies and
+    // keeps the account found now, so the accounts come first in any order.
+    await SELLER_SETTLEMENT_ACCOUNTS_BACKFILL.repair(connection);
     let lastId = ZERO_UUID;
     for (;;) {
       const batch = await repairIssuedInvoiceSettlementBatch(
