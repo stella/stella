@@ -14,9 +14,13 @@ const CLIENT_ID = "phone";
 const TOKEN = "fixture-refresh-value";
 
 /** The answer to a refresh with a token that stands so, with and without the plugin. */
-const answers = async (stored: Record<string, unknown> | undefined) =>
+const answers = async (
+  stored: Record<string, unknown> | undefined,
+  admits: Parameters<typeof createLapsedSignInAnswerPlugin>[1] = async () =>
+    await Promise.resolve(true),
+) =>
   await Promise.all(
-    [[createLapsedSignInAnswerPlugin(createAuthMiddleware)], []].map(
+    [[createLapsedSignInAnswerPlugin(createAuthMiddleware, admits)], []].map(
       async (plugins) => {
         const auth = betterAuth({
           baseURL: "http://localhost:3001",
@@ -67,6 +71,7 @@ const answers = async (stored: Record<string, unknown> | undefined) =>
               clientId: CLIENT_ID,
               authorizationCodeId: "grant",
               userId: "fixture-user",
+              referenceId: "fixture-organization",
               scopes: ["offline_access", "read"],
               resources: null,
               expiresAt: new Date("2100-01-01"),
@@ -126,9 +131,42 @@ test.each([
   ["a revoked token", { revoked: new Date(0) }],
   ["a token of a removed person, which is gone", undefined],
   ["another client's expired token", { clientId: "x", expiresAt: new Date(0) }],
+  [
+    "an expired token of no organization",
+    { referenceId: null, expiresAt: new Date(0) },
+  ],
 ])("says nothing more of %s", async (_why, stored) => {
   const [told, before] = await answers(stored);
   expect(told).toEqual(before);
   expect(told?.status).toBe(400);
+  expect(isSignInLapsed(told?.body)).toBe(false);
+});
+
+test("asks about the person, organization and session the token stood for", async () => {
+  const asked: unknown[] = [];
+  await answers({ expiresAt: new Date(0) }, async (grant) => {
+    asked.push(grant);
+    return await Promise.resolve(true);
+  });
+  expect(asked).toEqual([
+    {
+      clientId: CLIENT_ID,
+      userId: "fixture-user",
+      referenceId: "fixture-organization",
+      sessionId: null,
+      scopes: ["offline_access", "read"],
+    },
+  ]);
+});
+
+test.each([
+  ["is refused now", async () => await Promise.resolve(false)],
+  [
+    "cannot be looked up",
+    async () => await Promise.reject(new TypeError("synthetic")),
+  ],
+])("says nothing more when the person %s", async (_why, admits) => {
+  const [told, before] = await answers({ expiresAt: new Date(0) }, admits);
+  expect(told).toEqual(before);
   expect(isSignInLapsed(told?.body)).toBe(false);
 });

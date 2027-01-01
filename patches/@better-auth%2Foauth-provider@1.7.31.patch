@@ -330,7 +330,7 @@ index 0338aed..ea41649 100644
  		}]
  	});
 -	if (!refreshToken) throw new APIError("BAD_REQUEST", {
-+	observeOAuthToken(ctx, { familyId: refreshToken?.authorizationCodeId ?? null });
++	observeOAuthToken(ctx, { familyId: refreshToken?.authorizationCodeId ?? null, grant: refreshToken ? { userId: refreshToken.userId, referenceId: refreshToken.referenceId ?? null, sessionId: refreshToken.sessionId ?? null, scopes: refreshToken.scopes } : null });
 +	if (!refreshToken) throw oauthTokenError(ctx, "unknown_token", "BAD_REQUEST", {
  		error_description: "session not found",
  		error: "invalid_grant"
