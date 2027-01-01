@@ -38,7 +38,7 @@ import type {
   DocumentDesign,
   StyleSelection,
 } from "@/features/style-sets/style-set-picker-dialog";
-import { usePermissions } from "@/hooks/use-permissions";
+import { usePermissions, usePermissionsRefused } from "@/hooks/use-permissions";
 import { useTargetFolder } from "@/hooks/use-target-folder";
 import { api } from "@/lib/api";
 import { toAPIError } from "@/lib/errors/api";
@@ -58,10 +58,13 @@ type VirtualAnchor = {
   getBoundingClientRect: () => DOMRect;
 };
 
+type ButtonProps = React.ComponentProps<typeof Button>;
+type TriggerElement = React.ReactElement<ButtonProps>;
+
 type AddEntityMenuProps = {
   workspaceId: string;
   parentId?: string | null | undefined;
-  render?: React.ReactElement | undefined;
+  render?: TriggerElement | undefined;
   onFolderCreated?: ((entityId: string) => void) | undefined;
   /** Controlled open state (for context menus). */
   open?: boolean | undefined;
@@ -119,6 +122,82 @@ const SharepointInlineImportButton = ({
   );
 };
 
+const withTriggerProps = (
+  trigger: TriggerElement,
+  props: Pick<ButtonProps, "disabled" | "disabledReason" | "onClick">,
+) =>
+  // oxlint-disable-next-line react/no-clone-element -- cloneElement attaches the state and click handler onto the caller-supplied render trigger element.
+  React.cloneElement(trigger, props);
+
+type RefusedAddTriggerProps = {
+  anchor: AddEntityMenuProps["anchor"];
+  trigger: TriggerElement;
+};
+
+/**
+ * The add trigger for who may add nothing. A context menu (one with an
+ * anchor) has no visible trigger to explain itself on, so it does not open.
+ */
+const RefusedAddTrigger = ({ anchor, trigger }: RefusedAddTriggerProps) => {
+  const t = useTranslations();
+  return anchor === undefined
+    ? withTriggerProps(trigger, {
+        disabled: true,
+        disabledReason: t("errors.api.forbidden"),
+      })
+    : null;
+};
+
+type CreateMenuItemsProps = {
+  disabled: boolean;
+  onCreateFolder: () => void;
+  /** Absent where the menu offers no task. */
+  onCreateTask: (() => void) | undefined;
+};
+
+const CreateMenuItems = ({
+  disabled,
+  onCreateFolder,
+  onCreateTask,
+}: CreateMenuItemsProps) => {
+  const t = useTranslations();
+  return (
+    <>
+      {onCreateTask && (
+        <MenuItem disabled={disabled} onClick={onCreateTask}>
+          <SquareCheckIcon />
+          {t("tasks.newTask")}
+        </MenuItem>
+      )}
+      <MenuItem disabled={disabled} onClick={onCreateFolder}>
+        <FolderPlusIcon />
+        {t("workspaces.newFolder")}
+      </MenuItem>
+    </>
+  );
+};
+
+type UploadBlockedMessageOptions = {
+  createRefused: boolean;
+  isUploadPending: boolean;
+  workflowDisabled: boolean;
+};
+
+/** The message for why files cannot be added now, or `null` when they can. */
+const uploadBlockedMessage = ({
+  createRefused,
+  isUploadPending,
+  workflowDisabled,
+}: UploadBlockedMessageOptions) => {
+  if (createRefused) {
+    return "errors.api.forbidden";
+  }
+  if (isUploadPending) {
+    return "workspaces.files.uploading";
+  }
+  return workflowDisabled ? "workspaces.files.uploadBlockedByWorkflow" : null;
+};
+
 export const AddEntityMenu = ({
   workspaceId,
   parentId,
@@ -148,6 +227,7 @@ export const AddEntityMenu = ({
   const createEntities = useCreateEntities();
   const createTask = useCreateTask();
   const canUseTemplate = usePermissions({ template: ["use"] });
+  const createRefused = usePermissionsRefused({ entity: ["create"] });
   const canCreateStyledDocument = usePermissions({
     entity: ["create"],
     styleSet: ["use"],
@@ -166,7 +246,14 @@ export const AddEntityMenu = ({
     return null;
   }
 
-  const isUploadDisabled = workflowDisabled || isUploadPending;
+  const blockedMessage = uploadBlockedMessage({
+    createRefused,
+    isUploadPending,
+    workflowDisabled,
+  });
+  const uploadBlockedReason =
+    blockedMessage === null ? undefined : t(blockedMessage);
+  const isUploadDisabled = uploadBlockedReason !== undefined;
   const isCreationDisabled =
     workflowDisabled || createEntities.isPending || createTask.isPending;
 
@@ -259,7 +346,7 @@ export const AddEntityMenu = ({
   };
 
   if (uploadOnly && hasFileProperties) {
-    const trigger = render ?? (
+    const trigger: TriggerElement = render ?? (
       <Button size="xs" variant="ghost">
         <PlusIcon />
         {t("common.uploadFiles")}
@@ -270,8 +357,11 @@ export const AddEntityMenu = ({
         <WorkflowQueryFeedback view={workflowView} />
         <div className="flex size-full min-w-0 items-stretch">
           <div className="min-w-0 flex-1">
-            {/* oxlint-disable-next-line react/no-clone-element -- cloneElement attaches the click handler onto the caller-supplied render trigger element. */}
-            {React.cloneElement(trigger, { onClick: handleUploadClick })}
+            {withTriggerProps(trigger, {
+              disabled: isUploadDisabled,
+              disabledReason: uploadBlockedReason,
+              onClick: handleUploadClick,
+            })}
           </div>
           <div className="flex shrink-0 items-center px-1">
             <SharepointInlineImportButton
@@ -292,71 +382,72 @@ export const AddEntityMenu = ({
     );
   }
 
-  const menu = (
-    <Menu onOpenChange={onOpenChange} open={open}>
-      <MenuTrigger
-        nativeButton
-        render={
-          render ?? (
-            <Button size="xs" variant="ghost">
-              <PlusIcon />
-              {t("common.add")}
-            </Button>
-          )
-        }
-      />
-
-      <MenuPopup anchor={anchor ?? undefined}>
-        <WorkflowQueryFeedback display="menu" view={workflowView} />
-        {hasFileProperties && (
-          <>
-            <MenuItem disabled={isUploadDisabled} onClick={handleUploadClick}>
-              <UploadIcon />
-              {t("common.uploadFiles")}
-            </MenuItem>
-            <SharepointImportMenuItem
-              disabled={workflowDisabled}
-              onSelect={() => openDialog(setSharepointDialogOpen)}
-            />
-            {canCreateStyledDocument && (
-              <MenuItem
-                disabled={workflowDisabled}
-                onClick={() => openDialog(setStyleDialogOpen)}
-              >
-                <FilePlus2Icon />
-                {t("styleSets.newDocument")}
-              </MenuItem>
-            )}
-            {canUseTemplate && (
-              <MenuItem
-                disabled={workflowDisabled}
-                onClick={() => openDialog(setTemplateDialogOpen)}
-              >
-                <LayoutTemplateIcon />
-                {t("templates.newFromTemplate")}
-              </MenuItem>
-            )}
-            <MenuSeparator />
-          </>
-        )}
-        {showTaskOption && (
-          <MenuItem
-            disabled={isCreationDisabled}
-            onClick={() => {
-              createTask.mutate(workspaceId);
-            }}
-          >
-            <SquareCheckIcon />
-            {t("tasks.newTask")}
-          </MenuItem>
-        )}
-        <MenuItem disabled={isCreationDisabled} onClick={handleCreateFolder}>
-          <FolderPlusIcon />
-          {t("workspaces.newFolder")}
-        </MenuItem>
-      </MenuPopup>
-    </Menu>
+  const addTrigger = render ?? (
+    <Button size="xs" variant="ghost">
+      <PlusIcon />
+      {t("common.add")}
+    </Button>
   );
+  const canFillTemplate = canUseTemplate && hasFileProperties;
+  const menu =
+    createRefused && !canFillTemplate ? (
+      <RefusedAddTrigger anchor={anchor} trigger={addTrigger} />
+    ) : (
+      <Menu onOpenChange={onOpenChange} open={open}>
+        <MenuTrigger nativeButton render={addTrigger} />
+
+        <MenuPopup anchor={anchor ?? undefined}>
+          <WorkflowQueryFeedback display="menu" view={workflowView} />
+          {hasFileProperties && (
+            <>
+              {!createRefused && (
+                <MenuItem
+                  disabled={isUploadDisabled}
+                  onClick={handleUploadClick}
+                >
+                  <UploadIcon />
+                  {t("common.uploadFiles")}
+                </MenuItem>
+              )}
+              <SharepointImportMenuItem
+                disabled={workflowDisabled}
+                onSelect={() => openDialog(setSharepointDialogOpen)}
+              />
+              {canCreateStyledDocument && (
+                <MenuItem
+                  disabled={workflowDisabled}
+                  onClick={() => openDialog(setStyleDialogOpen)}
+                >
+                  <FilePlus2Icon />
+                  {t("styleSets.newDocument")}
+                </MenuItem>
+              )}
+              {canUseTemplate && (
+                <MenuItem
+                  disabled={workflowDisabled}
+                  onClick={() => openDialog(setTemplateDialogOpen)}
+                >
+                  <LayoutTemplateIcon />
+                  {t("templates.newFromTemplate")}
+                </MenuItem>
+              )}
+              {!createRefused && <MenuSeparator />}
+            </>
+          )}
+          {!createRefused && (
+            <CreateMenuItems
+              disabled={isCreationDisabled}
+              onCreateFolder={handleCreateFolder}
+              onCreateTask={
+                showTaskOption
+                  ? () => createTask.mutate(workspaceId)
+                  : undefined
+              }
+            />
+          )}
+        </MenuPopup>
+      </Menu>
+    );
 
   return (
     <>
@@ -364,11 +455,7 @@ export const AddEntityMenu = ({
         <div className="flex flex-wrap items-center gap-1.5">
           <Button
             disabled={isUploadDisabled}
-            disabledReason={
-              isUploadPending
-                ? t("workspaces.files.uploading")
-                : t("workspaces.files.uploadBlockedByWorkflow")
-            }
+            disabledReason={uploadBlockedReason}
             onClick={handleUploadClick}
             size="xs"
             variant="outline"
@@ -384,7 +471,7 @@ export const AddEntityMenu = ({
           <DataRoomImport
             workspaceId={workspaceId}
             parentId={parentId ?? null}
-            disabled={isUploadDisabled}
+            blockedReason={uploadBlockedReason}
           />
           {menu}
         </div>

@@ -9,7 +9,10 @@ import {
 import { SHAREPOINT_ACCESS_POLICY } from "@stll/api-contract/sharepoint-access";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
-import { pressWhenEnabled } from "@/__fixtures__/disabled-control";
+import {
+  isDisabledControl,
+  pressWhenEnabled,
+} from "@/__fixtures__/disabled-control";
 import roomMessages from "@/features/data-room/i18n/langs/en.json" with { type: "json" };
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 
@@ -60,6 +63,9 @@ const DRIVE_FILE = {
   eTag: null,
 };
 
+/** What the server answers about the member's role. */
+type RoleRead = "member" | "intern" | "external" | "pending" | "failed";
+
 const sharepointConnection = (sharepoint: "enabled" | "connected") => ({
   connection:
     sharepoint === "enabled"
@@ -82,11 +88,15 @@ const mount = async ({
   sharepoint,
   toolbarMode,
   defaultStyleSetId = null,
+  role = "member",
+  uploadOnly = false,
   openFolderId = null,
 }: {
   sharepoint: "enabled" | "connected" | "absent";
   toolbarMode: "menu" | "files-bar";
   defaultStyleSetId?: string | null;
+  role?: RoleRead;
+  uploadOnly?: boolean;
   openFolderId?: string | null;
 }) => {
   const creates: { path: string; key: string | null; body: unknown }[] = [];
@@ -113,6 +123,11 @@ const mount = async ({
           nextCursor: null,
           limit: 100,
         });
+      }
+      if (pathname.endsWith("/get-active-member-role")) {
+        return role === "pending"
+          ? await Promise.withResolvers<Response>().promise
+          : Response.json({ message: "refused by test" }, { status: 500 });
       }
       if (
         request.method === "POST" &&
@@ -185,7 +200,9 @@ const mount = async ({
       mutations: { retry: false },
     },
   });
-  queryClient.setQueryData(roleOptions.queryKey, "member");
+  if (role !== "pending" && role !== "failed") {
+    queryClient.setQueryData(roleOptions.queryKey, role);
+  }
   for (const workspaceId of [WORKSPACE_ID, OTHER_WORKSPACE_ID]) {
     queryClient.setQueryData(
       entitySummariesCountOptions(workspaceId).queryKey,
@@ -211,6 +228,7 @@ const mount = async ({
           parentId={parentId}
           showTaskOption={false}
           toolbarMode={toolbarMode}
+          uploadOnly={uploadOnly}
           workspaceId={workspaceId}
         />
       </>
@@ -252,7 +270,7 @@ const mount = async ({
       </FormattingProvider>
     </IntlProvider>,
   );
-  return { additions, creates };
+  return { additions, creates, queryClient };
 };
 
 test("files-bar mode shows Upload files and SharePoint import beside Add when SharePoint is enabled", async () => {
@@ -346,6 +364,153 @@ test.each([
     expect(elsewhere?.body).toEqual(first?.body);
     expect(elsewhere?.key).toBeString();
     expect(elsewhere?.key).not.toBe(first?.key);
+  },
+);
+
+const expectRefused = (name: string) => {
+  const control = screen.getByRole("button", { name });
+  expect(isDisabledControl(control)).toBe(true);
+  const reason = control.getAttribute("aria-describedby") ?? "";
+  expect(document.querySelector(`[id="${reason}"]`)?.textContent).toBe(
+    messages.errors.api.forbidden,
+  );
+};
+
+test.each([
+  {
+    surface: "the files bar",
+    toolbarMode: "files-bar" as const,
+    uploadOnly: false,
+    refused: [
+      messages.common.uploadFiles,
+      roomMessages.dataRoomImport.title,
+      messages.common.add,
+    ],
+  },
+  {
+    surface: "the add menu",
+    toolbarMode: "menu" as const,
+    uploadOnly: false,
+    refused: [messages.common.add],
+  },
+  {
+    surface: "the upload row",
+    toolbarMode: "menu" as const,
+    uploadOnly: true,
+    refused: [messages.common.uploadFiles],
+  },
+])(
+  "$surface tells who may add nothing why it is unavailable",
+  async ({ toolbarMode, uploadOnly, refused }) => {
+    await mount({
+      sharepoint: "absent",
+      toolbarMode,
+      uploadOnly,
+      role: "external",
+    });
+    await screen.findByRole("button", { name: refused[0] });
+    await waitFor(() => {
+      for (const name of refused) {
+        expectRefused(name);
+      }
+    });
+  },
+);
+
+test("who may only fill templates is offered a template, not an upload or a folder", async () => {
+  await mount({
+    sharepoint: "absent",
+    toolbarMode: "files-bar",
+    role: "intern",
+  });
+  await screen.findByRole("button", { name: messages.common.uploadFiles });
+  await waitFor(() => expectRefused(messages.common.uploadFiles));
+  expectRefused(roomMessages.dataRoomImport.title);
+  await pressWhenEnabled(() =>
+    screen.getByRole("button", { name: messages.common.add }),
+  );
+  await screen.findByRole("menuitem", {
+    name: messages.templates.newFromTemplate,
+  });
+  expect(
+    screen.getAllByRole("menuitem").map((item) => item.textContent),
+  ).toEqual([messages.templates.newFromTemplate]);
+});
+
+const SURFACES = [
+  {
+    surface: "the files bar",
+    toolbarMode: "files-bar" as const,
+    uploadOnly: false,
+    actions: [
+      messages.common.uploadFiles,
+      roomMessages.dataRoomImport.title,
+      messages.common.add,
+    ],
+  },
+  {
+    surface: "the upload row",
+    toolbarMode: "menu" as const,
+    uploadOnly: true,
+    actions: [messages.common.uploadFiles],
+  },
+];
+
+const UNANSWERED_ROLES = [
+  { role: "pending" as const, status: "pending" as const },
+  { role: "failed" as const, status: "error" as const },
+];
+
+test.each(
+  UNANSWERED_ROLES.flatMap((answer) =>
+    SURFACES.map((surface) => ({ ...surface, ...answer })),
+  ),
+)(
+  "$surface stays available while the role read is $role, and follows the role once read",
+  async ({ toolbarMode, uploadOnly, actions, role, status }) => {
+    const { queryClient } = await mount({
+      sharepoint: "absent",
+      toolbarMode,
+      uploadOnly,
+      role,
+    });
+    await waitFor(() =>
+      expect(queryClient.getQueryState(roleOptions.queryKey)?.status).toBe(
+        status,
+      ),
+    );
+    await waitFor(() => {
+      for (const name of actions) {
+        expect(isDisabledControl(screen.getByRole("button", { name }))).toBe(
+          false,
+        );
+      }
+    });
+
+    act(() => {
+      queryClient.setQueryData(roleOptions.queryKey, "external");
+    });
+    await waitFor(() => {
+      for (const name of actions) {
+        expectRefused(name);
+      }
+    });
+  },
+);
+
+test.each(UNANSWERED_ROLES)(
+  "the add menu offers an upload and a folder while the role read is $role",
+  async ({ role }) => {
+    await mount({ sharepoint: "absent", toolbarMode: "menu", role });
+    await pressWhenEnabled(() =>
+      screen.getByRole("button", { name: messages.common.add }),
+    );
+    for (const name of [
+      messages.common.uploadFiles,
+      messages.workspaces.newFolder,
+    ]) {
+      expect(await screen.findByRole("menuitem", { name })).toBeDefined();
+    }
   },
 );
 

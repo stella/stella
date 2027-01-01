@@ -76,3 +76,22 @@ export const usePermissions = (permissions: PermissionInput): boolean => {
     })
   );
 };
+
+/**
+ * Whether the active member is known to lack the requested permissions. While
+ * the role loads or cannot be read there is no answer, so an action the API
+ * checks anyway stays, and nobody is told they may not do what they may.
+ */
+export const usePermissionsRefused = (
+  permissions: PermissionInput,
+): boolean => {
+  const standing = useMemberStanding(permissions);
+  return (
+    standing.type === "known" &&
+    !memberHasPermissions({
+      role: standing.role,
+      billingAccess: standing.billingAccess,
+      permissions,
+    })
+  );
+};

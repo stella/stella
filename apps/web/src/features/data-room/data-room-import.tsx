@@ -39,7 +39,8 @@ import { useRoomUpload } from "./use-room-upload";
 type Props = {
   workspaceId: string;
   parentId: string | null;
-  disabled: boolean;
+  /** Why files cannot be added now, if they cannot. */
+  blockedReason: string | undefined;
 };
 
 export const DataRoomImport = (props: Props) => (
@@ -48,7 +49,7 @@ export const DataRoomImport = (props: Props) => (
   </dataRoomCatalog.Provider>
 );
 
-const ImportDialog = ({ workspaceId, parentId, disabled }: Props) => {
+const ImportDialog = ({ workspaceId, parentId, blockedReason }: Props) => {
   const t = useTranslations();
   const room = dataRoomCatalog.useTranslations();
   const [open, setOpen] = useState(false);
@@ -59,10 +60,8 @@ const ImportDialog = ({ workspaceId, parentId, disabled }: Props) => {
   const { pending, upload } = useRoomUpload(workspaceId, targetFolderId, () =>
     setOpen(false),
   );
-  const blocked = disabled || pending;
-  const reason = pending
-    ? t("workspaces.files.uploading")
-    : t("workspaces.files.uploadBlockedByWorkflow");
+  const reason = pending ? t("workspaces.files.uploading") : blockedReason;
+  const blocked = reason !== undefined;
 
   return (
     <Dialog
