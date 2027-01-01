@@ -890,7 +890,10 @@ export const openDesktopEditSessionHandler = async function* ({
         if (
           shownFieldId !== undefined &&
           existingSession.fileType === "pdf" &&
-          existingSession.checkpointUpdatedAt !== null
+          existingSession.checkpointUpdatedAt !== null &&
+          (shown.type !== "version" ||
+            shown.versionId !== versions?.currentVersionId ||
+            shown.versionId === existingSession.baseVersionId)
         ) {
           return { value: { error: OLDER_VERSION_ERROR } };
         }

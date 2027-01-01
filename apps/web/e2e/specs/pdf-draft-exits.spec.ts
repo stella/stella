@@ -1,10 +1,11 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 import { panic } from "better-result";
+import { readFile } from "node:fs/promises";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import messages from "../../src/i18n/langs/en.json" with { type: "json" };
-import { apiDownloadFileField, apiUploadDocx } from "../helpers/api";
+import { apiDownloadFileField, apiPost, apiUploadDocx } from "../helpers/api";
 import { readDocumentHistory } from "../helpers/docx";
 import { readPdfPages, textPdf } from "../helpers/pdf";
 import { apiError, respond } from "../helpers/route-mock";
@@ -79,6 +80,7 @@ const typeDraft = async (page: Page, request: APIRequestContext) => {
   const draft = page.locator("[data-pdf-edit] textarea");
   await draft.fill(changed, ready);
   return {
+    entityId,
     draft,
     history,
     expectSaved,
@@ -191,3 +193,76 @@ for (const status of [401, 403] as const) {
     await expectSaved();
   });
 }
+
+test("recover a divergent PDF after reopening and continue on the current version", async ({
+  page,
+  request,
+}) => {
+  const matter = workspace ?? panic("Missing PDF matter");
+  const { entityId, draft, history } = await typeDraft(page, request);
+  const checkpoint = page.waitForResponse(
+    (response) =>
+      checkpointRoute.test(new URL(response.url()).pathname) && response.ok(),
+    ready,
+  );
+  await draft.press("Enter");
+  await checkpoint;
+  const base = (await history()).versions.at(0) ?? panic("Missing PDF version");
+  await apiPost(
+    request,
+    `/entities/${matter.id}/entity/${entityId}/versions/${base.id}/restore`,
+    {},
+  );
+  const restored = await history();
+  const current =
+    restored.versions.at(0)?.file?.fieldId ?? panic("Missing current field");
+  page.once("dialog", async (dialog) => await dialog.accept());
+  await page.goto(
+    `/workspaces/${matter.id}/${matter.viewId}/document?entity=${entityId}&field=${current}`,
+    { waitUntil: "domcontentloaded" },
+  );
+  await page
+    .locator("[data-text-layer] span", { hasText: original })
+    .first()
+    .click(ready);
+  await draft.fill("Rent 300");
+  await draft.press("Enter");
+  const dialog = page.getByRole("alertdialog", {
+    name: messages.folio.versionConflictTitle,
+  });
+  await expect(dialog).toBeVisible(ready);
+  const downloaded = page.waitForEvent("download", ready);
+  await dialog.getByRole("button", { name: messages.common.download }).click();
+  const bytes = await readFile(await (await downloaded).path());
+  expect((await readPdfPages(bytes)).map(({ text }) => text.trim())).toEqual([
+    changed,
+  ]);
+  expect(await history()).toEqual(restored);
+  await dialog
+    .getByRole("button", { name: messages.folio.discardChanges })
+    .click();
+  await expect(dialog).toBeHidden(ready);
+  await page
+    .getByRole("button", {
+      name: messages.workspaces.pdf.pageEditor.saveVersion,
+      exact: true,
+    })
+    .click(ready);
+  await expect
+    .poll(async () => (await history()).versions.length, ready)
+    .toBe(3);
+  const saved =
+    (await history()).versions.at(0)?.file?.fieldId ??
+    panic("Missing PDF version");
+  const latest = await apiDownloadFileField(request, matter.id, saved);
+  expect((await readPdfPages(latest)).map(({ text }) => text.trim())).toEqual([
+    "Rent 300",
+  ]);
+  expect(
+    (
+      await readPdfPages(
+        await apiDownloadFileField(request, matter.id, current),
+      )
+    ).map(({ text }) => text.trim()),
+  ).toEqual([original]);
+});

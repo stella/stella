@@ -27,6 +27,7 @@ import {
 } from "@/lib/errors/client";
 import { notifySessionExpired } from "@/lib/errors/session-expired";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import { fetchStorageArrayBuffer } from "@/lib/files/storage-fetch";
 import { useBrowserEditEvents } from "@/lib/files/use-browser-edit-events";
 import { refreshEntityVersions } from "@/lib/files/use-entity-version-upload";
 import { toSafeId } from "@/lib/safe-id";
@@ -65,6 +66,10 @@ export const useInlinePdfSave = ({
   const unanswered = useRef<Uint8Array | null>(null);
   const awaitingReadback = useRef<InlinePdfReceipt | null>(null);
   const session = useRef<Session | null>(null);
+  const [recovery, setRecovery] = useState<{
+    credentials: Session;
+    file: File;
+  } | null>(null);
   const [live, setLive] = useState<Session | null>(null);
   const publishing = useRef(false);
   const uncertainFinish = useRef<Session | null>(null);
@@ -121,7 +126,33 @@ export const useInlinePdfSave = ({
     return true;
   });
 
+  const discardRecovery = async () => {
+    if (!recovery) {
+      return;
+    }
+    const { sessionId, sessionToken } = recovery.credentials;
+    const discarded = await Result.tryPromise(
+      async () =>
+        await invokeAppOnlyWrite("documents.edit-session.finalize", async () =>
+          unwrapApiResponse(
+            await api["desktop-edit-sessions"]({ sessionId }).finalize.post({
+              sessionToken,
+              onConflict: "discard",
+            }),
+          ),
+        ),
+    );
+    if (Result.isError(discarded)) {
+      notifyUserError(discarded.error, t("folio.unsavedCopyNotDeleted"));
+      return;
+    }
+    setRecovery(null);
+  };
+
   const checkpoint = useLatestCallback(async (bytes: Uint8Array) => {
+    if (recovery) {
+      return false;
+    }
     if (!session.current) {
       const opened = await invokeAppOnlyWrite(
         "documents.edit-session.open",
@@ -135,15 +166,27 @@ export const useInlinePdfSave = ({
             }),
           ),
       );
-      if (opened.fileType !== "pdf" || opened.resumedFromCheckpoint) {
+      if (opened.fileType !== "pdf") {
         notifyUserProblem("expected", t("errors.apiCodes.versionConflict"));
         return false;
       }
-      session.current = {
+      const credentials = {
         sessionId: opened.sessionId,
         sessionToken: opened.sessionToken,
         fileName: opened.fileName,
       };
+      if (opened.resumedFromCheckpoint) {
+        const previous = await fetchStorageArrayBuffer(opened.downloadUrl, {
+          signal: AbortSignal.timeout(30_000),
+          purpose: "download",
+        });
+        setRecovery({
+          credentials,
+          file: new File([previous], opened.fileName, { type: PDF_MIME_TYPE }),
+        });
+        return false;
+      }
+      session.current = credentials;
       setLive(session.current);
     }
     const { sessionId, sessionToken, fileName } = session.current;
@@ -304,6 +347,9 @@ export const useInlinePdfSave = ({
     commit,
     flush,
     savedFieldId,
+    recovery,
+    discardRecovery,
+    cancelRecovery: () => setRecovery(null),
     dirty: status !== "saved",
     status,
     saveBlockedReason,

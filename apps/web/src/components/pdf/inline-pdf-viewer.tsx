@@ -65,6 +65,7 @@ import {
   usePDFContentSession,
 } from "@/lib/pdf/page-editor/use-pdf-content-session";
 import { usePDFStore } from "@/lib/pdf/pdf-context";
+import { downloadFile } from "@/lib/utils";
 
 import { findDocumentMarkAtPoint } from "./pdf-selection-actions";
 
@@ -394,6 +395,13 @@ export const InlinePdfViewer = ({
       aria-label={label("edit")}
       className="flex h-full min-h-0 flex-col"
     >
+      {save.recovery && (
+        <PdfDraftConflict
+          file={save.recovery.file}
+          cancel={save.cancelRecovery}
+          discard={save.discardRecovery}
+        />
+      )}
       <AlertDialog
         open={inspection.type === "signed"}
         onOpenChange={(open) => {
@@ -630,5 +638,65 @@ export const InlinePdfViewer = ({
         </InlinePageContext>
       </div>
     </section>
+  );
+};
+
+const PdfDraftConflict = ({
+  file,
+  cancel,
+  discard,
+}: {
+  file: File;
+  cancel: () => void;
+  discard: () => Promise<void>;
+}) => {
+  const t = useTranslations();
+  return (
+    <AlertDialog
+      open
+      onOpenChange={(open) => {
+        if (!open) {
+          cancel();
+        }
+      }}
+    >
+      <AlertDialogPopup>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{t("folio.versionConflictTitle")}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {t("folio.unsentNewerVersion")} {t("folio.unsavedCopyPrivate")}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <DecisionBar
+            footer
+            cancel={
+              <AlertDialogClose render={<Button variant="outline" />}>
+                {t("common.cancel")}
+              </AlertDialogClose>
+            }
+            others={[
+              <Button
+                key="download"
+                variant="outline"
+                onClick={() => {
+                  downloadFile(file, file.name, "recovery");
+                }}
+              >
+                {t("common.download")}
+              </Button>,
+            ]}
+            main={
+              <Button
+                variant="destructive"
+                onClick={() => detached(discard(), "pdf.discard-recovery")}
+              >
+                {t("folio.discardChanges")}
+              </Button>
+            }
+          />
+        </AlertDialogFooter>
+      </AlertDialogPopup>
+    </AlertDialog>
   );
 };
