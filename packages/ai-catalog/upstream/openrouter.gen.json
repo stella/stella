@@ -1507,6 +1507,12 @@
       }
     },
     {
+      "id": "z-ai/glm-5.4:tee",
+      "reasoning": {
+        "default_effort": "max"
+      }
+    },
+    {
       "id": "~anthropic/claude-fable-latest",
       "reasoning": {
         "default_effort": "high"
