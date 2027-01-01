@@ -1,4 +1,4 @@
-import { StrictMode, useState } from "react";
+import { Fragment, StrictMode, useState } from "react";
 import type { ReactNode } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -24,6 +24,13 @@ const previousActEnvironment: unknown = Reflect.get(
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const { act, cleanup, fireEvent, render, waitFor, within } =
   await import("@testing-library/react");
+const {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogPopup,
+  AlertDialogTitle,
+  useFocusAfterDialog,
+} = await import("./alert-dialog");
 const { Button } = await import("./button");
 const { DestructiveConfirm, DestructiveConfirmDialog } =
   await import("./destructive-confirm-dialog");
@@ -586,6 +593,127 @@ test.each([
   },
 );
 
+/** A dialog of one's own that stays mounted and is told what opened it. */
+const OwnDialog = ({
+  onOpenChange,
+  open,
+  opener,
+}: {
+  onOpenChange: (open: boolean) => void;
+  open: boolean;
+  opener: Element | null;
+}) => {
+  const { popupProps, remember } = useFocusAfterDialog({
+    isOpen: open,
+    opener,
+  });
+  return (
+    <AlertDialog onOpenChange={onOpenChange} open={open}>
+      <AlertDialogPopup {...popupProps}>
+        <AlertDialogTitle>Delete it?</AlertDialogTitle>
+        <AlertDialogClose>Cancel</AlertDialogClose>
+        <Button onClick={remember}>Really delete</Button>
+      </AlertDialogPopup>
+    </AlertDialog>
+  );
+};
+
+describe("each opening has its own opener", () => {
+  const OwnList = ({
+    items,
+    open,
+    opener,
+  }: {
+    items: readonly string[];
+    open: boolean;
+    opener: Element | null;
+  }) => (
+    <main>
+      <h1>Page</h1>
+      <ul>
+        {items.map((item) => (
+          <li key={item}>
+            <Button>{`Delete ${item}`}</Button>
+          </li>
+        ))}
+      </ul>
+      <OwnDialog onOpenChange={() => undefined} open={open} opener={opener} />
+    </main>
+  );
+
+  test("an opening that names none is not led back to an earlier one", async () => {
+    const items = ["a", "b"];
+    const { rerender } = render(
+      <OwnList items={items} open={false} opener={null} />,
+    );
+    const first = button("Delete a");
+    first.focus();
+    rerender(<OwnList items={items} open opener={first} />);
+    await asked();
+    rerender(<OwnList items={items} open={false} opener={null} />);
+    await dialogGone();
+    expect(focused()).toBe("Delete a");
+
+    button("Delete b").focus();
+    rerender(<OwnList items={items} open opener={null} />);
+    await asked();
+    rerender(<OwnList items={items} open={false} opener={null} />);
+    await dialogGone();
+    expect(focused()).toBe("Delete b");
+  });
+
+  test.each(["none", "another"] as const)(
+    "the opening keeps its opener when the caller names %s meanwhile",
+    async (named) => {
+      const items = ["a", "b", "c", "d"];
+      const { rerender } = render(
+        <OwnList items={items} open={false} opener={null} />,
+      );
+      const opener = button("Delete b");
+      const meanwhile = named === "none" ? null : button("Delete d");
+      opener.focus();
+      rerender(<OwnList items={items} open opener={opener} />);
+      await asked();
+      await confirm();
+      rerender(<OwnList items={items} open opener={meanwhile} />);
+      rerender(<OwnList items={items} open={false} opener={meanwhile} />);
+      await dialogGone();
+      expect(focused()).toBe("Delete b");
+      await act(async () =>
+        rerender(
+          <OwnList items={["a", "c", "d"]} open={false} opener={meanwhile} />,
+        ),
+      );
+      expect(focused()).toBe("row: Delete c");
+    },
+  );
+
+  test("a trigger that went is not the opener of a later opening", async () => {
+    const Asked = ({ open, own }: { open: boolean; own: boolean }) => (
+      <main>
+        <h1>Page</h1>
+        <Button>Elsewhere</Button>
+        <DestructiveConfirm
+          {...words}
+          onConfirm={done}
+          onOpenChange={() => undefined}
+          open={open}
+          title="Delete it?"
+          trigger={own ? <Button>Delete</Button> : undefined}
+        />
+      </main>
+    );
+    const { rerender } = render(<Asked open={false} own />);
+    rerender(<Asked open={false} own={false} />);
+    button("Elsewhere").focus();
+    rerender(<Asked open own={false} />);
+    await asked();
+    rerender(<Asked open={false} own={false} />);
+    await dialogGone();
+    expect(focused()).toBe("Elsewhere");
+  });
+});
+
 test.each(LEAVES)(
   "strict mode changes nothing: the item leaves %s",
   async (leaves) => {
@@ -1010,6 +1138,83 @@ describe("the next Enter or Space changes nothing", () => {
     expect(focused()).toBe("Page");
   });
 });
+
+/** Fields that stand side by side, each deleted by a key pressed in it. */
+const FIELDS: { what: string; field: (name: string) => ReactNode }[] = [
+  {
+    what: "a text field",
+    field: (name) => <input aria-label={name} dir="ltr" />,
+  },
+  {
+    what: "a text area",
+    field: (name) => <textarea aria-label={name} dir="ltr" />,
+  },
+  {
+    what: "a checkbox",
+    field: (name) => <input aria-label={name} type="checkbox" />,
+  },
+  {
+    what: "a radio",
+    field: (name) => <input aria-label={name} type="radio" />,
+  },
+  { what: "a select", field: (name) => <select aria-label={name} /> },
+  {
+    what: "an editor",
+    field: (name) => (
+      <div
+        aria-label={name}
+        contentEditable
+        role="textbox"
+        suppressContentEditableWarning
+        tabIndex={0}
+      />
+    ),
+  },
+];
+
+test.each(FIELDS)(
+  "$what that goes does not hand the focus to the next one",
+  async ({ field }) => {
+    const Fields = () => {
+      const [items, setItems] = useState(["a", "b"]);
+      const [asking, setAsking] = useState(false);
+      return (
+        <main>
+          <h1>Page</h1>
+          <div
+            onKeyDown={({ key }) => {
+              if (key === "Delete") {
+                setAsking(true);
+              }
+            }}
+            role="presentation"
+          >
+            {items.map((item) => (
+              <Fragment key={item}>{field(item)}</Fragment>
+            ))}
+          </div>
+          <AskOnce
+            onConfirm={async () => {
+              setItems(["b"]);
+              return await Promise.resolve("done");
+            }}
+            onOpenChange={setAsking}
+            open={asking}
+          />
+        </main>
+      );
+    };
+    render(<Fields />);
+    const first = page().getByLabelText("a");
+    first.focus();
+    fireEvent.keyDown(first, { key: "Delete" });
+    await asked();
+    await confirm();
+    await dialogGone();
+    expect(page().queryByLabelText("a")).toBe(null);
+    expect(focused()).toBe("Page");
+  },
+);
 
 /** An item's view that gives way to another view, as after its deletion. */
 const Replaced = ({ next }: { next: ReactNode }) => {

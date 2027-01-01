@@ -135,9 +135,9 @@ const headingsIn = (element: Element) =>
     (heading) => heading.closest(WIDGET) === null,
   );
 
-/** The item itself, unless it answers to keys. */
+/** The item itself, unless it answers to keys or takes text. */
 const isPlainItem = (element: Element) =>
-  !element.matches(`${BUTTON}, [tabindex]`) &&
+  !element.matches(FOCUSABLE) &&
   element.closest(WIDGET) === null &&
   isShown(element);
 
@@ -366,14 +366,16 @@ export const createFocusAfterDialog = () => {
   return {
     /** `ref` of the dialog's own trigger, if it has one. */
     setTrigger: (element: Element | null) => {
-      // On its way out with the item, it still says where that stood.
-      trigger = element ?? trigger;
+      trigger = element;
     },
-    /** Call it each time the dialog opens, while its opener still stands. */
-    open: () => {
+    /**
+     * Call it once each time the dialog opens, while its opener still stands:
+     * `named` by the caller, else the dialog's own trigger, else the last place.
+     */
+    open: (named: Element | null) => {
       hasActed = false;
       focusVisible = false;
-      const opener = trigger ?? lastPlace(popup);
+      const opener = named ?? trigger ?? lastPlace(popup);
       steps = opener === null ? [] : stepsFrom(opener);
     },
     /** `ref` of the popup: it is there exactly as long as the dialog is. */

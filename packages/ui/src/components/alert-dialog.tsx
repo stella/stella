@@ -4,7 +4,7 @@ import * as React from "react";
 
 import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog";
 
-import { useLayoutSyncEffect } from "../effects/effects";
+import { useLatest, useLayoutSyncEffect } from "../effects/effects";
 import { dialogViewportRef } from "../lib/dialog-viewport";
 import { createFocusAfterDialog } from "../lib/focus-after-dialog";
 import {
@@ -200,7 +200,10 @@ function AlertDialogClose({
 
 type FocusAfterDialogOptions = {
   isOpen: boolean;
-  /** What opened the dialog, where the last press does not say it. */
+  /**
+   * What opened the dialog, where the last press does not say it. Read as the
+   * dialog opens; a later change belongs to the next opening.
+   */
   opener?: Element | null | undefined;
 };
 
@@ -216,14 +219,14 @@ const useFocusAfterDialog = ({
   const [{ finalFocus, open, remember, setPopup, setTrigger }] = React.useState(
     createFocusAfterDialog,
   );
+  const latestOpener = useLatest(opener);
   // Not as the popup appears: one that fades out is opened again for another
   // item.
   useLayoutSyncEffect(() => {
     if (isOpen) {
-      setTrigger(opener);
-      open();
+      open(latestOpener.current);
     }
-  }, [isOpen, open, opener, setTrigger]);
+  }, [isOpen, latestOpener, open]);
   return { popupProps: { finalFocus, ref: setPopup }, remember, setTrigger };
 };
 
