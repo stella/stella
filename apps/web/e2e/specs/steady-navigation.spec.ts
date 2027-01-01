@@ -313,10 +313,8 @@ const createSteadyWorld = async (
   };
 };
 
-const expectSteadyArrival = async (
-  page: Page,
-  { from, order, to }: { from: string; order: ReplyOrder; to: string },
-) => {
+/** Answers every request as the server does, the shared lists as first read. */
+const answerSharedLists = async (page: Page) => {
   const sharedLists = new Map<string, Promise<APIResponse>>();
   const answer = async (route: Route) => {
     const url = route.request().url();
@@ -348,6 +346,14 @@ const expectSteadyArrival = async (
   };
   await page.route(SHARED_LISTS, answer);
   await page.route(STANDING_PERMISSIONS, answer);
+  return answer;
+};
+
+const expectSteadyArrival = async (
+  page: Page,
+  { from, order, to }: { from: string; order: ReplyOrder; to: string },
+) => {
+  const answer = await answerSharedLists(page);
   await gotoWithBusyRetry(page, from, 30_000);
   const main = page.locator(LOADED_MAIN);
   await expect(main).toBeVisible({
@@ -427,6 +433,165 @@ const expectSteadyArrival = async (
   ).toEqual({ moved: [], travelled: [] });
 };
 
+/** Each part of the frame, by what stands for it while the page loads and after. */
+const FRAME_PARTS = {
+  page: "main",
+  panel:
+    '[data-slot="inspector-pending-dock"], [data-slot="inspector-dock-pane"], [data-slot="inspector-pending-sheet"], [data-slot="sheet-popup"]',
+  // On a phone the panel's own head is all there is of it at first.
+  back: '[data-slot="inspector-pending-sheet"] svg, [data-slot="inspector-phone-navigation"] svg',
+  strip: "[data-strip-row], [data-slot='inspector-rail-content'] button",
+  matters:
+    '[data-pending-place="matter"], [data-slot="sidebar-content"] [role="group"] [data-slot="sidebar-menu-item"]',
+};
+
+type FrameRecord = {
+  /** Every place each part stood at, in order. */
+  places: Record<string, string[]>;
+  /** Each time a document's page was wider than what it stood in. */
+  tooWide: string[];
+  /** The frames with a page and no panel. */
+  withoutPanel: number;
+};
+
+declare global {
+  var __steadyRefresh: FrameRecord | undefined;
+}
+
+/** Runs in the page before any of its own code, and looks at every frame. */
+const recordFrame = (parts: Record<string, string>) => {
+  const frame: FrameRecord = { places: {}, tooWide: [], withoutPanel: 0 };
+  globalThis.__steadyRefresh = frame;
+  const standing = (selector: string) =>
+    [...document.querySelectorAll(selector)]
+      .map((element) => element.getBoundingClientRect())
+      .filter(({ height, width }) => height > 0 && width > 0);
+  const note = (part: string, place: string) => {
+    const places = frame.places[part] ?? [];
+    frame.places[part] = places;
+    if (place !== places.at(-1)) {
+      places.push(place);
+    }
+  };
+  const look = () => {
+    const [page] = standing(parts["page"] ?? "");
+    const [panel] = standing(parts["panel"] ?? "");
+    if (page !== undefined) {
+      note("page", `${page.left} to ${page.right}`);
+      frame.withoutPanel += panel === undefined ? 1 : 0;
+    }
+    if (panel !== undefined) {
+      note("panel", `${panel.left} to ${panel.right}`);
+      for (const sheet of document.querySelectorAll(
+        ".folio-docx-preview > div",
+      )) {
+        const { width } = sheet.getBoundingClientRect();
+        if (width > panel.width) {
+          frame.tooWide.push(`${width} in ${panel.width}`);
+        }
+      }
+    }
+    const [back] = standing(parts["back"] ?? "");
+    if (back !== undefined) {
+      note("back", `${back.left}, ${back.top}`);
+    }
+    for (const part of ["strip", "matters"]) {
+      const rows = standing(parts[part] ?? "");
+      if (rows.length > 0) {
+        // A row is a tile in the middle of its place: to the nearest 8px.
+        note(
+          part,
+          rows
+            .map(({ height, top }) =>
+              part === "matters"
+                ? Math.round(top / 8)
+                : Math.round((top + height / 2) / 8),
+            )
+            .join(" "),
+        );
+      }
+    }
+    requestAnimationFrame(look);
+  };
+  requestAnimationFrame(look);
+};
+
+const PRESENTATION_COOKIE = "stella-presentation";
+
+/**
+ * A refresh draws the page anew from the server's first paint, which knows the
+ * reader's frame only from what the presentation cookie kept of it. Nothing of
+ * the frame may move from there to the loaded page.
+ */
+const expectSteadyRefresh = async (
+  page: Page,
+  {
+    kind,
+    outputDir,
+    request,
+  }: { kind: string; outputDir: string; request: APIRequestContext },
+) => {
+  const { workspace } = await createSteadyWorld(request, outputDir);
+  await answerSharedLists(page);
+  await gotoWithBusyRetry(
+    page,
+    `/workspaces/${workspace.id}/${workspace.viewId}`,
+    30_000,
+  );
+  await page
+    .locator(LOADED_MAIN)
+    .getByText("steady-navigation.docx")
+    .first()
+    .click();
+  const text = page.locator(".layout-run-text").first();
+  await expect(text).toBeVisible({
+    timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+  });
+  await page.addInitScript(recordFrame, FRAME_PARTS);
+  for (const address of [
+    `/workspaces/${workspace.id}/${workspace.viewId}`,
+    `/workspaces/${workspace.id}/timesheets`,
+  ]) {
+    await gotoWithBusyRetry(page, address, 30_000);
+    await expect(text).toBeVisible({
+      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+    });
+    await page.waitForLoadState("networkidle");
+    await expect
+      .poll(async () => {
+        const cookies = await page.context().cookies();
+        const kept = cookies.find(
+          ({ name }) => name === PRESENTATION_COOKIE,
+        )?.value;
+        return decodeURIComponent(kept ?? "");
+      })
+      .toMatch(
+        kind !== "phone"
+          ? /"paneOpen":true.*"paneStrip":"g?t+".*"matterRows":"[pr]*[PR].*"matterRoom":[1-9]/u
+          : /"paneOpen":true/u,
+      );
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(text).toBeVisible({
+      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+    });
+    await page.waitForLoadState("networkidle");
+    await framesDrawn(page, REPLY_FRAMES);
+    const { places, tooWide, withoutPanel } =
+      (await page.evaluate(() => globalThis.__steadyRefresh)) ??
+      panic("The refreshed page was not recorded");
+    expect(
+      {
+        moved: Object.entries(places)
+          .filter(([, stood]) => stood.length > 1)
+          .map(([part, stood]) => `${part}: ${stood.join(" | ")}`),
+        tooWide,
+        withoutPanel,
+      },
+      `${address} moved while it was refreshed. The loading frame must stand as the member's frame last stood (frame-hints.ts).`,
+    ).toEqual({ moved: [], tooWide: [], withoutPanel: 0 });
+  }
+};
+
 /** Where the reader comes from: the contacts, unless they are going there. */
 const PREVIOUS_PAGE = new Map([
   ["/contacts", "/inbox"],
@@ -477,6 +642,18 @@ test.describe("arrives once on a slow connection", () => {
       for (const screen of SCREENS) {
         declareScreen(screen, order);
       }
+      // In a matter of its own: an open document is time spent, which the
+      // other tests' matter would show on its page.
+      test("a refresh beside an open document", async ({
+        page,
+        request,
+      }, testInfo) => {
+        await expectSteadyRefresh(page, {
+          kind,
+          outputDir: testInfo.project.outputDir,
+          request,
+        });
+      });
     });
   }
 });
