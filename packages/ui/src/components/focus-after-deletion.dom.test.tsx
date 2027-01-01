@@ -54,7 +54,7 @@ const focused = () => {
   }
   const name =
     activeElement?.getAttribute("aria-label") ?? activeElement?.textContent;
-  return activeElement?.matches("li") === true ? `row: ${name}` : name;
+  return activeElement?.matches("li") === true ? `row: ${name ?? ""}` : name;
 };
 
 type Confirm = () => Promise<DestructiveConfirmOutcome>;
@@ -530,11 +530,14 @@ test.each([
       // The first answer came by key.
       const answered = button("Really delete");
       const matches = answered.matches.bind(answered);
-      answered.matches = (selector) =>
-        selector === ":focus-visible" || matches(selector);
+      Object.defineProperty(answered, "matches", {
+        configurable: true,
+        value: (selector: string) =>
+          selector === ":focus-visible" || matches(selector),
+      });
       answered.focus();
       await confirm();
-      answered.matches = matches;
+      Reflect.deleteProperty(answered, "matches");
       await waitFor(() =>
         expect(popup.matches("[data-ending-style]")).toBe(true),
       );
