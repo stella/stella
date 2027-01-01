@@ -218,6 +218,26 @@ describe("collapseSpacedLetters (properties)", () => {
       ),
   );
 
+  test("words tracked at two spaces keep the three between them", async () => {
+    await assertProperty(
+      "words tracked at two spaces keep the three between them",
+      fc.property(
+        fc.array(fc.constantFrom(...WHOLE_WORDS), {
+          minLength: 2,
+          maxLength: 5,
+        }),
+        (line) => {
+          const long = line.filter((word) => Array.from(word).length >= 4);
+          fc.pre(long.length >= 2);
+          const printed = long
+            .map((word) => Array.from(word).join("  "))
+            .join("   ");
+          expect(collapseSpacedLetters(printed)).toBe(long.join(" "));
+        },
+      ),
+    );
+  });
+
   test("folding never erases a wide boundary between letters", async () => {
     const line = (...gaps: string[]) =>
       fc.array(fc.tuple(letter, fc.constantFrom(...gaps)), {

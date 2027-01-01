@@ -526,6 +526,14 @@ test.each([
     "Žalobca má voči žalovanému nárok na plnú",
   ],
   ["j e    v i n n á   ,   ž e", "je vinná , že"],
+  [
+    "Text  t r h  tejto veci  r o z h o d o l  dnes",
+    "Text trh tejto veci rozhodol dnes",
+  ],
+  // The long word has a wide gap on one side only.
+  ["N Ã O  P R O V I M E N T O . u m", "NÃO PROVIMENTO. um"],
+  ["na Z A M Í T Á   t í m,", "na ZAMÍTÁ tím,"],
+  ["žalovanému O D M Í T Á  C o", "žalovanému ODMÍTÁ Co"],
 ])(
   "a short word spaced in a text that spaces a longer one joins: %s",
   (printed, read) => {

@@ -29,9 +29,9 @@
  *
  * - Four letters qualify a run for inspection. Regular words of five or
  *   more letters keep their join unless they spell a phrase. A retained run
- *   cannot lend evidence to a short one or inherit it from a neighbour.
+ *   cannot inherit evidence from a neighbour.
  * - A shorter run (`s e`) is a spaced word beside one, across wide gaps, or
- *   when a reflexive particle is set apart from a spaced verb elsewhere,
+ *   when its letters can spell a word and the text spaces a longer one,
  *   unless it is a row of words a sentence writes (`i o`, `a v`): the
  *   one-letter words are conjunctions and prepositions, and a preposition
  *   takes an object, so it never stands before another one-letter word
@@ -652,13 +652,18 @@ const wordEvidence = (
 };
 
 /**
- * Whether two or three letters can be one word (`má`, `že`): a word has a
- * vowel, and the first points of a list (`a b`, `a b c`) spell none.
+ * Whether two or three letters can be one word (`má`, `že`, `trh`): a word
+ * has a vowel or a syllabic `r` or `l`, and the first points of a list
+ * (`a b`, `a b c`) spell none.
  */
-const spellsShortWord = (word: string): boolean =>
-  VOWEL.test(normalizeUnicode(word, "NFD")) &&
-  word !== "ab" &&
-  !isRisingPoints(word);
+const spellsShortWord = (word: string): boolean => {
+  const letters = normalizeUnicode(word, "NFD").replaceAll(/\p{M}/gu, "");
+  return (
+    (VOWEL.test(letters) || SYLLABIC.test(letters)) &&
+    word !== "ab" &&
+    !isRisingPoints(word)
+  );
+};
 
 /**
  * Most words a short run may sit from a long spaced word, every gap between
@@ -847,12 +852,23 @@ const spacedRunsOf = (
   const strongTokens = new Set(
     [...strongRuns].flatMap((run) => [run.start, run.end - 1]),
   );
+  const retainedTokens = new Set(
+    retained.flatMap((run) => [run.start, run.end - 1]),
+  );
+  // A retained word keeps its own join whatever stands beside it. What it
+  // lends a short run is only what a word can take: letters that spell one.
+  const besideRetained = (run: Run): boolean =>
+    spellsShortWord(lettersOf(tokens, run).join("")) &&
+    (inSpacedPhrase(run, tokens, retainedTokens) ||
+      (isWideGap(tokens[run.end]?.gap) && retainedTokens.has(run.end)) ||
+      (isWideGap(tokens[run.start]?.gap) && retainedTokens.has(run.start - 1)));
   const spaced = candidates.map(
     (run) =>
       !ordinaryRuns.has(run) &&
       (strongRuns.has(run) ||
         options.emphasis === true ||
         inSpacedPhrase(run, tokens, strongTokens) ||
+        besideRetained(run) ||
         // A digraph can interrupt tracking. Retain the short ending
         // only after a tracked stem and the printed digraph itself.
         (tokens[run.start - 1]?.text === "ch" &&
