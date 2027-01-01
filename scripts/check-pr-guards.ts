@@ -56,6 +56,10 @@ const isScriptTestFile = (file: string): boolean =>
   (file.startsWith("scripts/") && file.endsWith(".test.ts")) ||
   file === "scripts/script-test-inputs.json";
 
+/** What the release-order check compares: migrations, grant map and census. */
+export const GRANT_ORDER_INPUT =
+  /^apps\/api\/(?:drizzle\/.+\.sql|src\/lib\/public-law-relations\.ts|src\/lib\/case-law\/review-column-grants\.ts|src\/lib\/db\/role-privilege-census\.json)$|^scripts\/check-grant-release-order\./u;
+
 /** Select the fast local repo guards relevant to `changedFiles`. */
 export const selectPrGuards = (
   changedFiles: readonly string[],
@@ -122,6 +126,16 @@ export const selectPrGuards = (
       env: { BASE_SHA: baseRef },
       fixHint:
         "Bump the parser version or add a `// parser-output-unchanged: <reason>` comment for pure refactors.",
+    });
+  }
+
+  if (matchesAny(changedFiles, (file) => GRANT_ORDER_INPUT.test(file))) {
+    guards.push({
+      id: "grant-release-order",
+      label: "Grant release order",
+      command: ["bun", "scripts/check-grant-release-order.ts"],
+      fixHint:
+        'Declare a column "permitted" without a grant first; grant it or make it "required" after the next production release. If the named release is old or missing, run `git fetch --tags` (`--unshallow` in a shallow clone).',
     });
   }
 
