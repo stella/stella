@@ -752,17 +752,46 @@ describe("Austrian RIS adapter", () => {
       new Response(xml),
     ]);
     const adapter = createAtCourtsAdapter({ readText, sleep: async () => {} });
+    const warnSpy = spyOn(getIngestionDiagnosticsSink(), "warn");
+    try {
+      const decision = (await adapter.fetchPage(null, {})).unwrap()
+        .decisions[0];
 
-    const decision = (await adapter.fetchPage(null, {})).unwrap().decisions[0];
+      expect(decision?.isListingOnly).not.toBe(true);
+      expect(decision?.metadata["documentParts"]).toHaveLength(2);
+      expect(decision?.metadata["contentFormats"]).toContain("Xml");
+      expect(decision?.metadata["embeddedFiles"]).toMatchObject({
+        type: "absent",
+        markers: 0,
+        files: [{ listed: true, placed: false }],
+      });
+      const EVENT = "case_law.ingestion.ris_embedded_files_not_held";
+      expect(warnSpy.mock.calls.filter(([name]) => name === EVENT)).toEqual([
+        [
+          EVENT,
+          {
+            adapterKey: "at-courts",
+            caseNumber: CASE_NUMBER,
+            markers: 0,
+            files: 1,
+          },
+        ],
+      ]);
 
-    expect(decision?.isListingOnly).not.toBe(true);
-    expect(decision?.metadata["documentParts"]).toHaveLength(2);
-    expect(decision?.metadata["contentFormats"]).toContain("Xml");
-    expect(decision?.metadata["embeddedFiles"]).toMatchObject({
-      type: "absent",
-      markers: 0,
-      files: [{ listed: true, placed: false }],
-    });
+      // The file has no mark in the text, so the text is the one the same
+      // document gives when the listing names no file.
+      const withoutFile = assembleAtRisDecision(
+        AT_COURTS_SOURCE,
+        listingItem(),
+        { documentXml: xml },
+      );
+      expect(withoutFile.metadata["embeddedFiles"]).toBeUndefined();
+      expect(withoutFile.fulltext).toBeTruthy();
+      expect(decision?.fulltext).toBe(withoutFile.fulltext);
+      expect(decision?.documentAst).toEqual(withoutFile.documentAst);
+    } finally {
+      warnSpy.mockRestore();
+    }
   });
 
   it("stores the headnotes the publisher indexes under the decision", async () => {
