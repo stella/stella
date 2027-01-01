@@ -9,8 +9,7 @@ import widenMemory from "@/api/handlers/memories/use-everywhere";
 import { routes } from "@/api/http/route";
 import { featureAccessGate } from "@/api/lib/auth/feature-access/route";
 import { AI_MEMORY_FEATURE_ID } from "@/api/lib/feature-access/registry";
-import { rateLimit } from "@/api/lib/rate-limit/rate-limit";
-import { createStandardApiRateLimitOptions } from "@/api/lib/rate-limit/standard-api";
+import { createStandardApiBudget } from "@/api/lib/rate-limit/standard-api";
 
 // Mounted at `/v1/memories` from the root, outside the `/v1` group, behind its
 // feature gates. It still shares that group's standard API limiter scope, so
@@ -31,8 +30,8 @@ export const memoriesRoute = routes(
     prefix: "/v1/memories",
     deployment: { type: "flag", flag: "FEATURE_AI_MEMORY" },
     middleware: [
+      createStandardApiBudget(),
       featureAccessGate(AI_MEMORY_FEATURE_ID),
-      rateLimit(createStandardApiRateLimitOptions()),
     ],
   },
 );

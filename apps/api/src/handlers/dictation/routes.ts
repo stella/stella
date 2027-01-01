@@ -1,6 +1,5 @@
 import { routes } from "@/api/http/route";
-import { rateLimit } from "@/api/lib/rate-limit/rate-limit";
-import { createStandardApiRateLimitOptions } from "@/api/lib/rate-limit/standard-api";
+import { createStandardApiBudget } from "@/api/lib/rate-limit/standard-api";
 
 import cleanup from "./cleanup";
 import { readDesktopDictationCleanupModels } from "./cleanup-models";
@@ -72,6 +71,6 @@ export const desktopDictationRoute = routes(
   },
   {
     prefix: "/v1/desktop/dictation",
-    middleware: [rateLimit(createStandardApiRateLimitOptions())],
+    middleware: [createStandardApiBudget()],
   },
 );

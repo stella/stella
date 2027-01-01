@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { Middleware } from "@/api/http/route";
+import { featureAccessGateFeature } from "@/api/lib/auth/feature-access/route";
 import { buildCapabilityIndex } from "@/api/lib/capability-request";
 import { loadCapabilityEndpoints } from "@/api/lib/capability-request-endpoints";
 import { API_RATE_LIMITS } from "@/api/lib/limits";
@@ -9,6 +10,7 @@ import {
   uploadBudget,
 } from "@/api/lib/rate-limit/dedicated-budgets";
 import {
+  composedRateLimitWindowsOf,
   isRateLimitMiddleware,
   rateLimitWindowOf,
 } from "@/api/lib/rate-limit/rate-limit";
@@ -19,6 +21,14 @@ import { serveForTest } from "@/api/tests/helpers/test-server";
 // `/v1` routes that run without a `rateLimit` stage. Each entry needs a
 // reason; a new route lands here only by an explicit decision.
 const UNMETERED_V1_ROUTES = {} as const satisfies Record<string, string>;
+
+/** What every route without a dedicated budget spends: by address without a
+ *  verified user, otherwise a ceiling per address and then the user's own. */
+const STANDARD_WINDOWS = [
+  { name: "api.address", ...API_RATE_LIMITS.api },
+  { name: "api.signed_in.address", ...API_RATE_LIMITS.apiSignedInAddress },
+  { name: "api.user", ...API_RATE_LIMITS.apiUser },
+];
 
 // The shared /v1 limiter steps aside for a dedicated replacement. An auxiliary
 // limit on its own does not replace the base policy.
@@ -40,16 +50,10 @@ const hasWriteBudget = (stages: readonly Middleware[]) => {
     );
   }
   const shared = stages.flatMap((stage) => {
-    const policy = rateLimitWindowOf(stage);
-    return policy?.name === "api.address" ? [policy] : [];
+    const windows = composedRateLimitWindowsOf(stage);
+    return windows === undefined ? [] : [windows];
   });
-  const policy = shared.at(0);
-  return (
-    shared.length === 1 &&
-    policy !== undefined &&
-    policy.max === API_RATE_LIMITS.api.max &&
-    policy.duration === API_RATE_LIMITS.api.duration
-  );
+  return shared.length === 1 && Bun.deepEquals(shared.at(0), STANDARD_WINDOWS);
 };
 
 describe("composed API rate limiting", () => {
@@ -81,7 +85,7 @@ describe("composed API rate limiting", () => {
     const stages = apiApp.routes.flatMap(({ middleware }) => middleware);
     expect(hasWriteBudget([])).toBe(false);
     const shared = stages
-      .filter((stage) => rateLimitWindowOf(stage)?.name === "api.address")
+      .filter((stage) => composedRateLimitWindowsOf(stage) !== undefined)
       .slice(0, 1);
     expect(hasWriteBudget(shared)).toBe(true);
     expect(hasWriteBudget([...shared, ...shared])).toBe(false);
@@ -92,7 +96,7 @@ describe("composed API rate limiting", () => {
       hasWriteBudget(
         stages.filter(
           (stage) =>
-            rateLimitWindowOf(stage)?.name !== "api.address" &&
+            composedRateLimitWindowsOf(stage) === undefined &&
             !hasDedicatedBudget([stage]),
         ),
       ),
@@ -111,6 +115,28 @@ describe("composed API rate limiting", () => {
       .toSorted();
 
     expect(unmetered).toEqual(Object.keys(UNMETERED_V1_ROUTES).toSorted());
+  });
+
+  test("every /v1 feature gate stands after its route's budget", () => {
+    const early = apiApp.routes
+      .filter(({ middleware, path }) => {
+        // The shared budget skips a route with a dedicated one.
+        const spends = (stage: Middleware) =>
+          hasDedicatedBudget(middleware)
+            ? hasDedicatedBudget([stage])
+            : composedRateLimitWindowsOf(stage) !== undefined;
+        const gate = middleware.findIndex(
+          (stage) => featureAccessGateFeature(stage) !== undefined,
+        );
+        return (
+          path.startsWith("/v1/") &&
+          gate !== -1 &&
+          !middleware.slice(0, gate).some(spends)
+        );
+      })
+      .map(({ method, path }) => `${method} ${path}`);
+
+    expect(early).toEqual([]);
   });
 
   test("a signing route answers with the shared API budget", async () => {

@@ -48,8 +48,8 @@ const caseLawCitationCheckRoute = routes(
     prefix: "/case/citations",
     deployment: { type: "flag", flag: "FEATURE_CITATION_CHECK" },
     middleware: [
-      featureAccessGate(CITATION_CHECK_FEATURE_ID),
       citationCheckBudget,
+      featureAccessGate(CITATION_CHECK_FEATURE_ID),
     ],
   },
 );

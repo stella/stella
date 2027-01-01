@@ -4,8 +4,7 @@ import submitMyTimeEntries from "@/api/handlers/time-entries/me/submissions/crea
 import listMySuggestionRange from "@/api/handlers/time-entries/me/suggestions/list";
 import { routes } from "@/api/http/route";
 import { featureAccessGate } from "@/api/lib/auth/feature-access/route";
-import { rateLimit } from "@/api/lib/rate-limit/rate-limit";
-import { createStandardApiRateLimitOptions } from "@/api/lib/rate-limit/standard-api";
+import { createStandardApiBudget } from "@/api/lib/rate-limit/standard-api";
 
 // Mounted before the matter route so /me is a static path, with the same API
 // rate limit applied outside the large /v1 route group.
@@ -19,9 +18,6 @@ export const myTimeEntriesRoute = routes(
   {
     prefix: "/v1/time-entries/me",
     deployment: { type: "flag", flag: "FEATURE_TIME_BILLING" },
-    middleware: [
-      featureAccessGate("time-billing"),
-      rateLimit(createStandardApiRateLimitOptions()),
-    ],
+    middleware: [createStandardApiBudget(), featureAccessGate("time-billing")],
   },
 );

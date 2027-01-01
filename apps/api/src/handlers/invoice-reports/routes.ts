@@ -2,8 +2,7 @@ import exportMonthlyInvoiceReport from "@/api/handlers/invoice-reports/monthly/e
 import getMonthlyInvoiceReport from "@/api/handlers/invoice-reports/monthly/get";
 import { routes } from "@/api/http/route";
 import { featureAccessGate } from "@/api/lib/auth/feature-access/route";
-import { rateLimit } from "@/api/lib/rate-limit/rate-limit";
-import { createStandardApiRateLimitOptions } from "@/api/lib/rate-limit/standard-api";
+import { createStandardApiBudget } from "@/api/lib/rate-limit/standard-api";
 
 export const invoiceReportsRoute = routes(
   {
@@ -13,9 +12,6 @@ export const invoiceReportsRoute = routes(
   {
     prefix: "/v1/invoice-reports",
     deployment: { type: "flag", flag: "FEATURE_TIME_BILLING" },
-    middleware: [
-      featureAccessGate("time-billing"),
-      rateLimit(createStandardApiRateLimitOptions()),
-    ],
+    middleware: [createStandardApiBudget(), featureAccessGate("time-billing")],
   },
 );

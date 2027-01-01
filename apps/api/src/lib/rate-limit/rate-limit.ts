@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 import { classifyFailure } from "@stll/errors";
 import { Temporal } from "@stll/time";
 
@@ -197,9 +199,18 @@ const rateLimitMiddleware = new WeakMap<Middleware, RateLimitWindow>();
 export const rateLimitWindowOf = (middleware: Middleware) =>
   rateLimitMiddleware.get(middleware);
 
-/** Whether a route middleware came out of `rateLimit`. */
+const composedRateLimits = new WeakMap<
+  Middleware,
+  readonly RateLimitWindow[]
+>();
+
+/** Whether a route middleware came out of `rateLimit` or composes some. */
 export const isRateLimitMiddleware = (middleware: Middleware): boolean =>
-  rateLimitMiddleware.has(middleware);
+  rateLimitMiddleware.has(middleware) || composedRateLimits.has(middleware);
+
+/** The windows `composeRateLimits` was given, or undefined for any other stage. */
+export const composedRateLimitWindowsOf = (middleware: Middleware) =>
+  composedRateLimits.get(middleware);
 
 /**
  * Middleware that only spends a budget (a request count or a concurrency
@@ -216,6 +227,22 @@ export const asRouteBudget = (middleware: Middleware): Middleware => {
 /** Whether a route middleware only spends a budget. */
 export const isRouteBudget = (middleware: Middleware): boolean =>
   routeBudgets.has(middleware);
+
+/** One route budget that decides per request which of its `rateLimit` windows to spend. */
+export const composeRateLimits = (
+  parts: readonly Middleware[],
+  middleware: Middleware,
+): Middleware => {
+  composedRateLimits.set(
+    middleware,
+    parts.map(
+      (part) =>
+        rateLimitMiddleware.get(part) ??
+        panic("A composed budget is built from rateLimit stages only"),
+    ),
+  );
+  return asRouteBudget(middleware);
+};
 
 /** Every counter store a limiter owns, closed once when the server stops. */
 const ownedContexts = new Set<RateLimitContext>();

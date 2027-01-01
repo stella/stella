@@ -4201,6 +4201,81 @@ const readAuthSession = async (options: AuthSessionReadOptions) => {
 };
 type AuthSessionReader = typeof readAuthSession;
 
+const requestSessions = new WeakMap<Request, ReturnType<AuthSessionReader>>();
+
+/**
+ * The session a request carries, looked up once per request: the rate limit
+ * reads it before the route's access check does. Nothing is kept for the next
+ * request, and the access check still reads the stored row behind it.
+ */
+const readRequestSession = async (request: Request) =>
+  await memoizePerRequest(
+    requestSessions,
+    request,
+    async () =>
+      await readAuthSession({ headers: request.headers, returnHeaders: true }),
+  );
+
+const requestAccessTokens = new WeakMap<
+  Request,
+  ReturnType<typeof authenticateApiAccessToken>
+>();
+
+/** The access token a request carries, verified once per request. */
+const authenticateRequestAccessToken = async (
+  request: Request,
+  token: string,
+) =>
+  await memoizePerRequest(
+    requestAccessTokens,
+    request,
+    async () =>
+      await authenticateApiAccessToken(token, {
+        reviewAccount: getReviewAccountConfig(),
+        authServer: getAuth,
+      }),
+  );
+
+/** Whether a request carries a session or an access token; nothing is checked. */
+export const carriesUserCredential = async (
+  request: Request,
+): Promise<boolean> => {
+  if (readAccessTokenBearer(request.headers) !== undefined) {
+    return true;
+  }
+  if (!request.headers.has("cookie")) {
+    return false;
+  }
+  const sessionCookie = await skippableSessionCookieOf(getAuth());
+  return (
+    sessionCookie === null ||
+    carriesSessionCredential(request.headers, sessionCookie)
+  );
+};
+
+/**
+ * The user a request's credential proves, for budgets and never for access: a
+ * signed session snapshot counts until it expires, also when its session was
+ * ended meanwhile. A request with an access token is judged on it alone.
+ */
+export const readVerifiedUserId = async (
+  request: Request,
+): Promise<Result<SafeId<"user"> | null, unknown>> =>
+  await Result.tryPromise(async () => {
+    const token = readAccessTokenBearer(request.headers);
+    if (token !== undefined) {
+      const authenticated = await authenticateRequestAccessToken(
+        request,
+        token,
+      );
+      return authenticated.isOk()
+        ? toSafeId<"user">(authenticated.value.userId)
+        : null;
+    }
+    const { response } = await readRequestSession(request);
+    return response === null ? null : toSafeId<"user">(response.user.id);
+  });
+
 /** What a member lookup needs of a session. */
 type SessionOfMember = {
   readonly session: {
@@ -4521,10 +4596,7 @@ const readLiveSession = async ({
   set,
 }: Pick<RequestContext, "request" | "set">) => {
   const auth = getAuth();
-  const { headers, response } = await auth.api.getSession({
-    headers: request.headers,
-    returnHeaders: true,
-  });
+  const { headers, response } = await readRequestSession(request);
   appendSetCookieHeaders(set.headers, headers);
   if (response === null) {
     return null;
@@ -5288,8 +5360,8 @@ type IdentityResolution =
   { ok: true; identity: ResolvedIdentity } | ValidateAuthRejection;
 
 const resolveSessionIdentity = async ({
-  getSession = readAuthSession,
   request,
+  getSession = async () => await readRequestSession(request),
   initialWorkspaceId,
   responseHeaders,
 }: Omit<
@@ -5372,10 +5444,7 @@ const resolveAccessTokenIdentity = async ({
 }: Omit<ResolveRequestMemberOptions, "getSession" | "server"> & {
   token: string;
 }): Promise<IdentityResolution> => {
-  const authenticated = await authenticateApiAccessToken(token, {
-    reviewAccount: getReviewAccountConfig(),
-    authServer: getAuth,
-  });
+  const authenticated = await authenticateRequestAccessToken(request, token);
   if (Result.isError(authenticated)) {
     if (authenticated.error.reason === "unavailable") {
       return { ok: false, statusCode: 500, cause: authenticated.error };

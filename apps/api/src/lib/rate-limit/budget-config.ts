@@ -177,6 +177,22 @@ const createApiBudgets = (
         return getConfiguration().RATE_LIMIT_API_API_DURATION_MS;
       },
     },
+    apiSignedInAddress: {
+      get max() {
+        return getConfiguration().RATE_LIMIT_API_SIGNED_IN_ADDRESS_MAX;
+      },
+      get duration() {
+        return getConfiguration().RATE_LIMIT_API_SIGNED_IN_ADDRESS_DURATION_MS;
+      },
+    },
+    apiUser: {
+      get max() {
+        return getConfiguration().RATE_LIMIT_API_USER_MAX;
+      },
+      get duration() {
+        return getConfiguration().RATE_LIMIT_API_USER_DURATION_MS;
+      },
+    },
     legalResolve: {
       get max() {
         return getConfiguration().RATE_LIMIT_API_LEGAL_RESOLVE_MAX;
