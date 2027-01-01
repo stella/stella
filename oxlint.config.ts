@@ -2601,6 +2601,7 @@ const config = {
     "./.oxlint-plugins/require-complete-compaction-generation.ts",
     "./.oxlint-plugins/no-model-timeout-abort-signal.ts",
     "./.oxlint-plugins/no-module-url-pathname.ts",
+    "./.oxlint-plugins/no-rm-retry-options.ts",
     "./.oxlint-plugins/no-source-relative-runtime-path.ts",
     "./.oxlint-plugins/no-local-word-hyphens.ts",
     "./.oxlint-plugins/require-audit-on-mutation.ts",
@@ -4380,6 +4381,15 @@ const config = {
       ],
       excludeFiles: [...browserBundleFiles],
       rules: { "no-module-url-pathname/no-module-url-pathname": "error" },
+    },
+    {
+      files: [
+        "apps/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+        "packages/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+        "scripts/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+        ".oxlint-plugins/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+      ],
+      rules: { "no-rm-retry-options/no-rm-retry-options": "error" },
     },
     {
       // The API image runs bundles from /app without the source tree or
