@@ -5,7 +5,7 @@ const CURRENCY = String.raw`(?:\p{L}{0,3}\p{Sc}|\p{L}{1,3}\.?)`;
 const DIGITS = String.raw`\p{Nd}+(?:[\s.,'\u2019\u066B\u066C]\p{Nd}+)*(?:[.,][\-\u2013\u2014])?`;
 
 const AMOUNT = new RegExp(
-  String.raw`^\(?${SIGN}?\s?(?:${CURRENCY}\s?)?${SIGN}?${DIGITS}\s?(?:${CURRENCY}|[%‰\u066A])?\)?$`,
+  String.raw`^\(?${SIGN}?\s?(?:${CURRENCY}\s?)?(?:${SIGN}\s?)?${DIGITS}\s?(?:${CURRENCY}|[%‰\u066A])?\)?$`,
   "u",
 );
 
