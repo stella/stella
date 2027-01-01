@@ -1,0 +1,7 @@
+{
+  "capture": "recorded",
+  "sha256": "69c5453545fa3c6d081543ba1d4e3cd0d5e802c8ee5221a0286b6bfb45be4082",
+  "sourceUrl": "https://www.e-sbirka.cz/, https://www.slov-lex.sk/",
+  "capturedAt": "2027-01-01",
+  "note": "Short passages of Czech and Slovak acts whose figures may be a power of ten. `act` is its year and number in the official collection, where recorded; `reads` is what the figures mean there, judged passage by passage. Text is verbatim."
+}

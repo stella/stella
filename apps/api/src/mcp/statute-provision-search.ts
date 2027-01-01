@@ -14,6 +14,7 @@ import { documentTermMatcher } from "@stll/legal-morphology/term-matcher";
 import { createSha256 } from "@stll/sha256/bun";
 import { numericIndicesWithOffsets } from "@stll/text-normalize";
 
+import { splitAtHeadings } from "@/api/lib/legal-search/statute-figure-note";
 import {
   servedBlockText,
   windowWithGaps,
@@ -40,22 +41,15 @@ type ProvisionUnit = {
  * The act cut at its headings. Wording printed before the first heading is
  * a unit of its own, addressed by its first block.
  */
-const provisionUnits = (blocks: readonly Block[]): ProvisionUnit[] => {
-  const units: ProvisionUnit[] = [];
-  for (const block of blocks) {
-    const current = units.at(-1);
-    if (block.type === "heading" || current === undefined) {
-      units.push({
-        anchor: block.anchorId,
-        heading: block.type === "heading" ? block : null,
-        blocks: [block],
-      });
-    } else {
-      current.blocks.push(block);
-    }
-  }
-  return units;
-};
+const provisionUnits = (blocks: readonly Block[]): ProvisionUnit[] =>
+  splitAtHeadings(blocks).map((unit) => {
+    const first = unit.at(0) ?? panic("A provision unit holds a block");
+    return {
+      anchor: first.anchorId,
+      heading: first.type === "heading" ? first : null,
+      blocks: unit,
+    };
+  });
 
 /** Enclosing heading blocks for each block, outermost first, excluding itself. */
 const enclosingHeadingsByBlock = (
@@ -214,6 +208,8 @@ type StatuteProvisionSearch = {
   nextAfter: number | null;
   /** Where the act lacks words: in the snippets of this answer, or elsewhere. */
   gaps: { here: readonly PlacedGap[]; elsewhere: readonly PlacedGap[] };
+  /** Each provision of this answer, whole, and the headings enclosing it. */
+  shownBlocks: readonly (readonly Block[])[];
 };
 
 type SearchStatuteProvisionsOptions = {
@@ -275,6 +271,7 @@ export const searchStatuteProvisions = ({
       {
         position: index + 1,
         shown: { block: shown.block, snippet },
+        blocks: [...path, ...unit.blocks],
         headingBlocks: [
           ...path,
           ...(unit.heading === null ? [] : [unit.heading]),
@@ -317,6 +314,7 @@ export const searchStatuteProvisions = ({
     gaps: { here, elsewhere },
     hitCount: matches.length,
     provisions: page.map(({ match }) => match),
+    shownBlocks: page.map(({ blocks: whole }) => whole),
     nextAfter:
       remaining.length > page.length ? (page.at(-1)?.position ?? null) : null,
   };

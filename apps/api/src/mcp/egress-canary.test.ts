@@ -345,6 +345,7 @@ const buildContext = ({
       resolveAnnotationTarget: async () =>
         await Promise.resolve({
           status: "available" as const,
+          statute: null,
           readBlocks: async () =>
             await Promise.resolve({ type: "no-blocks" as const }),
           readTextPieces: async () =>
@@ -897,10 +898,15 @@ describe("MCP anonymization canary corpus", () => {
               name: nameSeed,
               workspaceId: "00000000-0000-4000-8000-0000000a0001",
               extractedContent: {
+                extractedAt: new Date("2026-01-02T00:00:00.000Z"),
+                ocrRunId: null,
                 sourceEntityVersionId: "ver_current",
                 sourceFieldId: "field_current",
                 sourceFileId: "file_current",
                 sourceSha256Hex: "a".repeat(64),
+                unreadPages: null,
+                unreadPagesExtractedAt: null,
+                unreadPagesReaderVersion: null,
               },
               currentVersion: {
                 createdAt: new Date("2026-01-01T00:00:00.000Z"),

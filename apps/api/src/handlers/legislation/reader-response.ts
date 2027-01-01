@@ -621,6 +621,8 @@ const foundProvisionHistoryItemSchema = v.object({
   gaps: placedGapsResponse(readerTextBytes.provisionText),
   /** Words missing from the rest of the provision, or from the whole act. */
   otherGaps: otherGapsResponse(LIMITS.legislationOtherTextGapsMax),
+  /** The whole provision holds a power printed on the line. */
+  powerOnLine: v.optional(v.literal(true)),
   /**
    * Wording outside the read subdivision that governs it; see
    * `governingWording` in `@stll/legal-ast/provision-preview`.
@@ -836,6 +838,7 @@ const projectFoundProvisionHistoryItem = (
   wordingChange: row.wordingChange,
   ...servedWording(row),
   ...projectOtherGaps(row.otherGaps, LIMITS.legislationOtherTextGapsMax),
+  ...(row.powerOnLine === true ? { powerOnLine: row.powerOnLine } : {}),
   ...(row.governingTextTruncated === true ||
   row.governingText.length > LIMITS.legislationGoverningTextMax
     ? { governingTextTruncated: true as const }

@@ -18,6 +18,7 @@ import type { FeatureId } from "@/api/lib/feature-access/registry";
 import type { WindowedReadSurface } from "@/api/lib/files/windowed-read-surface";
 import type { LegalMiss } from "@/api/lib/legal-search/legal-answer-basis";
 import type { InlineScriptReading } from "@/api/lib/legal-search/legislation-inline-script";
+import type { PowerSpan } from "@/api/lib/legal-search/statute-figure-note";
 import type {
   COMPAT_DECISION_TEXT_STATES,
   COMPAT_SEARCH_OUTPUT_SCHEMA,
@@ -420,6 +421,8 @@ export type McpCompatFetchSubject =
       wordingCheck: v.InferOutput<typeof wordingCheckSchema>;
       /** Where the whole text lacks words; the window states its own. */
       gaps: readonly PlacedGap[];
+      /** Where it holds a power on the line; the window states its own. */
+      powerSpans: readonly PowerSpan[];
     };
 
 /**

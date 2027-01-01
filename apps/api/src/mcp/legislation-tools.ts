@@ -67,7 +67,10 @@ import {
   statuteRefusal,
 } from "@/api/handlers/legislation/by-eli";
 import type { readProvisionHistoryHandler } from "@/api/handlers/legislation/provision-history";
-import { readProvision } from "@/api/handlers/legislation/provision-text";
+import {
+  readProvision,
+  readProvisionBlocks,
+} from "@/api/handlers/legislation/provision-text";
 import type {
   ProvisionRead,
   ProvisionReading,
@@ -99,6 +102,12 @@ import {
 } from "@/api/lib/legal-search/legislation-version-blocks";
 import { answeredPageOutcome } from "@/api/lib/legal-search/merged-search-part";
 import { statuteTermFields } from "@/api/lib/legal-search/statute-defined-terms";
+import {
+  powerInSnippet,
+  powerInWindow,
+  powerOnLine,
+  powerSpans,
+} from "@/api/lib/legal-search/statute-figure-note";
 import {
   servedBlockText,
   servedText,
@@ -806,33 +815,42 @@ const searchLegislationWork = async (
     projectionPayload(SEARCH_LEGISLATION_PROJECTION, {
       nextCursor: result.nextCursor,
       paginationOutcome: toolSearchOutcome(answeredPageOutcome(result)),
-      results: result.items.map((hit) => ({
-        ...legalCitationLinkFields({
-          url: buildLegislationDocumentAppUrl({
-            country: hit.country,
-            documentId: hit.documentId,
-            eli: hit.eli,
-            slug: hit.slug,
+      results: result.items.map((hit) => {
+        const snippet =
+          hit.headline === null ? null : toPlainTextSnippet(hit.headline);
+        return {
+          ...legalCitationLinkFields({
+            url: buildLegislationDocumentAppUrl({
+              country: hit.country,
+              documentId: hit.documentId,
+              eli: hit.eli,
+              slug: hit.slug,
+            }),
+            sourceUrl: hit.sourceUrl,
           }),
-          sourceUrl: hit.sourceUrl,
-        }),
-        country: hit.country,
-        ...inlineScriptWarning(hit),
-        documentId: hit.documentId,
-        documentType: hit.documentType,
-        effectiveDate: hit.effectiveDate,
-        wordingCheck: hit.wordingCheck,
-        ...versionWindow(hit),
-        eli: hit.eli,
-        language: hit.language,
-        match: hit.match,
-        resourceName: legislationResourceName(hit.documentId),
-        score: hit.score,
-        snippet:
-          hit.headline === null ? null : toPlainTextSnippet(hit.headline),
-        status: hit.status,
-        title: hit.title,
-      })),
+          country: hit.country,
+          // An excerpt is cut from the plain copy, which marks no figure of
+          // any wording, so the wording's own script reading does not count.
+          ...inlineScriptWarning({
+            sourceUrl: hit.sourceUrl,
+            powerOnLine:
+              snippet !== null && powerInSnippet(hit.country, snippet),
+          }),
+          documentId: hit.documentId,
+          documentType: hit.documentType,
+          effectiveDate: hit.effectiveDate,
+          wordingCheck: hit.wordingCheck,
+          ...versionWindow(hit),
+          eli: hit.eli,
+          language: hit.language,
+          match: hit.match,
+          resourceName: legislationResourceName(hit.documentId),
+          score: hit.score,
+          snippet,
+          status: hit.status,
+          title: hit.title,
+        };
+      }),
       total: result.total,
     }),
   );
@@ -873,7 +891,7 @@ const readStatutePageContext = async ({
   context,
 }: ReadStatutePageContextOptions) => {
   if (cursor !== undefined) {
-    return {};
+    return { fields: {}, outline: [] };
   }
   const versionsPage = await (
     context.testDependencies?.listStatuteVersionsHandler ??
@@ -911,7 +929,7 @@ const readStatutePageContext = async ({
           ...outlineRead,
           outlineTruncated: outlineRead.outlineOmitted !== null,
         };
-  return {
+  const fields = {
     ...navigation,
     versions: versionsPage.items.map((version) => ({
       amendedBy: projectToolAmendmentPage(version.amendedBy),
@@ -924,12 +942,33 @@ const readStatutePageContext = async ({
       windowDispositionBasis: version.windowDispositionBasis,
     })),
   };
+  return { fields, outline: navigation.outline };
+};
+
+/** Whether the outline's titles hold a power: each is read on its own. */
+const powerInOutline = (
+  { country, documentAst }: Pick<StatuteDocument, "country" | "documentAst">,
+  outline: readonly { anchorId: string }[],
+): boolean => {
+  const shown = new Set(outline.map(({ anchorId }) => anchorId));
+  return powerOnLine({
+    country,
+    provisions: hasReadableAst(documentAst)
+      ? [
+          documentAst.blocks.filter(
+            (block) => block.type === "heading" && shown.has(block.anchorId),
+          ),
+        ]
+      : [],
+  });
 };
 
 /** What every read_statute answer states about the consolidation it read. */
 const statuteMetadataFields = (
   document: StatuteDocument,
   asOf: string | undefined,
+  /** In what the answer shows, headings included. */
+  showsPower: boolean,
 ) => ({
   ...legalCitationLinkFields({
     url: buildLegislationDocumentAppUrl({
@@ -942,7 +981,9 @@ const statuteMetadataFields = (
     sourceUrl: document.sourceUrl,
   }),
   country: document.country,
-  ...(document.allowsDerivedAi ? inlineScriptWarning(document) : {}),
+  ...(document.allowsDerivedAi || showsPower
+    ? inlineScriptWarning({ ...document, powerOnLine: showsPower })
+    : {}),
   documentId: document.id,
   documentType: document.documentType,
   effectiveDate: document.effectiveDate,
@@ -1040,7 +1081,19 @@ const readStatuteQuery = ({
           ? null
           : encodeStatuteQueryCursor({ ...scope, after: found.nextAfter }),
       statute: {
-        ...statuteMetadataFields(document, asOf),
+        ...statuteMetadataFields(
+          document,
+          asOf,
+          powerOnLine({
+            country: document.country,
+            // Without the licence only headings are shown.
+            provisions: document.allowsDerivedAi
+              ? found.shownBlocks
+              : found.shownBlocks.map((blocks) =>
+                  blocks.filter(({ type }) => type === "heading"),
+                ),
+          }),
+        ),
         // Words the query may name can be among the missing ones, so a miss
         // states the places as a hit does.
         ...statuteTextGapFields(
@@ -1076,7 +1129,7 @@ const NO_TEXT_FIELDS = {
 type ServedStatuteWindowOptions = {
   /** The act's whole text, read from `document`. */
   text: string;
-  document: Pick<StatuteDocument, "documentAst">;
+  document: Pick<StatuteDocument, "country" | "documentAst">;
   cursor: string | undefined;
 };
 
@@ -1088,7 +1141,7 @@ const wholeStatuteText = (
 /** One window of an act's text, its gaps marked and counted. */
 const servedStatuteWindow = ({
   cursor,
-  document: { documentAst },
+  document: { country, documentAst },
   text,
 }: ServedStatuteWindowOptions) => {
   const whole = wholeStatuteText(text, documentAst);
@@ -1103,6 +1156,14 @@ const servedStatuteWindow = ({
   const served = windowWithGaps(whole, window);
   return {
     nextCursor: window.nextCursor,
+    showsPower: powerInWindow(
+      powerSpans({
+        country,
+        text: whole.text,
+        blocks: hasReadableAst(documentAst) ? documentAst.blocks : null,
+      }),
+      window,
+    ),
     fields: {
       charCount: window.charCount,
       text: served.text,
@@ -1212,6 +1273,7 @@ const handleReadStatuteTool: TypedMcpToolHandler<
     answer.type === "withheld"
       ? {
           nextCursor: null,
+          showsPower: false,
           fields: {
             ...NO_TEXT_FIELDS,
             ...statuteTextGapFields({
@@ -1232,8 +1294,12 @@ const handleReadStatuteTool: TypedMcpToolHandler<
     projectionPayload(READ_STATUTE_PROJECTION, {
       nextCursor: window.nextCursor,
       statute: {
-        ...statuteMetadataFields(document, asOf),
-        ...pageContext,
+        ...statuteMetadataFields(
+          document,
+          asOf,
+          window.showsPower || powerInOutline(document, pageContext.outline),
+        ),
+        ...pageContext.fields,
         ...window.fields,
       },
     }),
@@ -1442,6 +1508,23 @@ const undeterminedFields = (
     status: PROVISION_STATUS.uncoveredDate,
   }) as const;
 
+/** The note on figures for a provision and the titles of its `headingPath`. */
+const provisionFigureNote = (
+  version: LegislationProvisionVersion,
+  statute: Parameters<typeof readProvisionBlocks>[0],
+  read: Extract<ProvisionRead, { type: "found" }>,
+) => {
+  const blocks = readProvisionBlocks(statute, read);
+  const titles = provisionHeadingChain(statute, read.reading.provisionAnchor);
+  return inlineScriptWarning({
+    ...version,
+    powerOnLine: powerOnLine({
+      country: version.country,
+      provisions: titles === null ? [blocks] : [blocks, titles],
+    }),
+  });
+};
+
 const provisionItemResult = ({
   item,
   resolution,
@@ -1611,7 +1694,7 @@ const provisionItemResult = ({
             read.wording === null ? undefined : day,
           ),
           ...served,
-          ...inlineScriptWarning(version),
+          ...provisionFigureNote(version, statute, read),
           ...(firstWindow && reading.governingTruncated
             ? { governingTextTruncated: true as const }
             : {}),

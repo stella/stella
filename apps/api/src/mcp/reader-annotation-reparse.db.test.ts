@@ -164,6 +164,7 @@ const requestContext = (
       resolveAnnotationTarget: async () =>
         await Promise.resolve({
           status: "available" as const,
+          statute: null,
           readBlocks: async () =>
             await Promise.resolve(
               blocks.length === 0
@@ -339,6 +340,7 @@ describe("reader marks across a re-parse of their decision", () => {
         resolveAnnotationTarget: async () =>
           await Promise.resolve({
             status: "available" as const,
+            statute: null,
             readBlocks: async () =>
               await Promise.resolve({ type: "unreadable" as const }),
             readTextPieces: async () =>

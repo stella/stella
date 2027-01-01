@@ -29,6 +29,7 @@ import {
   buildRequestedSkillsSection,
   buildWorkspacePromptParts,
   chatSafePromptText,
+  STATUTE_FIGURES_RULE,
 } from "@/api/handlers/chat/chat-prompt";
 import type { ChatPromptTarget } from "@/api/handlers/chat/chat-prompt";
 import { CHAT_CONTEXT_MATTERS_MAX } from "@/api/handlers/chat/chat-schema";
@@ -417,34 +418,41 @@ const statuteTexts = (fulltexts: readonly string[]): string[] =>
           OPTIONAL_DATES.flatMap((versionValidTo) =>
             OPTIONAL_DATES.flatMap((claimCutoff) =>
               fulltexts.flatMap((fulltext) =>
-                [0, 9999].map((omittedProvisionCount) =>
-                  buildActiveStatutePrompt({
-                    country: longestIn(legislationDocuments.country),
-                    documentId: createSafeId<"legislationDocument">(),
-                    documentType: longestIn(legislationDocuments.documentType),
-                    eli: longestIn(legislationDocuments.eli),
-                    expressionKind,
-                    fulltext,
-                    language: longestIn(legislationDocuments.language),
-                    maxTextChars: NO_ROOM,
-                    selection: {
-                      omittedProvisionCount,
-                      partial: omittedProvisionCount > 0,
-                      provisions: [],
-                      text: "",
-                      textGaps: {
-                        here: omittedProvisionCount,
-                        elsewhere: omittedProvisionCount,
+                [0, 9999].flatMap((omittedProvisionCount) =>
+                  [null, false, true].map((powerInMarks) =>
+                    buildActiveStatutePrompt({
+                      powerInMarks,
+                      country: longestIn(legislationDocuments.country),
+                      documentId: createSafeId<"legislationDocument">(),
+                      documentType: longestIn(
+                        legislationDocuments.documentType,
+                      ),
+                      eli: longestIn(legislationDocuments.eli),
+                      expressionKind,
+                      fulltext,
+                      language: longestIn(legislationDocuments.language),
+                      maxTextChars: NO_ROOM,
+                      selection: {
+                        omittedProvisionCount,
+                        partial: omittedProvisionCount > 0,
+                        provisions: [],
+                        shownBlocks: [],
+                        text: "",
+                        textGaps: {
+                          here: omittedProvisionCount,
+                          elsewhere: omittedProvisionCount,
+                        },
                       },
-                    },
-                    status: longestIn(legislationDocuments.status),
-                    title: LONGEST_NAME,
-                    versionValidFrom,
-                    versionValidTo,
-                    claimCutoff,
-                    windowDisposition,
-                    windowDispositionBasis,
-                  }),
+                      sourceUrl: longestIn(legislationDocuments.sourceUrl),
+                      status: longestIn(legislationDocuments.status),
+                      title: LONGEST_NAME,
+                      versionValidFrom,
+                      versionValidTo,
+                      claimCutoff,
+                      windowDisposition,
+                      windowDispositionBasis,
+                    }),
+                  ),
                 ),
               ),
             ),
@@ -676,6 +684,12 @@ describe.each(WORDINGS)("the stated lengths of the %s wording", (wording) => {
     expect(longestOf(FIXED_RULES[wording]())).toBeLessThanOrEqual(
       FIXED_RULES_MAX_CHARS[wording],
     );
+  });
+
+  test("the fixed rules say once when a note on figures reaches the person", () => {
+    for (const rules of FIXED_RULES[wording]()) {
+      expect(rules.split(STATUTE_FIGURES_RULE)).toHaveLength(2);
+    }
   });
 
   test("the fixed rules and every section are together below the reader's room", () => {

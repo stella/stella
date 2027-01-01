@@ -554,7 +554,12 @@ const renderTable = ({
     return EMPTY_PAGE_TEXT[end];
   }
   const first = items.at(0);
-  const allCols = columns ?? (isRecord(first) ? Object.keys(first) : ["value"]);
+  // `writeStatuteWarnings` tells a warning in full, so it is no inferred column.
+  const allCols =
+    columns ??
+    (isRecord(first)
+      ? Object.keys(first).filter((key) => key !== "inlineScriptWarning")
+      : ["value"]);
   const allRows = items.map((item) =>
     allCols.map((col) =>
       isRecord(item) ? formatCell(fieldOf(item, col)) : formatCell(item),
@@ -734,6 +739,23 @@ const writeStatuteWarnings = (writers: Writers, items: readonly unknown[]) => {
   }
 };
 
+/** A record's table fits its cells to the terminal, which would cut a warning. */
+const writeRecordWarnings = (writers: Writers, payload: unknown): void => {
+  for (const [key, value] of isRecord(payload) ? flattenRecord(payload) : []) {
+    if (key.endsWith("inlineScriptWarning") && typeof value === "string") {
+      writers.stderr(`${value}\n`);
+    }
+  }
+};
+
+/** A page's own note stands beside its items, which are all a table or a line shows. */
+export const writePageWarning = (writers: Writers, payload: unknown): void => {
+  const warning = asString(fieldOf(payload, "inlineScriptWarning"));
+  if (warning !== null) {
+    writers.stderr(`${warning}\n`);
+  }
+};
+
 /** A stopped page says so on stderr; `--all` states its last page's stop once. */
 const writeStop = (
   writers: Writers,
@@ -799,6 +821,7 @@ export const renderResult = ({
     } else if (format === "jsonl") {
       writers.stdout(jsonlLine(textUnavailableEnvelope(plan)));
     } else {
+      writeRecordWarnings(writers, plan.payload);
       writers.stdout(`${renderKeyValue(plan.payload, width)}\n`);
     }
     writers.stderr(`${textUnavailableMessage(plan.reason, plan.textPath)}\n`);
@@ -822,6 +845,7 @@ export const renderResult = ({
     } else if (format === "jsonl") {
       writers.stdout(jsonlLine(plan.payload));
     } else {
+      writeRecordWarnings(writers, plan.payload);
       writers.stdout(`${renderSingle(plan.payload, width)}\n`);
     }
     return;
@@ -845,10 +869,12 @@ export const renderResult = ({
     writers.stdout(`${JSON.stringify(plan.payload, null, 2)}\n`);
   } else if (format === "jsonl") {
     // One item per line, so a page streams the same shape --all does (spec §3).
+    writePageWarning(writers, plan.payload);
     for (const item of plan.items) {
       writers.stdout(jsonlLine(item));
     }
   } else {
+    writePageWarning(writers, plan.payload);
     writeStatuteWarnings(writers, plan.items);
     writers.stdout(
       `${renderTable({ items: plan.items, columns: plan.columns, end: plan.end, width })}\n`,

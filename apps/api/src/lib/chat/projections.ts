@@ -3324,12 +3324,15 @@ export const LIST_READER_ANNOTATIONS_PROJECTION = v.strictObject({
       passages: v.array(listedReaderAnnotationPassageProjection),
     }),
   ),
+  // On a statute's marks: their quotes are its words.
+  inlineScriptWarning: statuteTextGapsProjection.inlineScriptWarning,
   nextCursor: v.nullable(v.string()),
 });
 
 /** create_reader_annotation: the mark's id and the passages as stored. */
 export const CREATE_READER_ANNOTATION_PROJECTION = v.strictObject({
   annotationId: passthroughId(),
+  inlineScriptWarning: statuteTextGapsProjection.inlineScriptWarning,
   passages: v.array(readerAnnotationPassageProjection),
 });
 

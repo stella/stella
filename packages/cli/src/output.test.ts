@@ -512,6 +512,102 @@ describe("renderResult (S4)", () => {
     );
   });
 
+  test("a warning on the first row is told once and is no column, unless asked for", () => {
+    const inlineScriptWarning = "a power may stand on the line in this text";
+    const item = {
+      documentId: "wording-1",
+      text: "106 Bq",
+      inlineScriptWarning,
+    };
+    const payload = { items: [item], nextCursor: null };
+    const shown = (
+      format: "json" | "jsonl" | "table",
+      columns?: readonly string[],
+    ) => {
+      const plan = buildRenderPlan({
+        payload,
+        textPath: undefined,
+        itemsKey: "items",
+        singleReadActive: false,
+        columns,
+      });
+      const { out, err, writers } = capture();
+      renderResult({ plan, format, writers, allActive: false });
+      return { out: out.join(""), err: err.join("") };
+    };
+
+    const table = shown("table");
+    expect(table.err).toBe(`wording-1: ${inlineScriptWarning}\n`);
+    expect(table.out).toContain("106 Bq");
+    expect(table.out).not.toContain("inlineScriptWarning");
+    expect(table.out).not.toContain(inlineScriptWarning);
+    expect(shown("table", ["inlineScriptWarning"]).out).toContain(
+      inlineScriptWarning,
+    );
+    expect(JSON.parse(shown("json").out)).toEqual(payload);
+    expect(JSON.parse(shown("jsonl").out)).toEqual(item);
+  });
+
+  test.each([
+    {
+      command: "legislation resolve",
+      payloadWith: (note: object) => ({
+        status: "resolved",
+        document: { title: "Act", ...note },
+      }),
+      textPath: undefined,
+    },
+    {
+      command: "legislation read without a text",
+      payloadWith: (note: object) => ({
+        statute: { text: null, ...note },
+        nextCursor: null,
+      }),
+      textPath: "statute.text",
+    },
+  ])(
+    "$command: a narrow table keeps the whole warning",
+    ({ payloadWith, textPath }) => {
+      const inlineScriptWarning =
+        "a power may stand on the line in this text; see https://example.test/act";
+      const plan = buildRenderPlan({
+        payload: payloadWith({ inlineScriptWarning }),
+        textPath,
+        itemsKey: undefined,
+        singleReadActive: false,
+        columns: undefined,
+      });
+      const { err, writers } = capture();
+      renderResult({
+        plan,
+        format: "table",
+        writers,
+        allActive: false,
+        width: 60,
+      });
+      expect(err.join("")).toContain(`${inlineScriptWarning}\n`);
+    },
+  );
+
+  test("legislation provisions: a table names the act of each warning", () => {
+    const inlineScriptWarning = "a power may stand on the line in this text";
+    const plan = buildRenderPlan({
+      payload: {
+        items: [
+          { eli: "CZ/2026/1", anchor: "par_1", text: "3 × 106 Bq" },
+          { eli: "CZ/2026/2", anchor: "par_2", inlineScriptWarning },
+        ],
+      },
+      textPath: undefined,
+      itemsKey: "items",
+      singleReadActive: false,
+      columns: undefined,
+    });
+    const { err, writers } = capture();
+    renderResult({ plan, format: "table", writers, allActive: false });
+    expect(err.join("")).toBe(`CZ/2026/2: ${inlineScriptWarning}\n`);
+  });
+
   test.each(["json", "jsonl", "table"] as const)(
     "a statute warning stays outside the quoted text in %s",
     (format) => {

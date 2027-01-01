@@ -1306,6 +1306,83 @@ describe("windowed text (S4)", () => {
     });
   });
 
+  test("--all keeps the note of every window, each once", async () => {
+    const notes = ["first note", "first note", "second note"];
+    const server = startMockServer((_body, index) => ({
+      toolPayload: {
+        nextCursor: index === notes.length - 1 ? null : `w${index + 1}`,
+        statute: {
+          text: String(index),
+          truncated: index < notes.length - 1,
+          inlineScriptWarning: notes[index],
+        },
+      },
+    }));
+    const result = await runCli({
+      args: [
+        ...["legislation", "read", "--eli", "/eli/cz/sb/1", "--all"],
+        ...["--output", "json"],
+      ],
+      url: server.url,
+      token: READ,
+    });
+    await server.stop();
+    expect(JSON.parse(result.stdout)).toEqual({
+      text: "012",
+      inlineScriptWarning: "first note; second note",
+    });
+  });
+
+  test.each([
+    { format: "json", all: false, told: "stdout", note: "first note" },
+    { format: "jsonl", all: false, told: "stderr", note: "first note" },
+    { format: "table", all: false, told: "stderr", note: "first note" },
+    {
+      format: "json",
+      all: true,
+      told: "stdout",
+      note: "first note; second note",
+    },
+    {
+      format: "jsonl",
+      all: true,
+      told: "stderr",
+      note: "first note; second note",
+    },
+    {
+      format: "table",
+      all: true,
+      told: "stderr",
+      note: "first note; second note",
+    },
+  ] as const)(
+    "annotation list, $format, all pages $all: the note of the marks on $told, once",
+    async ({ all, format, note, told }) => {
+      const server = startMockServer((_body, index) => ({
+        toolPayload: {
+          annotations: [{ id: `mark-${index}`, spans: [] }],
+          inlineScriptWarning: index === 0 ? "first note" : "second note",
+          nextCursor: index === 0 ? "w1" : null,
+        },
+      }));
+      const result = await runCli({
+        args: [
+          ...["annotation", "list", "--target-type", "statute"],
+          ...["--target-id", "0b8c3a52-7f0e-4d0c-9a53-0f5f6c1f2a11"],
+          ...["--output", format, ...(all ? ["--all"] : [])],
+        ],
+        url: server.url,
+        token: READ,
+      });
+      await server.stop();
+      expect(result.exitCode).toBe(0);
+      expect(result[told].split(note)).toHaveLength(2);
+      expect(result[told === "stdout" ? "stderr" : "stdout"]).not.toContain(
+        "note",
+      );
+    },
+  );
+
   for (const format of ["json", "jsonl"] as const) {
     for (const held of [true, false]) {
       test(`--all ${format} preserves ${held ? "held" : "external"} legal citation links from the first window`, async () => {
