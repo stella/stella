@@ -444,12 +444,16 @@ const classifyWorkerFailure = ({
   return crash;
 };
 
+const DOCX_WORKER_UNREADY_STREAK_THRESHOLD = 3;
+const DOCX_WORKER_UNREADY_ALERT_COOLDOWN_MS = 60 * 60 * 1000;
+
 type ManagedWorker = {
   readonly worker: BinaryMessageWorker;
   releaseChildRss: (() => void) | null;
   idleTimer: ReturnType<typeof setTimeout> | null;
   activeCall: PendingCall | null;
   ready: boolean;
+  unreadyCounted: boolean;
   disposed: boolean;
 };
 
@@ -462,6 +466,72 @@ const isReadyEnvelope = (value: unknown): boolean =>
 type WorkerSlotState = {
   current: ManagedWorker | null;
   nextRequestId: number;
+  consecutiveUnreadyStarts: number;
+  lastUnreadyStreakAlertAtMs: number | null;
+};
+
+const recordUnreadyStart = (
+  state: WorkerSlotState,
+  nowMs: () => number,
+  op: string,
+): void => {
+  state.consecutiveUnreadyStarts += 1;
+  if (state.consecutiveUnreadyStarts < DOCX_WORKER_UNREADY_STREAK_THRESHOLD) {
+    return;
+  }
+  const now = nowMs();
+  if (
+    state.lastUnreadyStreakAlertAtMs !== null &&
+    now - state.lastUnreadyStreakAlertAtMs <
+      DOCX_WORKER_UNREADY_ALERT_COOLDOWN_MS
+  ) {
+    return;
+  }
+  state.lastUnreadyStreakAlertAtMs = now;
+  logger.error("docx_parser.worker_unready_streak", {
+    consecutiveUnreadyStarts: state.consecutiveUnreadyStarts,
+    op,
+  });
+};
+
+const markWorkerReady = (
+  state: WorkerSlotState,
+  managed: ManagedWorker,
+): void => {
+  managed.ready = true;
+  state.consecutiveUnreadyStarts = 0;
+};
+
+const trackUnreadyFailure = ({
+  state,
+  managed,
+  callState,
+  deadlineShortened,
+  error,
+  nowMs,
+  op,
+}: {
+  state: WorkerSlotState;
+  managed: ManagedWorker | null;
+  callState: { timedOut: boolean; callerCancelled: boolean };
+  deadlineShortened: boolean;
+  error: unknown;
+  nowMs: () => number;
+  op: string;
+}): void => {
+  if (callState.callerCancelled || (callState.timedOut && deadlineShortened)) {
+    return;
+  }
+  if (managed !== null && !managed.ready && !managed.unreadyCounted) {
+    managed.unreadyCounted = true;
+    recordUnreadyStart(state, nowMs, op);
+  } else if (
+    managed === null &&
+    !callState.timedOut &&
+    SubprocessError.is(error)
+  ) {
+    recordUnreadyStart(state, nowMs, op);
+  }
 };
 
 const createPriorityGate = ({
@@ -708,7 +778,7 @@ const createWorkerLifecycle = ({
         }
         const decoded = decodedResult.value;
         if (isReadyEnvelope(decoded)) {
-          managed.ready = true;
+          markWorkerReady(state, managed);
           return;
         }
         const pending = managed.activeCall;
@@ -727,7 +797,7 @@ const createWorkerLifecycle = ({
           );
           return;
         }
-        managed.ready = true;
+        markWorkerReady(state, managed);
         managed.activeCall = null;
         pending.resolve(decoded);
       },
@@ -750,6 +820,7 @@ const createWorkerLifecycle = ({
       idleTimer: null,
       activeCall: null,
       ready: false,
+      unreadyCounted: false,
       disposed: false,
     };
     managedRef = managed;
@@ -880,6 +951,35 @@ const acquireLiveWorkerForCall = async ({
   return Result.ok(acquired);
 };
 
+const serializeWorkerRequest = ({
+  id,
+  op,
+  bytes,
+  options,
+}: {
+  id: number;
+  op: DocxLightOp;
+  bytes: ArrayBuffer;
+  options?: unknown;
+}): Result<Buffer, SubprocessError> =>
+  Result.try({
+    try: () =>
+      serialize({
+        id,
+        op,
+        docxBytes: new Uint8Array(bytes),
+        ...(options === undefined ? {} : { options }),
+      }),
+    catch: (error) =>
+      docxSubprocessError({
+        cause: error,
+        exitCode: null,
+        message: "DOCX parser request could not be serialized",
+        termination: null,
+        workerStarted: false,
+      }),
+  });
+
 const executeOnWorker = async <TOp extends DocxLightOp>({
   state,
   lifecycle,
@@ -892,6 +992,7 @@ const executeOnWorker = async <TOp extends DocxLightOp>({
   effectiveTimeoutMs,
   deadlineShortened,
   startedAt,
+  nowMs,
 }: {
   readonly state: WorkerSlotState;
   readonly lifecycle: ReturnType<typeof createWorkerLifecycle>;
@@ -908,6 +1009,7 @@ const executeOnWorker = async <TOp extends DocxLightOp>({
   readonly effectiveTimeoutMs: number;
   readonly deadlineShortened: boolean;
   readonly startedAt: number;
+  readonly nowMs: () => number;
 }): Promise<Result<DocxLightOpResultMap[TOp], DocxHostError>> => {
   const callState = { timedOut: false, callerCancelled: false };
   const callAbort = new AbortController();
@@ -932,8 +1034,17 @@ const executeOnWorker = async <TOp extends DocxLightOp>({
   const acquireLiveWorker = async () =>
     await acquireLiveWorkerForCall({ lifecycle, waitSignal, callState });
 
-  const mapWorkerFailure = (error: unknown): DocxHostError =>
-    isTypedFolioRefusal(error)
+  const mapWorkerFailure = (error: unknown): DocxHostError => {
+    trackUnreadyFailure({
+      state,
+      managed,
+      callState,
+      deadlineShortened,
+      error,
+      nowMs,
+      op,
+    });
+    return isTypedFolioRefusal(error)
       ? error
       : classifyWorkerFailure({
           error,
@@ -945,6 +1056,7 @@ const executeOnWorker = async <TOp extends DocxLightOp>({
           durationMs: performance.now() - startedAt,
           recordOutcome,
         });
+  };
 
   try {
     const firstAcquire = await acquireLiveWorker();
@@ -963,22 +1075,11 @@ const executeOnWorker = async <TOp extends DocxLightOp>({
 
     const id = state.nextRequestId;
     state.nextRequestId += 1;
-    const framePayloadResult = Result.try({
-      try: () =>
-        serialize({
-          id,
-          op,
-          docxBytes: new Uint8Array(bytes),
-          ...(options === undefined ? {} : { options }),
-        }),
-      catch: (error) =>
-        docxSubprocessError({
-          cause: error,
-          exitCode: null,
-          message: "DOCX parser request could not be serialized",
-          termination: null,
-          workerStarted: false,
-        }),
+    const framePayloadResult = serializeWorkerRequest({
+      id,
+      op,
+      bytes,
+      options,
     });
     if (Result.isError(framePayloadResult)) {
       lifecycle.scheduleIdleRecycle(managed);
@@ -1251,6 +1352,8 @@ export const createDocxLightWorkerHost = ({
   const state: WorkerSlotState = {
     current: null,
     nextRequestId: 1,
+    consecutiveUnreadyStarts: 0,
+    lastUnreadyStreakAlertAtMs: null,
   };
   const gate = createPriorityGate({
     interactiveMaxWaiters,
@@ -1390,6 +1493,7 @@ export const createDocxLightWorkerHost = ({
         effectiveTimeoutMs,
         deadlineShortened,
         startedAt,
+        nowMs,
       });
     } finally {
       releaseTurn();

@@ -73,6 +73,7 @@ import {
   resetWorkAdmissionForTesting,
   WorkRefusal,
 } from "@/api/lib/load/work-admission";
+import { logger } from "@/api/lib/observability/logger";
 import * as observeFailureModule from "@/api/lib/observability/observe-failure";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import { internalFailureResult } from "@/api/mcp/tool-utils";
@@ -1985,6 +1986,200 @@ describe("docx-parser-host (binary light lane)", () => {
       }
     } finally {
       host.shutdown();
+    }
+  });
+
+  test("logs one ERROR line at 3 consecutive unready starts, rate-limits hourly, ignores shortened deadlines, and resets after a ready start", async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "docx-unready-streak-"));
+    const modeFile = path.join(dir, "mode.txt");
+    writeFileSync(modeFile, "hang-unready", "utf-8");
+    const workerPath = path.join(dir, "worker.ts");
+    writeFileSync(
+      workerPath,
+      `
+      import { readFileSync } from "node:fs";
+      import { deserialize, serialize } from "node:v8";
+      const mode = readFileSync(${JSON.stringify(modeFile)}, "utf8").trim();
+      if (mode === "hang-unready") {
+        await new Promise((resolve) => setTimeout(resolve, 60_000));
+      } else if (mode === "exit-unready") {
+        process.exit(1);
+      } else {
+        const writeFrame = (obj: unknown) => {
+          const payload = serialize(obj);
+          const frame = new Uint8Array(4 + payload.byteLength);
+          new DataView(frame.buffer).setUint32(0, payload.byteLength, false);
+          frame.set(payload, 4);
+          process.stdout.write(frame);
+        };
+        writeFrame({ ready: true });
+        let buffered = new Uint8Array(0);
+        for await (const chunk of Bun.stdin.stream()) {
+          const merged = new Uint8Array(buffered.byteLength + chunk.byteLength);
+          merged.set(buffered);
+          merged.set(chunk, buffered.byteLength);
+          buffered = merged;
+          while (buffered.byteLength >= 4) {
+            const len = new DataView(buffered.buffer, buffered.byteOffset, buffered.byteLength).getUint32(0, false);
+            if (buffered.byteLength < 4 + len) break;
+            const req = deserialize(buffered.subarray(4, 4 + len)) as { id: number };
+            buffered = buffered.subarray(4 + len);
+            writeFrame({
+              id: req.id,
+              ok: true,
+              result: { echoed: "OK", pid: process.pid },
+              rssBytes: 600 * 1024 * 1024,
+            });
+          }
+        }
+      }
+      `,
+      "utf-8",
+    );
+
+    let fakeNow = 10_000_000;
+    const errorSpy = spyOn(logger, "error");
+    const streakCalls = () =>
+      errorSpy.mock.calls.filter(
+        ([event]) => event === "docx_parser.worker_unready_streak",
+      );
+
+    // Give the host a full HAPPY_PATH_TIMEOUT_MS budget so the GOOD start
+    // never races a short timeout on a loaded CI runner.
+    const host = createRawDocxLightWorkerHost({
+      workerPath,
+      timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+      maxRssBytes: 256 * 1024 * 1024,
+      softRecycleRssBytes: 256 * 1024 * 1024,
+      nowMs: () => fakeNow,
+    });
+    try {
+      // Three shortened interactive deadlines ending before ready must NOT
+      // count as unready starts (0 ERROR lines).
+      for (let i = 0; i < 3; i += 1) {
+        const res = await host.execute({
+          op: "parseDocx",
+          bytes: toAb(`SHORT_${String(i)}`),
+          priority: "interactive",
+          deadlineAtMs: host.nowMonotonicMs() + 80,
+        });
+        expect(Result.isError(res)).toBe(true);
+      }
+      expect(streakCalls()).toHaveLength(0);
+
+      // 1 & 2 real unready starts (exiting before ready): silent.
+      writeFileSync(modeFile, "exit-unready", "utf-8");
+      expect(
+        Result.isError(
+          await host.execute({ op: "parseDocx", bytes: toAb("U1") }),
+        ),
+      ).toBe(true);
+      expect(
+        Result.isError(
+          await host.execute({ op: "parseDocx", bytes: toAb("U2") }),
+        ),
+      ).toBe(true);
+      expect(streakCalls()).toHaveLength(0);
+
+      // 3rd in a row: one ERROR line.
+      expect(
+        Result.isError(
+          await host.execute({ op: "parseDocx", bytes: toAb("U3") }),
+        ),
+      ).toBe(true);
+      expect(streakCalls()).toHaveLength(1);
+      expect(streakCalls().at(0)?.at(1)).toEqual({
+        consecutiveUnreadyStarts: 3,
+        op: "parseDocx",
+      });
+
+      // 4th immediately after (within 1 hour): rate-limited, still 1 line.
+      expect(
+        Result.isError(
+          await host.execute({ op: "parseDocx", bytes: toAb("U4") }),
+        ),
+      ).toBe(true);
+      expect(streakCalls()).toHaveLength(1);
+
+      // After 1 hour: 5th emits a second ERROR line.
+      fakeNow += 60 * 60 * 1000;
+      expect(
+        Result.isError(
+          await host.execute({ op: "parseDocx", bytes: toAb("U5") }),
+        ),
+      ).toBe(true);
+      expect(streakCalls()).toHaveLength(2);
+      expect(streakCalls().at(1)?.at(1)).toEqual({
+        consecutiveUnreadyStarts: 5,
+        op: "parseDocx",
+      });
+
+      // One good start (with full HAPPY_PATH_TIMEOUT_MS) resets the streak and
+      // soft-recycles afterwards.
+      writeFileSync(modeFile, "ready", "utf-8");
+      const ok = await host.execute({ op: "parseDocx", bytes: toAb("GOOD") });
+      expect(Result.isOk(ok)).toBe(true);
+
+      // Advance past hourly cooldown; 2 more unready starts stay silent because
+      // the good start reset the streak to 0.
+      fakeNow += 60 * 60 * 1000;
+      writeFileSync(modeFile, "exit-unready", "utf-8");
+      expect(
+        Result.isError(
+          await host.execute({ op: "parseDocx", bytes: toAb("R1") }),
+        ),
+      ).toBe(true);
+      expect(
+        Result.isError(
+          await host.execute({ op: "parseDocx", bytes: toAb("R2") }),
+        ),
+      ).toBe(true);
+      expect(streakCalls()).toHaveLength(2);
+
+      // 3rd unready start after the good start emits again with count 3.
+      expect(
+        Result.isError(
+          await host.execute({ op: "parseDocx", bytes: toAb("R3") }),
+        ),
+      ).toBe(true);
+      expect(streakCalls()).toHaveLength(3);
+      expect(streakCalls().at(2)?.at(1)).toEqual({
+        consecutiveUnreadyStarts: 3,
+        op: "parseDocx",
+      });
+
+      // Also prove a real base-timeout unready streak (no shortened deadline)
+      // emits at 3 in a row on a dedicated host.
+      writeFileSync(modeFile, "hang-unready", "utf-8");
+      const timeoutHost = createRawDocxLightWorkerHost({
+        workerPath,
+        timeoutMs: 120, // timeout under test
+        maxRssBytes: 256 * 1024 * 1024,
+        nowMs: () => fakeNow,
+      });
+      try {
+        for (let i = 0; i < 3; i += 1) {
+          expect(
+            Result.isError(
+              await timeoutHost.execute({
+                op: "parseDocx",
+                bytes: toAb(`T_${String(i)}`),
+              }),
+            ),
+          ).toBe(true);
+        }
+        expect(streakCalls()).toHaveLength(4);
+        expect(streakCalls().at(3)?.at(1)).toEqual({
+          consecutiveUnreadyStarts: 3,
+          op: "parseDocx",
+        });
+      } finally {
+        timeoutHost.shutdown();
+      }
+    } finally {
+      errorSpy.mockRestore();
+      host.shutdown();
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });
