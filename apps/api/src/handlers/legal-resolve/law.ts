@@ -31,6 +31,7 @@ import {
   type StatuteGazetteCountry,
 } from "@stll/api-contract/statute-query-capability";
 import { readStatuteQueryReferences } from "@stll/api-contract/statute-query-intent";
+import { hasReadableAst } from "@stll/legal-ast/document-ast";
 import {
   anchorEndsWithPath,
   statuteAnchorKindPrefix,
@@ -86,8 +87,13 @@ import {
   wordingBasis,
 } from "@/api/lib/legal-search/legal-answer-basis";
 import { inlineScriptWarning } from "@/api/lib/legal-search/legislation-inline-script";
+import type { InlineScriptReading } from "@/api/lib/legal-search/legislation-inline-script";
 import { versionStandingOn } from "@/api/lib/legal-search/legislation-validity-window";
 import { readNamedLegislationWorks } from "@/api/lib/legal-search/legislation-work-names";
+import {
+  powerOnLine,
+  provisionsHolding,
+} from "@/api/lib/legal-search/statute-figure-note";
 import { servedText } from "@/api/lib/legal-search/statute-text-gaps";
 import {
   legislationPublicReadDb,
@@ -814,6 +820,34 @@ const undeterminedWording = ({
     hint: undeterminedWordingMessage({ day: asOf, reason, printed }),
   }) as const satisfies WorkResolveResponse;
 
+type CitedFigureNoteOptions = {
+  country: string;
+  document: InlineScriptReading & {
+    documentAst: unknown;
+    sourceUrl: string | null;
+  };
+  preview: Extract<ProvisionPreviewRead, { blocks: unknown }>;
+};
+
+/** The note on figures, decided on each provision the preview shows part of. */
+const citedFigureNote = ({
+  country,
+  document,
+  preview: { blocks },
+}: CitedFigureNoteOptions) =>
+  inlineScriptWarning({
+    ...document,
+    powerOnLine: powerOnLine({
+      country,
+      provisions: hasReadableAst(document.documentAst)
+        ? provisionsHolding(
+            document.documentAst.blocks,
+            new Set(blocks.map(({ anchorId }) => anchorId)),
+          )
+        : blocks.map(({ text }) => text),
+    }),
+  });
+
 const createLawResolver =
   (grammar: LawGrammar) =>
   async (
@@ -997,7 +1031,7 @@ const createLawResolver =
             preview.url ??
             panic("Resolved public-law provision has no reader URL"),
           ...recordedWindow(document, legalDay),
-          ...inlineScriptWarning(document),
+          ...citedFigureNote({ country: grammar.country, document, preview }),
           // Clients of an earlier release draw this text as it is, so it
           // states its gaps itself.
           blocks: preview.blocks.map(({ gaps = [], text, ...block }) => ({

@@ -873,6 +873,8 @@ const followAll = async ({
   requestTimeoutMs?: number;
 }): Promise<Result<AllOutcome, AllFailure>> => {
   const items: unknown[] = [];
+  // Each window states its own; the merged text needs every one of them.
+  const inlineScriptWarnings = new Set<string>();
   let text = "";
   let accumulated: Record<string, unknown> = {};
   let cursor: string | null = null;
@@ -918,6 +920,19 @@ const followAll = async ({
       const chunk = asStringAtPath(payload, textPath);
       bytes += Buffer.byteLength(chunk);
       text += chunk;
+      const window = buildRenderPlan({
+        payload,
+        textPath,
+        itemsKey,
+        singleReadActive: false,
+        columns: undefined,
+      });
+      if (
+        window.kind === "windowed-text" &&
+        window.inlineScriptWarning !== undefined
+      ) {
+        inlineScriptWarnings.add(window.inlineScriptWarning);
+      }
     } else if (itemsKey !== undefined) {
       const pageItems = arrayField(payload, itemsKey);
       bytes += Buffer.byteLength(JSON.stringify(pageItems));
@@ -956,9 +971,9 @@ const followAll = async ({
     firstWindow.kind === "windowed-text"
       ? {
           ...(firstWindow.url === undefined ? {} : { url: firstWindow.url }),
-          ...(firstWindow.inlineScriptWarning === undefined
+          ...(inlineScriptWarnings.size === 0
             ? {}
-            : { inlineScriptWarning: firstWindow.inlineScriptWarning }),
+            : { inlineScriptWarning: [...inlineScriptWarnings].join("; ") }),
           ...(firstWindow.source_url === undefined
             ? {}
             : { source_url: firstWindow.source_url }),

@@ -115,8 +115,13 @@ const HARMLESS: Readonly<
   fetch: {
     [OPAQUE]: ["id", "metadata.workspaceId", "nextCursor"],
     [PAGES]: ["metadata.missingText"],
-    [PUBLIC_LAW]: ["url", "source_url", "reference.caseNumber"],
-    [FIXED_SENTENCE]: ["metadata.inlineScriptWarning"],
+    [PUBLIC_LAW]: [
+      "url",
+      "source_url",
+      "reference.caseNumber",
+      // stella's own sentence, with a statute's public link at its end.
+      "metadata.inlineScriptWarning",
+    ],
   },
   search_across_matters: {
     [OPAQUE]: ["nextCursor"],

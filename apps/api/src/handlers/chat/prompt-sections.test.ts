@@ -29,6 +29,7 @@ import {
   buildRequestedSkillsSection,
   buildWorkspacePromptParts,
   chatSafePromptText,
+  STATUTE_FIGURES_RULE,
 } from "@/api/handlers/chat/chat-prompt";
 import type { ChatPromptTarget } from "@/api/handlers/chat/chat-prompt";
 import { CHAT_CONTEXT_MATTERS_MAX } from "@/api/handlers/chat/chat-schema";
@@ -431,12 +432,14 @@ const statuteTexts = (fulltexts: readonly string[]): string[] =>
                       omittedProvisionCount,
                       partial: omittedProvisionCount > 0,
                       provisions: [],
+                      shownBlocks: [],
                       text: "",
                       textGaps: {
                         here: omittedProvisionCount,
                         elsewhere: omittedProvisionCount,
                       },
                     },
+                    sourceUrl: longestIn(legislationDocuments.sourceUrl),
                     status: longestIn(legislationDocuments.status),
                     title: LONGEST_NAME,
                     versionValidFrom,
@@ -676,6 +679,12 @@ describe.each(WORDINGS)("the stated lengths of the %s wording", (wording) => {
     expect(longestOf(FIXED_RULES[wording]())).toBeLessThanOrEqual(
       FIXED_RULES_MAX_CHARS[wording],
     );
+  });
+
+  test("the fixed rules say once when a note on figures reaches the person", () => {
+    for (const rules of FIXED_RULES[wording]()) {
+      expect(rules.split(STATUTE_FIGURES_RULE)).toHaveLength(2);
+    }
   });
 
   test("the fixed rules and every section are together below the reader's room", () => {

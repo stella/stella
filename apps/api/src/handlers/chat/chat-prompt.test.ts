@@ -84,6 +84,7 @@ import {
   formatAnnotationsForPrompt,
   NO_MATTER_SCOPE_SECTION,
   RUN_DOCUMENT_REVIEW_TOOL,
+  STATUTE_FIGURES_RULE,
 } from "./chat-prompt";
 import type {
   ChatPromptTarget,
@@ -565,6 +566,7 @@ describe("active statute prompt", () => {
     documentType: "zákon",
     eli: "/eli/cz/sb/2012/89",
     language: "cs",
+    sourceUrl: "https://www.e-sbirka.cz/sb/2012/89",
     status: "consolidated",
     title: "89/2012 Sb., občanský zákoník",
     versionValidFrom: "2024-01-01",
@@ -632,6 +634,56 @@ describe("active statute prompt", () => {
         buildActiveStatutePrompt({ ...input, ...withoutText }),
       ).not.toContain(warning);
     }
+  });
+
+  test.each([
+    { answer: "a plain duty", words: "Nájemce platí nájemné.", power: false },
+    { answer: "a limit value", words: "Nejvýše 3 × 106 Bq.", power: true },
+  ])(
+    "an act on $answer: one note, one link to check by",
+    ({ power, words }) => {
+      const prompt = buildActiveStatutePrompt({
+        ...ACT,
+        country: "CZE",
+        fulltext: words,
+        selection: selectStatuteProvisions({
+          annotatedAnchorIds: [],
+          blocks: [],
+          maxChars: 5000,
+        }),
+      });
+      expect(prompt.split("Official text: ")).toHaveLength(2);
+      expect(prompt).toContain(`Official text: ${ACT.sourceUrl}\n`);
+      expect(prompt.includes("never state or calculate")).toBe(power);
+      expect(prompt.includes("powers and indices may be missing")).toBe(!power);
+      // The person is told by the rule below, not by the act's own section.
+      expect(prompt).not.toContain("STATUTE FIGURES");
+    },
+  );
+
+  test("the note is the model's: it is passed on for a figure, once, and for nothing else", () => {
+    const cloud = buildGlobalPromptParts({
+      promptTarget: {
+        type: "cloud",
+        tools: {
+          docxEditMode: null,
+          templateAuthoring: false,
+          documentReview: false,
+          webResearch: "none",
+          folioAgentDocTools: false,
+          library: false,
+          subagents: false,
+        },
+      },
+      userContext: null,
+    }).fullPrompt;
+    expect(cloud.split(STATUTE_FIGURES_RULE)).toHaveLength(2);
+    expect(STATUTE_FIGURES_RULE).toContain("is for you");
+    expect(STATUTE_FIGURES_RULE).toContain(
+      "only when your answer rests on a number, unit, formula or exponent",
+    );
+    expect(STATUTE_FIGURES_RULE).toContain("once, linking the official text");
+    expect(STATUTE_FIGURES_RULE).toContain("Otherwise give no such warning");
   });
 
   test("names the act, its identifier and which wording is open", () => {

@@ -1306,6 +1306,33 @@ describe("windowed text (S4)", () => {
     });
   });
 
+  test("--all keeps the note of every window, each once", async () => {
+    const notes = ["first note", "first note", "second note"];
+    const server = startMockServer((_body, index) => ({
+      toolPayload: {
+        nextCursor: index === notes.length - 1 ? null : `w${index + 1}`,
+        statute: {
+          text: String(index),
+          truncated: index < notes.length - 1,
+          inlineScriptWarning: notes[index],
+        },
+      },
+    }));
+    const result = await runCli({
+      args: [
+        ...["legislation", "read", "--eli", "/eli/cz/sb/1", "--all"],
+        ...["--output", "json"],
+      ],
+      url: server.url,
+      token: READ,
+    });
+    await server.stop();
+    expect(JSON.parse(result.stdout)).toEqual({
+      text: "012",
+      inlineScriptWarning: "first note; second note",
+    });
+  });
+
   for (const format of ["json", "jsonl"] as const) {
     for (const held of [true, false]) {
       test(`--all ${format} preserves ${held ? "held" : "external"} legal citation links from the first window`, async () => {
