@@ -28,6 +28,7 @@ import {
   buildMemoryBaseReadPredicate,
   MEMORY_CURRENT_STATUSES,
   MEMORY_TEXT_STANDING,
+  memoryMatterIdsOf,
   resolveEffectiveMatterIds,
 } from "@/api/lib/memory/memory-read-scope";
 import { logger } from "@/api/lib/observability/logger";
@@ -61,6 +62,7 @@ type MemoryRow = {
   kind: typeof aiMemories.$inferSelect.kind;
   pinned: boolean;
   scope: typeof aiMemories.$inferSelect.scope;
+  sourceDataWorkspaceIds: readonly SafeId<"workspace">[];
   workspaceId: SafeId<"workspace"> | null;
 };
 
@@ -83,6 +85,7 @@ const memorySelectColumns = {
   kind: aiMemories.kind,
   pinned: aiMemories.pinned,
   scope: aiMemories.scope,
+  sourceDataWorkspaceIds: aiMemories.sourceDataWorkspaceIds,
   workspaceId: aiMemories.workspaceId,
 };
 
@@ -199,7 +202,7 @@ export const buildMemoryPromptParts = async ({
       }),
     );
 
-    const { block, omittedRowCount, renderedRowIds, uncitedBlock } =
+    const { block, matterIds, omittedRowCount, renderedRowIds, uncitedBlock } =
       renderMemoryBlock({
         contextMatterIds: effectiveMatterIds,
         hydrateRefs,
@@ -212,7 +215,7 @@ export const buildMemoryPromptParts = async ({
         "memory.rendered_rows": renderedRowIds.length,
       });
     }
-    return Result.ok({ block, uncitedBlock });
+    return Result.ok({ block, matterIds, uncitedBlock });
   });
 
 type RenderMemoryBlockProps = {
@@ -227,11 +230,14 @@ export type MemoryPromptBlocks = {
   block: string;
   /** The same memories alone, for a prompt the citing does not fit in. */
   uncitedBlock: string;
+  /** The matters the memories in the blocks belong to or were drawn from. */
+  matterIds: readonly SafeId<"workspace">[];
 };
 
 export const NO_MEMORY_BLOCKS: MemoryPromptBlocks = {
   block: "",
   uncitedBlock: "",
+  matterIds: [],
 };
 
 const MEMORIES_LEFT_OUT =
@@ -261,6 +267,7 @@ type PreparedBullet = {
   bullet: string;
   id: SafeId<"aiMemory">;
   scope: MemoryRow["scope"];
+  matterIds: readonly SafeId<"workspace">[];
 };
 
 const RENDER_SCOPE_ORDER = ["organization", "user", "workspace"] as const;
@@ -326,6 +333,7 @@ export const renderMemoryBlock = ({
       bullet: `${prefix}${renderedContent}`,
       id: row.id,
       scope: row.scope,
+      matterIds: memoryMatterIdsOf(row),
     });
   }
 
@@ -376,11 +384,15 @@ export const renderMemoryBlock = ({
   const bullets: string[] = [];
   const citableBullets: string[] = [];
   const renderedRowIds: SafeId<"aiMemory">[] = [];
+  const matterIds = new Set<SafeId<"workspace">>();
   for (const scope of RENDER_SCOPE_ORDER) {
     for (const item of selectedByScope[scope]) {
       bullets.push(item.bullet);
       citableBullets.push(`${item.bullet} (id: ${item.id})`);
       renderedRowIds.push(item.id);
+      for (const matterId of item.matterIds) {
+        matterIds.add(matterId);
+      }
     }
   }
 
@@ -396,6 +408,7 @@ export const renderMemoryBlock = ({
       MEMORY_CITATION_RULE,
     ].join("\n"),
     uncitedBlock: [header, fenceMemoryBody(bullets.join("\n"))].join("\n"),
+    matterIds: [...matterIds],
     omittedRowCount,
     renderedRowIds,
   };

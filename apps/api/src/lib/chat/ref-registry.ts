@@ -301,6 +301,8 @@ type RefState<TTarget> = {
   conflicted: Set<string>;
   /** Refs minted by a read path, as opposed to only offered to the model. */
   observed: Set<string>;
+  /** Refs a read path minted, or a call used, since the turn's reads began. */
+  read: Set<string>;
   /**
    * Refs the model has been shown: offered, read, or restored from history.
    * Only these are bound when the model writes them.
@@ -318,6 +320,7 @@ const createRefState = <TTarget>(prefix: string): RefState<TTarget> => ({
   targetToRef: new Map(),
   conflicted: new Set(),
   observed: new Set(),
+  read: new Set(),
   shown: new Set(),
 });
 
@@ -336,6 +339,23 @@ type RefMintPurpose = (typeof REF_MINT_PURPOSE)[keyof typeof REF_MINT_PURPOSE];
 export type ChatReadTarget =
   | { kind: "entity"; target: EntityTarget }
   | { kind: "matter"; workspaceId: SafeId<"workspace"> };
+
+const markRead = <TTarget>(state: RefState<TTarget>, ref: string) => {
+  state.observed.add(ref);
+  state.read.add(ref);
+};
+
+/** What a call's ref names. A call that uses a ref reads what it names. */
+const readRef = <TTarget>(
+  state: RefState<TTarget>,
+  ref: string,
+): TTarget | undefined => {
+  const target = state.refToTarget.get(ref);
+  if (target !== undefined) {
+    markRead(state, ref);
+  }
+  return target;
+};
 
 const getOrCreateRef = <TTarget>({
   key,
@@ -357,7 +377,7 @@ const getOrCreateRef = <TTarget>({
     state.refToTarget.set(ref, target);
   }
   if (purpose !== REF_MINT_PURPOSE.offer) {
-    state.observed.add(ref);
+    markRead(state, ref);
   }
   if (purpose !== REF_MINT_PURPOSE.register) {
     state.shown.add(ref);
@@ -447,7 +467,7 @@ const resolveRefs = <TTarget>({
   const targets: TTarget[] = [];
 
   for (const ref of refs) {
-    const target = state.refToTarget.get(ref);
+    const target = readRef(state, ref);
     if (target === undefined) {
       return Result.err(
         new ChatToolError({
@@ -541,14 +561,27 @@ export type ChatRefRegistry = {
    */
   getRegisteredWorkspaceIds: () => SafeId<"workspace">[];
   /**
-   * Workspace ids of every matter or entity ref minted by a read path this
-   * turn: prompt context, message history, and tool output. Refs that were
-   * only offered as tool-schema choices (`offerMatterRef`) are excluded until
-   * a read path mints them too. Thread data scope is derived from this set.
+   * Workspace ids of every matter or entity ref this registry minted for a
+   * read path or resolved for a call: prompt context, message history, tool
+   * input and tool output. Refs that were only offered (`offerMatterRef`) are
+   * excluded until one of those uses them too.
    */
   getObservedWorkspaceIds: () => SafeId<"workspace">[];
   /**
-   * The ref for a matter the model may choose (a tool-schema enum value).
+   * Counts matters as read whose content the model gets with no ref to it:
+   * memories, in the prompt or in a tool's answer.
+   */
+  readMatters: (workspaceIds: readonly SafeId<"workspace">[]) => void;
+  /** The run's reads are counted from here: see `getReadWorkspaceIds`. */
+  startReads: () => void;
+  /**
+   * The observed ids since `startReads`, including the ones observed before it
+   * that were read again. Thread data scope is derived from this set.
+   */
+  getReadWorkspaceIds: () => SafeId<"workspace">[];
+  /**
+   * The ref for a matter the model may choose (a tool-schema enum value, a
+   * matter pinned to the chat).
    * Offering is not reading, so it does not add to the observed set.
    */
   offerMatterRef: (workspaceId: SafeId<"workspace">) => string;
@@ -943,9 +976,9 @@ export const createChatRefRegistry = (
 
     switch (kind) {
       case "matter":
-        return matterState.refToTarget.get(value) ?? value;
+        return readRef(matterState, value) ?? value;
       case "entity":
-        return entityState.refToTarget.get(value)?.entityId ?? value;
+        return readRef(entityState, value)?.entityId ?? value;
       case "property":
         return propertyState.refToTarget.get(value) ?? value;
       case "contact":
@@ -1074,15 +1107,17 @@ export const createChatRefRegistry = (
     );
   };
 
-  const getObservedWorkspaceIds = (): SafeId<"workspace">[] => {
+  const workspaceIdsOf = (
+    marked: "observed" | "read",
+  ): SafeId<"workspace">[] => {
     const ids = new Set<SafeId<"workspace">>();
-    for (const ref of matterState.observed) {
+    for (const ref of matterState[marked]) {
       const workspaceId = matterState.refToTarget.get(ref);
       if (workspaceId !== undefined) {
         ids.add(workspaceId);
       }
     }
-    for (const ref of entityState.observed) {
+    for (const ref of entityState[marked]) {
       const target = entityState.refToTarget.get(ref);
       if (target !== undefined) {
         ids.add(target.workspaceId);
@@ -1344,7 +1379,22 @@ export const createChatRefRegistry = (
     toDurableRefText,
     bindingOf: toRefBinding,
     refFor,
-    getObservedWorkspaceIds,
+    getObservedWorkspaceIds: () => workspaceIdsOf("observed"),
+    readMatters: (workspaceIds) => {
+      for (const workspaceId of workspaceIds) {
+        getOrCreateRef({
+          key: workspaceId,
+          purpose: REF_MINT_PURPOSE.register,
+          state: matterState,
+          target: workspaceId,
+        });
+      }
+    },
+    startReads: () => {
+      matterState.read.clear();
+      entityState.read.clear();
+    },
+    getReadWorkspaceIds: () => workspaceIdsOf("read"),
     getRegisteredWorkspaceIds,
     offerMatterRef: (workspaceId: SafeId<"workspace">) =>
       getOrCreateRef({

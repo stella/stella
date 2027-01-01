@@ -217,14 +217,9 @@ type ComputeAssistantTurnWorkspaceIdsInput = {
   // The just-finished assistant message's parts (structural
   // `workspaceId`/`matterRef` fields plus resolved `#stella-*` text refs).
   responseParts: readonly unknown[];
-  // Every workspace id the shared ref registry had already observed
-  // before this turn's stream started (prompt-time pins, prior-turn
-  // history refs). Excluded from the delta below so those don't fold
-  // into scope on every later turn.
-  workspaceIdsBeforeStream: ReadonlySet<SafeId<"workspace">>;
-  // The registry's observed-workspace snapshot, taken after the stream
-  // finished. Refs only offered as tool-schema choices are not in it.
-  observedWorkspaceIdsAfterStream: readonly SafeId<"workspace">[];
+  // What the run read through the shared ref registry. Refs only offered
+  // (tool-schema choices, pinned matters) are not in it.
+  readWorkspaceIds: readonly SafeId<"workspace">[];
   // Only ids the caller can currently access widen scope — guards against
   // a hallucinated or stale UUID (from the model, or a workspace the
   // caller lost access to mid-turn) ever landing in `data_workspace_ids`.
@@ -243,29 +238,24 @@ type ComputeAssistantTurnWorkspaceIdsInput = {
 //
 //   1. Structural/text-ref ids embedded in the assistant's own response
 //      parts (`extractAssistantWorkspaceIds`).
-//   2. The ref-registry delta: matter/entity refs resolved DURING the
-//      stream (by a tool, or by a subagent's nested tool loop) that were
-//      not already registered before the stream started. A subagent can
-//      read workspace-scoped content and only return a free-form text
-//      summary — the structural scan in (1) never sees that read, but the
-//      shared registry (passed into the subagent's own toolset) still
-//      holds the resolved ref, so the delta here catches it.
+//   2. The ref registry's reads: matter/entity refs minted or used DURING
+//      the run (by a tool, or by a subagent's nested tool loop). A subagent
+//      can read workspace-scoped content and only return a free-form text
+//      summary: the structural scan in (1) never sees that read, but the
+//      shared registry (passed into the subagent's own toolset) counts it.
 //
 // Both are intersected with `accessibleWorkspaceIds` so an out-of-set id
 // never reaches the thread row (see `expandThreadDataScope`'s caller).
 export const computeAssistantTurnWorkspaceIds = ({
   responseParts,
-  workspaceIdsBeforeStream,
-  observedWorkspaceIdsAfterStream,
+  readWorkspaceIds,
   accessibleWorkspaceIds,
   opaqueReadWorkspaceIds = [],
 }: ComputeAssistantTurnWorkspaceIdsInput): SafeId<"workspace">[] => {
   const candidateIds = [
     ...opaqueReadWorkspaceIds,
     ...extractAssistantWorkspaceIds(responseParts),
-    ...observedWorkspaceIdsAfterStream.filter(
-      (id) => !workspaceIdsBeforeStream.has(id),
-    ),
+    ...readWorkspaceIds,
   ];
   return [
     ...new Set(candidateIds.filter((id) => accessibleWorkspaceIds.has(id))),

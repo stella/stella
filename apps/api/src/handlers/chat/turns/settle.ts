@@ -126,8 +126,8 @@ export type StreamedTurnSettlementContext = {
   refs: {
     /** The registry the run's stream resolved refs through. */
     registry: ChatRefRegistry;
-    /** What the registry had observed when the run started. */
-    observedBeforeRun: ReadonlySet<SafeId<"workspace">>;
+    /** The matters the run read, asked for as its answer is stored. */
+    readWorkspaceIds: () => readonly SafeId<"workspace">[];
     /** The member's usable matters; the answer's scope stays inside them. */
     accessibleWorkspaceIds: ReadonlySet<string>;
     /** Matters an agent's opaque tools could read, whatever they showed. */
@@ -287,10 +287,10 @@ type ResolveAssistantMessageRefsProps = {
   /** The run's answer, as the run holds it. */
   message: PersistableChatMessageCandidate;
   opaqueReadWorkspaceIds: readonly SafeId<"workspace">[];
+  readWorkspaceIds: () => readonly SafeId<"workspace">[];
   refRegistry: ChatRefRegistry;
   /** Absent when the run started the answer. */
   stored: StoredAnswer | undefined;
-  workspaceIdsBeforeStream: ReadonlySet<SafeId<"workspace">>;
 };
 
 /** What the thread already stores of a run's answer. */
@@ -399,9 +399,9 @@ const resolveAssistantMessageRefs = ({
   isServerTool,
   message,
   opaqueReadWorkspaceIds,
+  readWorkspaceIds,
   refRegistry,
   stored,
-  workspaceIdsBeforeStream,
 }: ResolveAssistantMessageRefsProps): ResolveAssistantMessageRefsResult => {
   const entityContexts: ChatEntityRefContext[] = [];
   const unresolvedInputRefs: ChatUnresolvedInputRefContext[] = [];
@@ -448,9 +448,8 @@ const resolveAssistantMessageRefs = ({
   const workspaceIds = computeAssistantTurnWorkspaceIds({
     accessibleWorkspaceIds,
     opaqueReadWorkspaceIds,
-    observedWorkspaceIdsAfterStream: refRegistry.getObservedWorkspaceIds(),
+    readWorkspaceIds: readWorkspaceIds(),
     responseParts: parts,
-    workspaceIdsBeforeStream,
   });
   const refBindings = refRegistry.collectRefBindings(
     chatRefsWrittenIn({ isServerTool, parts: message.parts }),
@@ -558,9 +557,9 @@ export const answerToStore = ({
       isServerTool: isServerChatToolCall,
       message: { ...responseMessage, parts },
       opaqueReadWorkspaceIds: refs.opaqueReadWorkspaceIds,
+      readWorkspaceIds: refs.readWorkspaceIds,
       refRegistry: refs.registry,
       stored,
-      workspaceIdsBeforeStream: refs.observedBeforeRun,
     }),
     refused,
   }));
@@ -684,9 +683,6 @@ export const persistStreamedTurn = async ({
   });
 };
 
-/** Nothing the run observed is left out of a release's matters. */
-const NO_MATTERS: ReadonlySet<SafeId<"workspace">> = new Set();
-
 /**
  * Store the answer so far of a turn released to another task, with what it
  * shows in the same transaction, as `persistStreamedTurn` stores a finished
@@ -705,7 +701,10 @@ export const persistReleasedTurn = async ({
   const { flushSearchRepairs, member, threadNames, turn } = context;
   const widened = {
     ...context,
-    refs: { ...context.refs, observedBeforeRun: NO_MATTERS },
+    refs: {
+      ...context.refs,
+      readWorkspaceIds: context.refs.registry.getObservedWorkspaceIds,
+    },
   };
   const answer = answerToStore({
     context: widened,
@@ -887,7 +886,7 @@ export const loadStoredTurnSettlement = async ({
         threadNames,
         refs: {
           registry,
-          observedBeforeRun: new Set(registry.getObservedWorkspaceIds()),
+          readWorkspaceIds: registry.getReadWorkspaceIds,
           accessibleWorkspaceIds: new Set(accessibleWorkspaceIds),
           opaqueReadWorkspaceIds: resolveToolWorkspaceIds({
             pinnedIds: intersectAccessibleWorkspaceIds({

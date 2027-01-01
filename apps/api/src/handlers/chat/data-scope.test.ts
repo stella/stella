@@ -740,22 +740,18 @@ describe("the matters of a thread whose history is rewritten", () => {
 });
 
 describe("computeAssistantTurnWorkspaceIds", () => {
-  // `send-message.ts` snapshots `refRegistry.getObservedWorkspaceIds()`
-  // before streaming and diffs it against the post-stream snapshot passed
-  // here as `observedWorkspaceIdsAfterStream`. This is the mechanism that
-  // widens `chat_threads.data_workspace_ids` when a `spawn_subagents`
-  // subagent reads workspace-scoped content and only returns a free-form
-  // text summary — no structural `matterRef`/`workspaceId` field or
-  // `#stella-*` ref ever reaches the parent's response parts, so the
-  // structural scan alone would miss it.
+  // `readWorkspaceIds` is what the run read through the shared ref registry. It
+  // widens `chat_threads.data_workspace_ids` when a `spawn_subagents` subagent
+  // reads workspace-scoped content and only returns a free-form text summary: no
+  // structural `matterRef`/`workspaceId` field or `#stella-*` ref reaches the
+  // parent's response parts, so the structural scan alone would miss it.
 
   test("folds in a workspace a subagent registered mid-stream, even with no matching response part", () => {
     const ids = computeAssistantTurnWorkspaceIds({
       responseParts: [
         { type: "text", content: "Done — see the summary above." },
       ],
-      workspaceIdsBeforeStream: new Set(),
-      observedWorkspaceIdsAfterStream: [wsA],
+      readWorkspaceIds: [wsA],
       accessibleWorkspaceIds: new Set([wsA]),
     });
 
@@ -766,27 +762,13 @@ describe("computeAssistantTurnWorkspaceIds", () => {
     const ids = computeAssistantTurnWorkspaceIds({
       accessibleWorkspaceIds: new Set([wsA, wsB]),
       opaqueReadWorkspaceIds: [wsA, wsB],
-      observedWorkspaceIdsAfterStream: [],
+      readWorkspaceIds: [],
       responseParts: [
         { content: "A summary without structured refs", type: "text" },
       ],
-      workspaceIdsBeforeStream: new Set(),
     });
 
     expect(ids).toEqual([wsA, wsB]);
-  });
-
-  test("excludes a workspace that was already registered before the stream started", () => {
-    // Prompt-time pins / prior-turn history refs should not re-widen scope
-    // on every later turn.
-    const ids = computeAssistantTurnWorkspaceIds({
-      responseParts: [],
-      workspaceIdsBeforeStream: new Set([wsA]),
-      observedWorkspaceIdsAfterStream: [wsA],
-      accessibleWorkspaceIds: new Set([wsA]),
-    });
-
-    expect(ids).toEqual([]);
   });
 
   test("drops a subagent-registered workspace the caller can no longer access", () => {
@@ -795,15 +777,14 @@ describe("computeAssistantTurnWorkspaceIds", () => {
     // intersection `extractIncomingMessageWorkspaceIds` callers apply.
     const ids = computeAssistantTurnWorkspaceIds({
       responseParts: [],
-      workspaceIdsBeforeStream: new Set(),
-      observedWorkspaceIdsAfterStream: [wsA],
+      readWorkspaceIds: [wsA],
       accessibleWorkspaceIds: new Set(),
     });
 
     expect(ids).toEqual([]);
   });
 
-  test("unions the structural response scan with the registry delta", () => {
+  test("unions the structural response scan with the registry's reads", () => {
     const ids = computeAssistantTurnWorkspaceIds({
       responseParts: [
         {
@@ -815,8 +796,7 @@ describe("computeAssistantTurnWorkspaceIds", () => {
           output: { items: [{ matterRef: wsB, name: "Matter B" }] },
         },
       ],
-      workspaceIdsBeforeStream: new Set(),
-      observedWorkspaceIdsAfterStream: [wsA, wsB],
+      readWorkspaceIds: [wsA, wsB],
       accessibleWorkspaceIds: new Set([wsA, wsB]),
     });
 

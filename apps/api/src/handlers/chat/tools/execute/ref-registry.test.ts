@@ -405,3 +405,45 @@ describe("getObservedWorkspaceIds", () => {
     expect(registry.getObservedWorkspaceIds()).toEqual([workspaceB]);
   });
 });
+
+describe("getReadWorkspaceIds", () => {
+  const workspaceId = toSafeId<"workspace">(
+    "0dc54d0c-10d7-501d-897e-e801dbd0998c",
+  );
+  const entityId = toSafeId<"entity">("e650e388-8d13-59ca-8adb-e81e1916deea");
+
+  test("counts from startReads, matters known before included", () => {
+    const registry = createChatRefRegistry();
+    registry.toMatterRef(workspaceId);
+    registry.startReads();
+    expect(registry.getReadWorkspaceIds()).toEqual([]);
+
+    registry.offerMatterRef(workspaceId);
+    expect(registry.getReadWorkspaceIds()).toEqual([]);
+
+    registry.toMatterRef(workspaceId);
+    expect(registry.getReadWorkspaceIds()).toEqual([workspaceId]);
+  });
+
+  test.each([
+    "resolveEntityRefs",
+    "resolveEntityRefTargets",
+    "resolveParentRef",
+    "resolveRefId",
+  ] as const)("a ref an earlier turn bound is read when used: %s", (road) => {
+    const earlier = createChatRefRegistry();
+    const ref = earlier.toEntityRef({ entityId, workspaceId });
+    const registry = createChatRefRegistry(earlier.getShownRefBindings());
+    registry.startReads();
+
+    const use = {
+      resolveEntityRefs: () => registry.resolveEntityRefs([ref]),
+      resolveEntityRefTargets: () => registry.resolveEntityRefTargets([ref]),
+      resolveParentRef: () => registry.resolveParentRef(ref),
+      resolveRefId: () => registry.resolveRefId({ kind: "entity", value: ref }),
+    };
+    use[road]();
+
+    expect(registry.getReadWorkspaceIds()).toEqual([workspaceId]);
+  });
+});

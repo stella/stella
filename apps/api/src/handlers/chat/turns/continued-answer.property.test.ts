@@ -455,7 +455,7 @@ describe("an answer its run went on with", () => {
             context: {
               refs: {
                 accessibleWorkspaceIds: new Set(),
-                observedBeforeRun: new Set(),
+                readWorkspaceIds: () => [],
                 opaqueReadWorkspaceIds: [],
                 registry: createChatRefRegistry(),
               },
@@ -515,7 +515,7 @@ describe("an answer its run went on with", () => {
       context: {
         refs: {
           accessibleWorkspaceIds: new Set(),
-          observedBeforeRun: new Set(),
+          readWorkspaceIds: () => [],
           opaqueReadWorkspaceIds: [],
           registry: createChatRefRegistry(),
         },
@@ -572,7 +572,7 @@ describe("an answer its run went on with", () => {
       context: {
         refs: {
           accessibleWorkspaceIds: new Set([matterId]),
-          observedBeforeRun: new Set([matterId]),
+          readWorkspaceIds: () => [],
           opaqueReadWorkspaceIds: [],
           registry,
         },
@@ -642,7 +642,7 @@ describe("an answer its run went on with", () => {
     const context = {
       refs: {
         accessibleWorkspaceIds: new Set([matterId]),
-        observedBeforeRun: new Set([matterId]),
+        readWorkspaceIds: () => [],
         opaqueReadWorkspaceIds: [],
         registry,
       },

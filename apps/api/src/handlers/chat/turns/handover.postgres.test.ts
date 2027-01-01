@@ -391,6 +391,8 @@ const settlementContextOf = ({
     userMessage,
     ...(owningAssistantMessage === undefined ? [] : [owningAssistantMessage]),
   ];
+  // As a send does when its run starts.
+  registry.startReads();
   return {
     turn: {
       execution,
@@ -404,7 +406,7 @@ const settlementContextOf = ({
     threadNames: EMPTY_CHAT_THREAD_NAMES_READ,
     refs: {
       registry,
-      observedBeforeRun: new Set(registry.getObservedWorkspaceIds()),
+      readWorkspaceIds: registry.getReadWorkspaceIds,
       accessibleWorkspaceIds: new Set([
         ...registry.getObservedWorkspaceIds(),
         ...readableMatters,

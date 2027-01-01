@@ -122,7 +122,7 @@ const contextOf = ({
 }) => ({
   refs: {
     accessibleWorkspaceIds: new Set<string>([WS_1, WS_2]),
-    observedBeforeRun: new Set<typeof WS_1>(),
+    readWorkspaceIds: registry.getReadWorkspaceIds,
     opaqueReadWorkspaceIds: [WS_1, WS_2],
     registry,
   },

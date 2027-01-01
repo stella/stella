@@ -60,6 +60,18 @@ type BuildMemoryBaseReadPredicateOptions = {
   userId: SafeId<"user">;
 };
 
+/** The matters whose content a memory can hold: its own and its sources. */
+export const memoryMatterIdsOf = ({
+  sourceDataWorkspaceIds,
+  workspaceId,
+}: {
+  sourceDataWorkspaceIds: readonly SafeId<"workspace">[];
+  workspaceId: SafeId<"workspace"> | null;
+}): SafeId<"workspace">[] =>
+  workspaceId === null
+    ? [...sourceDataWorkspaceIds]
+    : [workspaceId, ...sourceDataWorkspaceIds];
+
 /**
  * Shared base visibility predicate for chat memory reads (both the system
  * prompt block and the `search_memory` tool).

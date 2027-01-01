@@ -30,6 +30,7 @@ import {
   MEMORY_CHAT_READABLE_STATUSES,
   MEMORY_CURRENT_STATUSES,
   MEMORY_TEXT_STANDING,
+  memoryMatterIdsOf,
 } from "@/api/lib/memory/memory-read-scope";
 import {
   memoryWriteRefusalChatMessage,
@@ -370,6 +371,7 @@ const handleSearchMemory: TypedMcpToolHandler<
           status: aiMemories.status,
           pinned: aiMemories.pinned,
           workspaceId: aiMemories.workspaceId,
+          sourceDataWorkspaceIds: aiMemories.sourceDataWorkspaceIds,
           content: aiMemories.content,
           updatedAt: aiMemories.updatedAt,
           createdAtCursor: createdCursor.cursorValue.as("created_at_cursor"),
@@ -395,26 +397,28 @@ const handleSearchMemory: TypedMcpToolHandler<
 
   const page = rows.value.slice(0, limit);
   const last = rows.value.length > limit ? page.at(-1) : undefined;
+  const hits = page.flatMap((row) => {
+    const content = formatMemorySnippet(row.content);
+    return row.status === "suggested" || content.length === 0
+      ? []
+      : [{ content, row, status: row.status }];
+  });
+  if (chat.value.type === "chat") {
+    chat.value.readMatters(hits.flatMap(({ row }) => memoryMatterIdsOf(row)));
+  }
   return toolDataResult({
     query,
     nextCursor: last === undefined ? null : encodeSearchMemoryCursor(last),
-    results: page.flatMap((row) => {
-      const content = formatMemorySnippet(row.content);
-      return row.status === "suggested" || content.length === 0
-        ? []
-        : [
-            {
-              memoryId: row.id,
-              scope: MEMORY_SCOPE_NAMES[row.scope],
-              kind: row.kind,
-              status: row.status,
-              pinned: row.pinned,
-              matterRef: row.workspaceId,
-              content,
-              updatedAt: row.updatedAt.toISOString(),
-            },
-          ];
-    }),
+    results: hits.map(({ content, row, status }) => ({
+      memoryId: row.id,
+      scope: MEMORY_SCOPE_NAMES[row.scope],
+      kind: row.kind,
+      status,
+      pinned: row.pinned,
+      matterRef: row.workspaceId,
+      content,
+      updatedAt: row.updatedAt.toISOString(),
+    })),
   });
 };
 

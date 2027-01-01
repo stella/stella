@@ -262,6 +262,8 @@ type ServeOptions = {
   holdSend?: () => void;
   /** The refusal every send answers with, as the API sends it. */
   refuseSend?: Record<string, unknown> & { status: number };
+  /** When an answer breaks off after its first words; it finishes unless set. */
+  answerBreaks?: Promise<undefined>;
   /** What the read of the page before the newest answers. */
   older?: OlderPageResponse;
   /** What a kept rewrite's read answers, as the API sends it. */
@@ -294,6 +296,7 @@ const serveSavedBuilder = ({
   refuseSend,
   older,
   rewrite,
+  answerBreaks,
 }: ServeOptions = {}) => {
   globalThis.fetch = Object.assign(
     async (input: string | URL | Request, init?: RequestInit) => {
@@ -378,6 +381,7 @@ const serveSavedBuilder = ({
           throw new TypeError("Expected the page to send a chat runId");
         }
         const answerId = `answer-${sends.length}`;
+        await answerBreaks;
         const events = [
           {
             type: EventType.RUN_STARTED,
@@ -402,13 +406,22 @@ const serveSavedBuilder = ({
             messageId: answerId,
             timestamp: 1_791_633_600_000,
           },
-          {
-            type: EventType.RUN_FINISHED,
-            runId: body.runId,
-            threadId: threadRef.threadId,
-            timestamp: 1_791_633_600_000,
-            finishReason: "stop",
-          },
+          answerBreaks === undefined
+            ? {
+                type: EventType.RUN_FINISHED,
+                runId: body.runId,
+                threadId: threadRef.threadId,
+                timestamp: 1_791_633_600_000,
+                finishReason: "stop",
+              }
+            : {
+                type: EventType.RUN_ERROR,
+                runId: body.runId,
+                threadId: threadRef.threadId,
+                timestamp: 1_791_633_600_000,
+                message: "unknown",
+                code: "unknown",
+              },
         ];
         return new Response(
           events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""),
@@ -2091,6 +2104,32 @@ test.each([
     expect(unexpected).toEqual([]);
   },
 );
+
+test("a chat closed to its member during an answer gives way to the notice, with what they typed", async () => {
+  let gone = false;
+  const answer = Promise.withResolvers<undefined>();
+  serveSavedBuilder({
+    answerBreaks: answer.promise,
+    threadGone: () => gone,
+  });
+  draftPrompt("Which leases end this year?");
+  const ui = await openThreadPage(createClient());
+  await send(ui, 1);
+  const words = "And which of them can be renewed?";
+  await testing.act(async () => draftPrompt(words));
+
+  gone = true;
+  answer.resolve(undefined);
+
+  await ui.findByText(messages.chat.noLongerAvailable);
+  await ui.findByText(words);
+  expect(ui.queryAllByRole("textbox").length).toBe(0);
+  expect(ui.queryByText(ANSWER)).toBeNull();
+  expect(sends).toHaveLength(1);
+  useChatDraftStore.getState().clearDraft(getChatThreadKey(threadRef));
+  await testing.act(async () => stellaToast.dismiss());
+  expect(unexpected).toEqual([]);
+});
 
 // The page waits on the AI's availability (and a model being picked, and the
 // draft) before it sends. A thread read landing in that wait rebuilds the

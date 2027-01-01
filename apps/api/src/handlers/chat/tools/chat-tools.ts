@@ -1034,6 +1034,7 @@ const chatTurnOf = ({
         : [],
     workspaceId,
   }),
+  readMatters: refRegistry.readMatters,
 });
 
 type TurnReadOfferOptions = {

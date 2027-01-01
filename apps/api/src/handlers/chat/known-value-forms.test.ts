@@ -1022,6 +1022,7 @@ test("the ids an answer cites memories by reach the model whole", async () => {
         kind: "preference" as const,
         pinned: false,
         scope: "user" as const,
+        sourceDataWorkspaceIds: [],
         workspaceId: null,
       })),
     });
