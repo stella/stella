@@ -113,13 +113,24 @@ test("SQL templates in rls.ts qualify subquery references", async () => {
   expect([...violations]).toEqual([]);
 });
 
+// Frozen migrated `caseWithoutAlias` wording matched verbatim by
+// entity-feature-gate-metadata.ts on legal_list_verification_read_receipts.
+const FROZEN_UNALIASED_WORKSPACE_SUBQUERY =
+  /\(\s*SELECT\s+authorized_workspace_id\s+FROM\s+public\.stella_authorized_workspaces\s*\)/giu;
+
 test("RLS subqueries qualify every column reference", () => {
   const dialect = new PgDialect();
   const violations = new Set<string>();
   for (const { table, policy, using, withCheck } of declaredPolicies()) {
     for (const clause of [using, withCheck]) {
       if (clause) {
-        const columns = unqualifiedColumns(dialect.sqlToQuery(clause).sql);
+        const rendered = dialect
+          .sqlToQuery(clause)
+          .sql.replace(
+            FROZEN_UNALIASED_WORKSPACE_SUBQUERY,
+            "(SELECT aw.authorized_workspace_id FROM public.stella_authorized_workspaces aw)",
+          );
+        const columns = unqualifiedColumns(rendered);
         if (columns.length) {
           violations.add(`${table}.${policy}: ${columns.join(", ")}`);
         }

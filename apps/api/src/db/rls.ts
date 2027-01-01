@@ -113,7 +113,7 @@ const workspaceAccessCheck = (
   const alias = sql.raw(wording === "caseWithoutAlias" ? "" : "aw");
   const column = sql.raw(
     wording === "caseWithoutAlias"
-      ? `${WORKSPACE_ACCESS_VIEW_NAME}.authorized_workspace_id`
+      ? "authorized_workspace_id"
       : "aw.authorized_workspace_id",
   );
   const namedOr =
