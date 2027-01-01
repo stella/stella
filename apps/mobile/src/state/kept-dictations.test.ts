@@ -7,7 +7,7 @@ import type { Dictated } from "@/state/dictation";
 
 import { keptDictationSchema, RECOVERED_OFFER_MS } from "./dictation-kept";
 import type { DictationField, KeptDictation } from "./dictation-kept";
-import { createKeptDictations } from "./kept-dictations";
+import { createKeptDictations, keptForField } from "./kept-dictations";
 import type { FinishedPiece, KeptFiles, RetryOutcome } from "./kept-dictations";
 
 const ACCOUNT = { serverUrl: "https://stella.example.com", userId: "user-1" };
@@ -382,7 +382,13 @@ describe("kept dictations", () => {
     ).toBe(true);
     expect(disk.recordings.get("kept-1")).toEqual(new Set(["0.m4a"]));
     expect(store.views()).toEqual([
-      { id: "kept-1", field: "chat", owner: "field-1", status: "waiting" },
+      {
+        id: "kept-1",
+        field: "chat",
+        owner: "field-1",
+        keptAt: 1_000_000,
+        status: "waiting",
+      },
     ]);
 
     time.advance(30_000);
@@ -417,7 +423,13 @@ describe("kept dictations", () => {
     await store.retryWaiting();
 
     expect(store.views()).toEqual([
-      { id: "kept-1", field: "chat", owner: null, status: "recovered" },
+      {
+        id: "kept-1",
+        field: "chat",
+        owner: null,
+        keptAt: 1_000_000,
+        status: "recovered",
+      },
     ]);
     expect(disk.recordings.get("kept-1")).toEqual(new Set());
     time.advance(RECOVERED_OFFER_MS);
@@ -557,7 +569,7 @@ describe("kept dictations", () => {
       refusedFor: null,
     });
     const retrying = store.retryWaiting();
-    store.discard(["kept-1"]);
+    store.discard("kept-1");
     await retrying;
     expect(delivered).toEqual([]);
     expect(store.views()).toEqual([]);
@@ -572,7 +584,13 @@ describe("kept dictations", () => {
       dictated: { text: "Not lost.", names: ["Novák"], partly: false },
     });
     expect(store.views()).toEqual([
-      { id: "kept-1", field: "chat", owner: null, status: "recovered" },
+      {
+        id: "kept-1",
+        field: "chat",
+        owner: null,
+        keptAt: 1_000_000,
+        status: "recovered",
+      },
     ]);
     expect(store.take("kept-1")).toEqual({
       text: "Not lost.",
@@ -619,6 +637,45 @@ describe("kept dictations", () => {
     expect(retried).toEqual(["earlier"]);
     expect(store.views().map(({ id }) => id)).toEqual(["earlier"]);
     expect([...disk.described.keys()]).toEqual(["earlier", "other"]);
+  });
+
+  test("of three kept, the one shown is discarded and the others outlive a restart", async () => {
+    const { disk, store, time } = setUp({ outcomes: [] });
+    for (const owner of ["first", "second", "third"]) {
+      store.keep({
+        owner,
+        setup: SETUP,
+        pieces: [{ type: "audio", uri: "file:///tmp/piece.m4a" }],
+        refused: true,
+        refusedFor: "unanswered",
+      });
+      time.advance(1000);
+    }
+    const shownIn = (from: typeof store) =>
+      keptForField(from.views(), { owner: "open", field: SETUP.field }).shown
+        ?.id;
+    expect(shownIn(store)).toBe("kept-3");
+    store.discard("kept-3");
+    expect(shownIn(store)).toBe("kept-2");
+    const later = setUp({ initial: readBack(disk), outcomes: [] }).store;
+    expect(await later.load()).toBe(true);
+    expect(later.views().map(({ id }) => id)).toEqual(["kept-1", "kept-2"]);
+    expect(shownIn(later)).toBe("kept-2");
+  });
+
+  test("one recorded outside the app shows in the dictation screen's field, not in a chat", () => {
+    const { store } = setUp({ outcomes: [] });
+    store.keep({
+      owner: "no open field",
+      setup: { ...SETUP, field: "document" },
+      pieces: [{ type: "audio", uri: "file:///tmp/piece.m4a" }],
+      refused: true,
+      refusedFor: "unanswered",
+    });
+    const shownAs = (field: DictationField) =>
+      keptForField(store.views(), { owner: "open", field }).shown?.status;
+    expect(shownAs("document")).toBe("unanswered");
+    expect(shownAs("chat")).toBeUndefined();
   });
 
   test("recordings stay while the text that replaces them cannot be written", async () => {
@@ -687,7 +744,13 @@ describe("kept dictations", () => {
     });
     await store.retryWaiting();
     expect(store.views()).toEqual([
-      { id: "kept-1", field: "chat", owner: null, status: "recovered" },
+      {
+        id: "kept-1",
+        field: "chat",
+        owner: null,
+        keptAt: 1_000_000,
+        status: "recovered",
+      },
     ]);
   });
 

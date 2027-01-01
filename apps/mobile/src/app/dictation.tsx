@@ -76,6 +76,9 @@ const DictationScreen = () => {
   );
 };
 
+/** What is kept from a recording made outside the app waits where this screen shows it. */
+const SCREEN_FIELD = "document";
+
 /**
  * What the sheet found: a dictation's text, or none waiting; or, as a piece
  * could not be transcribed, the dictation kept with the composer's, or,
@@ -225,7 +228,7 @@ const NoText = ({
       return (
         <View className="flex-1 justify-center">
           <DictateButton
-            field="document"
+            field={SCREEN_FIELD}
             onText={onText}
             recordLabel={t("record")}
           />
@@ -693,7 +696,7 @@ const readDictation = async ({
       (kept?.keep({
         owner: randomUUID(),
         setup: {
-          field: "document",
+          field: SCREEN_FIELD,
           matterId: null,
           modelId: chosenModelId(preferences) ?? null,
           modelClass: preferences.modelClass,
