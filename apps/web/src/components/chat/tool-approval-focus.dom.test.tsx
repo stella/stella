@@ -693,7 +693,7 @@ const CONFIRM = (isOpen: boolean) => (
     cancelLabel="Cancel"
     confirmLabel="Delete rate table"
     describeFailure={() => "Not deleted"}
-    onConfirm={() => "done"}
+    onConfirm={async () => "done"}
     onOpenChange={() => undefined}
     open={isOpen}
     title="Delete the rate table?"
@@ -701,7 +701,7 @@ const CONFIRM = (isOpen: boolean) => (
 );
 const MENU = (isOpen: boolean) => (
   <Menu open={isOpen}>
-    <MenuTrigger>{messages.common.more}</MenuTrigger>
+    <MenuTrigger>{messages.common.showMore}</MenuTrigger>
     <MenuPopup>
       <MenuItem>{messages.common.add}</MenuItem>
     </MenuPopup>

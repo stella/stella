@@ -44,7 +44,7 @@ const PLACES: Record<string, ReactNode> = {
       cancelLabel="Cancel"
       confirmLabel="Delete rate table"
       describeFailure={() => "Not deleted"}
-      onConfirm={() => "done"}
+      onConfirm={async () => await Promise.resolve("done" as const)}
       onOpenChange={() => undefined}
       open
       title="Delete the rate table?"
