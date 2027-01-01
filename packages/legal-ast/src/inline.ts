@@ -579,7 +579,7 @@ const isPowerOfWord = (before: readonly string[], value: string): boolean =>
  * closes right behind the number belongs to a note's own number ("-1)").
  */
 const OPENS_WITH_SIGNED_NUMBER =
-  /^[+⁺\p{Dash}][^\S\n\v\f\r\u2028\u2029]*\p{Nd}+(?:[.,]\p{Nd}+)?(?![\p{Nd}.,]*\s*\))/u;
+  /^[+⁺\p{Dash}][^\S\n\v\f\r\u2028\u2029]*\p{Nd}(?![\p{Nd}.,]*\s*\))/u;
 
 /** A sign on the line, directly behind a digit: "10-" before a raised "3,5". */
 const ENDS_IN_SIGNED_BASE = /\p{Nd}[+⁺\p{Dash}]$/u;
@@ -601,7 +601,7 @@ const UNITS_WITH_POWERS: ReadonlySet<string> = new Set([
   "s",
 ]);
 /** The sign and the spaces behind it of a raised number the text goes on after. */
-const SIGN_AND_SPACES = /^([+⁺\p{Dash}])(\s*)(.*)$/su;
+const SIGN_AND_SPACES = /^([+⁺\p{Dash}])(\s*)(\p{Nd}.*)$/su;
 
 /**
  * Whether a number raised behind a printed character is a power by its sign,
