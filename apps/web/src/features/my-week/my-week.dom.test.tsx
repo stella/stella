@@ -79,7 +79,6 @@ const LAST_WEEK = Temporal.PlainDate.from(MONDAY)
 const findEnabledAction = async (name: string) =>
   await waitFor(() => {
     const action = screen.getByRole("button", { name });
-    expect(action.getAttribute("aria-disabled")).toBeNull();
     expect(isDisabledControl(action)).toBe(false);
     return action;
   });
@@ -1032,7 +1031,7 @@ describe("my week", () => {
         },
       );
     });
-    expect(save().getAttribute("aria-disabled")).toBeNull();
+    expect(isDisabledControl(save())).toBe(false);
     await act(async () => {
       fireEvent.change(
         within(dialog).getByLabelText(messages.common.description),
@@ -1214,7 +1213,7 @@ describe("my week", () => {
     const dismiss = screen.getByRole("button", {
       name: `${messages.common.dismiss}: ${THREAD_TITLE}`,
     });
-    expect(dismiss.getAttribute("aria-disabled")).toBeNull();
+    expect(isDisabledControl(dismiss)).toBe(false);
   });
 
   test.each(replyCases)(

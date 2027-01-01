@@ -13,6 +13,8 @@ import {
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
+
 GlobalRegistrator.register({ url: "http://localhost:3000/time" });
 Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
 
@@ -239,9 +241,7 @@ describe("saving a narrative", () => {
     fireEvent.change(name, { target: { value: "   " } });
 
     const save = screen.getByRole("button", { name: messages.common.save });
-    expect(
-      save.getAttribute("aria-disabled") ?? save.getAttribute("disabled"),
-    ).not.toBeNull();
+    expect(isDisabledControl(save)).toBe(true);
     await pressEnter(name);
     expect(requests).toEqual([]);
   });
@@ -249,9 +249,7 @@ describe("saving a narrative", () => {
   test("a blank narrative has nothing to save", () => {
     mount(" \n ");
     const trigger = screen.getByRole("button", { name: SAVE });
-    expect(
-      trigger.getAttribute("aria-disabled") ?? trigger.getAttribute("disabled"),
-    ).not.toBeNull();
+    expect(isDisabledControl(trigger)).toBe(true);
   });
 });
 

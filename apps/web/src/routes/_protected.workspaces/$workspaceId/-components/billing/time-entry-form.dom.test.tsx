@@ -6,6 +6,7 @@ import { localeInputText } from "@stll/money";
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 
 import type { TimeEntryFormValues } from "./time-entry-form";
@@ -307,9 +308,7 @@ describe("TimeEntryForm activity pricing", () => {
         deferred.resolve(NO_RATE);
         expect(Result.isOk(await pending)).toBe(true);
       });
-      await waitFor(() =>
-        expect(button.getAttribute("aria-disabled")).toBeNull(),
-      );
+      await waitFor(() => expect(isDisabledControl(button)).toBe(false));
       await submit();
       await waitFor(() => expect(submitted).toHaveLength(1));
       expect(submitted.at(0)).toMatchObject(

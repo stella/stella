@@ -59,7 +59,6 @@ test("an archive reader that does not load is reported and the archive can be pi
   expect(notices.length).toBeGreaterThan(0);
   expect(view.queryByText(messages.common.loading)).toBeNull();
   expect(isDisabledControl(pick)).toBe(false);
-  expect(pick.getAttribute("aria-disabled")).not.toBe("true");
   expect(view.queryByRole("alert")).toBeNull();
   expect(uploads).toEqual([]);
 });

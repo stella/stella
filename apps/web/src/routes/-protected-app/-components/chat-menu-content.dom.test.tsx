@@ -3,6 +3,8 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
+
 GlobalRegistrator.register();
 
 const { act, cleanup, fireEvent, render, waitFor } =
@@ -95,7 +97,7 @@ for (const { locale, label, direction } of [
     });
     const loadedItem = await waitFor(() => {
       const item = view.getByRole("menuitem", { name: label });
-      expect(item.getAttribute("aria-disabled")).not.toBe("true");
+      expect(isDisabledControl(item)).toBe(false);
       return item;
     });
     expect(view.queryByTestId("ancestor-loading")).toBeNull();

@@ -2637,7 +2637,6 @@ test("re-check all sends each out-of-date claim with its own key, shows progress
       "1 re-checked, 1 failed",
     ),
   );
-  expect(ownRecheck().getAttribute("aria-disabled")).toBeNull();
   expect(isDisabledControl(ownRecheck())).toBe(false);
 
   answers.push(
@@ -2901,9 +2900,7 @@ test("a rejected note stays editable and a late retry only acknowledges the subm
       review: { ...EMPTY_CLAIM_REVIEW, note: text, noteSavedAt: at },
     });
   retry.resolve(saved(note));
-  await waitFor(() =>
-    expect(saveButton().getAttribute("aria-disabled")).toBeNull(),
-  );
+  await waitFor(() => expect(isDisabledControl(saveButton())).toBe(false));
   expect(requests).toHaveLength(2);
   expect(screen.queryByDisplayValue(updated) === input).toBe(true);
   answers.push(saved(updated));

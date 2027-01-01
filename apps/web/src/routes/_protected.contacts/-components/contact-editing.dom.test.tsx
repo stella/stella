@@ -371,7 +371,7 @@ test("the rate and its currency cannot reopen on a stale value while the detail 
       "true",
     );
     expect(button("Currency GBP").getAttribute("aria-disabled")).toBe("true");
-    expect(button("Tax ID ABC").getAttribute("aria-disabled")).toBeNull();
+    expect(isDisabledControl(button("Tax ID ABC"))).toBe(false);
     testing.fireEvent.click(button("Hourly rate 1.00"));
     expect(view.queryByRole("textbox") === null).toBe(true);
   };
@@ -403,7 +403,7 @@ test("the rate and its currency cannot reopen on a stale value while the detail 
     second.response.resolve(savedAnswer());
   });
   await testing.waitFor(() =>
-    expect(button("Hourly rate 1.00").getAttribute("aria-disabled")).toBeNull(),
+    expect(isDisabledControl(button("Hourly rate 1.00"))).toBe(false),
   );
   expect(posts).toHaveLength(2);
   view.unmount();
@@ -872,10 +872,8 @@ test("section removals and field edits keep sibling metadata out of requests", a
   await testing.act(async () => communication.response.resolve(savedAnswer()));
   await testing.waitFor(() =>
     expect(
-      view
-        .getByRole("button", { name: "Remove abc1234" })
-        .getAttribute("aria-disabled"),
-    ).toBeNull(),
+      isDisabledControl(view.getByRole("button", { name: "Remove abc1234" })),
+    ).toBe(false),
   );
 
   const fieldValue = view.getByRole("textbox", {

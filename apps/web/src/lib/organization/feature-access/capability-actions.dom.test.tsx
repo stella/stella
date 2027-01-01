@@ -6,6 +6,7 @@ import type { DocumentOcrAvailability } from "@stll/api-contract/document-ocr-av
 import { ORGANIZATION_ROLE_NAMES } from "@stll/auth-model";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 
 import { resolveActionCapabilities } from "./action-capabilities.logic";
@@ -440,7 +441,7 @@ for (const fixture of surfaces) {
             name: fixture.label,
           });
           if (available) {
-            expect(control.getAttribute("aria-disabled")).not.toBe("true");
+            expect(isDisabledControl(control)).toBe(false);
             expect(screen.queryAllByRole("link")).toHaveLength(0);
             fireEvent.click(control);
             if (fixture.name === "document toolbar") {

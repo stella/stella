@@ -7,6 +7,7 @@ import {
 } from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 
 import type { MemberInvitation } from "./members-invitations";
@@ -117,7 +118,7 @@ test("only open invitations count as pending; history excludes accepted and lets
   const resend = await screen.findByRole("menuitem", {
     name: messages.organization.invitations.resendInvitation,
   });
-  expect(resend.getAttribute("aria-disabled")).not.toBe("true");
+  expect(isDisabledControl(resend)).toBe(false);
   fireEvent.click(resend);
   await waitFor(() => expect(resent.map(({ id }) => id)).toEqual(["expired"]));
   fireEvent.click(disclosure);

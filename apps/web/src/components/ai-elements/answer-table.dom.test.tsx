@@ -117,7 +117,6 @@ test("a streaming table counts only what has arrived and holds its actions", () 
   const settled = mount("| Month | Hours |\n| --- | --- |\n| June | 12 |");
   const copy = settled.getByRole("button", { name: "Copy table" });
   expect(isDisabledControl(copy)).toBe(false);
-  expect(copy.getAttribute("aria-disabled")).toBeNull();
 });
 
 test("single line mode applies to the table and is remembered", async () => {

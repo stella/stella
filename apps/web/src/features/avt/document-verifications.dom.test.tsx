@@ -13,6 +13,8 @@ import {
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
+
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
 Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
 
@@ -264,7 +266,7 @@ test.each<[string, string]>([
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(requests).toHaveLength(1);
     const verify = screen.getByRole("button", { name: messages.common.verify });
-    expect(verify.getAttribute("aria-disabled")).not.toBe("true");
+    expect(isDisabledControl(verify)).toBe(false);
     fireEvent.click(verify);
     await waitFor(() => expect(opened).toEqual([runId]));
     expect(

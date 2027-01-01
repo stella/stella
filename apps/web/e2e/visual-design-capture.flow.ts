@@ -205,10 +205,7 @@ const captureVisualDesign = async ({
   await prepareCapture();
   const assertLegibleLabels = async () => {
     const labels = chart.locator("svg text");
-    expect(
-      await labels.count(),
-      "desktop treemap renders labels",
-    ).toBeGreaterThan(0);
+    await expect(labels, "desktop treemap renders labels").not.toHaveCount(0);
     expect(
       await labels.evaluateAll((elements) =>
         elements.every(

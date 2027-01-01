@@ -8,6 +8,7 @@ import { afterAll, afterEach, expect, mock, test } from "bun:test";
 import type { MarkdownHybridEditorProps } from "@stll/markdown-editor";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/cs.json";
 import { toSafeId } from "@/lib/safe-id";
 
@@ -149,9 +150,9 @@ test("a passage found once in the published text takes a note there", async () =
   // The draft on screen moved the passage: the published place is what counts.
   const published = "Before all, a quote stands";
   const { host, save } = setup({ published, selected: "quote" });
-  const button = noteButton();
-  expect(button?.getAttribute("aria-disabled")).not.toBe("true");
-  fireEvent.click(button ?? document.body);
+  const button = screen.getByRole("button", { name: messages.common.note });
+  expect(isDisabledControl(button)).toBe(false);
+  fireEvent.click(button);
   const field = screen.getByPlaceholderText(
     messages.skillHistory.notePlaceholder,
   );

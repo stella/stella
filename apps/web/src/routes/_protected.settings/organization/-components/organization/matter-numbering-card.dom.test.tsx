@@ -177,7 +177,9 @@ test.each(["C/{SEQ}", STORED.matterNumberPattern])(
 
 test("a saved field follows a later remote change", async () => {
   const form = await mountAndSave("confirmed");
-  await waitFor(() => expect(form.pattern().disabled).toBe(false));
+  await waitFor(() =>
+    expect(form.pattern()).toEqual({ value: "B/{SEQ}", disabled: false }),
+  );
   server.settings = { ...server.settings, matterNumberPattern: "D/{SEQ}" };
   await form.readBack();
   expect(form.pattern()).toEqual({ value: "D/{SEQ}", disabled: false });

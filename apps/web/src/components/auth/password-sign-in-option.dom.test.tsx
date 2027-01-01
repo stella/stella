@@ -5,6 +5,8 @@ import type { SignInOption } from "@stll/api-contract/sign-in-options";
 import { AUTH_SIGN_IN_CODE_UNAVAILABLE_ERROR_CODE } from "@stll/auth-model";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
+
 import type { SignInMode } from "./sign-in-mode";
 import type {
   AuthCapabilities,
@@ -359,9 +361,7 @@ test("a committed password sign-in with a failed session refresh stays on the fo
     });
     fireEvent.click(submit);
     await waitFor(() => expect(notice).toHaveBeenCalledTimes(1));
-    await waitFor(() =>
-      expect(submit.getAttribute("aria-disabled")).not.toBe("true"),
-    );
+    await waitFor(() => expect(isDisabledControl(submit)).toBe(false));
     expect(appRouter.state.location.pathname).toBe("/auth/sign-in");
     expect(ui.queryByTestId("existing-session")).toBeNull();
     expect(ui.getByDisplayValue("member@example.test")).toBeDefined();

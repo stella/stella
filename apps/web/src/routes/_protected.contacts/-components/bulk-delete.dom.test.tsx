@@ -7,6 +7,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 import { CONTACT_BULK_DELETE_LIMIT } from "@stll/api-contract";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 
 const receivedBatches: string[][] = [];
@@ -150,10 +151,10 @@ test("enables deletion at the API limit", async () => {
   });
 
   expect(
-    screen
-      .getByRole("button", { name: "Delete 500 contacts" })
-      .getAttribute("aria-disabled"),
-  ).toBeNull();
+    isDisabledControl(
+      screen.getByRole("button", { name: "Delete 500 contacts" }),
+    ),
+  ).toBe(false);
   expect(
     screen.queryByText("Select no more than 500 contacts to delete at once."),
   ).toBeNull();

@@ -14,6 +14,8 @@ import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
+
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
 
 // Cards whose wording the decision's list did not carry read it themselves;
@@ -708,7 +710,7 @@ describe("retrying full provision wording", () => {
           card.querySelector('[data-slot="provision-card-full-unavailable"]')
             ?.textContent,
         ).toBe(messages.statutes.provisionTextUnavailable);
-        expect(toggle.disabled).toBe(false);
+        expect(isDisabledControl(toggle)).toBe(false);
       });
       expect(previewRequests).toHaveLength(1);
       expect(toggle.getAttribute("aria-expanded")).toBe("false");

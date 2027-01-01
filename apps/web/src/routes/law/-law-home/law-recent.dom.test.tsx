@@ -1479,10 +1479,10 @@ for (const [operation, title] of [
             screen.getByRole("button", { name: /Saved query/u }),
           ).toBeTruthy();
           expect(
-            screen
-              .getByRole("button", { name: messages.common.remove })
-              .getAttribute("aria-disabled"),
-          ).not.toBe("true");
+            isDisabledControl(
+              screen.getByRole("button", { name: messages.common.remove }),
+            ),
+          ).toBe(false);
         }
       });
 

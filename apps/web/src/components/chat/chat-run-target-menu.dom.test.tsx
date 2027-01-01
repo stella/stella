@@ -9,6 +9,7 @@ import {
 } from "@stll/api-contract/chat-run-target";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import type { WebApiRoutes } from "@/lib/api-contract";
 
 GlobalRegistrator.register({ url: "https://app.example.test/chat" });
@@ -227,7 +228,7 @@ test("a local turn offers every permission mode, and the ones this computer cann
   const fullAuto = await radioItem(view, "Full auto");
   expect(ask.getAttribute("aria-checked")).toBe("true");
   expect(auto.getAttribute("aria-checked")).toBe("false");
-  expect(ask.getAttribute("aria-disabled")).not.toBe("true");
+  expect(isDisabledControl(ask)).toBe(false);
   expect(fullAuto.getAttribute("aria-disabled")).toBe("true");
   expect(fullAuto.getAttribute("aria-label")).toBe(
     "Full auto · Not available on this computer",
@@ -247,7 +248,7 @@ test("Plan is offered with what it does, under any limit, and choosing it keeps 
     maxApprovals: "ask",
   });
   const plan = await radioItem(view, "Plan");
-  expect(plan.getAttribute("aria-disabled")).not.toBe("true");
+  expect(isDisabledControl(plan)).toBe(false);
   fireEvent.click(plan);
   expect(chosen).toEqual([{ ...LOCAL, approvals: "plan" }]);
   rerender({ ...LOCAL, approvals: "plan" });
@@ -575,7 +576,7 @@ test("an agent that needs signing in opens stella desktop at its card and then s
   );
 
   const claude = await harnessRow(view, "Claude Code");
-  expect(claude.getAttribute("aria-disabled")).not.toBe("true");
+  expect(isDisabledControl(claude)).toBe(false);
   const status = within(claude).getByRole("status");
   expect(status.textContent).toBe(messages.chat.runOn.hintSignIn);
 

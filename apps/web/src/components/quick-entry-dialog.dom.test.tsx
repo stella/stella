@@ -4,7 +4,10 @@ import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { Temporal } from "@stll/time";
 
-import { pressWhenEnabled } from "@/__fixtures__/disabled-control";
+import {
+  isDisabledControl,
+  pressWhenEnabled,
+} from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/time" });
@@ -179,7 +182,7 @@ test("a refused quick entry says why once and keeps the form", async () => {
   const save = dialog.getByRole("button", {
     name: messages.billing.quickEntry.saveAndNew,
   });
-  await waitFor(() => expect(save.getAttribute("aria-disabled")).toBeNull());
+  await waitFor(() => expect(isDisabledControl(save)).toBe(false));
   // The settings stand-in fails on purpose and has a notice of its own.
   const noticesBefore = dialog.queryAllByRole("alert").length;
   const toasts = spyOn(stellaToast, "add");
@@ -189,7 +192,7 @@ test("a refused quick entry says why once and keeps the form", async () => {
     });
     await waitFor(() => expect(refused).toHaveLength(1));
     await waitFor(() => expect(toasts).toHaveBeenCalled());
-    await waitFor(() => expect(save.getAttribute("aria-disabled")).toBeNull());
+    await waitFor(() => expect(isDisabledControl(save)).toBe(false));
     expect(toasts.mock.calls).toMatchObject([
       [{ title: messages.billing.quickEntry.periodLocked }],
     ]);

@@ -4,6 +4,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 import { PAGE_MEMBER_CHANGED_CODE } from "@stll/api-contract/page-member";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import { findPageNotice } from "@/__fixtures__/page-notice";
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 
@@ -458,7 +459,7 @@ test("deletion stays open without an archive, and the owner can still request on
     },
   );
   mount(true, undefined, null);
-  expect((await findDeleteButton()).getAttribute("aria-disabled")).toBeNull();
+  expect(isDisabledControl(await findDeleteButton())).toBe(false);
 
   fireEvent.click(
     screen.getByRole("button", { name: messages.admin.auditArchiveRequest }),
@@ -473,7 +474,7 @@ test("deletion stays open without an archive, and the owner can still request on
     method: "POST",
     path: "/v1/organizations/audit-export",
   });
-  expect(deleteButton().getAttribute("aria-disabled")).toBeNull();
+  expect(isDisabledControl(deleteButton())).toBe(false);
 });
 
 test("the confirmation recommends the archive only while none is current", async () => {
@@ -501,7 +502,7 @@ test("an outdated archive offers a new export and the confirmation recommends it
   expect(
     screen.getByRole("button", { name: messages.admin.auditArchiveRequestNew }),
   ).toBeDefined();
-  expect(deleteButton().getAttribute("aria-disabled")).toBeNull();
+  expect(isDisabledControl(deleteButton())).toBe(false);
   expect(
     within(await openDeletion()).getByText(
       messages.admin.deleteWithoutAuditArchive,
@@ -614,7 +615,7 @@ test("a failed archive refresh says so and the confirmation recommends a new arc
     ),
   );
   expect(reads).toEqual(["GET /v1/organizations/audit-export"]);
-  expect(deleteButton().getAttribute("aria-disabled")).toBeNull();
+  expect(isDisabledControl(deleteButton())).toBe(false);
   expect(
     within(await openDeletion()).getByText(
       messages.admin.deleteWithoutAuditArchive,

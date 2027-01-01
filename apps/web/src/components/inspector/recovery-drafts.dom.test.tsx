@@ -279,7 +279,6 @@ test.each(["clean", "hidden text"])(
     await waitFor(() => {
       expect(toast).toHaveBeenCalled();
       expect(button.getAttribute("aria-busy")).not.toBe("true");
-      expect(button.getAttribute("aria-disabled")).not.toBe("true");
       expect(isDisabledControl(button)).toBe(false);
     });
     expect(downloads.clicks).toEqual([]);

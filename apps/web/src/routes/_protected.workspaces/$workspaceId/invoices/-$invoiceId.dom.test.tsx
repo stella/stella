@@ -1205,7 +1205,7 @@ test("an unconfirmed transition that a later read finds undone reports it once",
 
     expect(page.toast).toHaveBeenCalledTimes(1);
     const finalize = await page.findButton(messages.billing.invoices.finalize);
-    expect(finalize.getAttribute("aria-disabled")).not.toBe("true");
+    expect(isDisabledControl(finalize)).toBe(false);
   } finally {
     page.close();
   }
@@ -1882,7 +1882,6 @@ const enabledControls = (page: HTMLElement): string[] => [
     .getAllByRole("button", { hidden: true })
     .filter(
       (control) =>
-        control.getAttribute("aria-disabled") !== "true" &&
         !isDisabledControl(control) &&
         control.getAttribute("aria-busy") !== "true",
     )
@@ -2571,7 +2570,7 @@ test("a correction still running cannot be sent again from a reopened dialog", a
 
     expect(writes).toBe(1);
     const retry = await page.findButton(confirm);
-    expect(retry.getAttribute("aria-disabled")).not.toBe("true");
+    expect(isDisabledControl(retry)).toBe(false);
   } finally {
     globalThis.fetch = pageFetch;
     page.close();

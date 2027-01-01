@@ -146,13 +146,13 @@ test("recipe creation locks the name across competing submits and retries a refu
       },
     });
     const fields = input.closest("fieldset");
-    expect(fields?.disabled).toBe(true);
+    expect(fields?.matches(":disabled")).toBe(true);
     expect(fields?.hasAttribute("inert")).toBe(true);
     const form = input.closest("form");
     ok(form);
     fireEvent.submit(form);
     held.resolve(undefined);
-    await waitFor(() => expect(fields?.disabled).toBe(false));
+    await waitFor(() => expect(fields?.matches(":disabled")).toBe(false));
     expect(input).toHaveProperty("value", draft);
     expect(toast).toHaveBeenCalledWith(
       expect.objectContaining({ type: "error" }),

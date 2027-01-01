@@ -265,7 +265,7 @@ test.each(cases)(
       });
       await waitFor(() => expect(calls).toEqual([expectedWrite(firstValue)]));
       const fields = field.closest("fieldset");
-      expect(fields?.disabled).toBe(true);
+      expect(fields?.matches(":disabled")).toBe(true);
       expect(fields?.hasAttribute("inert")).toBe(true);
       expect(submit.getAttribute("aria-busy")).toBe("true");
       expect(submit.closest("[inert]")).toBeNull();
@@ -288,7 +288,7 @@ test.each(cases)(
           { status: 409 },
         ),
       );
-      await waitFor(() => expect(fields?.disabled).toBe(false));
+      await waitFor(() => expect(fields?.matches(":disabled")).toBe(false));
       expect(fields?.hasAttribute("inert")).toBe(false);
       expect(toast).toHaveBeenCalledTimes(1);
       expect(changes).toEqual([]);
@@ -301,7 +301,7 @@ test.each(cases)(
           expectedWrite(nextValue),
         ]),
       );
-      expect(fields?.disabled).toBe(true);
+      expect(fields?.matches(":disabled")).toBe(true);
       expect(changes).toEqual([]);
       retry.resolve(Response.json({ id: INVOICE }));
       await waitFor(() => expect(changes).toEqual([false]));

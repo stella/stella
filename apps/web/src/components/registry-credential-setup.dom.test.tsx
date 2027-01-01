@@ -8,6 +8,7 @@ import {
 import { BUSINESS_REGISTRY_CREDENTIAL_MAX_LENGTH } from "@stll/api-contract/domain-schemas";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
@@ -80,7 +81,7 @@ test.each([...BUSINESS_REGISTRY_CREDENTIAL_SLUGS])(
     expect(view.container.textContent).toContain(String(limit));
     fireEvent.change(field, { target: { value: ` ${valid} ` } });
     expect(field.getAttribute("aria-invalid")).toBe("false");
-    expect(save.getAttribute("aria-disabled")).not.toBe("true");
+    expect(isDisabledControl(save)).toBe(false);
     expect(view.container.textContent).not.toContain(String(limit));
   },
 );

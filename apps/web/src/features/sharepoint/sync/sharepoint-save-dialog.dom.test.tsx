@@ -17,6 +17,7 @@ import {
 } from "@stll/api-contract/sharepoint-access";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 
 import { sharepointWriteRunServer } from "./sharepoint-write-run.test-support";
@@ -620,7 +621,7 @@ test("an extensionless file cannot acquire an extension when renamed", async () 
   fireEvent.click(button);
   expect(server.creates).toEqual([]);
   fireEvent.change(input, { target: { value: "Notes v2" } });
-  expect(button.getAttribute("aria-disabled")).not.toBe("true");
+  expect(isDisabledControl(button)).toBe(false);
 });
 
 test("a name SharePoint would refuse is caught before saving", async () => {
