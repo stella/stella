@@ -1,6 +1,8 @@
 import type { APIRequestContext, Page } from "@playwright/test";
+import { EventType } from "@tanstack/ai/client";
 import { panic } from "better-result";
 import { readFile } from "node:fs/promises";
+import * as v from "valibot";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
@@ -8,7 +10,7 @@ import messages from "../../src/i18n/langs/en.json" with { type: "json" };
 import { apiDownloadFileField, apiPost, apiUploadDocx } from "../helpers/api";
 import { readDocumentHistory } from "../helpers/docx";
 import { readPdfPages, textPdf } from "../helpers/pdf";
-import { apiError, respond } from "../helpers/route-mock";
+import { apiError, eventStream, respond } from "../helpers/route-mock";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS } from "../helpers/wait-budgets";
 import {
@@ -81,6 +83,7 @@ const typeDraft = async (page: Page, request: APIRequestContext) => {
   await draft.fill(changed, ready);
   return {
     entityId,
+    fieldId,
     draft,
     history,
     expectSaved,
@@ -265,4 +268,119 @@ test("recover a divergent PDF after reopening and continue on the current versio
       )
     ).map(({ text }) => text.trim()),
   ).toEqual([original]);
+});
+
+const QUESTION = "What rent does the lease specify?";
+const ANSWER = "The rent shown in the lease is 200.";
+const chatSend = v.object({
+  forwardedProps: v.object({
+    activeFile: v.object({
+      entityId: v.string(),
+      fileFieldId: v.string(),
+    }),
+    threadId: v.string(),
+    runId: v.string(),
+  }),
+});
+
+const mockFileChat = async (page: Page) => {
+  const sent: v.InferOutput<typeof chatSend>["forwardedProps"]["activeFile"][] =
+    [];
+  await page.route(/\/v1\/chat\/?(?:\?|$)/u, async (route) => {
+    if (route.request().method() !== "POST") {
+      await route.fallback();
+      return;
+    }
+    const body: unknown = route.request().postDataJSON();
+    const {
+      forwardedProps: { activeFile, threadId, runId },
+    } = v.parse(chatSend, body);
+    sent.push(activeFile);
+    await respond(
+      route,
+      eventStream([
+        { type: EventType.RUN_STARTED, threadId, runId },
+        {
+          type: EventType.TEXT_MESSAGE_START,
+          messageId: "019a0000-0000-7000-8000-000000000202",
+          role: "assistant",
+        },
+        {
+          type: EventType.TEXT_MESSAGE_CONTENT,
+          messageId: "019a0000-0000-7000-8000-000000000202",
+          delta: ANSWER,
+        },
+        {
+          type: EventType.TEXT_MESSAGE_END,
+          messageId: "019a0000-0000-7000-8000-000000000202",
+        },
+        { type: EventType.RUN_FINISHED, threadId, runId },
+      ]),
+    );
+  });
+  const composer = page.locator('[data-slot="docked-chat-composer"]');
+  return {
+    sent,
+    prompt: composer.getByRole("textbox"),
+    send: composer.getByRole("button", { name: "Send message" }),
+  };
+};
+
+test("sending a PDF chat question publishes the typed line before sending", async ({
+  page,
+  request,
+}) => {
+  const { entityId, fieldId, history, expectSaved } = await typeDraft(
+    page,
+    request,
+  );
+  const { sent, prompt, send } = await mockFileChat(page);
+  await prompt.fill(QUESTION, ready);
+  expect((await history()).versions).toHaveLength(1);
+  await send.click(ready);
+  await expect.poll(() => sent.length, ready).toBe(1);
+  await expectSaved();
+  const saved = await history();
+  const publishedField = saved.versions.at(0)?.file?.fieldId;
+  expect(publishedField).not.toBe(fieldId);
+  expect(sent).toEqual([{ entityId, fileFieldId: publishedField }]);
+});
+
+test("a refused PDF checkpoint keeps the chat question in the composer", async ({
+  page,
+  request,
+  browserErrors,
+}) => {
+  const { history, expectSaved } = await typeDraft(page, request);
+  const { sent, prompt, send } = await mockFileChat(page);
+  browserErrors.expectCaptured(
+    /the server responded with a status of 403|Error: You do not have permission to do this/u,
+  );
+  await page.route(
+    checkpointRoute,
+    async (route) =>
+      await respond(
+        route,
+        apiError(403, {
+          code: "permission_denied",
+          message: "Save unavailable",
+        }),
+      ),
+  );
+  await prompt.fill(QUESTION, ready);
+  await send.click(ready);
+  await expect(
+    page.getByText(messages.workspaces.files.versionUploadFailed, {
+      exact: true,
+    }),
+  ).toBeVisible(ready);
+  await expect(send).toBeEnabled(ready);
+  await expect(prompt).toHaveText(QUESTION);
+  expect(sent).toEqual([]);
+  expect((await history()).versions).toHaveLength(1);
+
+  await page.unroute(checkpointRoute);
+  await send.click(ready);
+  await expect.poll(() => sent.length, ready).toBe(1);
+  await expectSaved();
 });
