@@ -11,7 +11,6 @@ import { readCaseLawCoverageSourcesQuery } from "@/api/handlers/case-law/decisio
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import { CASE_LAW_POPULATION_DELTA_BACKLOG_LIMIT } from "@/api/lib/case-law/population-count-limits";
 import { READ_BUDGETS } from "@/api/lib/db/read-budgets";
-import { LIMITS } from "@/api/lib/limits";
 import { CASE_LAW_COVERAGE_REFRESH_STATEMENT_TIMEOUT_MS } from "@/api/lib/scheduler/tasks/case-law-coverage-refresh";
 import { isRecord } from "@/api/lib/type-guards";
 import type { GatedTestClientScope } from "@/api/tests/gated-test-database";
@@ -302,22 +301,13 @@ describe.skipIf(!enabled)("coverage refresh read budget", () => {
                 { length: 30 },
                 (_, index) => `Court ${index}`,
               ).toSorted();
-              const visibleCourts = namedCourts.slice(
-                0,
-                LIMITS.caseLawFacetLimit,
-              );
-              const remainingCourts = namedCourts.length - visibleCourts.length;
-              expect(source.courts).toHaveLength(
-                visibleCourts.length + (remainingCourts > 0 ? 1 : 0),
-              );
+              expect(source.courts).toHaveLength(namedCourts.length);
+              expect(source.courtNotStatedDecisions).toBe(0);
               const byCourt = new Map(
                 source.courts.map(({ court, decisions }) => [court, decisions]),
               );
-              for (const court of visibleCourts) {
+              for (const court of namedCourts) {
                 expect(byCourt.get(court)).toBe(rows / 30);
-              }
-              if (remainingCourts > 0) {
-                expect(byCourt.get(null)).toBe((remainingCourts * rows) / 30);
               }
             }
           }

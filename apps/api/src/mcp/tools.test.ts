@@ -11815,6 +11815,32 @@ describe("OpenAI-compatible MCP tools", () => {
         },
       );
     });
+
+    test("keeps MCP and chat output byte-for-byte identical when sources carry full court lists", async () => {
+      const manyCourts = Array.from({ length: 500 }, (_, index) => ({
+        court: `Court ${String(index + 1).padStart(4, "0")}`,
+        decisions: 1,
+      }));
+      const expandedFixture = {
+        ...CASE_LAW_COVERAGE_FIXTURE,
+        countries: CASE_LAW_COVERAGE_FIXTURE.countries.map((country) => ({
+          ...country,
+          sources: country.sources.map((source) => ({
+            ...source,
+            publishedDecisions: 507,
+            courts: manyCourts,
+            courtNotStatedDecisions: 2,
+            courtsOmitted: { courts: 5, decisions: 5 },
+          })),
+        })),
+      };
+      for (const args of [{}, { country: "CZ" }] as const) {
+        const baseline = await call(args);
+        const expanded = await call(args, async () => expandedFixture);
+        expect(JSON.stringify(expanded)).toBe(JSON.stringify(baseline));
+        expectChatCoverage(expanded.structuredContent);
+      }
+    });
   });
 
   // Recognising a country and admitting it are two answers. A country the

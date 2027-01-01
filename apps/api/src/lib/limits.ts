@@ -916,6 +916,14 @@ export const LIMITS = {
   caseLawSourceLockCap: 1000,
   caseLawFacetLimit: 20,
   /**
+   * Named courts one coverage source reports before cutting the tail.
+   * Poland holds 434 courts (the largest European jurisdiction in the corpus),
+   * so 1000 covers every current jurisdiction with over 2x headroom while
+   * bounding the stored snapshot and per-country public answer; any excess is
+   * stated explicitly in `courtsOmitted` rather than silently clipped.
+   */
+  caseLawCoverageSourceCourtsMax: 1000,
+  /**
    * Buckets a facet aggregation asks the engine for, before the display cap.
    * Deliberately above any jurisdiction's value count (CZE spells 116 courts),
    * because the engine ranks buckets by passage volume before the decision

@@ -2,7 +2,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import { Result } from "better-result";
 import { SQL } from "bun";
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { alias, PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 import * as fc from "fast-check";
@@ -36,6 +36,7 @@ import {
   readCaseLawCoverageYearsQuery,
   summarizeCaseLawCoverageYears,
 } from "@/api/handlers/case-law/decisions/coverage-years";
+import { coverageForQuery } from "@/api/handlers/case-law/decisions/read-coverage";
 import {
   caseLawCourtStatusRows,
   readCaseLawCourtCountQuery,
@@ -57,6 +58,7 @@ import {
 } from "@/api/lib/case-law/source-arrivals-refresh";
 import { SOURCE_ARRIVALS_FRESHNESS_MS } from "@/api/lib/case-law/source-arrivals-window";
 import { lockCaseLawRemovalSnapshots } from "@/api/lib/db/aggregate-lock";
+import { LIMITS } from "@/api/lib/limits";
 import { logger } from "@/api/lib/observability/logger";
 import { loadCoverageWithTestReaders } from "@/api/tests/helpers/case-law-coverage-readers";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
@@ -1699,5 +1701,202 @@ test("a fixed-snapshot source reports its release date, not a recent run, as its
     await db
       .delete(caseLawSources)
       .where(eq(caseLawSources.id, snapshotSourceId));
+  }
+});
+
+// timeout: seeds over a thousand PGlite court rows across six sources and queries them as the public reader.
+test(
+  "lists every court of a source up to the bound and separates unnamed rows from a cut",
+  async () => {
+    const db = drizzle({ client });
+    const bound = LIMITS.caseLawCoverageSourceCourtsMax;
+    expect(bound).toBeGreaterThan(434);
+    const overBound = bound + 5;
+    const cases = [
+      { id: createSafeId<"caseLawSource">(), named: 1, unnamed: 0 },
+      { id: createSafeId<"caseLawSource">(), named: 1, unnamed: 2 },
+      { id: createSafeId<"caseLawSource">(), named: 20, unnamed: 2 },
+      { id: createSafeId<"caseLawSource">(), named: 21, unnamed: 2 },
+      { id: createSafeId<"caseLawSource">(), named: 500, unnamed: 2 },
+      { id: createSafeId<"caseLawSource">(), named: overBound, unnamed: 2 },
+    ] as const;
+    const sourceIds = cases.map(({ id }) => id);
+    await db.insert(caseLawSources).values(
+      cases.map(({ id, named, unnamed }) =>
+        caseLawSourceRow({
+          id,
+          adapterKey: `all-courts-${named}-${unnamed}-${id}`,
+          name: `All courts ${named}`,
+        }),
+      ),
+    );
+    try {
+      const valueRows = cases.map(
+        ({ id, named }) => sql`(${id}::uuid, ${named}::integer)`,
+      );
+      await db.execute(sql`
+        INSERT INTO case_law_decisions
+          (id, source_id, case_number, court, country, language, fulltext)
+        SELECT gen_random_uuid(), s.source_id, 'named/' || n || '/' || copy,
+          'Court ' || lpad(n::text, 4, '0'), 'SVK', 'sk', 'Published decision text'
+        FROM (VALUES ${sql.join(valueRows, sql`, `)}) AS s(source_id, n_courts)
+        CROSS JOIN LATERAL generate_series(1, s.n_courts) AS n
+        CROSS JOIN LATERAL generate_series(1, CASE WHEN n = 1 THEN 2 ELSE 1 END) AS copy
+      `);
+      const unnamedSources = cases.filter(({ unnamed }) => unnamed > 0);
+      await db.insert(caseLawDecisions).values(
+        unnamedSources.flatMap(({ id }) => [
+          decisionRow({
+            caseNumber: `unnamed-empty-${id}`,
+            country: "SVK",
+            court: "",
+            sourceId: id,
+            createdAt: NOW,
+            fulltext: "Published decision text",
+          }),
+          decisionRow({
+            caseNumber: `unnamed-spaces-${id}`,
+            country: "SVK",
+            court: "   ",
+            sourceId: id,
+            createdAt: NOW,
+            fulltext: "Published decision text",
+          }),
+        ]),
+      );
+
+      const sources = await readAsReader(
+        async (tx) => await readCaseLawCoverageSourcesQuery(tx, []),
+      );
+      for (const entry of cases) {
+        const row = sources.find(({ id }) => id === entry.id);
+        expect(row).toBeDefined();
+        if (!row) {
+          continue;
+        }
+        const expectedPublished = entry.named + 1 + entry.unnamed;
+        expect(row.publishedDecisions).toBe(expectedPublished);
+        const expectedKept = Math.min(entry.named, bound);
+        expect(row.courts).toHaveLength(expectedKept);
+        expect(row.courts.every(({ court }) => court !== null)).toBe(true);
+        expect(row.courts.at(0)).toEqual({ court: "Court 0001", decisions: 2 });
+        expect(row.courtNotStatedDecisions).toBe(entry.unnamed);
+        const omittedCount = Math.max(0, entry.named - bound);
+        if (omittedCount > 0) {
+          expect(row.courtsOmitted).toEqual({
+            courts: omittedCount,
+            decisions: omittedCount,
+          });
+        } else {
+          expect(row.courtsOmitted).toBeUndefined();
+        }
+        const listedDecisions = row.courts.reduce(
+          (total, item) => total + item.decisions,
+          0,
+        );
+        expect(
+          listedDecisions +
+            row.courtNotStatedDecisions +
+            (row.courtsOmitted?.decisions ?? 0),
+        ).toBe(row.publishedDecisions);
+      }
+    } finally {
+      await db
+        .delete(caseLawDecisions)
+        .where(inArray(caseLawDecisions.sourceId, sourceIds));
+      await db
+        .delete(caseLawSources)
+        .where(inArray(caseLawSources.id, sourceIds));
+    }
+  },
+  DB_TEST_TIMEOUT_MS,
+);
+
+test("folds Czech court names unknown to the directory into courtNotStatedDecisions", async () => {
+  const db = drizzle({ client });
+  const unknownSourceId = createSafeId<"caseLawSource">();
+  await db.insert(caseLawSources).values(
+    caseLawSourceRow({
+      id: unknownSourceId,
+      adapterKey: ADAPTER_KEYS.CZ_REGIONAL,
+      name: "cz unknown courts",
+    }),
+  );
+  try {
+    await db.insert(caseLawDecisions).values([
+      decisionRow({
+        caseNumber: "real-court-1",
+        country: "CZE",
+        court: "Krajský soud v Brně",
+        sourceId: unknownSourceId,
+        createdAt: NOW,
+        fulltext: "Published decision text",
+      }),
+      decisionRow({
+        caseNumber: "placeholder-nezadan",
+        country: "CZE",
+        court: "(nezadán)",
+        sourceId: unknownSourceId,
+        createdAt: NOW,
+        fulltext: "Published decision text",
+      }),
+      decisionRow({
+        caseNumber: "placeholder-69",
+        country: "CZE",
+        court: "Neznámý soud 69",
+        sourceId: unknownSourceId,
+        createdAt: NOW,
+        fulltext: "Published decision text",
+      }),
+      decisionRow({
+        caseNumber: "missing-from-directory",
+        country: "CZE",
+        court: "Okresní soud v Kocourově",
+        sourceId: unknownSourceId,
+        createdAt: NOW,
+        fulltext: "Published decision text",
+      }),
+      decisionRow({
+        caseNumber: "blank-court",
+        country: "CZE",
+        court: "",
+        sourceId: unknownSourceId,
+        createdAt: NOW,
+        fulltext: "Published decision text",
+      }),
+    ]);
+    const coverage = await loadCoverage();
+    if (Result.isError(coverage)) {
+      throw coverage.error;
+    }
+    const answer = coverageForQuery(
+      {
+        ...coverage.value,
+        provisionProcessing: [],
+        freshness: { status: "current", ageSeconds: 0 },
+      },
+      { country: "CZE" },
+    );
+    if ("message" in answer) {
+      expect.unreachable(answer.message);
+    }
+    const regional = answer.countries
+      .find(({ country }) => country === "CZE")
+      ?.sources.find(
+        ({ adapterKey }) => adapterKey === ADAPTER_KEYS.CZ_REGIONAL,
+      );
+    expect(regional).toBeDefined();
+    expect(regional?.courts).toEqual([
+      { court: "Krajský soud v Brně", decisions: 1 },
+    ]);
+    expect(regional?.courtNotStatedDecisions).toBe(4);
+    expect(regional?.publishedDecisions).toBe(5);
+  } finally {
+    await db
+      .delete(caseLawDecisions)
+      .where(eq(caseLawDecisions.sourceId, unknownSourceId));
+    await db
+      .delete(caseLawSources)
+      .where(eq(caseLawSources.id, unknownSourceId));
   }
 });

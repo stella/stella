@@ -8,6 +8,10 @@ import {
 } from "@stll/api-contract/case-law-jurisdictions";
 import { isPublicCaseLawCountry } from "@stll/api-contract/case-law-launch-readiness";
 import {
+  isPrintedCourtJurisdiction,
+  readPrintedCourt,
+} from "@stll/api-contract/court-identity";
+import {
   ADAPTER_MANIFESTS,
   ADAPTER_SCHEDULE,
   type AdapterEdition,
@@ -161,6 +165,7 @@ export const CASE_LAW_COVERAGE_AVAILABILITY = {
 } as const;
 
 type CoverageCourt = { court: string | null; decisions: number };
+type CoverageOmittedCourts = { courts: number; decisions: number };
 
 /** One court feed, as a public page may describe it. */
 type CaseLawCoverageSource = {
@@ -198,6 +203,15 @@ type CaseLawCoverageSource = {
   /** Published decisions, partitioned by deciding court in the same snapshot. */
   publishedDecisions: number;
   courts: readonly CoverageCourt[];
+  /**
+   * Decisions stored without a court, kept apart from the named courts and
+   * from any cut. Stating it, zero included, says that `courts` lists every
+   * court up to the bound. A summary of an earlier release does not state it:
+   * its unnamed row also holds the courts past the largest, so it is a cut.
+   */
+  courtNotStatedDecisions?: number | undefined;
+  /** Named courts beyond `LIMITS.caseLawCoverageSourceCourtsMax`, never silent. */
+  courtsOmitted?: CoverageOmittedCourts | undefined;
   /** Reconciled slice-ledger completeness by calendar year. */
   knownGaps: CaseLawKnownGaps;
   publisherCensus: PublisherCensus;
@@ -530,10 +544,92 @@ type CaseLawCoverageSourceRow = {
   decisionYearTo: number | null;
   pendingTextCount: number;
   courts: readonly CoverageCourt[];
+  courtNotStatedDecisions?: number | undefined;
+  courtsOmitted?: CoverageOmittedCourts | undefined;
   publishedDecisions: number;
   failureRun: SourceFailureRuns | null;
   /** When this source last recorded a cycle, whatever its outcome. */
   lastAttemptAt: Date | null;
+};
+
+type CoverageSourceCourtCounts = {
+  courts: CoverageCourt[];
+  publishedDecisions: number;
+  courtNotStatedDecisions: number;
+  omittedCourts: number;
+  omittedDecisions: number;
+};
+
+type CoverageCourtList = Pick<
+  CaseLawCoverageSource,
+  "courts" | "courtNotStatedDecisions" | "courtsOmitted"
+>;
+
+/**
+ * Every court of one source, for the country that was asked for. Czech and
+ * Slovak stored names the court directory does not know count as a court not
+ * stated; other jurisdictions keep their stored names. A list that is already
+ * cut stays as it was stored: nothing in it tells a court we left out from one
+ * the publisher did not state.
+ */
+export const allCoverageCourts = (
+  country: CaseLawJurisdiction,
+  { courts: stored, courtNotStatedDecisions, courtsOmitted }: CoverageCourtList,
+): CoverageCourtList => {
+  if (courtNotStatedDecisions === undefined) {
+    return { courts: stored };
+  }
+  const checkDirectory = isPrintedCourtJurisdiction(country);
+  const courts: CoverageCourt[] = [];
+  let notStated = courtNotStatedDecisions;
+  for (const row of stored) {
+    if (
+      row.court === null ||
+      (checkDirectory && readPrintedCourt(country, row.court).type !== "court")
+    ) {
+      notStated += row.decisions;
+    } else {
+      courts.push(row);
+    }
+  }
+  return {
+    courts,
+    courtNotStatedDecisions: notStated,
+    ...(courtsOmitted === undefined ? {} : { courtsOmitted }),
+  };
+};
+
+/**
+ * The `caseLawFacetLimit` largest courts and one unnamed row for the rest, for
+ * the countries not asked for and for servers that read only this list from
+ * the stored summary. Decisions without a court rank among the courts, after
+ * the courts of an equal count; those keep the order the database gave them.
+ */
+export const largestCoverageCourts = ({
+  courts,
+  courtNotStatedDecisions,
+  courtsOmitted,
+}: CoverageCourtList): readonly CoverageCourt[] => {
+  if (courtNotStatedDecisions === undefined) {
+    return courts;
+  }
+  const byDecisions = (left: CoverageCourt, right: CoverageCourt) =>
+    right.decisions - left.decisions;
+  const unnamed = (decisions: number): CoverageCourt[] =>
+    decisions > 0 ? [{ court: null, decisions }] : [];
+  const ranked = [...courts, ...unnamed(courtNotStatedDecisions)].toSorted(
+    byDecisions,
+  );
+  const kept: CoverageCourt[] = [];
+  let rest = courtsOmitted?.decisions ?? 0;
+  for (const [index, row] of ranked.entries()) {
+    if (row.court !== null && index < LIMITS.caseLawFacetLimit) {
+      kept.push(row);
+    } else {
+      rest += row.decisions;
+    }
+  }
+  return [...kept, ...unnamed(rest)].toSorted(byDecisions);
 };
 
 /**
@@ -566,7 +662,7 @@ export const readCaseLawCoverageSourcesQuery = definePublicLawSharedQuery(
         attempts: coverageSourceAttempts,
         storedTotal: caseLawSources.storedTotal,
         storedTotalAsOf: caseLawSources.storedTotalAsOf,
-        courts: sql<CoverageCourt[]>`coalesce((
+        courtCounts: sql<CoverageSourceCourtCounts>`(
           WITH population AS (
             SELECT court, decisions FROM jsonb_to_recordset(coalesce(
               jsonb_agg(jsonb_build_object(
@@ -580,21 +676,33 @@ export const readCaseLawCoverageSourcesQuery = definePublicLawSharedQuery(
           ), grouped AS (
             SELECT court, sum(decisions)::integer AS decisions
             FROM normalized GROUP BY court
-          ), ranked AS (
-            SELECT *, row_number() OVER (ORDER BY decisions DESC, court ASC) AS position
+          ), named AS (
+            SELECT court, decisions,
+              row_number() OVER (ORDER BY decisions DESC, court ASC) AS position
             FROM grouped
-          ), bucketed AS (
-            SELECT CASE WHEN position <= ${LIMITS.caseLawFacetLimit} THEN court END AS court,
-              decisions
-            FROM ranked
-          ), bounded AS (
-            SELECT court, sum(decisions)::integer AS decisions
-            FROM bucketed GROUP BY court
+            WHERE court IS NOT NULL
+          ), kept AS (
+            SELECT court, decisions
+            FROM named
+            WHERE position <= ${LIMITS.caseLawCoverageSourceCourtsMax}
+          ), omitted AS (
+            SELECT count(*)::integer AS courts,
+              coalesce(sum(decisions), 0)::integer AS decisions
+            FROM named
+            WHERE position > ${LIMITS.caseLawCoverageSourceCourtsMax}
           )
-          SELECT jsonb_agg(jsonb_build_object('court', court, 'decisions', decisions)
-            ORDER BY decisions DESC, court ASC)
-          FROM bounded
-        ), '[]'::jsonb)`,
+          SELECT jsonb_build_object(
+            'courts', coalesce((
+              SELECT jsonb_agg(jsonb_build_object('court', court, 'decisions', decisions)
+                ORDER BY decisions DESC, court ASC)
+              FROM kept
+            ), '[]'::jsonb),
+            'publishedDecisions', coalesce((SELECT sum(decisions)::integer FROM grouped), 0),
+            'courtNotStatedDecisions', coalesce((SELECT decisions FROM grouped WHERE court IS NULL), 0),
+            'omittedCourts', (SELECT courts FROM omitted),
+            'omittedDecisions', (SELECT decisions FROM omitted)
+          )
+        )`,
         pendingTextCount: sql<number>`coalesce(sum(${population.total})
           FILTER (WHERE ${population.kind} = 'pending-text'), 0)::integer`,
         decisionYearFrom: sql<number | null>`min(${population.value}::integer)
@@ -612,19 +720,23 @@ export const readCaseLawCoverageSourcesQuery = definePublicLawSharedQuery(
       .groupBy(caseLawSources.id)
       .orderBy(caseLawSources.adapterKey)
       .limit(CASE_LAW_SOURCE_ROWS_BOUND);
-    return sources.map(
-      ({ attempts, ...source }) =>
-        ({
-          ...source,
-          publishedDecisions: source.courts.reduce(
-            (total, row) => total + row.decisions,
-            0,
-          ),
-          failureRun: coverageFailureRunOf(attempts, source.id),
-          lastAttemptAt: coverageAttemptTimeOf(attempts, source.id),
-          ...coveragePublisherReadOf(attempts, source.id),
-        }) satisfies CaseLawCoverageSourceRow,
-    );
+    return sources.map(({ attempts, courtCounts, ...source }) => ({
+      ...source,
+      courts: courtCounts.courts,
+      publishedDecisions: courtCounts.publishedDecisions,
+      courtNotStatedDecisions: courtCounts.courtNotStatedDecisions,
+      ...(courtCounts.omittedCourts > 0
+        ? {
+            courtsOmitted: {
+              courts: courtCounts.omittedCourts,
+              decisions: courtCounts.omittedDecisions,
+            },
+          }
+        : {}),
+      failureRun: coverageFailureRunOf(attempts, source.id),
+      lastAttemptAt: coverageAttemptTimeOf(attempts, source.id),
+      ...coveragePublisherReadOf(attempts, source.id),
+    }));
   },
 );
 
@@ -950,6 +1062,8 @@ export const loadCaseLawCoverage = async ({
       pendingTextCount: source.pendingTextCount,
       publisherCensus: publisherCensusForSource(censusRows, source, knownGaps),
       courts: source.courts,
+      courtNotStatedDecisions: source.courtNotStatedDecisions,
+      courtsOmitted: source.courtsOmitted,
       publishedDecisions: source.publishedDecisions,
       storedDecisions: source.storedTotalAsOf ? source.storedTotal : null,
       storedAsOf: source.storedTotalAsOf?.toISOString() ?? null,
@@ -1090,7 +1204,7 @@ const COVERAGE_UNAVAILABLE = {
 } as const satisfies CaseLawCoverageUnavailable;
 
 /** Freeze the legacy verdict at summary time, after computing the headline. */
-const sourceHealthForV2 = (
+export const sourceHealthForV2 = (
   health: CaseLawSourceHealth,
   generatedAt: Date,
 ): Exclude<
@@ -1118,7 +1232,7 @@ const sourceHealthForV2 = (
 };
 
 /** Keep the shared summary compatible until all
- * readers of stella_case_law_coverage_summary_v2 understand schedules. */
+ * readers of stella_case_law_coverage_summary_v2 understand schedules and full court lists. */
 export const coverageForV2 = <T extends CaseLawCoverageSnapshot>({
   countries,
   ...answer
@@ -1128,10 +1242,17 @@ export const coverageForV2 = <T extends CaseLawCoverageSnapshot>({
     ...answer,
     countries: countries.map((country) => ({
       ...country,
-      sources: country.sources.map((source) => ({
-        ...source,
-        health: sourceHealthForV2(source.health, generatedAt),
-      })),
+      sources: country.sources.map((source) => {
+        const courts = largestCoverageCourts(source);
+        return {
+          ...source,
+          health: sourceHealthForV2(source.health, generatedAt),
+          courts,
+          ...(source.courtNotStatedDecisions === undefined
+            ? {}
+            : { allCourts: source.courts }),
+        };
+      }),
     })),
   };
 };
@@ -1372,7 +1493,8 @@ export const readStoredCaseLawCoverage = (
   const { answer, policyCurrent } = parsed.output;
   const generatedAt = new Date(answer.generatedAt);
   const countries = answer.countries.map((country) => {
-    const sources = country.sources.map((source) => {
+    const sources = country.sources.map(({ allCourts, ...recorded }) => {
+      const source = { ...recorded, courts: allCourts ?? recorded.courts };
       const { health, adapterKey, lastSyncAt } = source;
       if (
         health.state === CASE_LAW_COVERAGE_HEALTH.DISABLED ||
@@ -1429,7 +1551,7 @@ export const readStoredCaseLawCoverage = (
         ({ health }) => health.state === CASE_LAW_COVERAGE_HEALTH.ON_REQUEST,
       )
     ) {
-      return country;
+      return { ...country, sources };
     }
     return {
       ...country,

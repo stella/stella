@@ -503,6 +503,102 @@ const {
   year: publicationProofYearFields,
 } = createPublicationProofFields(boundedString);
 
+const coverageCourt = v.object({
+  court: v.nullable(identity.court),
+  decisions: v.number(),
+});
+const coverageCourtsList = v.pipe(
+  v.array(coverageCourt),
+  v.maxLength(LIMITS.caseLawCoverageSourceCourtsMax + 1),
+);
+const coverageOmittedCourts = v.object({
+  courts: v.pipe(v.number(), v.integer(), v.minValue(1)),
+  decisions: v.pipe(v.number(), v.integer(), v.minValue(0)),
+});
+
+const coverageSourceEntries = {
+  adapterKey: boundedString(512),
+  name: boundedString(2048),
+  publicHomeUrl: boundedString(8192),
+  health: caseLawSourceHealthSchema,
+  edition: v.variant("type", [
+    v.object({ type: v.literal("live") }),
+    v.object({
+      type: v.literal("snapshot"),
+      snapshotDate: boundedString(10),
+    }),
+  ]),
+  lastSyncAt: date,
+  decisionYearFrom: numberOrNull,
+  decisionYearTo: numberOrNull,
+  pendingTextCount: v.number(),
+  publisherCensus: publisherCensusSchema,
+  storedDecisions: numberOrNull,
+  storedAsOf: v.optional(date),
+  publishedDecisions: v.number(),
+  courts: coverageCourtsList,
+  courtNotStatedDecisions: v.optional(
+    v.pipe(v.number(), v.integer(), v.minValue(0)),
+  ),
+  courtsOmitted: v.optional(coverageOmittedCourts),
+  knownGaps: v.union([
+    v.object({
+      type: v.literal("not_reconciled"),
+      reason: boundedString(2048),
+    }),
+    v.object({
+      type: v.literal("reconciled"),
+      basis: publicationCoverageBasisField,
+      summary: v.object({
+        ...publicationProofSummaryFields,
+        missing: v.number(),
+        shortSlices: v.number(),
+        unlistedSlices: v.number(),
+        notYetSurveyedSlices: v.optional(v.number()),
+      }),
+      years: v.pipe(
+        v.array(
+          v.union([
+            v.object({
+              ...publicationProofYearFields,
+              type: v.literal("complete"),
+            }),
+            v.object({
+              ...publicationProofYearFields,
+              type: v.literal("rechecks_incomplete"),
+            }),
+            v.object({
+              ...publicationProofYearFields,
+              type: v.literal("gaps"),
+              missing: v.number(),
+              shortSlices: v.number(),
+            }),
+            v.object({
+              ...publicationProofYearFields,
+              type: v.literal("unlisted"),
+              missing: v.number(),
+              shortSlices: v.number(),
+              unlistedSlices: v.number(),
+              cannotFitSlices: v.optional(v.number()),
+              notYetSurveyedSlices: v.optional(v.number()),
+            }),
+            v.object({
+              ...publicationProofYearFields,
+              type: v.literal("not_yet_surveyed"),
+              missing: v.number(),
+              shortSlices: v.number(),
+              notYetSurveyedSlices: v.number(),
+            }),
+          ]),
+        ),
+        v.maxLength(CASE_LAW_COVERAGE_YEARS_PER_SOURCE_BOUND),
+      ),
+    }),
+  ]),
+  completeness: sourceCompleteness,
+  addedLastWeek: numberOrNull,
+};
+
 const countryCoverage = {
   // An enum record keeps the literal union; a mapped array would widen it.
   country: v.enum(
@@ -518,98 +614,40 @@ const countryCoverage = {
   completeness,
   censusVerdict: v.picklist(CENSUS_VERDICTS),
   unreadParts,
-  sources: v.pipe(
-    v.array(
-      v.object({
-        adapterKey: boundedString(512),
-        name: boundedString(2048),
-        publicHomeUrl: boundedString(8192),
-        health: caseLawSourceHealthSchema,
-        edition: v.variant("type", [
-          v.object({ type: v.literal("live") }),
-          v.object({
-            type: v.literal("snapshot"),
-            snapshotDate: boundedString(10),
-          }),
-        ]),
-        lastSyncAt: date,
-        decisionYearFrom: numberOrNull,
-        decisionYearTo: numberOrNull,
-        pendingTextCount: v.number(),
-        publisherCensus: publisherCensusSchema,
-        storedDecisions: numberOrNull,
-        storedAsOf: v.optional(date),
-        publishedDecisions: v.number(),
-        courts: v.pipe(
-          v.array(
-            v.object({
-              court: v.nullable(identity.court),
-              decisions: v.number(),
-            }),
-          ),
-          v.maxLength(LIMITS.caseLawFacetLimit + 1),
-        ),
-        knownGaps: v.union([
-          v.object({
-            type: v.literal("not_reconciled"),
-            reason: boundedString(2048),
-          }),
-          v.object({
-            type: v.literal("reconciled"),
-            basis: publicationCoverageBasisField,
-            summary: v.object({
-              ...publicationProofSummaryFields,
-              missing: v.number(),
-              shortSlices: v.number(),
-              unlistedSlices: v.number(),
-              notYetSurveyedSlices: v.optional(v.number()),
-            }),
-            years: v.pipe(
-              v.array(
-                v.union([
-                  v.object({
-                    ...publicationProofYearFields,
-                    type: v.literal("complete"),
-                  }),
-                  v.object({
-                    ...publicationProofYearFields,
-                    type: v.literal("rechecks_incomplete"),
-                  }),
-                  v.object({
-                    ...publicationProofYearFields,
-                    type: v.literal("gaps"),
-                    missing: v.number(),
-                    shortSlices: v.number(),
-                  }),
-                  v.object({
-                    ...publicationProofYearFields,
-                    type: v.literal("unlisted"),
-                    missing: v.number(),
-                    shortSlices: v.number(),
-                    unlistedSlices: v.number(),
-                    cannotFitSlices: v.optional(v.number()),
-                    notYetSurveyedSlices: v.optional(v.number()),
-                  }),
-                  v.object({
-                    ...publicationProofYearFields,
-                    type: v.literal("not_yet_surveyed"),
-                    missing: v.number(),
-                    shortSlices: v.number(),
-                    notYetSurveyedSlices: v.number(),
-                  }),
-                ]),
-              ),
-              v.maxLength(CASE_LAW_COVERAGE_YEARS_PER_SOURCE_BOUND),
-            ),
-          }),
-        ]),
-        completeness: sourceCompleteness,
-        addedLastWeek: numberOrNull,
-      }),
-    ),
-    v.maxLength(CASE_LAW_SOURCE_ROWS_BOUND),
-  ),
 };
+
+/** Every country of the answer, its sources made of `source`. */
+const coverageCountries = <TSource extends v.ObjectEntries>(
+  source: TSource,
+) => {
+  const country = {
+    ...countryCoverage,
+    sources: v.pipe(
+      v.array(v.object(source)),
+      v.maxLength(CASE_LAW_SOURCE_ROWS_BOUND),
+    ),
+  };
+  return v.pipe(
+    v.array(
+      v.union([
+        v.object({
+          ...country,
+          availability: v.literal("searchable"),
+          searchable: v.number(),
+          decisionYearFrom: numberOrNull,
+          decisionYearTo: numberOrNull,
+          courts: v.union([courts, v.null()]),
+        }),
+        v.object({
+          ...country,
+          availability: v.literal("in-preparation"),
+        }),
+      ]),
+    ),
+    v.maxLength(CASE_LAW_JURISDICTIONS.length),
+  );
+};
+
 const provisionProcessingState = v.union([
   v.object({
     type: v.literal("available"),
@@ -640,7 +678,7 @@ const provisionProcessingState = v.union([
   }),
 ]);
 
-const coverageSnapshotEntries = {
+const coverageSnapshotBase = {
   // Existing stored summaries predate the population fold metadata.
   countsFreshness: v.optional(populationCountsFreshnessSchema),
   generatedAt: boundedString(128),
@@ -660,32 +698,20 @@ const coverageSnapshotEntries = {
     searchable: v.nullable(v.number()),
     stored,
   }),
-  countries: v.pipe(
-    v.array(
-      v.union([
-        v.object({
-          ...countryCoverage,
-          availability: v.literal("searchable"),
-          searchable: v.number(),
-          decisionYearFrom: numberOrNull,
-          decisionYearTo: numberOrNull,
-          courts: v.union([courts, v.null()]),
-        }),
-        v.object({
-          ...countryCoverage,
-          availability: v.literal("in-preparation"),
-        }),
-      ]),
-    ),
-    v.maxLength(CASE_LAW_JURISDICTIONS.length),
-  ),
 };
 
 /** The answer the scheduler stores, before a reader states its age. */
-export const coverageSnapshotSchema = v.object(coverageSnapshotEntries);
+export const coverageSnapshotSchema = v.object({
+  ...coverageSnapshotBase,
+  countries: coverageCountries({
+    ...coverageSourceEntries,
+    allCourts: v.optional(coverageCourtsList),
+  }),
+});
 
 export const coverageResponseSchema = v.object({
-  ...coverageSnapshotEntries,
+  ...coverageSnapshotBase,
+  countries: coverageCountries(coverageSourceEntries),
   freshness: v.object({
     status: v.picklist(Object.values(CASE_LAW_COVERAGE_FRESHNESS)),
     ageSeconds: v.number(),
