@@ -107,8 +107,8 @@ test.describe("selected words of a PDF", () => {
     const viewport = page.locator(
       '[data-pdf-viewport] > [data-slot="scroll-area-viewport"]',
     );
-    const focusVisible = () =>
-      viewport.evaluate((node) => node.matches(":focus-visible"));
+    const focusVisible = async () =>
+      await viewport.evaluate((node) => node.matches(":focus-visible"));
     const gutter = { position: { x: 10, y: 100 } };
     await viewport.click(gutter);
     await page.keyboard.press("ArrowDown");

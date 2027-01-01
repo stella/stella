@@ -198,6 +198,16 @@ test(
       .locator("[data-text-layer] span", { hasText: EDITED })
       .first()
       .waitFor({ state: "visible", ...ready });
+    await expect(
+      inspector.getByRole("button", {
+        name: messages.workspaces.files.desktopGate.signNone,
+        exact: true,
+      }),
+    ).toBeVisible(ready);
+    // Download moved keyboard focus to the header.
+    await inspector.locator("[data-pdf-viewport]").click({
+      position: { x: 10, y: 100 },
+    });
     await page.keyboard.press("Control+z");
     expect((await readSavedVersion(3)).equals(original)).toBe(true);
     await inspector
