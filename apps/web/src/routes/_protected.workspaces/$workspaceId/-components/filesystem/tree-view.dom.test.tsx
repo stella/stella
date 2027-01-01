@@ -4,6 +4,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { ENTITIES_PER_WORKSPACE_MAX } from "@stll/api-contract";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import englishMessages from "@/i18n/langs/en.json";
 import type {
@@ -205,12 +206,16 @@ const properties: WorkspaceProperty[] = [
 ];
 
 type MountFilesOptions = {
-  entitiesCount?: number;
+  /** The count read before, `null` for none. */
+  entitiesCount?: number | null;
+  /** The last read of the count failed. */
+  countReadFailed?: boolean;
   entities?: WorkspaceEntity[];
 };
 
 const mountFiles = async ({
   entitiesCount = 1,
+  countReadFailed = false,
   entities = [
     entity("019a0000-0000-7000-8000-000000000104", "document", "terms.pdf"),
   ],
@@ -222,7 +227,19 @@ const mountFiles = async ({
   client.setQueryData(propertiesKeys.all(workspaceId), properties);
   client.setQueryData(viewsOptions(workspaceId).queryKey, [filesView]);
   const countKey = entitySummariesCountOptions(workspaceId).queryKey;
-  client.setQueryData(countKey, entitiesCount);
+  if (entitiesCount !== null) {
+    client.setQueryData(countKey, entitiesCount);
+  }
+  if (countReadFailed) {
+    const failure = await rejectionOf(
+      client.query({
+        ...entitySummariesCountOptions(workspaceId),
+        staleTime: 0,
+      }),
+    );
+    expect(failure).toMatchObject({ status: 422 });
+    expect(client.getQueryState(countKey)?.status).toBe("error");
+  }
   const { filters, hiddenProperties, sorts } = filesView.layout;
   client.setQueryData(
     filesystemEntitiesOptions({
@@ -316,6 +333,25 @@ test("a full matter shows no toolbar below its files", async () => {
   expect(toolbarOf(full)).toBeNull();
 });
 
+test.each([
+  { known: "room", entitiesCount: 1, toolbar: true },
+  { known: "nothing", entitiesCount: null, toolbar: true },
+  {
+    known: "a full matter",
+    entitiesCount: ENTITIES_PER_WORKSPACE_MAX,
+    toolbar: false,
+  },
+])(
+  "after a failed count read the toolbar follows the last count: $known",
+  async ({ entitiesCount, toolbar }) => {
+    const container = await mountFiles({
+      entitiesCount,
+      countReadFailed: true,
+    });
+    expect(toolbarOf(container) !== null).toBe(toolbar);
+  },
+);
+
 test("rows measured in a wide list take the narrow height once it narrows", async () => {
   const ROWS = 60;
   const SCREEN_PX = 360;
@@ -365,8 +401,8 @@ test("rows measured in a wide list take the narrow height once it narrows", asyn
     await resize();
     const rowsBox = container.querySelector("[data-index]")?.parentElement;
     const scroller = rowsBox?.parentElement?.parentElement;
-    if (!scroller || !rowsBox) {
-      return panic("Missing the list");
+    if (!rowsBox || !scroller) {
+      panic("Missing the list");
     }
     expect(rowsBox.style.height).toBe(`${String(ROWS * 36)}px`);
     scroller.scrollTop = ROWS * 36 - SCREEN_PX;

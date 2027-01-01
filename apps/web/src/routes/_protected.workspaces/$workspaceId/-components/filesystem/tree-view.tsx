@@ -595,7 +595,7 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
 
   useMountEffect(() => clearFilesystemSelectedIds);
 
-  // A full matter offers nothing to add, so it has no toolbar either.
+  // A matter known to be full offers nothing to add, so it has no toolbar.
   const isEntitiesLimitReached = useEntitiesCountLimit(workspaceId);
 
   const columnsMenu = useFilesColumnsMenu({ properties, view, workspaceId });
