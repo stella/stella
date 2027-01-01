@@ -22,6 +22,8 @@ import { useUiColors } from "@/theme";
 export type ChoiceMenuProps<Value extends string> = {
   /** Something else the menu does, set apart under its choices. */
   action?: { readonly label: string; readonly onPress: () => void };
+  /** While nothing can be chosen; the control still says what is. */
+  disabled?: boolean;
   onChange: (value: Value) => void;
   options: readonly { readonly label: string; readonly value: Value }[];
   /** What is chosen here, such as "Country"; a screen reader says it first. */
@@ -40,6 +42,7 @@ export type ChoiceMenuProps<Value extends string> = {
  */
 export const ChoiceMenu = <Value extends string>({
   action,
+  disabled = false,
   onChange,
   options,
   title,
@@ -99,6 +102,7 @@ export const ChoiceMenu = <Value extends string>({
         <Button
           accessibilityLabel={title}
           accessibilityValue={{ text: label }}
+          disabled={disabled}
           onPress={() => setOpen(true)}
           variant="plain"
           className="min-h-11 flex-row items-center gap-2 border-0"
@@ -116,6 +120,7 @@ export const ChoiceMenu = <Value extends string>({
         <ListGroupAction
           accessibilityLabel={title}
           accessibilityValue={{ text: label }}
+          disabled={disabled}
           mark={<ChoiceIcon color={ui.mutedForeground} size={16} />}
           onPress={() => {
             setOpen(true);

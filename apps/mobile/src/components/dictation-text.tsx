@@ -221,6 +221,17 @@ export const DictationText = ({
   const [moreOpen, setMoreOpen] = useState(false);
   const [exportError, setExportError] = useState<ExportError>();
   const [copying, startCopying] = useTransition();
+  // What a plain-text place takes: the words, without their formatting marks.
+  const plain =
+    shown === null ? raw : blocksToText(parseCleanedMarkdown(shown.text));
+  const { exportFile, failed, preparing } = useDictationExport({
+    keptId: initial.keptId,
+    onShared: () => {
+      takeWhole();
+    },
+    plain,
+    text,
+  });
   const {
     cleaning,
     cleanupFailed,
@@ -229,6 +240,7 @@ export const DictationText = ({
     restyle,
     style,
   } = useTextCleanup({
+    disabled: preparing,
     edited: cleaned !== null && cleaned.text !== cleaned.base,
     onCleaned: (result) => {
       setVersion("polished");
@@ -241,17 +253,6 @@ export const DictationText = ({
     },
     source,
     transcript: raw,
-  });
-  // What a plain-text place takes: the words, without their formatting marks.
-  const plain =
-    shown === null ? raw : blocksToText(parseCleanedMarkdown(shown.text));
-  const { exportFile, failed, preparing } = useDictationExport({
-    keptId: initial.keptId,
-    onShared: () => {
-      takeWhole();
-    },
-    plain,
-    text,
   });
   const empty = text.trim() === "" || cleaning || preparing;
 
@@ -350,6 +351,7 @@ export const DictationText = ({
             ) : null}
             {shown !== null && style !== undefined ? (
               <ChoiceMenu
+                disabled={cleaning || preparing}
                 onChange={restyle}
                 options={DESKTOP_DICTATION_CLEANUP_STYLES.map((value) => ({
                   label: settings(STYLE_LABELS[value]),

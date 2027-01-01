@@ -397,6 +397,26 @@ test("a correction taken back is no longer offered", async () => {
   }
 });
 
+test("one style is written at a time", async () => {
+  await open();
+  const answers: PromiseWithResolvers<Response>[] = [];
+  cleanups.answer = async () => {
+    const answer = Promise.withResolvers<Response>();
+    answers.push(answer);
+    return await answer.promise;
+  };
+  const { dictationStyleCasual, dictationStyleNotes } = messages.settings;
+  const { dictationStyle } = messages.settings;
+  await press(dictationStyle);
+  await press(dictationStyleNotes);
+  await press(dictationStyle);
+  await press(dictationStyleCasual);
+  expect(answers).toHaveLength(1);
+  await act(async () => {
+    answers.at(0)?.reject(new TypeError("synthetic"));
+  });
+});
+
 const leave = async () => {
   await act(async () => {
     device.leaves?.({ repeat: () => undefined });
