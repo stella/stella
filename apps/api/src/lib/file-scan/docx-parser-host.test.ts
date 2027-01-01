@@ -1806,7 +1806,9 @@ describe("docx-parser-host (binary light lane)", () => {
         bytes: toAb("SLOW_START"),
         priority: "interactive",
       });
-      expect(host.stats().outcomes).toEqual({ busy: 1 });
+      expect(host.stats().outcomes["parseDocx"]?.busy).toBe(1);
+      expect(host.stats().outcomes["parseDocx"]?.crashed).toBe(0);
+      expect(host.stats().outcomes["parseDocx"]?.timeout).toBe(0);
       expect(Result.isError(result)).toBe(true);
       if (Result.isError(result)) {
         expect(WorkRefusal.is(result.error)).toBe(true);
