@@ -2555,11 +2555,19 @@
           "právní pozastavení",
           "právního pozastavení",
           "právnímu pozastavení",
+          "právním pozastavení",
           "právním pozastavením",
+          "právních pozastavení",
+          "právních pozastaveních",
+          "právními pozastaveními",
           "právní zadržení",
           "právního zadržení",
           "právnímu zadržení",
-          "právním zadržením"
+          "právním zadržení",
+          "právním zadržením",
+          "právních zadržení",
+          "právních zadrženích",
+          "právními zadrženími"
         ],
         "sk": [
           "právne zadržanie",
@@ -2567,22 +2575,40 @@
           "právnemu zadržaniu",
           "právnom zadržaní",
           "právnym zadržaním",
+          "právne zadržania",
+          "právnych zadržaní",
+          "právnym zadržaniam",
+          "právnych zadržaniach",
+          "právnymi zadržaniami",
           "právne pozastavenie",
           "právneho pozastavenia",
           "právnemu pozastaveniu",
           "právnom pozastavení",
-          "právnym pozastavením"
+          "právnym pozastavením",
+          "právne pozastavenia",
+          "právnych pozastavení",
+          "právnym pozastaveniam",
+          "právnych pozastaveniach",
+          "právnymi pozastaveniami"
         ],
         "de": [
           "rechtliche Aufbewahrung",
           "rechtlichen Aufbewahrung",
-          "rechtlicher Aufbewahrung"
+          "rechtlicher Aufbewahrung",
+          "rechtliche Aufbewahrungen",
+          "rechtlichen Aufbewahrungen",
+          "rechtlicher Aufbewahrungen"
         ],
         "pl": [
           "obowiązek zachowania danych",
           "obowiązku zachowania danych",
           "obowiązkowi zachowania danych",
-          "obowiązkiem zachowania danych"
+          "obowiązkiem zachowania danych",
+          "obowiązki zachowania danych",
+          "obowiązków zachowania danych",
+          "obowiązkom zachowania danych",
+          "obowiązkami zachowania danych",
+          "obowiązkach zachowania danych"
         ],
         "es": ["retención legal", "retenciones legales"],
         "fr": ["conservation légale", "conservations légales"],
@@ -2591,32 +2617,68 @@
         "hu": [
           "jogi megőrzés",
           "jogi megőrzést",
+          "jogi megőrzésnek",
+          "jogi megőrzéssel",
+          "jogi megőrzésért",
+          "jogi megőrzéssé",
+          "jogi megőrzésig",
+          "jogi megőrzésként",
+          "jogi megőrzésben",
+          "jogi megőrzésen",
+          "jogi megőrzésnél",
+          "jogi megőrzésbe",
+          "jogi megőrzésre",
+          "jogi megőrzéshez",
+          "jogi megőrzésből",
+          "jogi megőrzésről",
+          "jogi megőrzéstől",
           "jogi megőrzése",
           "jogi megőrzési",
-          "jogi megőrzésre",
-          "jogi megőrzésnek",
-          "jogi megőrzéssel"
+          "jogi megőrzések"
         ],
         "et": [
           "õiguslik säilitamiskohustus",
           "õigusliku säilitamiskohustuse",
           "õiguslikku säilitamiskohustust",
+          "õiguslikusse säilitamiskohustusesse",
+          "õiguslikus säilitamiskohustuses",
+          "õiguslikust säilitamiskohustusest",
           "õiguslikule säilitamiskohustusele",
-          "õiguslikud säilitamiskohustused"
+          "õiguslikul säilitamiskohustusel",
+          "õiguslikult säilitamiskohustuselt",
+          "õiguslikuks säilitamiskohustuseks",
+          "õigusliku säilitamiskohustuseni",
+          "õigusliku säilitamiskohustusena",
+          "õigusliku säilitamiskohustuseta",
+          "õigusliku säilitamiskohustusega",
+          "õiguslikud säilitamiskohustused",
+          "õiguslike säilitamiskohustuste",
+          "õiguslikke säilitamiskohustusi"
         ],
         "lt": [
           "teisinio saugojimo prievolė",
           "teisinio saugojimo prievolės",
-          "teisinio saugojimo prievolę",
           "teisinio saugojimo prievolei",
-          "teisinio saugojimo prievole"
+          "teisinio saugojimo prievolę",
+          "teisinio saugojimo prievole",
+          "teisinio saugojimo prievolėje",
+          "teisinio saugojimo prievolių",
+          "teisinio saugojimo prievolėms",
+          "teisinio saugojimo prievoles",
+          "teisinio saugojimo prievolėmis",
+          "teisinio saugojimo prievolėse"
         ],
         "lv": [
           "juridiskā saglabāšana",
           "juridiskās saglabāšanas",
-          "juridisko saglabāšanu",
           "juridiskajai saglabāšanai",
-          "juridiskai saglabāšanai"
+          "juridisko saglabāšanu",
+          "juridiskajā saglabāšanā",
+          "juridiska saglabāšana",
+          "juridiskas saglabāšanas",
+          "juridiskai saglabāšanai",
+          "juridisku saglabāšanu",
+          "juridiskā saglabāšanā"
         ]
       },
       "translations": {
