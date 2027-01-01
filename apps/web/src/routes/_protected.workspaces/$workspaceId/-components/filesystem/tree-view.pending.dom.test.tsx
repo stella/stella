@@ -191,6 +191,32 @@ describe("a filesystem view before its entities load", () => {
     );
   });
 
+  test("opens its toolbar with the action the loaded toolbar opens with", async () => {
+    const footerOf = async (given: readonly WorkspaceProperty[]) => {
+      const container = await renderAt(
+        `/workspaces/${WORKSPACE_ID}/view-files`,
+        () => (
+          <FilesystemViewPending
+            properties={given}
+            view={view}
+            workspaceId={WORKSPACE_ID}
+          />
+        ),
+      );
+      return byClass(container, FILESYSTEM_FOOTER_CLASS);
+    };
+    const withFiles = await footerOf(properties);
+    expect(withFiles.querySelectorAll(".lucide-upload").length).toBe(1);
+    expect(withFiles.querySelectorAll(".lucide-plus").length).toBe(0);
+    testing.cleanup();
+
+    const withoutFiles = await footerOf(
+      properties.filter(({ content }) => content.type !== "file"),
+    );
+    expect(withoutFiles.querySelectorAll(".lucide-upload").length).toBe(0);
+    expect(withoutFiles.querySelectorAll(".lucide-plus").length).toBe(1);
+  });
+
   test("keeps the breadcrumb line only inside a folder", async () => {
     const atRoot = await renderAt(
       `/workspaces/${WORKSPACE_ID}/view-files`,

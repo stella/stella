@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
 
+import { ENTITY_KINDS } from "@stll/api-contract";
 import { assertProperty } from "@stll/property-testing";
 
 import {
@@ -11,6 +12,7 @@ import {
   FILESYSTEM_UPDATED_AT_ID,
   FILESYSTEM_VERSION_ID,
   filesystemRowContentStyle,
+  filesystemRowHeight,
   MIN_COLUMN_WIDTH_PX,
   NAME_COL_ID,
 } from "./tree-view-columns.logic";
@@ -234,5 +236,21 @@ describe("buildGridTemplate", () => {
         },
       ),
     );
+  });
+});
+
+describe("filesystemRowHeight", () => {
+  test("gives every kind one height in a wide list", () => {
+    const heights = ENTITY_KINDS.map((kind) =>
+      filesystemRowHeight({ compact: false, kind }),
+    );
+    expect(new Set(heights).size).toBe(1);
+  });
+
+  test("keeps a narrow list's folders shorter than its files, which have a second line", () => {
+    const folder = filesystemRowHeight({ compact: true, kind: "folder" });
+    for (const kind of ENTITY_KINDS.filter((entry) => entry !== "folder")) {
+      expect(folder).toBeLessThan(filesystemRowHeight({ compact: true, kind }));
+    }
   });
 });

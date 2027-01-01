@@ -37,7 +37,6 @@ import {
 import { getFileSizeDisplay } from "@stll/ui/file-size";
 import { HorizontalScroller } from "@stll/ui/horizontal-scroller";
 import { ArrowDownIcon, ArrowUpIcon, FileIcon, HideIcon } from "@stll/ui/icons";
-import { TOOLBAR_ROW_HEIGHT_PX } from "@stll/ui/layout-tokens";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 import { RecordFieldValue } from "@stll/workspace-ui/field-value";
@@ -47,7 +46,6 @@ import { DocumentIcon } from "@/components/document-icon";
 import type { DragPreviewData } from "@/components/drag-preview";
 import { FileTreeNameCell } from "@/components/file-tree/file-tree";
 import { FileTreeRootDrop } from "@/components/file-tree/file-tree-root-drop";
-import { FILE_TREE_ROW_HEIGHT_PX } from "@/components/file-tree/file-tree.pending";
 import { useFileTreeDrag } from "@/components/file-tree/use-file-tree-drag";
 import { useFileTreeSelection } from "@/components/file-tree/use-file-tree-selection";
 import { openInspectorSelection } from "@/components/inspector/inspector-actions";
@@ -71,7 +69,7 @@ import {
   UTC_CALENDAR_DATE_FORMAT,
 } from "@/lib/relative-time";
 import { toSafeId } from "@/lib/safe-id";
-import type { WorkspaceEntity, WorkspaceView } from "@/lib/types";
+import type { EntityKind, WorkspaceEntity, WorkspaceView } from "@/lib/types";
 import { useEffectiveHotkey } from "@/lib/use-effective-shortcuts";
 import { ENTITY_DRAG_TYPE } from "@/lib/workspaces/drag-constants";
 import {
@@ -97,13 +95,13 @@ import type { FolderStatistics } from "@/routes/_protected.workspaces/$workspace
 import {
   buildGridTemplate,
   filesCompact,
-  FILESYSTEM_COMPACT_ROW_HEIGHT_PX,
   FILESYSTEM_CREATED_BY_ID,
   FILESYSTEM_METADATA_LABEL_IDS,
   FILESYSTEM_NAME_MIN_PX,
   FILESYSTEM_UPDATED_AT_ID,
   FILESYSTEM_VERSION_ID,
   filesystemRowContentStyle,
+  filesystemRowHeight,
   NAME_COL_ID,
   resolveExtraColumns,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/tree-view-columns.logic";
@@ -518,8 +516,11 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
   const rowVirtualizer = useVirtualizer({
     count: flattenedRows.length,
     getScrollElement: () => viewport,
-    estimateSize: () =>
-      compact ? FILESYSTEM_COMPACT_ROW_HEIGHT_PX : FILE_TREE_ROW_HEIGHT_PX,
+    estimateSize: (index) =>
+      filesystemRowHeight({
+        compact,
+        kind: flattenedRows.at(index)?.node.kind ?? "document",
+      }),
     getItemKey: (index) => flattenedRows.at(index)?.node.entityId ?? index,
     overscan: FILESYSTEM_ROW_OVERSCAN,
   });
@@ -604,7 +605,7 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
     return (
       <div className={FILESYSTEM_VIEW_CLASS}>
         {canEditView && (
-          <div className="flex justify-end px-2">{columnsMenu}</div>
+          <div className="flex justify-end px-2 pt-2">{columnsMenu}</div>
         )}
         <CollectionEmpty
           filters={{
@@ -1062,7 +1063,7 @@ type FilesystemRowProps = {
 const fileRowLayout = ({
   compact,
   depth,
-  isFolder,
+  kind,
   isSelected,
   isBulkSelected,
   isEditing,
@@ -1071,22 +1072,18 @@ const fileRowLayout = ({
 }: {
   compact: boolean;
   depth: number;
-  isFolder: boolean;
+  kind: EntityKind;
   isSelected: boolean;
   isBulkSelected: boolean;
   isEditing: boolean;
   isFolderDropTarget: boolean;
   isExternalDropTarget: boolean;
 }) => {
-  const summary = compact && !isFolder;
+  const summary = compact && kind !== "folder";
   const active = isSelected || isFolderDropTarget || isExternalDropTarget;
 
-  const compactHeight = isFolder
-    ? TOOLBAR_ROW_HEIGHT_PX
-    : FILESYSTEM_COMPACT_ROW_HEIGHT_PX;
-
   return {
-    height: compact ? compactHeight : FILE_TREE_ROW_HEIGHT_PX,
+    height: filesystemRowHeight({ compact, kind }),
     background: active && "before:bg-accent",
     depth: Math.min(depth, compact ? 3 : 6),
     summary: summary && (!isSelected || isBulkSelected),
@@ -1259,7 +1256,11 @@ export const FilesystemRow = ({
 
   const moveEntity = useMoveEntity();
   const { isDropTarget: isExternalDropTarget, pendingDrop } =
-    useVersionOrNewFileDrop({ entity: node, workspaceId, rowRef });
+    useVersionOrNewFileDrop({
+      entity: node,
+      workspaceId,
+      rowRef,
+    });
 
   const isFolderDropTarget = useFileTreeDrag({
     rowRef,
@@ -1302,7 +1303,7 @@ export const FilesystemRow = ({
   const layout = fileRowLayout({
     compact,
     depth,
-    isFolder,
+    kind: node.kind,
     isSelected,
     isBulkSelected,
     isEditing,

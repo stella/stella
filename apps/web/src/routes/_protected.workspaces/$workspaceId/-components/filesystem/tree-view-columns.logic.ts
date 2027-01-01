@@ -1,6 +1,9 @@
+import { TOOLBAR_ROW_HEIGHT_PX } from "@stll/ui/layout-tokens";
+
+import { FILE_TREE_ROW_HEIGHT_PX } from "@/components/file-tree/file-tree.pending";
 import type { PendingTextKey } from "@/components/pending-text";
 import type { InternalPropertyId } from "@/components/workspaces/internal-ids.logic";
-import type { WorkspaceProperty } from "@/lib/types";
+import type { EntityKind, WorkspaceProperty } from "@/lib/types";
 
 /*
  * The filesystem view's geometry: its columns, their grid template and the
@@ -9,7 +12,26 @@ import type { WorkspaceProperty } from "@/lib/types";
  * columns and rows are the tree's own.
  */
 
-export const FILESYSTEM_COMPACT_ROW_HEIGHT_PX = 72;
+/** A narrow list's file row: the name over a line of its details. */
+const COMPACT_FILE_ROW_HEIGHT_PX = 72;
+
+/**
+ * One row's height. The virtualizer's estimate, the row and the face's row all
+ * read it here: an estimate that differs moves the list as rows are measured.
+ */
+export const filesystemRowHeight = ({
+  compact,
+  kind,
+}: {
+  compact: boolean;
+  kind: EntityKind;
+}) => {
+  if (!compact) {
+    return FILE_TREE_ROW_HEIGHT_PX;
+  }
+  return kind === "folder" ? TOOLBAR_ROW_HEIGHT_PX : COMPACT_FILE_ROW_HEIGHT_PX;
+};
+
 export const FILESYSTEM_NAME_MIN_PX = 256;
 export const filesCompact = (width: number) => width > 0 && width < 624;
 

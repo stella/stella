@@ -5,21 +5,20 @@ import { useSearch } from "@tanstack/react-router";
 
 import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
 import { useLayoutMeasurement } from "@stll/ui/effects-dom";
-import { PlusIcon } from "@stll/ui/icons";
+import { PlusIcon, UploadIcon } from "@stll/ui/icons";
 import { TOOLBAR_ROW_HEIGHT } from "@stll/ui/layout-tokens";
 import { Skeleton, SKELETON_ROW_KEYS } from "@stll/ui/skeleton";
 import { TRUNCATED_TEXT_LINES_CLASS } from "@stll/ui/truncated-text-face";
 import { cn } from "@stll/ui/utils";
 
-import { FILE_TREE_ROW_HEIGHT_PX } from "@/components/file-tree/file-tree.pending";
 import { PendingText } from "@/components/pending-text";
 import type { WorkspaceProperty, WorkspaceView } from "@/lib/types";
 import {
   buildGridTemplate,
   filesCompact,
-  FILESYSTEM_COMPACT_ROW_HEIGHT_PX,
   FILESYSTEM_METADATA_LABEL_IDS,
   filesystemRowContentStyle,
+  filesystemRowHeight,
   resolveExtraColumns,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/tree-view-columns.logic";
 import type { ExtraColumn } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/tree-view-columns.logic";
@@ -102,13 +101,7 @@ const FilesystemRowPending = ({
   extraColumns: readonly ExtraColumn[];
   gridTemplate: string;
 }) => (
-  <div
-    style={{
-      height: compact
-        ? FILESYSTEM_COMPACT_ROW_HEIGHT_PX
-        : FILE_TREE_ROW_HEIGHT_PX,
-    }}
-  >
+  <div style={{ height: filesystemRowHeight({ compact, kind: "document" }) }}>
     <div className="relative h-full">
       <div
         className={FILESYSTEM_ROW_GRID_CLASS}
@@ -137,7 +130,7 @@ const FilesystemRowPending = ({
  * A filesystem view before its entities arrive: the tree's own box, its
  * breadcrumb row, the column header in the grid the view's columns give
  * (the same columns and template the tree computes), placeholder rows at
- * the tree's row height, and the add button below. A matter with no
+ * the tree's row height, and the toolbar's first action below. A matter with no
  * entities shows its empty state instead once they load; that cannot be
  * known here, so the face claims the tree. Widths a reader dragged in this
  * browser are passed in as `columnWidths` when known; without them the
@@ -215,10 +208,19 @@ export const FilesystemViewPending = ({
         </div>
       </div>
       <div className={FILESYSTEM_FOOTER_CLASS}>
-        <ButtonFace size="xs" variant="ghost">
-          <PlusIcon />
-          <PendingText barClassName="w-8" id="common.add" />
-        </ButtonFace>
+        {/* Only the toolbar's first action: the imports after it depend on
+            what the organization offers, and Add stands behind them. */}
+        {properties.some(({ content }) => content.type === "file") ? (
+          <ButtonFace size="xs" variant="outline">
+            <UploadIcon />
+            <PendingText barClassName="w-16" id="common.uploadFiles" />
+          </ButtonFace>
+        ) : (
+          <ButtonFace size="xs" variant="ghost">
+            <PlusIcon />
+            <PendingText barClassName="w-8" id="common.add" />
+          </ButtonFace>
+        )}
       </div>
     </div>
   );

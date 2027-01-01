@@ -160,7 +160,9 @@ export const HorizontalScroller = ({
       )}
       <div
         className={cn(
-          "scrollbar-subtle min-w-0 flex-1 overflow-x-auto overscroll-x-contain [--fade-size:2.5rem]",
+          // The padding keeps an item's focus ring, drawn outside its box, from
+          // being clipped; the margin gives that room back to the row.
+          "scrollbar-subtle -m-1 min-w-0 flex-1 overflow-x-auto overscroll-x-contain p-1 [--fade-size:2.5rem]",
           SCROLL_EDGE_FADE_CLASS,
           viewportClassName,
         )}
