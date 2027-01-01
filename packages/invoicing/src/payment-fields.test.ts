@@ -85,6 +85,80 @@ describe("settlement account coordinates", () => {
     expect(badBic.isErr()).toBe(true);
   });
 
+  test("derives canonical IBAN from CZ/SK domestic account numbers when seller country is CZ or SK", () => {
+    const fromAccountNumber = parseSettlementAccountCoordinates(
+      {
+        scheme: "iban",
+        iban: "",
+        accountNumber: "19-2000145399/0800",
+      },
+      { country: "CZ" },
+    );
+    expect(fromAccountNumber.isOk()).toBe(true);
+    if (fromAccountNumber.isOk()) {
+      expect(fromAccountNumber.value).toEqual({
+        scheme: "iban",
+        iban: "CZ6508000000192000145399",
+        bic: null,
+        accountNumber: "19-2000145399/0800",
+      });
+    }
+
+    const fromIbanField = parseSettlementAccountCoordinates(
+      {
+        scheme: "iban",
+        iban: "2918599669/1100",
+      },
+      { country: "SK" },
+    );
+    expect(fromIbanField.isOk()).toBe(true);
+    if (fromIbanField.isOk()) {
+      expect(fromIbanField.value).toEqual({
+        scheme: "iban",
+        iban: "SK9611000000002918599669",
+        bic: null,
+        accountNumber: "2918599669/1100",
+      });
+    }
+
+    // Non-CZ/SK sellers cannot bypass IBAN validation with a domestic string.
+    const rejectedForGermany = parseSettlementAccountCoordinates(
+      {
+        scheme: "iban",
+        iban: "19-2000145399/0800",
+      },
+      { country: "DE" },
+    );
+    expect(rejectedForGermany.isErr()).toBe(true);
+
+    // Mismatched domestic numbers across iban and accountNumber fields are rejected.
+    const mismatched = parseSettlementAccountCoordinates(
+      {
+        scheme: "iban",
+        iban: "19-2000145399/0800",
+        accountNumber: "2970297/0100",
+      },
+      { country: "CZ" },
+    );
+    expect(mismatched.isErr()).toBe(true);
+    if (mismatched.isErr()) {
+      expect(mismatched.error.message).toBe(
+        "Domestic account number in IBAN field does not match account number",
+      );
+    }
+
+    // Matching domestic numbers (ignoring formatting whitespace) succeed.
+    const matching = parseSettlementAccountCoordinates(
+      {
+        scheme: "iban",
+        iban: "19-2000145399/0800",
+        accountNumber: "19 - 2000145399 / 0800",
+      },
+      { country: "CZ" },
+    );
+    expect(matching.isOk()).toBe(true);
+  });
+
   test("normalizes UK domestic coordinates and formats sort code", () => {
     const parsed = parseSettlementAccountCoordinates({
       scheme: "uk_domestic",

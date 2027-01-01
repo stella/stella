@@ -173,6 +173,8 @@ export type InvoiceTemplateData = {
         accountNumber: Field | null;
         /** An explicit payment instruction or the usual localized seller payment details. */
         details: Field[];
+        /** Shown on unissued drafts when no bank details are configured for the invoice currency. */
+        missingBankDetailsNotice?: string;
         qr: PaymentQr | null;
       }
     | null;

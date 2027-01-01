@@ -353,6 +353,7 @@ const SellerProfilesCardBody = ({
                               organizationId={organizationId}
                               sellerProfileId={dialog.profile.id}
                               defaultCurrency={dialog.profile.defaultCurrency}
+                              sellerCountry={dialog.profile.country}
                             />
                           </div>
                         ),

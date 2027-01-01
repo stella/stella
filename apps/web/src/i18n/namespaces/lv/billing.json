@@ -711,11 +711,14 @@
     },
     "settlementAccounts": {
       "accountType": "Konta veids",
+      "czSkDomesticHint": "Varat ievadīt iekšzemes konta numuru (piem., 19-2000145399/0800), lai IBAN tiktu aprēķināts automātiski.",
       "defaultOption": "Izsniedzēja noklusējuma konts",
       "defaultOptionWithAccount": "Noklusējuma ({label})",
+      "derivedIban": "Aprēķinātais IBAN: {iban}",
       "empty": "Nav pievienotu bankas kontu.",
       "invoicePicker": "Norēķinu konts",
       "label": "Konta nosaukums",
+      "missingForCurrency": "Valūtai {currency} nav iestatīts neviens bankas konts. Pirms apstiprināšanas pievienojiet to organizācijas iestatījumos.",
       "routingNumber": "Maršrutēšanas numurs (ABA)",
       "scheme": "Konta formāts",
       "schemes": {

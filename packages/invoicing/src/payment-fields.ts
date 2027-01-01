@@ -9,7 +9,7 @@ import {
 import { cents, type CentsAmount, currencyMinorUnitDigits } from "@stll/money";
 
 import { invalidInput, type InvoicingResult } from "./errors";
-import { parseIban } from "./iban";
+import { czSkDomesticToIban, normalizeCzSkCountry, parseIban } from "./iban";
 
 // Validation shared by every payment QR standard (qr-payment.ts,
 // pay-by-square.ts): one amount, currency, account, symbol and date rule set.
@@ -161,13 +161,66 @@ const normalizeOptionalText = (
   return trimmed === "" ? null : trimmed;
 };
 
+export type ParseSettlementAccountCoordinatesOptions = {
+  /** Optional seller ISO country code (enables CZ/SK domestic account conversion). */
+  country?: string | null | undefined;
+};
+
 /** Validates and normalizes discriminated operating settlement account coordinates. */
 export const parseSettlementAccountCoordinates = (
   coordinates: SettlementAccountCoordinates,
+  options?: ParseSettlementAccountCoordinatesOptions,
 ): InvoicingResult<SettlementAccountCoordinates> => {
   switch (coordinates.scheme) {
     case "iban": {
-      const iban = parseIban(coordinates.iban);
+      const country = normalizeCzSkCountry(options?.country);
+      const trimmedIban = coordinates.iban.trim();
+      const trimmedAccountNumber = normalizeOptionalText(
+        coordinates.accountNumber,
+      );
+      let iban: InvoicingResult<string>;
+      let accountNumber = trimmedAccountNumber;
+      if (trimmedIban !== "") {
+        const directIban = parseIban(trimmedIban);
+        if (directIban.isOk()) {
+          iban = directIban;
+        } else if (country !== null) {
+          const converted = czSkDomesticToIban(trimmedIban, country);
+          if (converted.isOk()) {
+            const compactIbanDomestic = trimmedIban.replaceAll(/\s/gu, "");
+            if (trimmedAccountNumber !== null) {
+              const convertedAccountNumber = czSkDomesticToIban(
+                trimmedAccountNumber,
+                country,
+              );
+              const compactAccountNumber = trimmedAccountNumber.replaceAll(
+                /\s/gu,
+                "",
+              );
+              if (
+                (convertedAccountNumber.isOk() &&
+                  convertedAccountNumber.value !== converted.value) ||
+                (convertedAccountNumber.isErr() &&
+                  compactAccountNumber !== compactIbanDomestic)
+              ) {
+                return invalidInput(
+                  "Domestic account number in IBAN field does not match account number",
+                );
+              }
+            }
+            iban = converted;
+            accountNumber ??= compactIbanDomestic;
+          } else {
+            iban = directIban;
+          }
+        } else {
+          iban = directIban;
+        }
+      } else if (trimmedAccountNumber !== null && country !== null) {
+        iban = czSkDomesticToIban(trimmedAccountNumber, country);
+      } else {
+        iban = parseIban(trimmedIban);
+      }
       if (iban.isErr()) {
         return Result.err(iban.error);
       }
@@ -179,7 +232,7 @@ export const parseSettlementAccountCoordinates = (
         scheme: "iban",
         iban: iban.value,
         bic: bic.value,
-        accountNumber: normalizeOptionalText(coordinates.accountNumber),
+        accountNumber,
       });
     }
     case "uk_domestic": {

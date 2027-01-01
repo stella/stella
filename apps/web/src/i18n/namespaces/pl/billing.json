@@ -711,11 +711,14 @@
     },
     "settlementAccounts": {
       "accountType": "Typ rachunku",
+      "czSkDomesticHint": "Możesz wpisać krajowy numer rachunku (np. 19-2000145399/0800), aby automatycznie obliczyć IBAN.",
       "defaultOption": "Domyślny rachunek wystawcy",
       "defaultOptionWithAccount": "Domyślny ({label})",
+      "derivedIban": "Obliczony IBAN: {iban}",
       "empty": "Brak skonfigurowanych rachunków bankowych.",
       "invoicePicker": "Rachunek do rozliczeń",
       "label": "Nazwa rachunku",
+      "missingForCurrency": "Dla waluty {currency} nie skonfigurowano rachunku bankowego. Dodaj go w ustawieniach organizacji przed wystawieniem.",
       "routingNumber": "Numer rozliczeniowy (ABA)",
       "scheme": "Format rachunku",
       "schemes": {

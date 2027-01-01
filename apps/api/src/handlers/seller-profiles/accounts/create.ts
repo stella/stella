@@ -39,23 +39,14 @@ const config = {
 export default createSafeRootHandler(
   config,
   async function* ({ body, params, safeDb, session, recordAuditEvent }) {
-    const parsedCoords = parseSettlementAccountCoordinates(body);
-    if (parsedCoords.isErr()) {
-      return Result.err(
-        new HandlerError({
-          status: 400,
-          code: "invalid_settlement_account",
-          message: parsedCoords.error.message,
-        }),
-      );
-    }
-    const coordCols = columnsFromCoordinates(parsedCoords.value);
-
-    const created = yield* Result.await(
+    const outcome = yield* Result.await(
       safeDb(async (tx) => {
         await lockSellerProfileSettlementAccounts(tx, params.sellerProfileId);
         const [seller] = await tx
-          .select({ id: sellerProfiles.id })
+          .select({
+            id: sellerProfiles.id,
+            country: sellerProfiles.country,
+          })
           .from(sellerProfiles)
           .where(
             and(
@@ -66,8 +57,21 @@ export default createSafeRootHandler(
           )
           .limit(1);
         if (!seller) {
-          return null;
+          return { status: "not_found" as const };
         }
+
+        const parsedCoords = parseSettlementAccountCoordinates(
+          body.scheme === "iban" ? { ...body, iban: body.iban ?? "" } : body,
+          { country: seller.country },
+        );
+        if (parsedCoords.isErr()) {
+          return {
+            status: "invalid" as const,
+            message: parsedCoords.error.message,
+          };
+        }
+        const coordCols = columnsFromCoordinates(parsedCoords.value);
+
         const [existingDefault] = await tx
           .select({ id: settlementAccounts.id })
           .from(settlementAccounts)
@@ -118,10 +122,10 @@ export default createSafeRootHandler(
             isDefault: row.isDefault,
           },
         });
-        return row;
+        return { status: "created" as const, row };
       }),
     );
-    if (created === null) {
+    if (outcome.status === "not_found") {
       return Result.err(
         new HandlerError({
           status: 404,
@@ -130,7 +134,16 @@ export default createSafeRootHandler(
         }),
       );
     }
-    return Result.ok(created);
+    if (outcome.status === "invalid") {
+      return Result.err(
+        new HandlerError({
+          status: 400,
+          code: "invalid_settlement_account",
+          message: outcome.message,
+        }),
+      );
+    }
+    return Result.ok(outcome.row);
   },
   {
     authorize: async (ctx) =>

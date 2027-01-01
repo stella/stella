@@ -74,6 +74,13 @@ export const InvoiceSettlementAccountPicker = ({
     (account) => account.currency === currency,
   );
   if (accounts.length === 0 && settlementAccountId === null) {
+    if (query.isSuccess && allAccounts.length > 0) {
+      return (
+        <p className="text-muted-foreground max-w-prose text-xs" role="status">
+          {t("billing.settlementAccounts.missingForCurrency", { currency })}
+        </p>
+      );
+    }
     return null;
   }
 

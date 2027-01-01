@@ -711,11 +711,14 @@
     },
     "settlementAccounts": {
       "accountType": "Tipo de cuenta",
+      "czSkDomesticHint": "Puede introducir un número de cuenta nacional (p. ej., 19-2000145399/0800) para calcular el IBAN automáticamente.",
       "defaultOption": "Cuenta predeterminada del emisor",
       "defaultOptionWithAccount": "Predeterminada ({label})",
+      "derivedIban": "IBAN calculado: {iban}",
       "empty": "No hay cuentas bancarias configuradas.",
       "invoicePicker": "Cuenta de cobro",
       "label": "Nombre de la cuenta",
+      "missingForCurrency": "No hay ninguna cuenta bancaria configurada para {currency}. Añada una en la configuración de la organización antes de finalizar.",
       "routingNumber": "Número de ruta (ABA)",
       "scheme": "Formato bancario",
       "schemes": {

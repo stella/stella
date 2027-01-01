@@ -7,7 +7,7 @@ import { displayNameSchema, resourceIdSchema } from "@/api/lib/custom-schema";
 
 const label = displayNameSchema({ maxLength: 128 });
 const bankName = displayNameSchema({ maxLength: 256 });
-const iban = v.pipe(v.string(), v.minLength(15), v.maxLength(42));
+const iban = v.pipe(v.string(), v.minLength(1), v.maxLength(42));
 const bic = v.pipe(
   v.string(),
   v.maxLength(11),
@@ -36,7 +36,7 @@ export const createSettlementAccountBody = v.variant("scheme", [
   v.strictObject({
     ...baseCreateFields,
     scheme: v.literal("iban"),
-    iban,
+    iban: v.optional(iban),
     bic: v.optional(bic),
     accountNumber: v.optional(accountNumber),
   }),

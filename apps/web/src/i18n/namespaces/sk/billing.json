@@ -711,11 +711,14 @@
     },
     "settlementAccounts": {
       "accountType": "Typ účtu",
+      "czSkDomesticHint": "Môžete zadať domáce číslo účtu (napr. 19-8742637541/1200) a IBAN sa vypočíta automaticky.",
       "defaultOption": "Predvolený účet vystaviteľa",
       "defaultOptionWithAccount": "Predvolený ({label})",
+      "derivedIban": "Vypočítaný IBAN: {iban}",
       "empty": "Žiadne bankové účty.",
       "invoicePicker": "Bankový účet na úhradu",
       "label": "Názov účtu",
+      "missingForCurrency": "Pre menu {currency} nie je nastavený žiadny bankový účet. Pred vystavením ho pridajte v nastaveniach organizácie.",
       "routingNumber": "Smerovacie číslo (ABA)",
       "scheme": "Formát účtu",
       "schemes": {

@@ -772,5 +772,55 @@ describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
       expect(text.match(/Neplátce DPH/gu)).toHaveLength(1);
       expect(text).not.toContain("Dodavatel není plátcem DPH.");
     });
+
+    test("renders a localized missing-bank-details notice on unissued bank-transfer drafts without coordinates for the invoice currency", async () => {
+      const draftWithoutBankDetails: RenderInvoicePdfOptions = {
+        ...options,
+        invoice: {
+          ...options.invoice,
+          status: "draft",
+          invoiceNumber: null,
+          currency: "EUR",
+          language: "en",
+        },
+        seller: {
+          ...options.seller,
+          iban: null,
+          bic: null,
+          accountNumber: null,
+        },
+      };
+      const { text: enText } = await textOf(draftWithoutBankDetails);
+      expect(enText).toContain("Bank details are missing for EUR.");
+
+      const { text: csText } = await textOf({
+        ...draftWithoutBankDetails,
+        invoice: { ...draftWithoutBankDetails.invoice, language: "cs" },
+      });
+      expect(csText).toContain("Chybí bankovní údaje pro měnu EUR.");
+
+      // Offline cash/card drafts do not warn about missing bank details.
+      const { text: cashText } = await textOf({
+        ...draftWithoutBankDetails,
+        invoice: {
+          ...draftWithoutBankDetails.invoice,
+          paymentInstruction: "cash",
+        },
+      });
+      expect(cashText).not.toContain("Bank details are missing for EUR.");
+
+      // Drafts with resolved bank details do not show the notice.
+      const { text: resolvedDraftText } = await textOf({
+        ...options,
+        invoice: {
+          ...options.invoice,
+          status: "draft",
+          invoiceNumber: null,
+          currency: "CZK",
+          language: "en",
+        },
+      });
+      expect(resolvedDraftText).not.toContain("Bank details are missing");
+    });
   });
 });

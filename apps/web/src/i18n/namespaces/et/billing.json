@@ -711,11 +711,14 @@
     },
     "settlementAccounts": {
       "accountType": "Konto tüüp",
+      "czSkDomesticHint": "Võite sisestada riigisisese kontonumbri (nt 19-2000145399/0800), et IBAN arvutataks automaatselt.",
       "defaultOption": "Väljastaja vaikimisi konto",
       "defaultOptionWithAccount": "Vaikimisi ({label})",
+      "derivedIban": "Arvutatud IBAN: {iban}",
       "empty": "Pangakontosid pole lisatud.",
       "invoicePicker": "Arvelduskonto",
       "label": "Konto nimetus",
+      "missingForCurrency": "Valuuta {currency} jaoks ei ole pangakontot seadistatud. Lisage see enne kinnitamist organisatsiooni seadetes.",
       "routingNumber": "Suunamiskood (ABA)",
       "scheme": "Konto vorming",
       "schemes": {
