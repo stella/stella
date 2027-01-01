@@ -15,6 +15,7 @@
     "./citation-styles": "./src/citation-styles.ts",
     "./desktop-edit-responses.fixtures": "./src/desktop-edit-responses.fixtures.json",
     "./desktop-edit-file-types": "./src/desktop-edit-file-types.ts",
+    "./kept-drafts": "./src/kept-drafts.ts",
     "./document-review": "./src/document-review.ts",
     "./document-review-order": "./src/document-review-order.ts",
     "./document-reference": "./src/document-reference.ts",

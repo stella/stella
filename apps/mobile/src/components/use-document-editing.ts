@@ -8,6 +8,7 @@ import { fetch as streamingFetch } from "expo/fetch";
 import { Alert, AppState } from "react-native";
 import { useTranslations } from "use-intl";
 
+import { KEPT_DRAFT_DAYS } from "@stll/api-contract/kept-drafts";
 import { sleep } from "@stll/concurrency/sleep";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
@@ -31,6 +32,7 @@ import { type EditLeaseLoss, foregroundEditLease } from "@/state/edit-lease";
 import {
   checkpointEditSession,
   closeEditSession,
+  documentReadOnly,
   finishEditSession,
   openEditSession,
 } from "@/state/edit-session";
@@ -154,7 +156,11 @@ type Opened =
         readonly reason: Replacement;
       } | null;
     }
-  | { readonly status: "failed"; readonly detail: string | undefined };
+  | {
+      readonly status: "failed";
+      readonly message: "openFailed" | "readOnly";
+      readonly detail: string | undefined;
+    };
 
 /**
  * Opens the document for editing: its edit lock, and the working copy when
@@ -177,8 +183,12 @@ const openForEditing = async ({
 }): Promise<Opened> => {
   const opened = await openEditSession({ fetch, source, ...target });
   if (Result.isError(opened)) {
+    if (documentReadOnly(opened.error)) {
+      return { status: "failed", message: "readOnly", detail: undefined };
+    }
     return {
       status: "failed",
+      message: "openFailed",
       detail:
         opened.error._tag === "ApiRequestError"
           ? opened.error.detail
@@ -202,7 +212,7 @@ const openForEditing = async ({
     if (Result.isOk(copy) && copy.value !== null) {
       discardOpenedFile(copy.value);
     }
-    return { status: "failed", detail: undefined };
+    return { status: "failed", message: "openFailed", detail: undefined };
   }
   return {
     status: "open",
@@ -506,7 +516,7 @@ const useDocumentSession = ({
       reloadReadOnly();
       saved();
       setPhase({ status: "viewing" });
-      Alert.alert(t("openFailed"), opened.detail);
+      Alert.alert(t(opened.message), opened.detail);
       return;
     }
     session.current = opened.session;
@@ -730,6 +740,11 @@ export const useDocumentEditing = ({
       case "closeUnconfirmed":
         editor.reloadReadOnly();
         Alert.alert(t("closeUnconfirmed"));
+        break;
+      case "readOnly":
+        // Only text the server has stored can end this way.
+        editor.reloadReadOnly();
+        Alert.alert(t("readOnly"), t("draftKept", { days: KEPT_DRAFT_DAYS }));
         break;
       case "finalized":
       case "no_changes":
