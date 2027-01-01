@@ -9,8 +9,9 @@ import { Form } from "@stll/ui/form";
 import { PlusIcon, Trash2Icon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 
+import { UnsavedWorkDialog } from "@/components/unsaved-work-dialog";
 import { useSingleFlight } from "@/hooks/use-single-flight";
-import { useUnsavedField } from "@/hooks/use-unsaved-field";
+import { useUnsavedEntry, useUnsavedField } from "@/hooks/use-unsaved-field";
 import { normalizeOptionalArray } from "@/lib/arrays";
 import { detached } from "@/lib/detached";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
@@ -57,7 +58,7 @@ export const ContactCustomFieldsEditor = ({
     ({ id, label, value }) =>
       id === added?.id && label === added.label && value === added.value,
   );
-  const trackAdd = useUnsavedField(
+  const { blocker, track: trackAdd } = useUnsavedEntry(
     isTyped && !isAdded ? `${added.label}\n${added.value}` : null,
   );
 
@@ -159,6 +160,7 @@ export const ContactCustomFieldsEditor = ({
       surface="bare"
       title={t("contacts.customFields.title")}
     >
+      <UnsavedWorkDialog blocker={blocker} />
       {(adding !== null || customFields.length > 0) && (
         <div className="space-y-3">
           {customFields.map((field) => {
