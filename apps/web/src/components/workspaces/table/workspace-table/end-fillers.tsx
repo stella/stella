@@ -1,5 +1,4 @@
-import { flexRender } from "@tanstack/react-table";
-
+import { drawColumnPart } from "@/components/workspaces/table/draw-column-part";
 import type {
   TableCell,
   TableColumn,
@@ -75,7 +74,7 @@ export const AddPropertyCell = <TRow extends TableRowData>({
         ...getGridPinningStyles(cell.column),
       }}
     >
-      {flexRender(cell.column.columnDef.cell, cell.getContext())}
+      {drawColumnPart(cell.column.columnDef.cell, cell.getContext())}
     </WorkspaceGridCell>
   );
 };

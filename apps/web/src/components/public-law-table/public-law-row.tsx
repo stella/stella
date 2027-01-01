@@ -11,7 +11,6 @@
 import type React from "react";
 import { useRef } from "react";
 
-import { flexRender } from "@tanstack/react-table";
 import { row_getCanSelect } from "@tanstack/react-table/static-functions";
 
 import { useExternalSyncEffect } from "@stll/ui/effects";
@@ -19,6 +18,7 @@ import { containedEventHandler } from "@stll/ui/use-contained-handler";
 import { cn } from "@stll/ui/utils";
 
 import type { PublicLawRowData } from "@/components/public-law-table/public-law-table";
+import { drawColumnPart } from "@/components/workspaces/table/draw-column-part";
 import type { TableRowRenderInput } from "@/components/workspaces/table/row-host";
 import {
   ROW_FIRST_LINE,
@@ -248,7 +248,7 @@ const PublicLawRowCellContent = <TRow extends PublicLawRowData>({
         ROW_FIRST_LINE[FIRST_LINE].content,
       )}
     >
-      {flexRender(cell.column.columnDef.cell, cell.getContext())}
+      {drawColumnPart(cell.column.columnDef.cell, cell.getContext())}
     </span>
   );
 };

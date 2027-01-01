@@ -1,7 +1,6 @@
 import { memo, useRef, useState } from "react";
 import type React from "react";
 
-import { flexRender } from "@tanstack/react-table";
 import { row_getIsSelected } from "@tanstack/react-table/static-functions";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
@@ -24,6 +23,7 @@ import {
   getFirstFile,
 } from "@/components/workspaces/entity-utils";
 import { getOcrSource } from "@/components/workspaces/row-actions.logic";
+import { drawColumnPart } from "@/components/workspaces/table/draw-column-part";
 import type { TableRowRenderInput } from "@/components/workspaces/table/row-host";
 import {
   FirstLineStrut,
@@ -739,7 +739,7 @@ const DataRowCells = ({
           >
             {cell === editingCell
               ? rename?.editor
-              : flexRender(cell.column.columnDef.cell, cell.getContext())}
+              : drawColumnPart(cell.column.columnDef.cell, cell.getContext())}
           </EntityCellContent>
         )}
       </Cell>
