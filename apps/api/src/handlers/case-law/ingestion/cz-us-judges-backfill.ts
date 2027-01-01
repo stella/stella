@@ -48,18 +48,18 @@ import {
 } from "@/api/handlers/case-law/ingestion/adapters/cz-us";
 import type { NalusSession } from "@/api/handlers/case-law/ingestion/adapters/cz-us";
 import { NalusRateLimitedError } from "@/api/handlers/case-law/ingestion/adapters/cz-us-throttle";
-import { applyStoredDecisionBackfill } from "@/api/handlers/case-law/ingestion/pipeline/stored-decision-backfill";
+import {
+  applyStoredDecisionBackfill,
+  readStoredBackfillPayload,
+} from "@/api/handlers/case-law/ingestion/pipeline/stored-decision-backfill";
 import type { SafeId } from "@/api/lib/branded-types";
 import { keptOrSetMetadataKeySql } from "@/api/lib/case-law/decision-key-scoped-metadata";
 import {
   type DecisionTextAvailabilityColumns,
   decisionTextAvailabilitySelection,
 } from "@/api/lib/case-law/decision-text-availability";
-import {
-  caseLawPayloadOwnerFromRow,
-  type CaseLawPayloadRawReader,
-  readAdmittedCaseLawPayload,
-} from "@/api/lib/case-law/payload-read-admission";
+import { caseLawPayloadOwnerFromRow } from "@/api/lib/case-law/payload-read-admission";
+import type { CaseLawPayloadRawReader } from "@/api/lib/case-law/payload-read-admission";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
   type TimestampCasToken,
@@ -126,6 +126,8 @@ export type CzUsJudgesBackfillReport = {
   cardAbsent: number;
   /** Rows whose stored payload could not be read or re-parsed. */
   unreadable: number;
+  /** Rows left as they are: the stored payload is not the one its key names. */
+  mismatched: number;
   /** Rows whose card the court could not serve; a later run asks again. */
   deferred: number;
   /** Rows refused because another decision already holds the adopted id. */
@@ -371,6 +373,7 @@ export const runCzUsJudgesBackfill = async ({
     applied: 0,
     cardAbsent: 0,
     unreadable: 0,
+    mismatched: 0,
     deferred: 0,
     identityConflicts: 0,
     requestsSpent: 0,
@@ -395,17 +398,24 @@ export const runCzUsJudgesBackfill = async ({
     row: BackfillRow,
     cardHtml: string,
   ): Promise<void> => {
-    const owner = caseLawPayloadOwnerFromRow({
-      decisionId: row.id,
-      generation: row.updateToken,
-      redactedAt: row.redactedAt,
-      textWithdrawnAt: row.textWithdrawnAt,
+    const stored = await readStoredBackfillPayload({
+      report,
+      row,
+      owner: caseLawPayloadOwnerFromRow({
+        decisionId: row.id,
+        generation: row.updateToken,
+        redactedAt: row.redactedAt,
+        textWithdrawnAt: row.textWithdrawnAt,
+      }),
+      readStoredRaw,
     });
-    const stored = await readAdmittedCaseLawPayload(
-      owner,
-      async () => await readStoredRaw(row.sourceRawS3Key, owner),
-    );
-    const raw = stored === null ? null : withRecordCard(row, stored, cardHtml);
+    if (stored.type === "mismatched") {
+      return;
+    }
+    const raw =
+      stored.type === "absent"
+        ? null
+        : withRecordCard(row, stored.bytes, cardHtml);
     if (raw === null) {
       report.unreadable += 1;
       return;
