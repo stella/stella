@@ -47,7 +47,9 @@ const Chat = (shown: Shown) => {
             data-slot={CHAT_THREAD_SCROLL_SLOT}
             ref={setScrollBox}
             role="log"
-          />,
+          >
+            <div />
+          </div>,
           slot,
         )}
       <section ref={setSlot} />

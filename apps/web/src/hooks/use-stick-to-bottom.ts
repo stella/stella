@@ -10,16 +10,16 @@ import {
   attachFollowState,
   decideContentResize,
   followAfterHold,
-  followAfterReveal,
+  followAfterOwnScroll,
   followAfterScroll,
   followAfterScrollToBottomRequest,
   followAfterWheel,
 } from "@/hooks/use-stick-to-bottom.logic";
 import type {
+  ContentResizeDecision,
   FollowState,
   FollowTransition,
 } from "@/hooks/use-stick-to-bottom.logic";
-import { getScrollableAncestor } from "@/lib/scrollable-ancestor";
 
 type StickToBottomContextValue = {
   scrollRef: RefCallback<HTMLDivElement>;
@@ -33,8 +33,6 @@ type StickToBottomContextValue = {
   /** Moves the view to `element` at once and holds it there: a link opened
    *  the transcript at it, so its end no longer has a claim on the view. */
   holdAt: (element: HTMLElement, block?: ScrollLogicalPosition) => void;
-  /** Brings `element` into view and keeps it there until the cleanup runs. */
-  reveal: (element: HTMLElement) => (() => void) | undefined;
   scrollToBottom: () => void;
 };
 
@@ -81,79 +79,83 @@ const isSelectingInside = (scrollEl: HTMLElement | null): boolean => {
   return ancestor.contains(scrollEl) || scrollEl.contains(ancestor);
 };
 
-type RevealOptions = {
-  element: HTMLElement;
-  viewport: HTMLElement | null;
-  /** Runs right before each scroll. */
-  beforeScroll?: (viewport: HTMLElement) => void;
+type FollowedScroller = {
+  viewport: HTMLElement;
+  /** The one record of whether its reader stays at the end. */
+  state: { current: FollowState };
 };
 
-/**
- * Brings an element of a transcript into view and keeps its end there while
- * its own height or the view's changes, until the returned cleanup runs. A
- * reader who is further up, or scrolls up meanwhile, is left there until they
- * return to the end. The element's own scroll margins keep it clear of what
- * floats over the transcript's edges. The focus never moves.
- */
-const keepRevealed = ({ beforeScroll, element, viewport }: RevealOptions) => {
-  if (viewport === null) {
-    element.scrollIntoView({ behavior: "smooth", block: "nearest" });
-    return undefined;
-  }
-  const endsBelowView = () =>
-    element.getBoundingClientRect().bottom >
-    viewport.getBoundingClientRect().bottom;
-  let reader: FollowState = {
-    lastScrollTop: viewport.scrollTop,
-    userScrolledUp:
-      element.getBoundingClientRect().top >
-      viewport.getBoundingClientRect().bottom,
-  };
-  const reveal = () => {
-    if (reader.userScrolledUp) {
-      return;
-    }
-    reader = followAfterReveal(reader, viewport).state;
-    beforeScroll?.(viewport);
-    // By its end when that is what is hidden: "nearest" shows the start of an
-    // element higher than the view, and its answers stand at the end.
-    element.scrollIntoView({
-      behavior: "smooth",
-      block: endsBelowView() ? "end" : "nearest",
-    });
-  };
-  reveal();
-
-  const observer = new ResizeObserver(() => {
-    if (endsBelowView()) {
-      reveal();
-    }
-  });
-  observer.observe(element, { box: "border-box" });
-  observer.observe(viewport, { box: "border-box" });
+/** Tells what the reader does in `viewport`, by scrolling or by the wheel. */
+export const listenToReader = ({
+  onTransition,
+  state,
+  viewport,
+}: FollowedScroller & {
+  onTransition: (transition: FollowTransition) => void;
+}) => {
   const onScroll = () => {
-    reader = followAfterScroll(reader, viewport, () => false).state;
+    onTransition(
+      followAfterScroll(state.current, viewport, () =>
+        isSelectingInside(viewport),
+      ),
+    );
+  };
+  // Wheel-escape detection, mirroring `handleWheel` in the original
+  // library: see `followAfterWheel`.
+  const onWheel = (event: WheelEvent) => {
+    onTransition(followAfterWheel(state.current, event.deltaY, viewport));
   };
   viewport.addEventListener("scroll", onScroll, { passive: true });
+  viewport.addEventListener("wheel", onWheel, { passive: true });
   return () => {
-    observer.disconnect();
     viewport.removeEventListener("scroll", onScroll);
+    viewport.removeEventListener("wheel", onWheel);
   };
 };
 
-/** For a transcript in a scroll container of its own (the docked chats). */
-const revealInOwnScroller = (element: HTMLElement) =>
-  keepRevealed({
-    element,
-    viewport: getScrollableAncestor(element),
-  });
-
 /**
- * The one way content asks for the reader's eyes: call the result with an
- * element that waits on them, and its cleanup once it no longer does.
+ * Keeps `viewport` at its end as `content` or the viewport changes size, while
+ * the reader stays there. Whatever arrives last is in view for them, a
+ * question that waits on an answer included.
  */
-export const useRevealTranscriptElement = () =>
-  useMaybeStickToBottomContext()?.reveal ?? revealInOwnScroller;
+export const followGrowth = ({
+  content,
+  onResize,
+  state,
+  viewport,
+}: FollowedScroller & {
+  content: Element;
+  onResize?: (decision: ContentResizeDecision) => void;
+}) => {
+  let raf = 0;
+  const observer = new ResizeObserver(() => {
+    // Defer to rAF to avoid layout thrashing; the
+    // ResizeObserver callback fires between style
+    // recalc and paint, so reading scroll metrics here
+    // can force a synchronous layout. Matching the
+    // original library's synchronization approach.
+    cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(() => {
+      const decision = decideContentResize(state.current, viewport, () =>
+        isSelectingInside(viewport),
+      );
+      if (decision.scrollToBottom) {
+        viewport.scrollTo({ top: viewport.scrollHeight, behavior: "instant" });
+        state.current = followAfterOwnScroll(state.current, viewport);
+      }
+      onResize?.(decision);
+    });
+  });
+  // The content's padding is the room a docked composer covers. It grows
+  // with a notice above the bar, and resizes the border box alone.
+  observer.observe(content, { box: "border-box" });
+  // An in-flow composer changes the viewport height instead.
+  observer.observe(viewport, { box: "border-box" });
+  return () => {
+    cancelAnimationFrame(raf);
+    observer.disconnect();
+  };
+};
 
 /**
  * Minimal stick-to-bottom hook for chat UIs.
@@ -232,15 +234,6 @@ export const useStickToBottom = () => {
     },
   );
 
-  const reveal = useLatestCallback((element: HTMLElement) =>
-    keepRevealed({
-      beforeScroll: (el) =>
-        applyTransition(followAfterReveal(followState.current, el)),
-      element,
-      viewport: scrollElementRef.current,
-    }),
-  );
-
   useLayoutSyncEffect(() => {
     const el = scrollElement;
     if (!el) {
@@ -253,24 +246,11 @@ export const useStickToBottom = () => {
       followState.current = attachFollowState(el.scrollTop);
     }
 
-    const onScroll = () => {
-      applyTransition(
-        followAfterScroll(followState.current, el, () => isSelectingInside(el)),
-      );
-    };
-
-    // Wheel-escape detection, mirroring `handleWheel` in the original
-    // library: see `followAfterWheel`.
-    const onWheel = (event: WheelEvent) => {
-      applyTransition(followAfterWheel(followState.current, event.deltaY, el));
-    };
-
-    el.addEventListener("scroll", onScroll, { passive: true });
-    el.addEventListener("wheel", onWheel, { passive: true });
-    return () => {
-      el.removeEventListener("scroll", onScroll);
-      el.removeEventListener("wheel", onWheel);
-    };
+    return listenToReader({
+      onTransition: applyTransition,
+      state: followState,
+      viewport: el,
+    });
   }, [applyTransition, scrollElement]);
 
   useLayoutSyncEffect(() => {
@@ -278,43 +258,17 @@ export const useStickToBottom = () => {
       return undefined;
     }
 
-    let raf = 0;
-    const observer = new ResizeObserver(() => {
-      // Defer to rAF to avoid layout thrashing; the
-      // ResizeObserver callback fires between style
-      // recalc and paint, so reading scroll metrics here
-      // can force a synchronous layout. Matching the
-      // original library's synchronization approach.
-      cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(() => {
-        const el = scrollElementRef.current;
-        if (!el) {
-          return;
-        }
-        const decision = decideContentResize(followState.current, el, () =>
-          isSelectingInside(el),
-        );
+    return followGrowth({
+      content,
+      onResize: (decision) => {
         setIsScrollable(decision.isScrollable);
-        if (!decision.scrollToBottom) {
-          return;
+        if (decision.scrollToBottom) {
+          setIsAtBottom(true);
         }
-        el.scrollTo({
-          top: el.scrollHeight,
-          behavior: "instant",
-        });
-        setIsAtBottom(true);
-      });
+      },
+      state: followState,
+      viewport: scrollElement,
     });
-
-    // The content's padding is the room a docked composer covers. It grows
-    // with a notice above the bar, and resizes the border box alone.
-    observer.observe(content, { box: "border-box" });
-    // An in-flow composer changes the viewport height instead.
-    observer.observe(scrollElement, { box: "border-box" });
-    return () => {
-      cancelAnimationFrame(raf);
-      observer.disconnect();
-    };
   }, [content, scrollElement]);
 
   return {
@@ -324,7 +278,6 @@ export const useStickToBottom = () => {
     isAtBottom,
     isScrollable,
     holdAt,
-    reveal,
     scrollToBottom,
   };
 };

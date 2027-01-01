@@ -61,8 +61,8 @@ export const followAfterScroll = (
 ): FollowTransition => {
   const scrolledUp = metrics.scrollTop < state.lastScrollTop && !isSelecting();
   const atEnd = distanceFromBottom(metrics) <= PINNED_BOTTOM_THRESHOLD_PX;
-  // An event that moved nothing is a hold's own (`followAfterHold`), not the
-  // reader's return to the end.
+  // An event that moved nothing is the app's own (`followAfterHold`,
+  // `followAfterOwnScroll`), not the reader's return to the end.
   const moved = metrics.scrollTop !== state.lastScrollTop;
   const userScrolledUp =
     (state.userScrolledUp || scrolledUp) && !(atEnd && moved);
@@ -111,19 +111,12 @@ export const followAfterHold = ({
   state: { lastScrollTop: scrollTop, userScrolledUp: true },
 });
 
-/**
- * The app is about to scroll something that waits on the reader into view.
- * Apply it right before that scroll: the scroll starts from the offset read
- * here and is not the reader's, so a paused reader stays paused unless it
- * ends at the real end of the transcript.
- */
-export const followAfterReveal = (
+/** The app scrolled the view itself. Its event comes later, maybe after the
+ *  reader turned up, and then finds the offset already read. */
+export const followAfterOwnScroll = (
   state: FollowState,
   { scrollTop }: Pick<ScrollMetrics, "scrollTop">,
-): FollowTransition => ({
-  isAtBottom: undefined,
-  state: { ...state, lastScrollTop: scrollTop },
-});
+): FollowState => ({ ...state, lastScrollTop: scrollTop });
 
 export type ContentResizeDecision = {
   readonly isScrollable: boolean;

@@ -2,15 +2,16 @@ import { useRef, useState } from "react";
 
 import { useLatest, useLayoutSyncEffect } from "@stll/ui/effects";
 
+import { followGrowth, listenToReader } from "@/hooks/use-stick-to-bottom";
+import { attachFollowState } from "@/hooks/use-stick-to-bottom.logic";
+
 /** `data-slot` of the box a document's chat scrolls in. */
 export const CHAT_THREAD_SCROLL_SLOT = "chat-thread-scroll";
-
-const NEAR_BOTTOM_PX = 160;
 
 type ShownThread = {
   /** The chat, across the versions of its document. */
   threadKey: string;
-  /** The version's file the chat stands over. */
+  /** The version's file the chat stands over, if it stands over one. */
   file: { entityId: string; fileFieldId?: string | undefined } | undefined;
   lastMessageId: string | null;
 };
@@ -53,13 +54,13 @@ const placeToGoOnFrom = ({
     ? readingPlace.scrollTop
     : null;
 
-/** Keeps a document's chat at its newest message, or where the member reads. */
+/** Keeps a docked chat at its newest message, or where the member reads. */
 export const useThreadScroll = (shown: ShownThread) => {
   // State, not a ref: the thread is drawn into a slot that can come after the
   // chat, and closing and opening the thread makes a new box.
   const [scrollBox, setScrollBox] = useState<HTMLDivElement | null>(null);
   const scrollBoxRef = useLatest(scrollBox);
-  const stickToBottomRef = useRef(true);
+  const followState = useRef(attachFollowState(0));
   const shownRef = useLatest(shown);
   const { lastMessageId } = shown;
   // A new message (the user's send, or a fresh assistant turn) re-pins the
@@ -72,61 +73,40 @@ export const useThreadScroll = (shown: ShownThread) => {
     const scrollTop = placeToGoOnFrom(shownRef.current);
     readingPlace =
       scrollTop === null ? null : { ...shownRef.current, scrollTop };
-    stickToBottomRef.current = scrollTop === null;
     scrollBox.scrollTo({
       behavior: "instant",
       top: scrollTop ?? scrollBox.scrollHeight,
     });
+    followState.current = {
+      lastScrollTop: scrollBox.scrollTop,
+      userScrolledUp: scrollTop !== null,
+    };
     scrolledTo.set(scrollBox, scrollTop ?? AT_NEWEST);
   }, [lastMessageId, scrollBox, shownRef]);
-  // While pinned to the bottom, follow every content growth — streaming tokens
-  // during "preparation" steps, the reasoning block expanding, and the async
-  // follow-up chips arriving after the answer — so the view tracks the content
-  // smoothly instead of doing nothing mid-stream and then jumping at the end
-  // (which left the late-loading chips stranded below the fold). Scrolling up
-  // unpins; returning near the bottom re-pins, so history reading isn't yanked.
+  // While the member stays at the end, follow every growth: streaming tokens,
+  // a reasoning block that opens, a question's answers that take more rows, the
+  // follow-up chips after the answer. Scrolling up pauses it until they return.
   useLayoutSyncEffect(() => {
-    if (scrollBox === null) {
+    const content = scrollBox?.firstElementChild;
+    if (scrollBox === null || !content) {
       return undefined;
     }
-    let frame = 0;
-    const onScroll = () => {
-      const { clientHeight, scrollHeight, scrollTop } = scrollBox;
-      stickToBottomRef.current =
-        scrollHeight - scrollTop - clientHeight <= NEAR_BOTTOM_PX;
-      scrolledTo.set(
-        scrollBox,
-        stickToBottomRef.current ? AT_NEWEST : scrollTop,
-      );
-      readingPlace = stickToBottomRef.current
-        ? null
-        : { ...shownRef.current, scrollTop };
-    };
-    const stick = () => {
-      if (!stickToBottomRef.current || frame !== 0) {
-        return;
-      }
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        scrollBox.scrollTo({
-          behavior: "instant",
-          top: scrollBox.scrollHeight,
-        });
-      });
-    };
-    scrollBox.addEventListener("scroll", onScroll, { passive: true });
-    const observer = new MutationObserver(stick);
-    observer.observe(scrollBox, {
-      characterData: true,
-      childList: true,
-      subtree: true,
+    const follow = { state: followState, viewport: scrollBox };
+    const stopListening = listenToReader({
+      ...follow,
+      onTransition: ({ state }) => {
+        followState.current = state;
+        const { scrollTop } = scrollBox;
+        scrolledTo.set(scrollBox, state.userScrolledUp ? scrollTop : AT_NEWEST);
+        readingPlace = state.userScrolledUp
+          ? { ...shownRef.current, scrollTop }
+          : null;
+      },
     });
+    const stopFollowing = followGrowth({ ...follow, content });
     return () => {
-      scrollBox.removeEventListener("scroll", onScroll);
-      observer.disconnect();
-      if (frame !== 0) {
-        cancelAnimationFrame(frame);
-      }
+      stopListening();
+      stopFollowing();
     };
   }, [scrollBox, shownRef]);
   return { scrollBoxRef, setScrollBox };

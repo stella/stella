@@ -1,5 +1,5 @@
-import { useRef, useState, useSyncExternalStore } from "react";
-import type { ReactNode, RefObject } from "react";
+import { useState, useSyncExternalStore } from "react";
+import type { ReactNode } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
@@ -161,7 +161,6 @@ import type { ChatBrowserGate } from "@/features/chat/chat-runtime";
 import { DesktopFeatureUpdateNotice } from "@/features/chat/desktop-feature-update";
 import { recordShownCallInput } from "@/features/chat/shown-call-inputs";
 import { waitingCallInputOptions } from "@/features/chat/waiting-call-input";
-import { useRevealTranscriptElement } from "@/hooks/use-stick-to-bottom";
 import type { TranslationKey } from "@/i18n/types";
 import { SIGNED_OUT_QUERY_OWNER } from "@/lib/account/auth-query-owner";
 import { MEMORY_KIND_KEYS } from "@/lib/account/memory-kind-keys";
@@ -786,58 +785,25 @@ const AlwaysAllowSiteButton = ({
   );
 };
 
-/**
- * Mounted (keyed by the approval) once a card starts waiting on the member:
- * the card comes fully into view, above the composer, the moment the turn
- * stops for it, and stays there as it grows. A card answered on its own never
- * mounts this.
- */
-const RevealAwaitedApproval = ({
-  cardRef,
-}: {
-  cardRef: RefObject<HTMLDivElement | null>;
-}) => {
-  const reveal = useRevealTranscriptElement();
-  useMountEffect(() =>
-    cardRef.current === null ? undefined : reveal(cardRef.current),
-  );
-
-  return null;
-};
-
-/**
- * The card's box. While it waits on the member (`revealKey`, the approval's
- * id), it comes fully into view the moment the turn stops for it, clear of a
- * pinned user header above and of a floating composer below.
- */
+/** The card's box. */
 const ApprovalCardFrame = ({
   asksForDecision,
   children,
-  revealKey,
 }: {
   asksForDecision: boolean;
   children: ReactNode;
-  revealKey: string | null;
-}) => {
-  const cardRef = useRef<HTMLDivElement>(null);
-  return (
-    <div
-      className={cn(
-        "my-1 rounded-lg border text-sm",
-        "scroll-mt-20 scroll-mb-[calc(var(--composer-block-h,0px)+1.5rem)]",
-        asksForDecision
-          ? "border-border bg-muted-subtle"
-          : "bg-muted-subtle border-transparent",
-      )}
-      ref={cardRef}
-    >
-      {revealKey !== null && (
-        <RevealAwaitedApproval cardRef={cardRef} key={revealKey} />
-      )}
-      {children}
-    </div>
-  );
-};
+}) => (
+  <div
+    className={cn(
+      "my-1 rounded-lg border text-sm",
+      asksForDecision
+        ? "border-border bg-muted-subtle"
+        : "bg-muted-subtle border-transparent",
+    )}
+  >
+    {children}
+  </div>
+);
 
 const AutomaticApprovalResponse = ({ respond }: { respond: () => void }) => {
   useMountEffect(() => {
@@ -1135,14 +1101,7 @@ export const ToolApprovalCard = ({
   }
 
   return (
-    <ApprovalCardFrame
-      asksForDecision={asksForDecision}
-      revealKey={
-        isAwaitingDecision && !automaticResponse?.shouldRespond
-          ? approvalId
-          : null
-      }
-    >
+    <ApprovalCardFrame asksForDecision={asksForDecision}>
       {automaticResponse?.shouldRespond && (
         <AutomaticApprovalResponse
           key={automaticResponse.key}
@@ -2677,7 +2636,7 @@ const webSearchCard = ({
       const scope =
         permission === null ? asked.scope : searchScopeForCard(asked);
       return (
-        <ApprovalCardFrame asksForDecision revealKey={approvalId}>
+        <ApprovalCardFrame asksForDecision>
           <WebSearchApproval
             key={`web-search:${approvalId}`}
             id={approvalId}

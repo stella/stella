@@ -91,6 +91,12 @@ const dockedChat = async (page: Page, url: string) => {
   return page.locator('[data-slot="docked-chat-column"]');
 };
 
+const PHONE_MAX_WIDTH = 768;
+const CLOSE_IN_ANY_LANGUAGE = new RegExp(
+  `^(?:${messages.common.close}|${german.common.close})$`,
+  "u",
+);
+
 /**
  * `open` returns the chat under test: another one can be mounted beside it.
  * `maxPresses` is how many times Shift+Tab may be pressed from the message
@@ -130,11 +136,19 @@ const CHATS = {
   },
   "template chat": {
     maxPresses: 4,
-    open: async (page: Page, world: DockedChatWorld) =>
-      await dockedChat(
+    open: async (page: Page, world: DockedChatWorld) => {
+      const chat = await dockedChat(
         page,
         `/knowledge/templates?template=${world.templateId}`,
-      ),
+      );
+      // On a phone the template's fields open over its chat.
+      if ((page.viewportSize()?.width ?? 0) < PHONE_MAX_WIDTH) {
+        await page
+          .getByRole("button", { name: CLOSE_IN_ANY_LANGUAGE })
+          .click(ready);
+      }
+      return chat;
+    },
     ownChatId: null,
   },
 };
@@ -226,9 +240,12 @@ const VIEWPORT_HEIGHT = 780;
 const messageField = (chat: Locator) =>
   chat.locator('[role="textbox"][contenteditable="true"]');
 
-const askIn = async (chat: Locator) => {
+const askIn = async (
+  chat: Locator,
+  prompt: string = MOCK_CHAT_PROMPT.askApproval,
+) => {
   await messageField(chat).click(ready);
-  await messageField(chat).pressSequentially(MOCK_CHAT_PROMPT.askApproval);
+  await messageField(chat).pressSequentially(prompt);
   await chat.page().keyboard.press("Enter");
 };
 
@@ -348,11 +365,13 @@ const answersOf = (chat: Locator, answer: string) =>
     has: chat.page().getByRole("button", { name: answer, exact: true }),
   });
 
-for (const [language, words] of [
-  ["en", messages],
-  ["de", german],
+for (const [name, language, words] of [
+  ["document chat", "en", messages],
+  ["document chat", "de", german],
+  ["template chat", "en", messages],
+  ["template chat", "de", german],
 ] as const) {
-  test.describe(`document chat in ${language}`, () => {
+  test.describe(`${name} in ${language}`, () => {
     for (const width of [390, 360]) {
       test(`every answer to a question stands above the message field at ${width}px`, async ({
         baseURL,
@@ -361,7 +380,7 @@ for (const [language, words] of [
       }) => {
         await readIn(page, language, baseURL ?? "http://localhost:3000");
         await page.setViewportSize({ width, height: VIEWPORT_HEIGHT });
-        const chat = await dockedChat(page, world.document.path);
+        const chat = await CHATS[name].open(page, world);
         // The second one comes below the first one and its answer.
         for (const windowWidth of [width, width - 8]) {
           await page.setViewportSize({
@@ -403,66 +422,76 @@ for (const [language, words] of [
   });
 }
 
-test("document chat: a waiting question that grows stays in view, and a reader who scrolled up stays where they are", async ({
-  page,
-  world,
-}) => {
-  await page.setViewportSize({ width: 390, height: VIEWPORT_HEIGHT });
-  const chat = await dockedChat(page, world.document.path);
-  await askIn(chat);
-  const bar = answersOf(chat, deny);
-  await expect(bar).toBeVisible(ready);
-  const scroller = await scrollerOf(bar);
-  const field = messageField(chat);
-  await expect.poll(async () => await scroller.hiddenBelow(bar, field)).toBe(0);
+for (const name of ["document chat", "template chat"] as const) {
+  test(`${name}: a waiting question that grows stays in view, and a reader who scrolled up stays where they are`, async ({
+    page,
+    world,
+  }) => {
+    await page.setViewportSize({ width: 390, height: VIEWPORT_HEIGHT });
+    const chat = await CHATS[name].open(page, world);
+    await askIn(chat);
+    const bar = answersOf(chat, deny);
+    await expect(bar).toBeVisible(ready);
+    const scroller = await scrollerOf(bar);
+    const field = messageField(chat);
+    await expect
+      .poll(async () => await scroller.hiddenBelow(bar, field))
+      .toBe(0);
 
-  const grow = async (pixels: number) => {
-    await growAbove(bar, pixels);
-    await settled(page);
-  };
-  // Growing again while the last scroll still runs: one way, to the end.
-  const offsets = await bar.evaluate(async (element) => {
-    const area = element.closest(".overflow-y-auto");
-    if (area === null || element.parentElement === null) {
-      throw new Error("The chat has no scroll container");
-    }
-    const { style } = element.parentElement;
-    const seen: number[] = [];
-    for (let frame = 0; frame < 90; frame++) {
-      if (frame < 40 && frame % 8 === 0) {
-        style.paddingTop = `${3 * (frame + 8)}px`;
+    const grow = async (pixels: number) => {
+      await growAbove(bar, pixels);
+      await settled(page);
+    };
+    // Growing again while the last scroll still runs: one way, to the end.
+    const offsets = await bar.evaluate(async (element) => {
+      const area = element.closest(".overflow-y-auto");
+      if (area === null || element.parentElement === null) {
+        throw new Error("The chat has no scroll container");
       }
-      await new Promise((resolve) => {
-        requestAnimationFrame(resolve);
-      });
-      seen.push(area.scrollTop);
-    }
-    return seen;
-  });
-  expect(offsets).toEqual(offsets.toSorted((a, b) => a - b));
-  await expect.poll(async () => await scroller.hiddenBelow(bar, field)).toBe(0);
-  // Higher than the area: the answers are the part in view.
-  await grow(400);
-  await expect.poll(async () => await scroller.hiddenBelow(bar, field)).toBe(0);
-  expect(await scroller.hiddenAbove(bar)).toBe(0);
-  // A lower window leaves the chat a lower area.
-  await page.setViewportSize({ width: 390, height: 600 });
-  await expect.poll(async () => await scroller.hiddenBelow(bar, field)).toBe(0);
-  await expect(field).toBeFocused();
+      const { style } = element.parentElement;
+      const seen: number[] = [];
+      for (let frame = 0; frame < 90; frame++) {
+        if (frame < 40 && frame % 8 === 0) {
+          style.paddingTop = `${3 * (frame + 8)}px`;
+        }
+        await new Promise((resolve) => {
+          requestAnimationFrame(resolve);
+        });
+        seen.push(area.scrollTop);
+      }
+      return seen;
+    });
+    expect(offsets).toEqual(offsets.toSorted((a, b) => a - b));
+    await expect
+      .poll(async () => await scroller.hiddenBelow(bar, field))
+      .toBe(0);
+    // Higher than the area: the answers are the part in view.
+    await grow(400);
+    await expect
+      .poll(async () => await scroller.hiddenBelow(bar, field))
+      .toBe(0);
+    expect(await scroller.hiddenAbove(bar)).toBe(0);
+    // A lower window leaves the chat a lower area.
+    await page.setViewportSize({ width: 390, height: 600 });
+    await expect
+      .poll(async () => await scroller.hiddenBelow(bar, field))
+      .toBe(0);
+    await expect(field).toBeFocused();
 
-  await bar.hover();
-  await scroller.atRest();
-  await page.mouse.wheel(0, -250);
-  await expect.poll(scroller.distanceToEnd).toBeGreaterThan(200);
-  await settled(page);
-  const readingAt = await scroller.offset();
-  await page.setViewportSize({ width: 384, height: 600 });
-  await settled(page);
-  expect(await scroller.offset()).toBe(readingAt);
-  await grow(60);
-  expect(await scroller.offset()).toBe(readingAt);
-  await expect(field).toBeFocused();
-});
+    await bar.hover();
+    await scroller.atRest();
+    await page.mouse.wheel(0, -250);
+    await expect.poll(scroller.distanceToEnd).toBeGreaterThan(200);
+    await settled(page);
+    const readingAt = await scroller.offset();
+    await page.setViewportSize({ width: 384, height: 600 });
+    await settled(page);
+    expect(await scroller.offset()).toBe(readingAt);
+    await grow(60);
+    expect(await scroller.offset()).toBe(readingAt);
+    await expect(field).toBeFocused();
+  });
+}
 
 /**
  * Windows whose chat stacks the answers; each step makes them measure again.
@@ -526,3 +555,100 @@ for (const { height, name, widths } of MEASURED_AGAIN) {
     await expect(toEnd).toHaveCount(0);
   });
 }
+
+for (const [name, width] of [
+  ["side panel", 1000],
+  ["document chat", 390],
+  ["template chat", 390],
+] as const) {
+  test.describe(`${name}: a question after an answer of several views`, () => {
+    test.beforeEach(async ({ page }) => {
+      await page.setViewportSize({ width, height: VIEWPORT_HEIGHT });
+    });
+
+    test("is in view for a reader at the end", async ({
+      chatIds,
+      page,
+      world,
+    }) => {
+      const { open, ownChatId } = CHATS[name];
+      const chat = await open(page, world);
+      await askIn(chat, MOCK_CHAT_PROMPT.askApprovalAfterAnswer);
+      const bar = answersOf(chat, deny);
+      // The answer is followed while it is written.
+      await expect(chat.getByText("Section 12.")).toBeInViewport(ready);
+      await expect(bar).toHaveCount(0);
+      await expect(bar).toBeAttached(ready);
+      const chatId = await ownChatId?.(page);
+      if (chatId) {
+        chatIds.add(chatId);
+      }
+      const scroller = await scrollerOf(bar);
+      expect(await scroller.scrollable()).toBeGreaterThan(VIEWPORT_HEIGHT);
+      const field = messageField(chat);
+      await expect
+        .poll(async () => await scroller.hiddenBelow(bar, field))
+        .toBe(0);
+      expect(await scroller.hiddenAbove(bar)).toBe(0);
+      await expect(field).toBeFocused();
+      await growAbove(bar, 60);
+      await expect
+        .poll(async () => await scroller.hiddenBelow(bar, field))
+        .toBe(0);
+    });
+
+    test("leaves a reader who scrolled up where they are", async ({
+      chatIds,
+      page,
+      world,
+    }) => {
+      const { open, ownChatId } = CHATS[name];
+      const chat = await open(page, world);
+      await askIn(chat, MOCK_CHAT_PROMPT.askApprovalAfterAnswer);
+      // The answer is still being written here.
+      const section = chat.getByText("Section 12.");
+      await expect(section).toBeAttached(ready);
+      const scroller = await scrollerOf(section);
+      await section.hover();
+      await page.mouse.wheel(0, -120);
+      await expect.poll(scroller.distanceToEnd).toBeGreaterThan(100);
+      await scroller.atRest();
+      const readingAt = await scroller.offset();
+      const bar = answersOf(chat, deny);
+      await expect(bar).toHaveCount(0);
+
+      await expect(bar).toBeAttached(ready);
+      const chatId = await ownChatId?.(page);
+      if (chatId) {
+        chatIds.add(chatId);
+      }
+      await scroller.atRest();
+      expect(await scroller.offset()).toBe(readingAt);
+      await growAbove(bar, 60);
+      await scroller.atRest();
+      expect(await scroller.offset()).toBe(readingAt);
+    });
+  });
+}
+
+test("document chat: a reader who turns the wheel up while the chat still scrolls is not pulled back", async ({
+  page,
+  world,
+}) => {
+  await page.setViewportSize({ width: 390, height: VIEWPORT_HEIGHT });
+  const chat = await CHATS["document chat"].open(page, world);
+  await askIn(chat);
+  const bar = answersOf(chat, deny);
+  await expect(bar).toBeVisible(ready);
+  const scroller = await scrollerOf(bar);
+  await scroller.atRest();
+  await bar.hover();
+
+  await growAbove(bar, 80);
+  await page.mouse.wheel(0, -20);
+  await scroller.atRest();
+  const readingAt = await scroller.offset();
+  await growAbove(bar, 60);
+  await scroller.atRest();
+  expect(await scroller.offset()).toBe(readingAt);
+});

@@ -385,12 +385,13 @@ export const ChatThreadCard = ({
           explicit height (this card caps with `max-h` only, so flex-1
           children get no definite size to base `size-full` on). */}
         <div
-          className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 pt-1 pb-3"
+          className="min-h-0 flex-1 overflow-y-auto px-3 pt-1 pb-3"
           data-slot={CHAT_THREAD_SCROLL_SLOT}
           ref={scrollRef}
           style={{ scrollbarGutter: "stable" }}
         >
-          {children}
+          {/* One box, whose size `useThreadScroll` follows. */}
+          <div className="flex flex-col gap-3">{children}</div>
         </div>
       </div>
     </DockedChatSurface>

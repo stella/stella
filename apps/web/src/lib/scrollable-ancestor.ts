@@ -1,5 +1,5 @@
 // Nearest scrollable ancestor of an element: the real scroll viewport for an
-// IntersectionObserver root, a drag or a reveal. `null` means the browser
+// IntersectionObserver root or a drag. `null` means the browser
 // viewport.
 export const getScrollableAncestor = (
   element: HTMLElement,

@@ -7,7 +7,6 @@ import {
   attachFollowState,
   decideContentResize,
   followAfterHold,
-  followAfterReveal,
   followAfterScroll,
   followAfterScrollToBottomRequest,
   followAfterWheel,
@@ -111,15 +110,6 @@ class TranscriptViewport {
     this.apply(
       followAfterScroll(this.follow, this.metrics, () => this.selecting),
     );
-  }
-
-  /** A card is brought into view by a smooth scroll of the app's own that
-   *  ends at `target`, which may be short of the end. */
-  reveal(target: number): void {
-    this.apply(followAfterReveal(this.follow, this.metrics));
-    while (this.scrollTop < Math.min(target, this.maxScrollTop)) {
-      this.moveTo(Math.min(target, this.scrollTop + SMOOTH_SCROLL_STEP_PX));
-    }
   }
 
   /** Content arrives, and no observer frame has reported it yet. */
@@ -364,49 +354,6 @@ describe("a place a link opened the transcript at", () => {
 
     expect(viewport.scrollTop).toBe(viewport.maxScrollTop);
     expect(viewport.buttonVisible).toBe(false);
-  });
-});
-
-describe("a card the app brings into view", () => {
-  test.each([0, 1, 7, 20, 300])(
-    "leaves a reader paused %d px above the end paused, with content below the card",
-    (above) => {
-      const viewport = followingTranscript();
-      viewport.hold(viewport.maxScrollTop - above);
-      const oldEnd = viewport.maxScrollTop;
-
-      viewport.growUnreported(900);
-      viewport.reveal(oldEnd + 500);
-      viewport.resizeContent(200);
-
-      expect(viewport.scrollTop).toBe(oldEnd + 500);
-      expect(viewport.buttonVisible).toBe(true);
-    },
-  );
-
-  test("resumes following when the card ends at the end", () => {
-    const viewport = followingTranscript();
-    viewport.hold(viewport.maxScrollTop);
-
-    viewport.growUnreported(500);
-    viewport.reveal(viewport.maxScrollTop);
-    viewport.resizeContent(200);
-
-    expect(viewport.scrollTop).toBe(viewport.maxScrollTop);
-    expect(viewport.buttonVisible).toBe(false);
-  });
-
-  test("a position the browser changed before the reveal is not the reader's", () => {
-    const state = attachFollowState(3400);
-
-    const { state: revealed } = followAfterReveal(state, { scrollTop: 3300 });
-    const { state: scrolled } = followAfterScroll(
-      revealed,
-      { clientHeight: 600, scrollHeight: 4000, scrollTop: 3300 },
-      () => false,
-    );
-
-    expect(scrolled.userScrolledUp).toBe(false);
   });
 });
 
