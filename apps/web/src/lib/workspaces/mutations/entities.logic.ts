@@ -11,6 +11,7 @@ import {
 } from "@/lib/account/auth-query-owner";
 import { APIError, shouldRetryAPIRequest } from "@/lib/errors/api";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
+import { useEntityDeletionStore } from "@/lib/workspaces/entity-deletion-store";
 
 export type DeleteEntitiesVars = {
   workspaceId: string;
@@ -52,14 +53,15 @@ export const captureDeleteAttempt = (
 };
 
 const DELETE_UNDO_MS = 6000;
-const pendingDeletes = new WeakMap<QueryClient, Set<string>>();
+
+export type PendingDeletion = DeleteEntitiesVars & { finish: () => void };
 
 // The toast owns the deadline, including pauses for keyboard focus and hover.
 // Its action runs before onClose. No request exists until that close.
 export const offerDeleteUndo = (
   queryClient: QueryClient,
   selection: DeleteEntitiesVars,
-  submit: (request: DeleteEntitiesVars) => void,
+  submit: (request: PendingDeletion) => void,
 ) => {
   const t = getCoreTranslator();
   const owner = captureSessionQueryOwner(queryClient);
@@ -67,32 +69,30 @@ export const offerDeleteUndo = (
     notifyUserProblem("expected", t("errors.failedToDeleteEntities"));
     return;
   }
-  const pending = pendingDeletes.get(queryClient) ?? new Set<string>();
   const entityIds = [...selection.entityIds];
-  if (entityIds.some((id) => pending.has(id))) {
+  const finish = useEntityDeletionStore
+    .getState()
+    .reserve({ owner, workspaceId: selection.workspaceId, entityIds });
+  if (!finish) {
     stellaToast.add({
       title: t("errors.actionAdmission.concurrencyBusy"),
       type: "info",
     });
     return;
   }
-  pendingDeletes.set(queryClient, pending);
-  for (const id of entityIds) {
-    pending.add(id);
-  }
   const target = { ...selection, entityIds };
   let state: "pending" | "cancelled" | "closed" = "pending";
   stellaToast.add({
     type: "info",
-    title: t("common.deleting"),
-    description:
-      target.name ?? t("common.selectedCount", { count: entityIds.length }),
+    title: t("common.deletedCount", { count: entityIds.length }),
+    description: target.name ?? undefined,
     timeout: DELETE_UNDO_MS,
     action: {
       label: t("common.undo"),
       onClick: () => {
         if (state === "pending") {
           state = "cancelled";
+          finish();
         }
       },
     },
@@ -102,18 +102,17 @@ export const offerDeleteUndo = (
       }
       const commit = state === "pending";
       state = "closed";
-      for (const id of entityIds) {
-        pending.delete(id);
-      }
-      if (!commit || !isObservedSessionQueryOwner(queryClient, owner)) {
+      if (!commit) {
         return;
       }
-      // A failed refresh preserves completion ownership but cannot authorize a new write.
       if (!isCurrentSessionQueryOwner(queryClient, owner)) {
-        notifyUserProblem("expected", t("errors.failedToDeleteEntities"));
+        finish();
+        if (isObservedSessionQueryOwner(queryClient, owner)) {
+          notifyUserProblem("expected", t("errors.failedToDeleteEntities"));
+        }
         return;
       }
-      submit(target);
+      submit({ ...target, finish });
     },
   });
 };

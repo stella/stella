@@ -4,8 +4,6 @@ import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 import type { StoreApi } from "zustand";
 
-import { stellaToast } from "@stll/ui/toast";
-
 import type { InspectorTabsStore } from "@/components/inspector/inspector-store-types";
 import {
   closeInspectorTabsForEntities,
@@ -28,7 +26,10 @@ import {
   useResourceMutation,
 } from "@/lib/workspace-realtime";
 import { useEntityDeletionStore } from "@/lib/workspaces/entity-deletion-store";
-import type { DeleteEntitiesVars } from "@/lib/workspaces/mutations/entities.logic";
+import type {
+  DeleteEntitiesVars,
+  PendingDeletion,
+} from "@/lib/workspaces/mutations/entities.logic";
 import {
   captureDeleteAttempt,
   isUnsavedTextRefusal,
@@ -91,9 +92,9 @@ export const useDeleteEntities = () => {
     resource: { mutation: "deleteEntities" },
     retry: false,
     meta: { showsAhead: [] },
-    onMutate: (selection: DeleteEntitiesVars) =>
+    onMutate: (selection: PendingDeletion) =>
       captureDeleteAttempt(queryClient, selection),
-    mutationFn: async (selection: DeleteEntitiesVars) => {
+    mutationFn: async (selection: PendingDeletion) => {
       const { workspaceId, entityIds, confirmedUnsavedText } = selection;
       const attempt = captureDeleteAttempt(queryClient, selection);
       const response = await api
@@ -112,18 +113,8 @@ export const useDeleteEntities = () => {
       }
       return { changedEntities: { type: "named", entityIds } } as const;
     },
-    onSuccess: (_data, { entityIds, name }, attempt) => {
-      if (!attempt.isCurrent()) {
-        return;
-      }
-      stellaToast.add({
-        title:
-          name === null
-            ? t("common.deletedCount", { count: entityIds.length })
-            : t("workspaces.deletedItem", { name }),
-        type: "success",
-      });
-    },
+    // Resource mutations await the refresh. Keep rows hidden through that read.
+    onSettled: (_data, _error, { finish }) => finish(),
     onError: (error, { workspaceId, entityIds, name }, attempt): void => {
       // Text saved since the question: nothing was deleted, so ask again.
       if (isUnsavedTextRefusal(error)) {

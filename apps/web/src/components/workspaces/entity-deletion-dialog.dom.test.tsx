@@ -14,14 +14,16 @@ Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
 const { stellaToast } = await import("@stll/ui/toast");
 const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
-const { QueryClient, QueryClientProvider } =
+const { QueryClient, QueryClientProvider, useQuery } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { sessionOptions } = await import("@/lib/auth-query-options");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
-const { useEntityDeletionStore } =
+const { entitiesKeys } =
+  await import("@/lib/workspaces/queries/entities.logic");
+const { useEntityDeletionStore, usePendingEntityDeletes, visibleEntityRows } =
   await import("@/lib/workspaces/entity-deletion-store");
 const { EntityDeletionDialog } = await import("./entity-deletion-dialog");
 
@@ -59,6 +61,28 @@ type Server = {
   answersAfter?: Promise<undefined>;
 };
 
+const Rows = ({ read }: { read: () => string[] }) => {
+  const pending = usePendingEntityDeletes(WORKSPACE);
+  const { data } = useQuery({
+    queryKey: entitiesKeys.window({
+      workspaceId: WORKSPACE,
+      filters: [],
+      sorts: [],
+    }),
+    queryFn: read,
+    initialData: read,
+    staleTime: Infinity,
+  });
+  const pages = data.map((entityId) => ({ entities: [{ entityId }] }));
+  return (
+    <ul>
+      {visibleEntityRows(pages, pending).map(({ entityId }) => (
+        <li key={entityId}>{entityId}</li>
+      ))}
+    </ul>
+  );
+};
+
 const mount = (
   { questions, accepts, answersAfter }: Server,
   locale: "en" | "cs" = "en",
@@ -70,6 +94,7 @@ const mount = (
   });
   clients.push(client);
   client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+  let rows = [DOCUMENT, OTHER_DOCUMENT, "neighbor"];
   const asked: unknown[] = [];
   const deletions: unknown[] = [];
   // The notice with "Undo" closes at once; the deletion is sent when it does.
@@ -105,12 +130,14 @@ const mount = (
             "confirmedUnsavedText" in body
               ? body.confirmedUnsavedText
               : undefined;
-          return confirmed === accepts
-            ? Response.json({ success: true })
-            : Response.json(
-                { message: "Asked again", code: "unsaved_text_would_end" },
-                { status: 409 },
-              );
+          if (confirmed === accepts) {
+            rows = rows.filter((id) => !entityIds.includes(id));
+            return Response.json({ success: true });
+          }
+          return Response.json(
+            { message: "Asked again", code: "unsaved_text_would_end" },
+            { status: 409 },
+          );
         }
         return panic("Unexpected request", {
           method: request.method,
@@ -141,6 +168,7 @@ const mount = (
               wordEditShortcut: null,
             }}
           >
+            <Rows read={() => rows} />
             <EntityDeletionDialog />
           </AuthenticatedUserProvider>
         </FormattingProvider>
@@ -160,6 +188,45 @@ const mount = (
 
 const button = async (name: string) =>
   await screen.findByRole("button", { name });
+
+test("confirming hides the selection immediately and Undo restores it without a write", async () => {
+  const { deletions, notices } = mount({ questions: [null] }, "en", [
+    DOCUMENT,
+    OTHER_DOCUMENT,
+  ]);
+  notices.mockImplementation(() => "notice");
+  await waitFor(async () =>
+    expect(
+      (await button(en.common.delete)).getAttribute("aria-busy"),
+    ).toBeNull(),
+  );
+  fireEvent.click(await button(en.common.delete));
+  expect(
+    screen
+      .getAllByRole("listitem", { hidden: true })
+      .map((row) => row.textContent),
+  ).toEqual(["neighbor"]);
+  expect(deletions).toEqual([]);
+  const notice = notices.mock.calls.at(-1)?.[0];
+  if (!notice?.action?.onClick || !notice.onClose) {
+    throw new TypeError("Expected an Undo action");
+  }
+  const {
+    action: { onClick },
+    onClose,
+  } = notice;
+  expect(notice.action.label).toBe(en.common.undo);
+  act(() => {
+    Reflect.apply(onClick, undefined, []);
+    onClose();
+  });
+  expect(
+    screen
+      .getAllByRole("listitem", { hidden: true })
+      .map((row) => row.textContent),
+  ).toEqual([DOCUMENT, OTHER_DOCUMENT, "neighbor"]);
+  expect(deletions).toEqual([]);
+});
 
 test("the deletion waits for the answer and goes through when nobody has unpublished text", async () => {
   const answer = Promise.withResolvers<undefined>();
@@ -234,7 +301,7 @@ test("closing the question returns the focus to where the deletion was asked for
   }
 });
 
-test("text saved after the answer opens the question again, and nothing is reported as deleted", async () => {
+test("text saved after the answer opens the question again, and restores the row", async () => {
   const { asked, deletions, notices } = mount({
     questions: [null, { ...QUESTION, confirmation: "second" }],
     accepts: "second",
@@ -254,9 +321,16 @@ test("text saved after the answer opens the question again, and nothing is repor
   expect(asked).toHaveLength(2);
   const reported = () => notices.mock.calls.map(([{ type }]) => type);
   expect(reported()).toEqual(["info"]);
+  expect(screen.getByText(DOCUMENT)).toBeTruthy();
   fireEvent.click(anyway);
 
-  await waitFor(() => expect(reported()).toEqual(["info", "info", "success"]));
+  await waitFor(() => expect(deletions).toHaveLength(2));
+  await waitFor(() =>
+    expect(useEntityDeletionStore.getState().pending).toHaveLength(0),
+  );
+  expect(screen.queryByText(DOCUMENT)).toBeNull();
+  expect(screen.getByText(OTHER_DOCUMENT)).toBeTruthy();
+  expect(reported()).toEqual(["info", "info"]);
   expect(deletions).toEqual([
     { entityIds: [DOCUMENT] },
     { entityIds: [DOCUMENT], confirmedUnsavedText: "second" },

@@ -129,11 +129,13 @@ test("only closing an uncancelled delete toast submits, once, for the original s
   client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
   const add = spyOn(stellaToast, "add").mockReturnValue("delete");
   const submitted: string[][] = [];
+  const finishes: (() => void)[] = [];
   const request = () => {
     offerDeleteUndo(
       client,
       { workspaceId: WORKSPACE, entityIds: [ENTITY, OTHER_ENTITY], name: null },
-      ({ entityIds }) => {
+      ({ entityIds, finish }) => {
+        finishes.push(finish);
         submitted.push(entityIds);
       },
     );
@@ -150,7 +152,8 @@ test("only closing an uncancelled delete toast submits, once, for the original s
     offerDeleteUndo(
       client,
       { workspaceId: WORKSPACE, entityIds: [ENTITY], name: "One" },
-      ({ entityIds }) => {
+      ({ entityIds, finish }) => {
+        finishes.push(finish);
         submitted.push(entityIds);
       },
     );
@@ -163,6 +166,9 @@ test("only closing an uncancelled delete toast submits, once, for the original s
     confirmed.close();
     confirmed.close();
     expect(submitted).toEqual([[ENTITY, OTHER_ENTITY]]);
+    for (const finish of finishes) {
+      finish();
+    }
     const waiting = request();
     const inFlight = captureDeleteAttempt(client, {
       workspaceId: WORKSPACE,
