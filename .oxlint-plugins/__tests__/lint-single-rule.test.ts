@@ -513,18 +513,18 @@ test.each(["message", "span", "fix"] as const)(
       );
       runs.push(sources);
       const isolated = targets.length === 1;
-      const diagnostics = [];
-      for (const [index, filename] of targets.entries()) {
-        if (sources[index] !== "dirty") {
-          continue;
-        }
-        if (args.includes("--fix")) {
-          await Bun.write(
-            path.join(cwd, filename),
-            isolated ? "correct" : "wrong",
-          );
-        } else {
-          diagnostics.push({
+      const dirty = targets.filter((_, index) => sources[index] === "dirty");
+      const fix = args.includes("--fix");
+      if (fix) {
+        await Promise.all(
+          dirty.map((filename) =>
+            Bun.write(path.join(cwd, filename), isolated ? "correct" : "wrong"),
+          ),
+        );
+      }
+      const diagnostics = fix
+        ? []
+        : dirty.map((filename) => ({
             code,
             filename,
             message: drift === "message" && isolated ? "other" : "problem",
@@ -533,9 +533,7 @@ test.each(["message", "span", "fix"] as const)(
                 span: { line: 1, column: drift === "span" && isolated ? 2 : 1 },
               },
             ],
-          });
-        }
-      }
+          }));
       return {
         stdout: JSON.stringify({
           diagnostics,

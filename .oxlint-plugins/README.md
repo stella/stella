@@ -100,7 +100,7 @@ suppression directives on added and removed lines separately, including moves.
 Whole-file report and fix counts precede suppression filtering. A refusal means a
 fixable rule reported without offering a fix. Missing denominators produce null.
 
-For sampled feedback, set `LINT_QUALITY_REVIEWS` to a local JSON file containing
+For sampled feedback, pass `--reviews file.json` with a local JSON file containing
 an array of objects. Copy the finding's `key`, give it an `outcome` of
 `actionable`, `unhelpful` or `uncertain`, and optionally record `fix` as
 `accepted` or `declined` for an offered fix. Rerun on the same input. Only those

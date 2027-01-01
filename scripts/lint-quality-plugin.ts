@@ -22,11 +22,12 @@ type Callback = NonNullable<Visitor[string]>;
 
 // Loaded only by the local profiler. Leave ordinary lint visitors untouched.
 export const profilePlugin = (plugin: Plugin, output: string): Plugin => {
+  const pluginName = plugin.meta?.name ?? panic("Expected a named plugin");
   const rules = Object.entries(plugin.rules).map(([name, rule]) => {
     if (!("createOnce" in rule)) {
       return panic(`Expected createOnce for ${name}`);
     }
-    const id = `${plugin.meta?.name}/${name}`;
+    const id = `${pluginName}/${name}`;
     const instrumented: CreateOnceRule = {
       ...rule,
       createOnce(context) {

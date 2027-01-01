@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { parseArgs } from "node:util";
 import * as v from "valibot";
 
 import { isPathInside, repoRelativePath } from "@stll/portable-path";
@@ -49,7 +50,7 @@ const review = v.object({
 
 export const measurePlugin = async (moduleName: string, files: string[]) => {
   const specifier = `./.oxlint-plugins/${moduleName}.ts`;
-  if (!config.jsPlugins?.includes(specifier)) {
+  if (!config.jsPlugins.includes(specifier)) {
     return panic(`Unknown local plugin ${moduleName}`);
   }
   const original = path.resolve(repoRoot, specifier);
@@ -81,10 +82,11 @@ export default profilePlugin(original,${JSON.stringify(output)});`,
         settings: config.settings,
         rules: select(config.rules),
         overrides: config.overrides
-          ?.map(({ files: patterns, excludeFiles, rules }) => ({
-            files: patterns,
-            excludeFiles,
-            rules: select(rules),
+          .map((scope) => ({
+            files: scope.files,
+            excludeFiles:
+              "excludeFiles" in scope ? scope.excludeFiles : undefined,
+            rules: select(scope.rules),
           }))
           .filter((scope) => Object.keys(scope.rules).length),
       }),
@@ -294,9 +296,19 @@ export const qualityReport = ({
 };
 
 if (import.meta.main) {
-  const [moduleName = "", ...targets] = process.argv.slice(2);
+  const {
+    positionals,
+    values: { reviews: feedback },
+  } = parseArgs({
+    args: process.argv.slice(2),
+    allowPositionals: true,
+    options: { reviews: { type: "string" } },
+  });
+  const [moduleName = "", ...targets] = positionals;
   if (!moduleName || !targets.length) {
-    panic("Usage: bun scripts/lint-quality.ts <plugin> <file> ...");
+    panic(
+      "Usage: bun scripts/lint-quality.ts [--reviews file.json] <plugin> <file> ...",
+    );
   }
   const files = [
     ...new Set(
@@ -320,7 +332,6 @@ if (import.meta.main) {
     moduleName,
     files.filter((file) => existsSync(file)),
   );
-  const feedback = process.env["LINT_QUALITY_REVIEWS"];
   const reviews = feedback
     ? v.parse(v.array(review), JSON.parse(readFileSync(feedback, "utf-8")))
     : [];

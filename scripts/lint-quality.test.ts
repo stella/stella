@@ -98,13 +98,21 @@ test("the CLI includes untracked lines and keeps literal pathspecs", () => {
   try {
     const source = 'const size = new TextEncoder().encode("č").byteLength;\n';
     writeFileSync(file, source);
+    const reviews = path.join(dir, "reviews.json");
+    writeFileSync(reviews, "[]");
     const result = Bun.spawnSync(
-      [process.execPath, "scripts/lint-quality.ts", plugin, file],
+      [
+        process.execPath,
+        "scripts/lint-quality.ts",
+        "--reviews",
+        reviews,
+        plugin,
+        file,
+      ],
       {
         env: {
           ...process.env,
           RATCHET_BASE_REF: "HEAD",
-          LINT_QUALITY_REVIEWS: "",
         },
       },
     );

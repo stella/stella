@@ -688,7 +688,9 @@ export default {
         };
 
         return {
-          after: ids.clear,
+          after() {
+            ids.clear();
+          },
           Program(program) {
             if (!isAstNode(program)) {
               return;
