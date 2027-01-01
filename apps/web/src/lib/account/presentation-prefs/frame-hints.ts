@@ -51,6 +51,7 @@ export const createFrameHintsKeeper = ({
 }: FrameHintsKeeperOptions) => {
   let waiting: Partial<FrameHints> = {};
   let cancel: (() => void) | undefined;
+  let writing: Promise<unknown> = Promise.resolve();
 
   const store = async (hints: Partial<FrameHints>) => {
     const kept = read();
@@ -63,7 +64,8 @@ export const createFrameHintsKeeper = ({
     }: FrameHints) =>
       JSON.stringify([paneOpen, paneStrip, sideRail, matterRows, matterRoom]);
     if (shape({ ...kept, ...hints }) !== shape(kept)) {
-      await write(hints);
+      writing = write(hints);
+      await writing;
     }
   };
   const flush = () => {
@@ -84,6 +86,9 @@ export const createFrameHintsKeeper = ({
       cancel?.();
       cancel = undefined;
       waiting = {};
+      // `read` has a write that is still on its way; the cookie does not, and
+      // the write may fail.
+      await Promise.allSettled([writing]);
       await store(NO_FRAME_HINTS);
     },
   };
