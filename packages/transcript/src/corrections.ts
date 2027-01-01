@@ -39,10 +39,13 @@ export type DictatedSpan = {
   readonly end: number;
 };
 
+/** A word or short phrase the person replaced with a close spelling. */
+export type Correction = { readonly from: string; readonly to: string };
+
 /** What the person did to one dictation. */
 export type DictationEdits = {
   /** Words they replaced with a close spelling. */
-  readonly corrections: readonly { from: string; to: string }[];
+  readonly corrections: readonly Correction[];
   /**
    * Runs of dictated words, as written, they left alone in a dictation
    * they otherwise edited: words they read and kept. Empty when they
@@ -478,4 +481,61 @@ const wordHunks = (
   }
   close();
   return hunks;
+};
+
+const LINE_BREAK = /\r?\n/u;
+
+const nonEmptyLines = (text: string) =>
+  text.split(LINE_BREAK).filter((line) => line.trim().length > 0);
+
+/**
+ * The words the person corrected in a text edited as a whole, each once: a
+ * cleaned-up dictation in its editor, `base` as it was given to them. Lines
+ * are compared with their own lines while there are as many as before, so a
+ * long text is not skipped for its length; a line only moved is no correction.
+ */
+export const correctionsBetween = (
+  base: string,
+  edited: string,
+): readonly Correction[] => {
+  if (base === edited || base.length === 0 || edited.length === 0) {
+    return [];
+  }
+  const baseBlocks = nonEmptyLines(base);
+  const editedBlocks = nonEmptyLines(edited);
+  if (baseBlocks.length > 1 && baseBlocks.length === editedBlocks.length) {
+    const unmatchedBase = new Set<string>();
+    const unmatchedEdited = new Set<string>();
+    const diffs: (readonly [string, string])[] = [];
+    for (const [index, before] of baseBlocks.entries()) {
+      const after = editedBlocks.at(index);
+      if (after === undefined || before === after) {
+        continue;
+      }
+      unmatchedBase.add(before);
+      unmatchedEdited.add(after);
+      diffs.push([before, after]);
+    }
+    // By the words, whatever their case: a sentence's first word is read
+    // without its capital, and the same word inside one keeps it.
+    const found = new Map<string, Correction>();
+    for (const [before, after] of diffs) {
+      if (unmatchedEdited.has(before) || unmatchedBase.has(after)) {
+        continue;
+      }
+      for (const candidate of editsOf(
+        { text: before, start: 0, end: before.length },
+        after,
+      ).corrections) {
+        const key = `${candidate.from}\u0000${candidate.to}`.toLowerCase();
+        const known = found.get(key);
+        if (known === undefined || known.to === known.to.toLowerCase()) {
+          found.set(key, candidate);
+        }
+      }
+    }
+    return [...found.values()];
+  }
+  return editsOf({ text: base, start: 0, end: base.length }, edited)
+    .corrections;
 };
