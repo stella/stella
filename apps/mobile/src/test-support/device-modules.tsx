@@ -30,6 +30,8 @@ export const device: {
   leaves: ((removal: { repeat: () => void }) => void) | null;
   /** What the person does on the server's sign-in page; closes it by default. */
   openAuthSession: OpenAuthSession;
+  /** Whether the person says yes to a question that deletes nothing. */
+  agrees: boolean;
   /** What the person's event stream answers. */
   openEventStream: () => Promise<Response>;
   /** The platform the app runs on. */
@@ -41,6 +43,7 @@ export const device: {
   /** How tall any view says it is; the screen is 800 points tall. */
   viewHeight: number;
 } = {
+  agrees: false,
   announced: [],
   appStateListeners: new Set(),
   copy: null,
@@ -168,7 +171,12 @@ void mock.module("react-native", () => ({
       _message: string | undefined,
       buttons: readonly { style?: string; onPress?: () => void }[] = [],
     ) => {
-      buttons.find(({ style }) => style === "destructive")?.onPress?.();
+      const yes = device.agrees
+        ? buttons.find(({ style }) => style !== "cancel")
+        : undefined;
+      (
+        buttons.find(({ style }) => style === "destructive") ?? yes
+      )?.onPress?.();
     },
   },
   Animated: { Value: Object, View: Shown },

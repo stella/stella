@@ -60,14 +60,28 @@ void mock.module("expo-audio", () => ({
   },
   useAudioRecorderState: () => ({ isRecording: false, durationMillis: 0 }),
 }));
-/** Every file is there and does as it is told; the kept folder starts empty. */
+/** What an earlier run of the app kept, by its description. */
+const earlier: string[] = [];
+/** Every file is there and does as it is told. */
 class Entry {
-  readonly exists = true;
+  readonly #name: string | undefined;
+  readonly #description: string | undefined;
+  constructor(parent?: unknown, name?: string, description?: string) {
+    this.#name = name;
+    this.#description =
+      description ??
+      (parent instanceof Entry ? parent.#description : undefined);
+  }
+  get exists() {
+    return this.#name !== "forget.json";
+  }
   async text() {
-    return await Promise.resolve("sign-in-1");
+    return await Promise.resolve(this.#description ?? "sign-in-1");
   }
   list() {
-    return [];
+    return this.#name === "dictation-kept"
+      ? earlier.map((description) => new Entry(this, "kept", description))
+      : [];
   }
   create() {
     return undefined;
@@ -235,10 +249,10 @@ const counted = async () => {
 
 const { chat, quickDictation } = messages;
 
-test("a kept dictation that gets its text waits while another is recorded", async () => {
+const open = async (run: string) => {
   await act(async () => {
     root.render(
-      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <IntlProvider key={run} locale="en" messages={messages} timeZone="UTC">
         <Suspense>
           <SessionProvider>
             <KeptDictationsProvider>
@@ -250,6 +264,45 @@ test("a kept dictation that gets its text waits while another is recorded", asyn
     );
   });
   await settled();
+};
+
+test("a recording from before the update is sent only after a yes", async () => {
+  earlier.push(
+    JSON.stringify({
+      id: "old",
+      serverUrl: device.session?.serverUrl,
+      userId: device.session?.userId,
+      field: "document",
+      matterId: null,
+      modelId: null,
+      locale: "en",
+      cleanup: false,
+      keptAt: 1,
+      state: {
+        type: "waiting",
+        refused: false,
+        pieces: [{ type: "audio", file: "0.m4a" }],
+      },
+    }),
+  );
+  await open("updated");
+  expect(answers).toHaveLength(0);
+  await press(chat.retry);
+  expect(answers).toHaveLength(0);
+  expect(await counted()).toBe("1");
+
+  device.agrees = true;
+  await press(chat.retry);
+  expect(answers).toHaveLength(1);
+  answers.splice(0).at(0)?.resolve("From before.");
+  await settled();
+  await settled();
+  expect(texts.splice(0)).toEqual(["From before."]);
+  earlier.length = 0;
+});
+
+test("a kept dictation that gets its text waits while another is recorded", async () => {
+  await open("recording");
   await press("keep");
   await press(chat.retry);
   expect(answers).toHaveLength(1);

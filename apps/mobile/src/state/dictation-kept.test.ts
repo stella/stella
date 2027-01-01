@@ -24,6 +24,8 @@ const KEPT: KeptDictation = {
   id: "kept-1",
   serverUrl: "https://stella.example.com",
   userId: "user-1",
+  organizationId: "org-a",
+  signInId: "sign-in-1",
   field: "chat",
   matterId: "matter-1",
   modelId: null,

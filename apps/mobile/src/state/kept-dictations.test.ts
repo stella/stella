@@ -2,15 +2,25 @@ import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
+import { TokenError } from "@/connection/errors";
 import { ApiRequestError } from "@/state/api-request";
 import type { Dictated } from "@/state/dictation";
 
 import { keptDictationSchema, SILENT_NOTICE_MS } from "./dictation-kept";
-import type { DictationField, KeptDictation } from "./dictation-kept";
+import type {
+  DictationField,
+  KeptAccount,
+  KeptDictation,
+} from "./dictation-kept";
 import { createKeptDictations, keptForField } from "./kept-dictations";
 import type { FinishedPiece, KeptFiles, RetryOutcome } from "./kept-dictations";
 
-const ACCOUNT = { serverUrl: "https://stella.example.com", userId: "user-1" };
+const ACCOUNT = {
+  serverUrl: "https://stella.example.com",
+  userId: "user-1",
+  signInId: "sign-in-1",
+  organizationId: "org-a",
+};
 
 /** What the recordings are tried with. */
 const MODEL = { modelId: null, modelClass: null };
@@ -96,9 +106,11 @@ const manualTime = () => {
 };
 
 const setUp = ({
+  account = ACCOUNT,
   initial = [],
   outcomes,
 }: {
+  account?: KeptAccount;
   initial?: readonly KeptDictation[];
   outcomes: RetryOutcome[];
 }) => {
@@ -107,7 +119,7 @@ const setUp = ({
   const retried: string[] = [];
   let ids = 0;
   const store = createKeptDictations({
-    account: ACCOUNT,
+    account: () => account,
     files: disk.files,
     retry: async (kept) => {
       retried.push(kept.id);
@@ -182,6 +194,151 @@ const readBack = (disk: ReturnType<typeof memoryFiles>) =>
   [...disk.described.values()].map((kept) =>
     v.parse(keptDictationSchema, structuredClone(kept)),
   );
+
+describe("the organization a dictation was recorded in", () => {
+  const AUDIO = [{ type: "audio", file: "0.m4a" }] as const;
+  const waitingIn = (
+    over: Pick<KeptDictation, "organizationId" | "signInId">,
+  ): KeptDictation => ({
+    id: "kept-a",
+    ...ACCOUNT,
+    ...SETUP,
+    ...over,
+    keptAt: 1,
+    state: { type: "waiting", refused: false, refusedFor: null, pieces: AUDIO },
+  });
+  const once = (): RetryOutcome => ({
+    type: "transcribed",
+    dictated: { text: "Once.", names: [] },
+  });
+  const ELSEWHERE = {
+    ...ACCOUNT,
+    signInId: "sign-in-2",
+    organizationId: "org-b",
+  };
+
+  test("in another one nothing of it is shown, opened or sent, yet it is counted", async () => {
+    const recovered: KeptDictation = {
+      ...waitingIn(ACCOUNT),
+      id: "text-a",
+      state: {
+        type: "recovered",
+        text: "Said in A.",
+        names: [],
+        partly: false,
+        recoveredAt: 1,
+      },
+    };
+    const { disk, retried, store } = setUp({
+      account: ELSEWHERE,
+      initial: [waitingIn(ACCOUNT), recovered],
+      outcomes: [once()],
+    });
+    store.own(
+      "field-1",
+      takes(() => true),
+    );
+    await store.load();
+    await store.retryWaiting();
+    await store.retry("kept-a", "field-1");
+    expect(retried).toEqual([]);
+    expect(store.views()).toEqual([]);
+    expect(store.take("text-a")).toBeUndefined();
+    expect(store.open("text-a")).toBeUndefined();
+    expect(await store.held()).toBe(2);
+
+    const back = setUp({ initial: readBack(disk), outcomes: [once()] });
+    await back.store.load();
+    await back.store.retryWaiting();
+    expect(back.retried).toEqual(["kept-a"]);
+    expect(back.store.views().map(({ status }) => status)).toEqual([
+      "recovered",
+      "recovered",
+    ]);
+  });
+
+  test("one kept before the update waits for the person's word, over restarts", async () => {
+    const { organizationId: _, signInId: __, ...old } = waitingIn(ACCOUNT);
+    const first = setUp({
+      initial: [v.parse(keptDictationSchema, old)],
+      outcomes: [once()],
+    });
+    await first.store.load();
+    await first.store.retryWaiting();
+    await first.store.retry("kept-a", "field-1");
+    expect(first.retried).toEqual([]);
+
+    const { disk, retried, store } = setUp({
+      initial: readBack(first.disk),
+      outcomes: [once()],
+    });
+    await store.load();
+    expect(store.views()).toMatchObject([
+      { id: "kept-a", status: "needs-person", unbound: true },
+    ]);
+    store.adopt("kept-a");
+    expect(disk.described.get("kept-a")?.organizationId).toBe("org-a");
+    await store.retry("kept-a", "field-1");
+    expect(retried).toEqual(["kept-a"]);
+  });
+
+  test("a sign-in that learns its organization writes it into what it recorded", async () => {
+    let organizationId: string | null = null;
+    const disk = memoryFiles();
+    const time = manualTime();
+    const store = createKeptDictations({
+      account: () => ({ ...ACCOUNT, organizationId }),
+      files: disk.files,
+      retry: async () => {
+        organizationId = "org-a";
+        return await Promise.resolve(offline());
+      },
+      now: time.now,
+      later: time.later,
+      newId: () => "kept-1",
+    });
+    keepOne({ disk, time, retried: [], store });
+    expect(disk.described.get("kept-1")).toMatchObject({
+      organizationId: null,
+      signInId: "sign-in-1",
+    });
+    expect(store.views()).toMatchObject([{ unbound: false }]);
+    await store.retryWaiting();
+    expect(disk.described.get("kept-1")?.organizationId).toBe("org-a");
+    const other = setUp({
+      account: ELSEWHERE,
+      initial: readBack(disk),
+      outcomes: [],
+    });
+    await other.store.load();
+    expect(other.store.views()).toEqual([]);
+  });
+
+  test("the server answering for another one deletes nothing, and says why", async () => {
+    const { disk, retried, store, time } = setUp({
+      outcomes: [
+        {
+          type: "failed",
+          pieces: AUDIO,
+          model: MODEL,
+          error: new TokenError({
+            message: "synthetic",
+            otherOrganization: true,
+          }),
+        },
+      ],
+    });
+    keepOne({ disk, retried, store, time }, [
+      { type: "audio", uri: "file:///tmp/piece.m4a" },
+    ]);
+    await store.retryWaiting();
+    await store.retryWaiting();
+    expect(retried).toEqual(["kept-1"]);
+    expect(store.views()).toMatchObject([{ status: "other-organization" }]);
+    expect(readBack(disk)).toHaveLength(1);
+    expect(disk.recordings.get("kept-1")).toEqual(new Set(["0.m4a"]));
+  });
+});
 
 describe("a text open on a screen", () => {
   test("stays on the phone, offered nowhere else, until it is let go", async () => {
@@ -494,6 +651,7 @@ describe("kept dictations", () => {
         triedModel: MODEL,
         refused: false,
         refusedAgain: false,
+        unbound: false,
       },
     ]);
 
@@ -539,6 +697,7 @@ describe("kept dictations", () => {
         triedModel: MODEL,
         refused: false,
         refusedAgain: false,
+        unbound: false,
       },
     ]);
     expect(disk.recordings.get("kept-1")).toEqual(new Set());
@@ -710,6 +869,7 @@ describe("kept dictations", () => {
         triedModel: MODEL,
         refused: false,
         refusedAgain: false,
+        unbound: false,
       },
     ]);
     expect(store.take("kept-1")).toEqual({
@@ -1072,6 +1232,7 @@ describe("kept dictations", () => {
         triedModel: MODEL,
         refused: false,
         refusedAgain: false,
+        unbound: false,
       },
     ]);
   });

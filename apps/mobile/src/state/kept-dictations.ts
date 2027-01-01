@@ -15,9 +15,11 @@ import {
   NOTHING_NOTICES,
   recordingsToTranscribe,
   retryDelayMs,
+  standingOf,
 } from "@/state/dictation-kept";
 import type {
   DictationField,
+  KeptAccount,
   KeptDictation,
   KeptPiece,
   KeptRefusal,
@@ -93,6 +95,8 @@ type KeptStatus =
   | "needs-model"
   /** Its model did not answer: the person tries later or picks another. */
   | "unanswered"
+  /** Not sent, as the server answered for another organization. */
+  | "other-organization"
   /** Transcribed after its field closed: offered for pasting. */
   | "recovered";
 
@@ -111,6 +115,11 @@ export type KeptView = {
   readonly refused: boolean;
   /** The person tried it again and it was refused for the same reason. */
   readonly refusedAgain: boolean;
+  /**
+   * Nobody knows which organization it was recorded in: the person says it
+   * is for this one (`adopt`) before it is tried again.
+   */
+  readonly unbound: boolean;
 };
 
 /** A finished dictation's pieces, as `keep` takes them. */
@@ -132,7 +141,8 @@ export type KeptSetup = {
 };
 
 type KeptDictationsDeps = {
-  readonly account: { readonly serverUrl: string; readonly userId: string };
+  /** The sign-in the store is for, read anew as it may yet learn its organization. */
+  readonly account: () => KeptAccount;
   readonly files: KeptFiles;
   /** Transcribes a waiting dictation's recordings that have no text yet. */
   readonly retry: (kept: WaitingDictation) => Promise<RetryOutcome>;
@@ -240,7 +250,7 @@ export const createKeptDictations = (deps: KeptDictationsDeps) => {
 
     /** What signing out now would delete, once the phone's files are read. */
     held: async (): Promise<HeldDictations> =>
-      (await allRead(store)) ? views.length + outsideViews(store) : "unknown",
+      (await allRead(store)) ? heldBy(store) : "unknown",
 
     subscribe: (listener: () => void) => {
       listeners.add(listener);
@@ -315,11 +325,22 @@ export const createKeptDictations = (deps: KeptDictationsDeps) => {
       await retryEntry(store, entry);
     },
 
+    /** The person says a dictation of no known organization is for the one signed in to. */
+    adopt: (id: string) => {
+      const entry = store.entries.get(id);
+      if (entry !== undefined && standing(store, entry) === "unknown") {
+        const { organizationId, signInId } = store.deps.account();
+        entry.kept = { ...entry.kept, organizationId, signInId };
+        store.deps.files.update(entry.kept);
+        store.publish();
+      }
+    },
+
     /** Tries every dictation that retries by itself, as the phone comes online or back to the front. */
     retryWaiting: async () => {
       await Promise.all(
         [...store.entries.values()]
-          .filter(({ needsPerson }) => !needsPerson)
+          .filter((entry) => !entry.needsPerson && isHere(store, entry))
           .map(async (entry) => {
             await retryEntry(store, entry);
           }),
@@ -375,6 +396,7 @@ const SHOWN_FIRST = [
   "waiting",
   "needs-model",
   "unanswered",
+  "other-organization",
   "needs-person",
 ] as const satisfies readonly KeptStatus[];
 
@@ -421,15 +443,45 @@ export const keptForField = (
   };
 };
 
-/** Dictations the phone would lose that no view stands for. */
-const outsideViews = ({ entries, inHand }: Store): number =>
-  [...entries.values()].filter(({ opened }) => opened).length +
+/**
+ * Dictations the account would lose, shown or not: one open on a screen, or
+ * of another organization, too. One that came to nothing holds no words.
+ */
+const heldBy = ({ entries, inHand }: Store): number =>
+  [...entries.values()].filter(({ kept }) => kept.state.type !== "nothing")
+    .length +
   [...inHand.values()].filter((id) => id === undefined || !entries.has(id))
     .length;
 
+const standing = ({ deps }: Store, { kept }: Entry) =>
+  standingOf(kept, deps.account());
+
+const isHere = (store: Store, entry: Entry): boolean =>
+  standing(store, entry) === "here";
+
+/**
+ * Writes the organization into what this sign-in recorded before it knew:
+ * a sign-in has one for good.
+ */
+const bindOwn = (store: Store) => {
+  const { organizationId } = store.deps.account();
+  if (organizationId === null) {
+    return;
+  }
+  for (const entry of store.entries.values()) {
+    if (entry.kept.organizationId === null && isHere(store, entry)) {
+      entry.kept = { ...entry.kept, organizationId };
+      store.deps.files.update(entry.kept);
+    }
+  }
+};
+
 const recoveredText = (store: Store, id: string): Dictated | undefined => {
-  const state = store.entries.get(id)?.kept.state;
-  return state?.type === "recovered"
+  const entry = store.entries.get(id);
+  const state = entry?.kept.state;
+  return entry !== undefined &&
+    state?.type === "recovered" &&
+    standing(store, entry) !== "elsewhere"
     ? { text: state.text, names: state.names, partly: state.partly }
     : undefined;
 };
@@ -442,38 +494,43 @@ const setOpened = (store: Store, id: string, opened: boolean) => {
   }
 };
 
-const viewsOf = ({ entries, owners, ownerOf }: Store): KeptView[] =>
-  [...entries.values()].flatMap(
-    ({ askedFrom, kept, opened, retrying, needsPerson, refusedAgain }) => {
-      const status = opened
+const viewsOf = (store: Store): KeptView[] =>
+  [...store.entries.values()].flatMap((entry) => {
+    const { owners, ownerOf } = store;
+    const { askedFrom, kept, opened, retrying, needsPerson, refusedAgain } =
+      entry;
+    const where = standing(store, entry);
+    const unbound = where === "unknown";
+    const status =
+      opened || where === "elsewhere"
         ? null
-        : statusOf(kept.state, retrying, needsPerson);
-      const owner = askedFrom ?? ownerOf.get(kept.id);
-      return status === null
-        ? []
-        : [
-            {
-              id: kept.id,
-              field: kept.field,
-              owner: owner !== undefined && owners.has(owner) ? owner : null,
-              status,
-              keptAt: kept.keptAt,
-              recordings:
-                kept.state.type === "waiting"
-                  ? kept.state.pieces.flatMap((piece) =>
-                      piece.type === "audio" ? [piece.file] : [],
-                    )
-                  : [],
-              triedModel: {
-                modelId: kept.modelId,
-                modelClass: kept.modelClass,
-              },
-              refused: kept.state.type === "waiting" && kept.state.refused,
-              refusedAgain,
+        : statusOf(kept.state, retrying, needsPerson || unbound);
+    const owner = askedFrom ?? ownerOf.get(kept.id);
+    return status === null
+      ? []
+      : [
+          {
+            id: kept.id,
+            field: kept.field,
+            owner: owner !== undefined && owners.has(owner) ? owner : null,
+            status,
+            keptAt: kept.keptAt,
+            recordings:
+              kept.state.type === "waiting"
+                ? kept.state.pieces.flatMap((piece) =>
+                    piece.type === "audio" ? [piece.file] : [],
+                  )
+                : [],
+            triedModel: {
+              modelId: kept.modelId,
+              modelClass: kept.modelClass,
             },
-          ];
-    },
-  );
+            refused: kept.state.type === "waiting" && kept.state.refused,
+            refusedAgain,
+            unbound,
+          },
+        ];
+  });
 
 const newEntry = (kept: KeptDictation, failures: number): Entry => ({
   kept,
@@ -519,7 +576,7 @@ const loadKept = async (store: Store): Promise<boolean> => {
   }
   const now = store.deps.now();
   for (const kept of listed.value.kept) {
-    if (!keptFor(kept, store.deps.account) || store.entries.has(kept.id)) {
+    if (!keptFor(kept, store.deps.account()) || store.entries.has(kept.id)) {
       continue;
     }
     const expiry = expiryOf(kept);
@@ -537,6 +594,7 @@ const loadKept = async (store: Store): Promise<boolean> => {
     store.entries.set(kept.id, entry);
     expire(store, entry);
   }
+  bindOwn(store);
   tellNothing(store);
   store.publish();
   return listed.value.unread === 0;
@@ -562,8 +620,7 @@ const keepFinished = (
   const recordings: { file: string; uri: string }[] = [];
   const kept: KeptDictation = {
     id: deps.newId(),
-    serverUrl: deps.account.serverUrl,
-    userId: deps.account.userId,
+    ...deps.account(),
     ...setup,
     keptAt: deps.now(),
     state: {
@@ -608,8 +665,7 @@ const offerText = (
   const recoveredAt = deps.now();
   const kept: KeptDictation = {
     id: deps.newId(),
-    serverUrl: deps.account.serverUrl,
-    userId: deps.account.userId,
+    ...deps.account(),
     ...setup,
     keptAt: recoveredAt,
     state: { type: "recovered", text, names, partly, recoveredAt },
@@ -664,11 +720,13 @@ const openOwner = (store: Store, id: string): KeptOwner | undefined => {
  * into, or another open one of its kind. While none takes it, it stays.
  */
 const tellNothing = (store: Store) => {
-  const nothings = [...store.entries.values()].flatMap(({ kept }) =>
-    kept.state.type === "nothing"
+  const nothings = [...store.entries.values()].flatMap((entry) => {
+    const { kept } = entry;
+    return kept.state.type === "nothing" &&
+      standing(store, entry) !== "elsewhere"
       ? [{ id: kept.id, field: kept.field, notice: kept.state.notice }]
-      : [],
-  );
+      : [];
+  });
   for (const { id, field, notice } of nothings.toSorted(
     (one, other) =>
       NOTHING_NOTICES.indexOf(one.notice) -
@@ -700,6 +758,8 @@ const settle = (store: Store, entry: Entry, dictated: Dictated) => {
     id: previous.id,
     serverUrl: previous.serverUrl,
     userId: previous.userId,
+    organizationId: previous.organizationId,
+    signInId: previous.signInId,
     field: previous.field,
     matterId: previous.matterId,
     modelId: previous.modelId,
@@ -758,7 +818,7 @@ const retryEntry = async (store: Store, entry: Entry) => {
 
 const runRetry = async (store: Store, entry: Entry) => {
   const { kept } = entry;
-  if (kept.state.type !== "waiting") {
+  if (kept.state.type !== "waiting" || !isHere(store, entry)) {
     return;
   }
   const waiting: WaitingDictation = { ...kept, state: kept.state };
@@ -829,6 +889,8 @@ const runRetry = async (store: Store, entry: Entry) => {
       panic("A retry came to no known outcome");
   }
   entry.askedFrom = null;
+  // The try may have brought the first access token that says.
+  bindOwn(store);
   store.publish();
 };
 
@@ -855,6 +917,8 @@ const statusOf = (
       return "needs-model";
     case "unanswered":
       return "unanswered";
+    case "organization":
+      return "other-organization";
     case null:
       return "needs-person";
     default:

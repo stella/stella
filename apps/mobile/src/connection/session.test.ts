@@ -117,6 +117,39 @@ const token = async (source: ReturnType<typeof createAccessTokenSource>) => {
 };
 
 describe("access tokens", () => {
+  test("the organization is learned once and never replaced", async () => {
+    const inOrganization = (organization: string, sub = "user-1") =>
+      `e30.${Buffer.from(JSON.stringify({ sub, org_id: organization })).toString("base64url")}.`;
+    const tokens = [
+      inOrganization("org-other", "user-2"),
+      inOrganization("org-a"),
+      inOrganization("org-b"),
+    ];
+    const memory = memoryStore(SESSION);
+    const source = createAccessTokenSource({
+      fetch: async () =>
+        await Promise.resolve(
+          Response.json({
+            access_token: tokens.shift(),
+            expires_in: 900,
+            token_type: "Bearer",
+          }),
+        ),
+      initialAccess: undefined,
+      now: () => 0,
+      session: SESSION,
+      generation: memory.store.generation(),
+      store: memory.store,
+    });
+    for (const known of [undefined, "org-a", "org-a"]) {
+      // oxlint-disable-next-line no-await-in-loop -- one refresh after another
+      await source.accessToken();
+      expect(source.session()?.organizationId).toBe(known);
+      expect(memory.stored()?.organizationId).toBe(known);
+      source.invalidate();
+    }
+  });
+
   test("a held token is used until it nears expiry, then refreshed once", async () => {
     let clock = 1_000_000;
     const endpoint = rotatingTokenEndpoint();

@@ -17,8 +17,8 @@ import type {
   RecordingStatus,
 } from "expo-audio";
 import { randomUUID } from "expo-crypto";
-import { AppState } from "react-native";
-import { useLocale } from "use-intl";
+import { Alert, AppState } from "react-native";
+import { useLocale, useTranslations } from "use-intl";
 
 import type { LearnedFix } from "@stll/transcript/corrections";
 import {
@@ -617,6 +617,25 @@ const NO_SUBSCRIPTION = () => () => undefined;
  * retry and a discard; and it offers the oldest text recovered from a
  * closed field of its kind.
  */
+/**
+ * Asks before a recording of no known organization is transcribed in the
+ * one signed in to, which it then belongs to.
+ *
+ * Only for those kept by an app from before `organizationId` was written.
+ * Remove it, with `unbound` and `adopt`, once the oldest app version the
+ * server still supports writes it.
+ */
+const useAskOrganization = () => {
+  const t = useTranslations("chat");
+  const link = useTranslations("link");
+  return (onYes: () => void) => {
+    Alert.alert(t("dictationAdoptTitle"), t("dictationAdoptMessage"), [
+      { style: "cancel", text: link("cancel") },
+      { onPress: onYes, text: t("dictationAdopt") },
+    ]);
+  };
+};
+
 const useKeptControls = ({
   kept,
   field,
@@ -636,6 +655,7 @@ const useKeptControls = ({
   disabled: boolean;
 }) => {
   const [owner] = useState(randomUUID);
+  const askOrganization = useAskOrganization();
   // The latest `onText` and whether the field takes text, for a dictation
   // that ends after a render changed them.
   const deliver = useLatest((dictated: Dictated) => {
@@ -701,7 +721,17 @@ const useKeptControls = ({
     /** The one a field with room for one shows. */
     shownId,
     retryWaiting: (id: string) => {
-      void kept?.retry(id, owner);
+      const retry = () => {
+        void kept?.retry(id, owner);
+      };
+      if (waiting.find((view) => view.id === id)?.unbound !== true) {
+        retry();
+        return;
+      }
+      askOrganization(() => {
+        kept?.adopt(id);
+        retry();
+      });
     },
     /** Only the one asked about: each holds the one record of what was said. */
     discardWaiting: (id: string) => {

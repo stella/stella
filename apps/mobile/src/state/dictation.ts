@@ -32,6 +32,7 @@ import { stripTrailingSubtitleCredits } from "@stll/transcript/post-process";
 import { respell } from "@stll/transcript/spelling";
 
 import type { Fetch } from "@/connection/http";
+import { withinOrganization } from "@/connection/organization-source";
 import type { AccessTokenSource } from "@/connection/session";
 import { requestApi } from "@/state/api-request";
 import type { ApiError } from "@/state/api-request";
@@ -107,7 +108,7 @@ export const transcribeRecording = async ({
   }
   const transcribed = await requestApi({
     fetch,
-    source,
+    source: withinOrganization(source, null),
     path: "/v1/dictation/transcribe",
     body: form,
     schema: transcriptionSchema,
@@ -199,7 +200,7 @@ export const readMatterVocabulary = async ({
 }): Promise<Result<string[], ApiError>> => {
   const read = await requestApi({
     fetch,
-    source,
+    source: withinOrganization(source, null),
     path: `/v1/workspaces/${encodeURIComponent(matterId)}/vocabulary`,
     schema: vocabularySchema,
   });
@@ -278,7 +279,7 @@ export const cleanUpDictation = async ({
   const request = async (asked: typeof writing) =>
     await requestApi({
       fetch,
-      source,
+      source: withinOrganization(source, null),
       path: "/v1/dictation/cleanup",
       body: { transcript, locale, context: { appKind }, ...asked },
       schema: desktopDictationCleanupResponseSchema,
