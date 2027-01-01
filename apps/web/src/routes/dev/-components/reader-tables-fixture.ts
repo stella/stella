@@ -20,6 +20,14 @@ const tableBlock = (
 
 const WIDE_COLUMNS = Array.from({ length: 16 }, (_, index) => index + 1);
 
+/** A table of a right-to-left text, which starts at the right edge. */
+export const READER_TABLE_RTL_BLOCKS: readonly Block[] = [
+  tableBlock("wide-rtl", [
+    WIDE_COLUMNS.map((column) => `وعاء التقدير ${String(column)}`),
+    WIDE_COLUMNS.map((column) => String(column * 1250)),
+  ]),
+];
+
 /**
  * Tables as publishers print them: one whose rows end early and close with a
  * note, one with stated spans, one wider than any reading column, and one of

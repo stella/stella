@@ -991,8 +991,8 @@
  * The same bar, always drawn while the content overflows, also where the
  * system hides idle scrollbars: Chromium and Safari draw a bar styled only by
  * these pseudo-elements all the time, and the standard properties, which
- * inherit, switch them off. Safari on iOS has no such bar; pair it with an
- * edge fade.
+ * inherit, switch them off. Firefox follows the system setting and Safari
+ * on iOS has no such bar; pair it with an edge fade.
  */
 @utility scrollbar-persistent {
   @apply scrollbar-subtle;
@@ -1002,8 +1002,9 @@
     scrollbar-color: auto;
   }
 
-  &::-webkit-scrollbar-thumb {
-    @media (forced-colors: active) {
+  @media (forced-colors: active) {
+    &::-webkit-scrollbar-thumb,
+    &::-webkit-scrollbar-thumb:hover {
       background-color: ButtonText;
     }
   }

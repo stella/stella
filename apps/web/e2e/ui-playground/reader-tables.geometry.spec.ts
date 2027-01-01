@@ -275,50 +275,128 @@ for (const [change, rule] of [
   });
 }
 
-test("high contrast draws the bar of a wide table in a system colour", async ({
+test("a table one pixel wider than a box of uneven width counts as fitting", async ({
   page,
 }) => {
-  const { wide } = await openTables(page);
-  await page.emulateMedia({ forcedColors: "active" });
-  const colours = await boxOf(wide).evaluate((node) => {
-    const probe = document.createElement("i");
-    probe.style.setProperty("color", "ButtonText");
-    node.ownerDocument.body.append(probe);
-    const expected = getComputedStyle(probe).color;
-    probe.remove();
-    const thumb = getComputedStyle(node, "::-webkit-scrollbar-thumb");
-    return { expected, thumb: thumb.backgroundColor };
+  const { spans } = await openTables(page);
+  const box = boxOf(spans);
+  await box.evaluate((node) => {
+    if (node instanceof HTMLElement) {
+      node.style.setProperty("width", "300.5px");
+    }
   });
-  expect(colours.thumb).toBe(colours.expected);
+  await spans.evaluate((table) =>
+    table.style.setProperty("width", "calc(100% + 1px)"),
+  );
+  await expect.poll(async () => (await overflowOf(spans)).box).toBe(1);
+  await waitForStableGeometry(page, box);
+  await expect(box).toHaveJSProperty("tabIndex", -1);
+  await expect(box).toHaveCSS("mask-image", "none");
+
+  await spans.evaluate((table) =>
+    table.style.setProperty("width", "calc(100% + 3px)"),
+  );
+  await expect(box).toHaveJSProperty("tabIndex", 0);
 });
 
-test("the wheel and the arrow keys move a wide table, to its end", async ({
+test("high contrast draws the bar of a wide table in a system colour, also under the pointer", async ({
   page,
 }) => {
   const { wide } = await openTables(page);
   const box = boxOf(wide);
-  const places = async () =>
-    await box.evaluate((node) => ({
-      left: Math.abs(node.scrollLeft),
-      rest: node.scrollWidth - node.clientWidth - Math.abs(node.scrollLeft),
-      towardsEnd: getComputedStyle(node).direction === "rtl" ? -1 : 1,
-    }));
-  const { towardsEnd } = await places();
+  await page.emulateMedia({ forcedColors: "active" });
+  const { bar, sample } = await box.evaluate((node) => {
+    node.scrollIntoView({ behavior: "instant", block: "center" });
+    // The same colour painted on the page's own: a system colour can be
+    // translucent, so only what is drawn compares.
+    const paper = document.createElement("div");
+    paper.style.setProperty("background-color", "Canvas");
+    paper.style.setProperty("inset", "0 auto auto 0");
+    paper.style.setProperty("position", "fixed");
+    const ink = document.createElement("div");
+    ink.style.setProperty("background-color", "ButtonText");
+    ink.style.setProperty("height", "20px");
+    ink.style.setProperty("width", "20px");
+    paper.append(ink);
+    document.body.append(paper);
+    // On the thumb, which starts where the text does.
+    const { bottom, left } = node.getBoundingClientRect();
+    return {
+      bar: { x: Math.round(left + 40), y: Math.round(bottom - 4) },
+      sample: { x: 10, y: 10 },
+    };
+  });
+  const drawnAt = async (point: { x: number; y: number }) => {
+    const png = await page.screenshot({
+      clip: { height: 1, width: 1, ...point },
+    });
+    return await page.evaluate(async (base64) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${base64}`;
+      await image.decode();
+      const context = document.createElement("canvas").getContext("2d");
+      context?.drawImage(image, 0, 0);
+      return [...(context?.getImageData(0, 0, 1, 1).data ?? [])].join(" ");
+    }, png.toString("base64"));
+  };
+  const expected = await drawnAt(sample);
+  await expect.poll(async () => await drawnAt(bar)).toBe(expected);
+  await page.mouse.move(bar.x, bar.y);
+  await expect.poll(async () => await drawnAt(bar)).toBe(expected);
+});
 
-  await box.focus();
-  await page.keyboard.press(towardsEnd === 1 ? "ArrowRight" : "ArrowLeft");
-  await expect.poll(async () => (await places()).left).toBeGreaterThan(0);
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
 
-  await wide.hover({ position: { x: 40, y: 40 } });
-  await page.mouse.wheel(towardsEnd * 5000, 0);
-  await expect.poll(async () => (await places()).rest).toBeLessThan(2);
-  // Nothing more on that side: the edge is sharp there and fades on the other.
-  const [start, end] =
-    towardsEnd === 1
-      ? ["--scroll-fade-left", "--scroll-fade-right"]
-      : ["--scroll-fade-right", "--scroll-fade-left"];
-  await expect(box).toHaveCSS(start, "64px");
-  await expect(box).toHaveCSS(end, /^[01](?:\.\d+)?px$/u);
+  for (const { direction, end, key, nth, section, start, towardsEnd } of [
+    {
+      direction: "ltr",
+      end: "--scroll-fade-right",
+      key: "ArrowRight",
+      nth: 2,
+      section: "reader-tables",
+      start: "--scroll-fade-left",
+      towardsEnd: 1,
+    },
+    {
+      direction: "rtl",
+      end: "--scroll-fade-left",
+      key: "ArrowLeft",
+      nth: 0,
+      section: "reader-tables-rtl",
+      start: "--scroll-fade-right",
+      towardsEnd: -1,
+    },
+  ] as const) {
+    test(`the wheel and the arrow keys move a wide ${direction} table to its end, and the fade changes sides`, async ({
+      page,
+    }) => {
+      await openTables(page);
+      const table = page
+        .locator(`[data-playground-section="${section}"] table`)
+        .nth(nth);
+      const scroller = boxOf(table);
+      const places = async () =>
+        await scroller.evaluate((node) => ({
+          left: Math.abs(node.scrollLeft),
+          rest: node.scrollWidth - node.clientWidth - Math.abs(node.scrollLeft),
+        }));
+      await expect(scroller).toHaveCSS("direction", direction);
+      await expect(scroller).toHaveCSS(start, "0px");
+      await expect(scroller).toHaveCSS(end, "64px");
+
+      await scroller.focus();
+      await page.keyboard.press(key);
+      await expect.poll(async () => (await places()).left).toBeGreaterThan(0);
+
+      await table.hover({ position: { x: 40, y: 40 } });
+      await page.mouse.wheel(towardsEnd * 5000, 0);
+      await expect.poll(async () => (await places()).rest).toBeLessThan(2);
+      // Nothing more on that side: the edge is sharp there.
+      await expect(scroller).toHaveCSS(start, "64px");
+      await expect(scroller).toHaveCSS(end, /^[01](?:\.\d+)?px$/u);
+    });
+  }
 });
 
 test.describe("in a low window", () => {
