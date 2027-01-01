@@ -192,6 +192,10 @@ export const LIMITS = {
    *  inherently bounded (a few dozen contract categories), so the list
    *  endpoint returns a plain ordered array rather than a paginated page. */
   documentTypesCount: 100,
+  /** Former names one document type remembers. Documents keep the name they
+   *  were classified with, so none is ever dropped: a rename past this is
+   *  refused. */
+  documentTypeFormerNamesCount: 20,
   /** Per-org cap on stored templates, enforced on create. */
   templatesCount: 50,
   templatesPageSizeDefault: 50,

@@ -153,6 +153,10 @@ const gradedPassages = async ({
   const props = {
     abortSignal: new AbortController().signal,
     batch: { id: "batch", inputs: [fileId, inputId], properties: [property] },
+    reading: {
+      inputFields: [fileField, textInputField(input)],
+      documentTypes: null,
+    },
     entityVersionId: toSafeId<"entityVersion">("entity_version"),
     organizationId,
     usageMetering: {
@@ -176,7 +180,6 @@ const gradedPassages = async ({
 
   const { aiJustifications } = Result.unwrap(
     await generateBatch(props, {
-      fetchInputFieldsForBatch: async () => [fileField, textInputField(input)],
       fetchAndPrepareFiles: async () => [...files],
       generateWorkflowData: async (options) =>
         await generateWorkflowData({

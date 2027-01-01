@@ -129,6 +129,7 @@ type AddedRefusalFields = {
   blockedInvoiceNumbers?: string[];
   providerRefusals?: ProviderDiagnostic[];
   playbookType?: { current: string; columns?: string };
+  documentTypeName?: string;
   creditLimit?: {
     line: "changed" | "last";
     netAmountMinor: number;

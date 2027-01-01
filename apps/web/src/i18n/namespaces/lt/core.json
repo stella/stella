@@ -692,6 +692,8 @@
       "disposableEmailNotAllowed": "Laikini el. pašto adresai neleidžiami. Naudokite nuolatinį el. pašto adresą.",
       "documentMaskOverLimit": "Šis dokumentas per ilgas tokiam terminų skaičiui, koks yra jūsų organizacijos sąraše. Pašalinkite nebereikalingus terminus arba padalykite dokumentą.",
       "documentProcessingLimitExceeded": "Šis dokumentas per didelis, kad būtų galima jį perskaityti.",
+      "documentTypeFormerNameTaken": "Šį pavadinimą anksčiau turėjo dokumento tipas „{type}“, ir dokumentai vis dar gali jį naudoti. Pasirinkite kitą pavadinimą.",
+      "documentTypeFormerNamesFull": "Šiam dokumento tipui nebegalima suteikti dar vieno naujo pavadinimo. Naudokite vieną iš ankstesnių jo pavadinimų arba sukurkite naują tipą.",
       "documentTypeNameTaken": "Dokumento tipas tokiu pavadinimu jau yra. Pasirinkite kitą pavadinimą.",
       "encryptedContent": "Užšifruoto dokumento turinio išgauti negalima. Pašalinkite failo slaptažodį ir bandykite dar kartą.",
       "filePropertyTypeImmutable": "Failo savybės tipo keisti negalima. Palikite esamą tipą; kitoms reikšmėms sukurkite pasirinktinę savybę.",

@@ -292,6 +292,12 @@ export const documentTypes = p.pgTable(
       .references(() => organization.id, { onDelete: "cascade" }),
     key: p.varchar({ length: 128 }).notNull(),
     label: p.varchar({ length: 256 }).notNull(),
+    /**
+     * The names the type had before, oldest first. Documents and playbook
+     * columns keep the name they were given, so these still lead to the type
+     * (`@stll/api-contract/document-type-names`). They go with the type.
+     */
+    formerNames: jsonb("former_names").$type<string[]>().notNull().default([]),
     sortOrder: p.integer("sort_order").notNull().default(0),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     updatedAt: timestamptz("updated_at").notNull().defaultNow(),

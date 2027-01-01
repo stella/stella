@@ -692,6 +692,8 @@
       "disposableEmailNotAllowed": "Endereços de e-mail temporários não são permitidos. Use um endereço de e-mail permanente.",
       "documentMaskOverLimit": "Este documento é longo demais para a quantidade de termos na lista da sua organização. Remova os que não precisa mais ou divida o documento.",
       "documentProcessingLimitExceeded": "Este documento é grande demais para ser lido.",
+      "documentTypeFormerNameTaken": "O tipo de documento “{type}” tinha esse nome antes, e alguns documentos ainda podem usá-lo. Escolha outro nome.",
+      "documentTypeFormerNamesFull": "Este tipo de documento não pode receber outro nome novo. Use um dos nomes anteriores ou crie um novo tipo.",
       "documentTypeNameTaken": "Já existe um tipo de documento com esse nome. Escolha outro nome.",
       "encryptedContent": "Não é possível extrair o conteúdo de um documento criptografado. Remova a senha do arquivo e tente novamente.",
       "filePropertyTypeImmutable": "Não é possível alterar o tipo de uma propriedade de arquivo. Mantenha o tipo atual; crie uma propriedade personalizada para outros valores.",

@@ -692,6 +692,8 @@
       "disposableEmailNotAllowed": "Dočasné e-mailové adresy nejsou povoleny. Použijte trvalou e-mailovou adresu.",
       "documentMaskOverLimit": "Dokument je příliš dlouhý a stella v něm nestihla vyhledat všechna jména a slova ze seznamu vaší organizace. Odeberte z něj ta, která už nepotřebujete, nebo dokument rozdělte.",
       "documentProcessingLimitExceeded": "Dokument je příliš velký, jeho text nejde přečíst.",
+      "documentTypeFormerNameTaken": "Tento název dříve patřil typu dokumentu „{type}“ a dokumenty ho stále mohou používat. Zvolte jiný název.",
+      "documentTypeFormerNamesFull": "Tento typ dokumentu už nemůže dostat další nový název. Vraťte se k některému z dřívějších, nebo vytvořte nový typ.",
       "documentTypeNameTaken": "Typ dokumentu s tímto názvem už existuje. Zvolte jiný název.",
       "encryptedContent": "Obsah šifrovaného dokumentu nelze extrahovat. Odstraňte ze souboru heslo a zkuste to znovu.",
       "filePropertyTypeImmutable": "Typ souborové vlastnosti nelze změnit. Ponechte stávající typ; pro jiné hodnoty vytvořte vlastní vlastnost.",

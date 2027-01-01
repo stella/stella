@@ -7,10 +7,11 @@
  */
 import { panic, Result } from "better-result";
 import { spyOn } from "bun:test";
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 
 import type { PlaybookRunProjection } from "@stll/api-contract";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import type { ConditionNode } from "@stll/conditions";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 
 import {
@@ -22,6 +23,7 @@ import {
   entityVersions,
   fields,
   playbookDefinitions,
+  playbookDefinitionVersions,
   properties,
   propertyDependencies,
 } from "@/api/db/schema";
@@ -54,9 +56,9 @@ import * as workflowQueue from "@/api/lib/workflow-queue";
 import { authorizeExtractionStart } from "@/api/lib/workflow/extraction-start-authority";
 import { generateBatch } from "@/api/lib/workflow/generate-batch";
 import * as batchGenerator from "@/api/lib/workflow/generate-batch-provider";
-import { fetchInputFieldsForBatch } from "@/api/lib/workflow/generate-batch-shared";
 import { columnRunRefusal } from "@/api/lib/workflow/materialize-playbook-run";
 import type { PlaybookPositions } from "@/api/lib/workflow/playbook-positions";
+import { PLAYBOOK_VERSION_SOURCE } from "@/api/lib/workflow/playbook-positions";
 import * as rootRunStateStore from "@/api/lib/workflow/root-run-state-store";
 import { resolveApplicablePlaybooks } from "@/api/lib/workflow/route-playbooks";
 import * as waitingStarts from "@/api/lib/workflow/run-waiting-starts";
@@ -114,8 +116,12 @@ const reviewPositions = (): PlaybookPositions => ({
   ],
 });
 
-/** The type name the model gives the next document it sorts. */
-type Sorting = { typeName: string };
+type Sorting = {
+  /** The type name the model gives the next document it sorts. */
+  typeName: string;
+  /** What others do once the next batch has claimed its cells. */
+  meanwhile: (() => Promise<void>) | null;
+};
 
 const replaceModel = (
   runState: ReturnType<typeof heldRunStates>["store"],
@@ -138,9 +144,11 @@ const replaceModel = (
     async () => await Promise.resolve(),
   ),
   spyOn(batchGenerator, "getBatchGenerator").mockReturnValue(
-    async (options) =>
-      await generateBatch(options, {
-        fetchInputFieldsForBatch,
+    async (options) => {
+      const { meanwhile } = sorting;
+      sorting.meanwhile = null;
+      await meanwhile?.();
+      return await generateBatch(options, {
         fetchAndPrepareFiles: async () => await Promise.resolve([]),
         generateWorkflowData: async ({ files, properties: asked }) =>
           await Promise.resolve(
@@ -162,7 +170,8 @@ const replaceModel = (
               fit: { type: "whole" as const, files },
             }),
           ),
-      }),
+      });
+    },
   ),
   spyOn(modelTransport, "generateTanStackObjectForTask").mockImplementation(
     asTestRaw<typeof modelTransport.generateTanStackObjectForTask>(
@@ -433,6 +442,11 @@ const openMatter = async (
       sorting.typeName = typeName;
       return await startDocuments([document.id]);
     },
+    /** Lets `act` happen in the next run, after its first batch has claimed
+     *  its cells and before the model answers. */
+    onceClaimed: (act: () => Promise<void>) => {
+      sorting.meanwhile = act;
+    },
     /** The type name each document has. */
     sorted: async () =>
       Object.fromEntries(
@@ -442,6 +456,27 @@ const openMatter = async (
             : [],
         ),
       ),
+    /** Approves the playbook as it is; a run then uses this version, and the
+     *  type it was for, whatever is edited later. */
+    approvePlaybook: async (key: TypeKey) => {
+      const [playbook] = await database
+        .select({
+          name: playbookDefinitions.name,
+          positions: playbookDefinitions.positions,
+          scope: playbookDefinitions.scope,
+        })
+        .from(playbookDefinitions)
+        .where(eq(playbookDefinitions.id, playbookIds[key]));
+      await database.insert(playbookDefinitionVersions).values({
+        ...(playbook ?? panic("There is no such playbook")),
+        id: createSafeId<"playbookDefinitionVersion">(),
+        organizationId,
+        playbookDefinitionId: playbookIds[key],
+        version: 1,
+        source: PLAYBOOK_VERSION_SOURCE.APPROVAL,
+        createdBy: userId,
+      });
+    },
     /** A type can only be deleted once no playbook is for it. */
     deleteType: async (key: TypeKey) => {
       await database
@@ -502,6 +537,23 @@ const openMatter = async (
         )
         .map(({ name }) => name)
         .toSorted(),
+    /** What the playbook's verdict cell of one document holds. */
+    verdictsOf: async (name: string) => {
+      const columns = await database
+        .select({ id: properties.id, tool: properties.tool })
+        .from(properties)
+        .where(eq(properties.workspaceId, workspaceId));
+      const verdictIds = new Set(
+        columns
+          .filter(({ tool }) => tool.type === "playbook-verdict")
+          .map(({ id }) => id),
+      );
+      return (await readAnswers())
+        .filter(
+          (answer) => answer.name === name && verdictIds.has(answer.propertyId),
+        )
+        .map(({ content }) => content);
+    },
     /** Every row a playbook run may write in the matter, as stored. */
     stored: async () => ({
       answers: await database
@@ -552,6 +604,84 @@ const openMatter = async (
           ),
         );
     },
+    /** Replaces what the playbook's columns wait for with something this
+     *  release cannot read. */
+    garbleGates: async (key: TypeKey) => {
+      await database
+        .update(propertyDependencies)
+        .set({ condition: sql`'{"type":"from-another-release"}'::jsonb` })
+        .where(
+          and(
+            eq(propertyDependencies.dependsOnPropertyId, classifierId),
+            inArray(
+              propertyDependencies.propertyId,
+              database
+                .select({ id: properties.id })
+                .from(properties)
+                .where(eq(properties.playbookDefinitionId, playbookIds[key])),
+            ),
+          ),
+        );
+    },
+    /** Makes the Document Type column one that people fill in, as saving it
+     *  with that setting does. */
+    fillInByHand: async () => {
+      await database
+        .update(properties)
+        .set({ role: null, tool: { version: 1, type: "manual-input" } })
+        .where(eq(properties.id, classifierId));
+    },
+    /** Lets one of the playbook's two columns wait for another type name, as a
+     *  person can in the column's settings. */
+    waitFor: async (
+      key: TypeKey,
+      column: "ai-model" | "playbook-verdict",
+      typeName: string,
+    ) => {
+      const condition: ConditionNode = {
+        type: "compare",
+        left: { type: "property", propertyId: classifierId },
+        op: "eq",
+        right: { type: "literal", value: typeName },
+      };
+      await database
+        .update(propertyDependencies)
+        .set({ condition })
+        .where(
+          and(
+            eq(propertyDependencies.dependsOnPropertyId, classifierId),
+            inArray(
+              propertyDependencies.propertyId,
+              database
+                .select({ id: properties.id })
+                .from(properties)
+                .where(
+                  and(
+                    eq(properties.playbookDefinitionId, playbookIds[key]),
+                    sql`${properties.tool}->>'type' = ${column}`,
+                  ),
+                ),
+            ),
+          ),
+        );
+    },
+    /** Adds a second question to the playbook. */
+    addPosition: async (key: TypeKey) => {
+      const [playbook] = await database
+        .select({ positions: playbookDefinitions.positions })
+        .from(playbookDefinitions)
+        .where(eq(playbookDefinitions.id, playbookIds[key]));
+      const { positions } = playbook ?? panic("There is no such playbook");
+      await database
+        .update(playbookDefinitions)
+        .set({
+          positions: {
+            ...positions,
+            items: [...positions.items, ...reviewPositions().items],
+          },
+        })
+        .where(eq(playbookDefinitions.id, playbookIds[key]));
+    },
     /** Deletes the playbook; its columns stay in the matter. */
     deletePlaybook: async (key: TypeKey) => {
       await database
@@ -580,6 +710,14 @@ const openMatter = async (
           body: { label },
         }),
       ),
+    /** A rename that left no former name, as every one before the types kept
+     *  theirs. */
+    renameUnremembered: async (key: TypeKey, label: string) => {
+      await database
+        .update(documentTypes)
+        .set({ label })
+        .where(eq(documentTypes.id, typeIds[key]));
+    },
     /** Runs `act` while another session is giving a type a name, and commits
      *  that name once `act` waits for it or has ended. */
     whileNaming: async <T>(
@@ -732,7 +870,7 @@ export const withClassifiedMatter = async (
 ): Promise<void> => {
   await withContactParties(databaseUrl, async (fixture) => {
     const runState = heldRunStates().store;
-    const sorting: Sorting = { typeName: TYPES.lease };
+    const sorting: Sorting = { typeName: TYPES.lease, meanwhile: null };
     const spies = replaceModel(runState, sorting);
     try {
       const matter = await openMatter(fixture, runState, sorting, databaseUrl);

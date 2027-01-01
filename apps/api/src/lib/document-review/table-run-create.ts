@@ -10,6 +10,7 @@
 
 import { panic } from "better-result";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import type { PlaybookRunProjection } from "@stll/api-contract";
@@ -36,6 +37,8 @@ import type {
   PinnedPlaybook,
 } from "@/api/lib/document-review/run-contract";
 import { planReviewRun } from "@/api/lib/document-review/run-plan";
+import { readClassifiedTypeNames } from "@/api/lib/document-types/read-types";
+import { isTakenByDocTypeGate } from "@/api/lib/workflow/materialize-playbook-run";
 import type { DocTypeGate } from "@/api/lib/workflow/materialize-playbook-run";
 import { PLAYBOOK_RUN_PROJECTION } from "@/api/lib/workflow/playbook-run-projection";
 
@@ -98,20 +101,49 @@ type LoadTargetDocumentsOptions = {
 };
 
 const gate = alias(fields, "gate");
+const gateValue = sql<string | null>`nullif(${gate.content}->>'value', '')`;
+
+type ClassificationReasonOptions = {
+  tx: Transaction;
+  workspaceId: SafeId<"workspace">;
+  docTypeGate: DocTypeGate;
+};
+
+/** Why a document's type keeps it from the run, null when it does not. The
+ *  names are read before the documents, and a document may be classified in
+ *  between: a name that was not there yet is no type this run has seen, so its
+ *  document counts as not classified, never as one of another type. */
+const classificationReason = async ({
+  tx,
+  workspaceId,
+  docTypeGate,
+}: ClassificationReasonOptions): Promise<SQL> => {
+  const names = await readClassifiedTypeNames({
+    tx,
+    workspaceId,
+    classifierId: docTypeGate.propertyId,
+  });
+  const taken = names.filter((name) => isTakenByDocTypeGate(docTypeGate, name));
+  const others = names.filter(
+    (name) => !isTakenByDocTypeGate(docTypeGate, name),
+  );
+  return sql`case
+    when ${inArray(gateValue, taken)} then null
+    when ${inArray(gateValue, others)} then 'mismatch'
+    else 'unclassified'
+    end`;
+};
+
 const loadTargetDocuments = async ({
   tx,
   workspaceId,
   docTypeGate,
   projection,
 }: LoadTargetDocumentsOptions) => {
-  const gateValue = sql`nullif(${gate.content}->>'value', '')`;
   const classification =
     docTypeGate === null
       ? sql`null`
-      : sql`case
-    when ${gateValue} is null then 'unclassified'
-    when ${gateValue} <> ${docTypeGate.label} then 'mismatch'
-    end`;
+      : await classificationReason({ tx, workspaceId, docTypeGate });
 
   // Materialized columns read only the system file column, so a run on any other
   // file would never receive its findings. The review worker reads the run's own

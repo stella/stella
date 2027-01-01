@@ -19,6 +19,7 @@
     "./document-review": "./src/document-review.ts",
     "./document-review-order": "./src/document-review-order.ts",
     "./document-reference": "./src/document-reference.ts",
+    "./document-type-names": "./src/document-type-names.ts",
     "./error": "./src/error.ts",
     "./public-law-table": "./src/public-law-table.ts",
     "./realtime-events": "./src/realtime-events.ts",

@@ -692,6 +692,8 @@
       "disposableEmailNotAllowed": "Temporary email addresses are not allowed. Use a permanent email address.",
       "documentMaskOverLimit": "This document is too long for the number of terms your organization lists. Remove terms you no longer need, or split the document.",
       "documentProcessingLimitExceeded": "This document is too large to read.",
+      "documentTypeFormerNameTaken": "The document type “{type}” had this name before, and documents may still use it. Choose a different name.",
+      "documentTypeFormerNamesFull": "This document type can’t take another new name. Use one of its earlier names, or create a new type.",
       "documentTypeNameTaken": "A document type with this name already exists. Choose a different name.",
       "encryptedContent": "Encrypted document content cannot be extracted. Remove the password from the file and try again.",
       "filePropertyTypeImmutable": "File property types cannot be changed. Keep the existing type; create a custom property for other values.",

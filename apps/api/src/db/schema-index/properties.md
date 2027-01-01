@@ -80,7 +80,8 @@ document_types.id               pUuid               pk,not null       properties
 document_types.organization_id  safeOrganizationId  fk,not null       properties.ts:290
 document_types.key              varchar             not null          properties.ts:293
 document_types.label            varchar             not null          properties.ts:294
-document_types.sort_order       integer             default,not null  properties.ts:295
-document_types.created_at       timestamptz         default,not null  properties.ts:296
-document_types.updated_at       timestamptz         default,not null  properties.ts:297
+document_types.former_names     jsonb               default,not null  properties.ts:300  The names the type had before, oldest first.
+document_types.sort_order       integer             default,not null  properties.ts:301
+document_types.created_at       timestamptz         default,not null  properties.ts:302
+document_types.updated_at       timestamptz         default,not null  properties.ts:303
 ```

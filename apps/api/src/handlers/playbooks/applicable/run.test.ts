@@ -5,7 +5,7 @@ import { FILE_PROPERTY_TYPE_IMMUTABLE_CODE } from "@stll/api-contract/property-p
 import { toSafeId } from "@/api/lib/branded-types";
 import type { OpenPlaybookRunResult } from "@/api/lib/document-review/open-playbook-run";
 import { PLAYBOOK_RUN_FAILURE_CODE } from "@/api/lib/document-review/playbook-run-refusal";
-import { filterPlaybooksByPresentLabels } from "@/api/lib/workflow/route-playbooks";
+import { filterPlaybooksByPresentTypes } from "@/api/lib/workflow/route-playbooks";
 import { mapHandlerResult } from "@/api/mcp/capability-tools";
 import {
   allowExtractionStart,
@@ -265,13 +265,13 @@ describe("auto-run playbooks handler", () => {
     );
     resolveApplicablePlaybooksMock.mockImplementation(
       async ({ playbooks }: { playbooks: readonly (typeof livePlaybook)[] }) =>
-        filterPlaybooksByPresentLabels({
+        filterPlaybooksByPresentTypes({
           playbooks,
-          labelByKey: new Map([
-            ["nda", "NDA"],
-            ["lease", "Lease"],
-          ]),
-          presentLabels: new Set(["NDA"]),
+          types: [
+            { id: "nda", key: "nda", label: "NDA", formerNames: [] },
+            { id: "lease", key: "lease", label: "Lease", formerNames: [] },
+          ],
+          presentNames: ["NDA"],
         }),
     );
     startWorkflowMock.mockResolvedValue({ status: "skipped" });

@@ -152,7 +152,9 @@ export const groupKeyFor = (value: string | null): string =>
  * A grouped table view's sections before their counts arrive, each with the
  * columns its table will have: the view's columns, and, grouped by the
  * document-type classifier, only the playbook columns scoped to that
- * section's type (the uncategorized section keeps the common ones).
+ * section's type (the uncategorized section keeps the common ones). What a
+ * renamed type was called is not read yet, so the columns that wait for its
+ * former name join its section with the rows.
  */
 export const pendingGroupedSections = ({
   properties,
