@@ -1,4 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
 import { afterAll, afterEach, expect, jest, mock, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -96,12 +97,14 @@ const pages = ["first", "next"].map((name) =>
 
 type SessionRead = () => Promise<Response>;
 
-const { defaultPendingComponent, defaultPendingMinMs, defaultPendingMs } =
-  getRouter().options;
+const appOptions = getRouter().options;
 const appPending = {
-  defaultPendingComponent,
-  defaultPendingMinMs,
-  defaultPendingMs,
+  defaultPendingComponent:
+    appOptions.defaultPendingComponent ?? panic("The app has no placeholder"),
+  defaultPendingMinMs:
+    appOptions.defaultPendingMinMs ?? panic("The app sets no shortest time"),
+  defaultPendingMs:
+    appOptions.defaultPendingMs ?? panic("The app sets no pending time"),
 };
 
 const openApp = async () => {
@@ -351,7 +354,6 @@ test.each([
 test("the placeholder never takes the open page's place while the check hangs", async () => {
   const { expectTypedText, openNextPage, server } = await openWithTypedText();
   expect(appPending.defaultPendingMs).toBeGreaterThan(0);
-  expect(appPending.defaultPendingComponent).toBeDefined();
   server.session = async () => await Promise.withResolvers<Response>().promise;
   jest.useFakeTimers();
   try {
