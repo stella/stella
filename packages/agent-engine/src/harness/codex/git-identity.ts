@@ -58,7 +58,7 @@ const answerOf = async (
 };
 
 /** The git to ask, or null without one. Never starts Apple's launcher. */
-const findGit = async (
+export const findGit = async (
   env: Environment,
   delimiter: string,
   signal: AbortSignal,
