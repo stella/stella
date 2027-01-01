@@ -307,6 +307,10 @@
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
+  "candidate:.github/workflows/core-journeys.yml/files": {
+    "kind": "ordinary",
+    "qualifier": "Runs test files with a read-only repository token; no publication, tag creation, or deployment."
+  },
   "candidate:.github/workflows/dated-waiver-healing.yml/heal": {
     "kind": "priority",
     "qualifier": "Publishes dated-waiver fixes with a contents-write app token."
