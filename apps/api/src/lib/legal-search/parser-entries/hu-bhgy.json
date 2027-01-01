@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "HU_BHGY",
   "key": "hu-bhgy",
-  "parserVersion": 41,
+  "parserVersion": 42,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Require word evidence for uniformly spaced letters in projected block text. Stored decisions do not index which passages use this spacing."
+    "reason": "Require word evidence for uniformly spaced letters in projected block text. Stored decisions do not index which passages use this spacing. A short word spaced beside other spaced words is read as one word."
   }
 }

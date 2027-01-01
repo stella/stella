@@ -1,3 +1,6 @@
+// parser-output-unchanged: Recorded outputs keep their text where a short word spaced beside other spaced words is joined, for sources keeping their versions.
+// parser-output-unchanged: [case-law-citations] The recorded citation stream is the same with short spaced words joined.
+// parser-output-unchanged: [case-law-reviews] The recorded review stream is the same with short spaced words joined.
 // parser-output-unchanged: Recorded outputs retain identical letter spacing for sources keeping their versions.
 // parser-output-unchanged: [case-law-citations] Replay preserves the derived citation stream across the spacing changes.
 // parser-output-unchanged: [case-law-reviews] Replay preserves the derived review stream across the spacing changes.
