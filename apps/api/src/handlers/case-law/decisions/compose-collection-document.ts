@@ -196,11 +196,13 @@ const mergeTextRuns = (nodes: readonly Inline[]): Inline[] => {
 };
 
 const LIST_ITEM_START = /^(?:\d+[.)]|[a-zA-Z][.)]|[IVXLCDM]+[.)]|[•‣▪])\s/u;
-const NON_ROMAN_LIST_ITEM_START = /^(?:\d+[.)]|[a-z][.)]|[•‣▪])\s/u;
+const BARE_LIST_MARKER = /^(?:\d+[.)]|[a-zA-Z][.)]|[IVXLCDM]+[.)]|[•‣▪])$/u;
 const RESTARTED_NUMBERED_ITEM = /^1[.)]\s/u;
+const BARE_RESTARTED_NUMBERED_ITEM = /^1[.)]$/u;
 const CONTENTS_START = /^OBSAH(?:\s|$)/u;
 const INLINE_CONTENTS_START = /^OBSAH\s+I\./iu;
 const ROMAN_CHAPTER_LINE = /^i{1,3}\s+\p{L}/u;
+const ROMAN_DOT_CHAPTER_LINE = /^[IVXLCDM]+\.\s+\p{L}/iu;
 const BARE_ROMAN_MARKER = /^[IVX]+\.?$/iu;
 const COLLECTION_REASONS_HEADING_RE = /^z\s+(?:odůvodnění|odôvodnenia)\s*:?$/iu;
 const CZ_NS_SBIRKA_OWN_HOST = "nsoud.cz";
@@ -385,21 +387,6 @@ type ContextLineUnit =
       readonly block: Block;
     };
 
-type ContextUnit =
-  | {
-      readonly kind: "line" | "wrapped-run";
-      readonly role: ParagraphBlock["role"];
-      readonly inlines: readonly Inline[];
-    }
-  | {
-      readonly kind: "reasons-heading";
-      readonly inlines: readonly Inline[];
-    }
-  | {
-      readonly kind: "exact-block";
-      readonly block: Block;
-    };
-
 const pushSplitLineUnits = (
   target: ContextLineUnit[],
   rawInlines: readonly Inline[],
@@ -501,124 +488,122 @@ const repeatsContentsChapterLine = (
   );
 };
 
-const contentsLineRunEnd = (
-  lines: readonly ContextLineUnit[],
-  start: number,
-  role: ParagraphBlock["role"],
-  startsInlineObsah: boolean,
-): number => {
-  let soFar = "";
-  let listLines = 0;
-  let lastItemEnd = start;
-  for (let index = start; index < lines.length; index += 1) {
-    const unit = lines[index];
-    if (unit?.kind !== "line" || unit.role !== role) {
-      break;
-    }
-    if (
-      index > start &&
-      (listLines >= 2 || startsInlineObsah) &&
-      repeatsContentsChapterLine(lines, index, role, ` ${chapterKey(soFar)} `)
-    ) {
-      return index;
-    }
-    soFar = soFar === "" ? unit.plainText : `${soFar}\n${unit.plainText}`;
-    if (LIST_ITEM_START.test(unit.plainText.trim())) {
-      listLines += 1;
-      lastItemEnd = index + 1;
-    }
+const isChapterHeadingLine = (
+  text: string,
+  obsahChapterKey: string,
+): boolean => {
+  const trimmed = text.trim();
+  if (!ROMAN_DOT_CHAPTER_LINE.test(trimmed)) {
+    return false;
   }
-  return listLines >= 2 && lastItemEnd > start ? lastItemEnd : start + 1;
+  const key = chapterKey(trimmed);
+  return obsahChapterKey !== ""
+    ? obsahChapterKey.includes(` ${key} `)
+    : ROMAN_CHAPTER_LINE.test(key);
 };
 
-const printedListLineRunEnd = (
-  lines: readonly ContextLineUnit[],
-  start: number,
-  role: ParagraphBlock["role"],
-): number => {
-  let listLines = 0;
-  let lastItemEnd = start;
-  let nonListStreak = 0;
-  for (let index = start; index < lines.length; index += 1) {
-    const unit = lines[index];
-    if (unit?.kind !== "line" || unit.role !== role) {
-      break;
-    }
-    const trimmed = unit.plainText.trim();
-    if (index > start && ROMAN_CHAPTER_LINE.test(chapterKey(trimmed))) {
-      break;
-    }
-    if (NON_ROMAN_LIST_ITEM_START.test(trimmed)) {
-      if (nonListStreak > 0 && RESTARTED_NUMBERED_ITEM.test(trimmed)) {
-        break;
-      }
-      listLines += 1;
-      lastItemEnd = index + 1;
-      nonListStreak = 0;
-    } else {
-      nonListStreak += 1;
-    }
-  }
-  return listLines >= 2 && lastItemEnd > start ? lastItemEnd : start + 1;
+const isPrintedListItem = (text: string, obsahChapterKey: string): boolean => {
+  const trimmed = text.trim();
+  return (
+    LIST_ITEM_START.test(trimmed) &&
+    !isChapterHeadingLine(trimmed, obsahChapterKey)
+  );
 };
 
-/**
- * Group contents lists (`OBSAH`) and printed lists across line wraps while
- * keeping every other line boundary strict.
- */
-const groupContextUnits = (blocks: readonly Block[]): ContextUnit[] => {
+const isBarePrintedListMarker = (
+  lines: readonly ContextLineUnit[],
+  index: number,
+  role: ParagraphBlock["role"],
+  obsahChapterKey: string,
+): boolean => {
+  const unit = lines[index];
+  if (unit?.kind !== "line" || unit.role !== role) {
+    return false;
+  }
+  const trimmed = unit.plainText.trim();
+  if (!BARE_LIST_MARKER.test(trimmed)) {
+    return false;
+  }
+  const next = lines[index + 1];
+  if (next?.kind !== "line" || next.role !== role) {
+    return false;
+  }
+  return !isChapterHeadingLine(`${trimmed} ${next.plainText}`, obsahChapterKey);
+};
+
+const countListItems = (
+  lines: readonly ContextLineUnit[],
+  from: number,
+  to: number,
+  predicate: (text: string) => boolean,
+): number => {
+  let count = 0;
+  for (let index = from; index < to; index += 1) {
+    const unit = lines[index];
+    if (unit?.kind === "line" && predicate(unit.plainText)) {
+      count += 1;
+    }
+  }
+  return count;
+};
+
+const joinPlainLines = (
+  base: string,
+  lines: readonly ContextLineUnit[],
+  from: number,
+  to: number,
+): string => {
+  let result = base;
+  for (let index = from; index < to; index += 1) {
+    const unit = lines[index];
+    if (unit?.kind === "line") {
+      result = result === "" ? unit.plainText : `${result}\n${unit.plainText}`;
+    }
+  }
+  return result;
+};
+
+const extractObsahChapterKey = (blocks: readonly Block[]): string => {
   const lines = expandContextLines(blocks);
-  const units: ContextUnit[] = [];
-  for (let index = 0; index < lines.length;) {
-    const unit = lines[index];
-    if (unit === undefined) {
-      break;
-    }
-    if (unit.kind !== "line") {
-      units.push(unit);
-      index += 1;
+  for (let start = 0; start < lines.length; start += 1) {
+    const first = lines[start];
+    if (
+      first?.kind !== "line" ||
+      !CONTENTS_START.test(first.plainText.trimStart())
+    ) {
       continue;
     }
-    const trimmed = unit.plainText.trimStart();
-    if (CONTENTS_START.test(trimmed)) {
-      const startsInlineObsah = INLINE_CONTENTS_START.test(trimmed);
-      const end = contentsLineRunEnd(
-        lines,
-        index,
-        unit.role,
-        startsInlineObsah,
-      );
-      if (end > index + 1 || startsInlineObsah) {
-        const runInlines = lines
-          .slice(index, end)
-          .flatMap((entry) => (entry.kind === "line" ? [entry.inlines] : []));
-        units.push({
-          kind: "wrapped-run",
-          role: unit.role,
-          inlines: joinLineRunInlines(runInlines),
-        });
-        index = end;
-        continue;
+    const startsInline = INLINE_CONTENTS_START.test(
+      first.plainText.trimStart(),
+    );
+    let soFar = first.plainText;
+    let listLines = 0;
+    for (let index = start + 1; index < lines.length; index += 1) {
+      const unit = lines[index];
+      if (unit?.kind !== "line" || unit.role !== first.role) {
+        break;
       }
-    } else if (NON_ROMAN_LIST_ITEM_START.test(trimmed)) {
-      const end = printedListLineRunEnd(lines, index, unit.role);
-      if (end > index + 1) {
-        const runInlines = lines
-          .slice(index, end)
-          .flatMap((entry) => (entry.kind === "line" ? [entry.inlines] : []));
-        units.push({
-          kind: "wrapped-run",
-          role: unit.role,
-          inlines: joinLineRunInlines(runInlines),
-        });
-        index = end;
-        continue;
+      if (
+        (listLines >= 2 || startsInline) &&
+        repeatsContentsChapterLine(
+          lines,
+          index,
+          first.role,
+          ` ${chapterKey(soFar)} `,
+        )
+      ) {
+        return ` ${chapterKey(soFar)} `;
+      }
+      soFar = `${soFar}\n${unit.plainText}`;
+      if (LIST_ITEM_START.test(unit.plainText.trim())) {
+        listLines += 1;
       }
     }
-    units.push({ kind: "line", role: unit.role, inlines: unit.inlines });
-    index += 1;
+    if (listLines >= 2 || startsInline) {
+      return ` ${chapterKey(soFar)} `;
+    }
   }
-  return units;
+  return "";
 };
 
 type ForeignHrefPredicate = (href: string) => boolean;
@@ -727,9 +712,9 @@ const sameLineInlines = (
   );
 };
 
-const sameContextUnit = (
-  left: ContextUnit,
-  right: ContextUnit,
+const sameNonLineContextUnit = (
+  left: ContextLineUnit,
+  right: ContextLineUnit,
   leftForeign: ForeignHrefPredicate,
   rightForeign: ForeignHrefPredicate,
 ): boolean => {
@@ -760,34 +745,791 @@ const sameContextUnit = (
       sameLineInlines(left.inlines, right.inlines, leftForeign, rightForeign)
     );
   }
-  return (
-    left.role === right.role &&
-    sameLineInlines(left.inlines, right.inlines, leftForeign, rightForeign)
-  );
+  return false;
 };
 
-const sameContextBlocks = (
-  left: readonly Block[],
-  right: readonly Block[],
-  leftForeign: ForeignHrefPredicate,
-  rightForeign: ForeignHrefPredicate,
+type AlignedSpan = {
+  readonly endL: number;
+  readonly endR: number;
+};
+
+type ContextLinePair = {
+  readonly leftLines: readonly ContextLineUnit[];
+  readonly rightLines: readonly ContextLineUnit[];
+  readonly role: ParagraphBlock["role"];
+  readonly leftForeign: ForeignHrefPredicate;
+  readonly rightForeign: ForeignHrefPredicate;
+};
+
+type LineStart = {
+  readonly startL: number;
+  readonly startR: number;
+};
+
+type AppendGuards = {
+  readonly canAppendLeft: (index: number, soFarText: string) => boolean;
+  readonly canAppendRight: (index: number, soFarText: string) => boolean;
+};
+
+/**
+ * Extend the shorter of two same-role line runs only along exact word
+ * boundaries (`startsWith(shorter + " ")`) until both sides carry the exact
+ * same text and inline marks (modulo one-sided foreign link stripping).
+ */
+const extendToEqualInlines = (
+  pair: ContextLinePair,
+  { startL, startR }: LineStart,
+  { canAppendLeft, canAppendRight }: AppendGuards,
+): AlignedSpan | null => {
+  const { leftLines, rightLines, role, leftForeign, rightForeign } = pair;
+  const firstL = leftLines[startL];
+  const firstR = rightLines[startR];
+  if (
+    firstL?.kind !== "line" ||
+    firstR?.kind !== "line" ||
+    firstL.role !== role ||
+    firstR.role !== role
+  ) {
+    return null;
+  }
+  const accL: (readonly Inline[])[] = [firstL.inlines];
+  const accR: (readonly Inline[])[] = [firstR.inlines];
+  let textL = firstL.plainText;
+  let textR = firstR.plainText;
+  let endL = startL + 1;
+  let endR = startR + 1;
+  for (;;) {
+    if (textL === textR) {
+      const joinedL =
+        accL.length === 1 ? firstL.inlines : joinLineRunInlines(accL);
+      const joinedR =
+        accR.length === 1 ? firstR.inlines : joinLineRunInlines(accR);
+      return sameLineInlines(joinedL, joinedR, leftForeign, rightForeign)
+        ? { endL, endR }
+        : null;
+    }
+    if (textL.length < textR.length) {
+      if (!textR.startsWith(`${textL} `) || endL >= leftLines.length) {
+        return null;
+      }
+      const next = leftLines[endL];
+      if (
+        next?.kind !== "line" ||
+        next.role !== role ||
+        !canAppendLeft(endL, textL)
+      ) {
+        return null;
+      }
+      accL.push(next.inlines);
+      textL = `${textL} ${next.plainText}`;
+      endL += 1;
+    } else if (textR.length < textL.length) {
+      if (!textL.startsWith(`${textR} `) || endR >= rightLines.length) {
+        return null;
+      }
+      const next = rightLines[endR];
+      if (
+        next?.kind !== "line" ||
+        next.role !== role ||
+        !canAppendRight(endR, textR)
+      ) {
+        return null;
+      }
+      accR.push(next.inlines);
+      textR = `${textR} ${next.plainText}`;
+      endR += 1;
+    } else {
+      return null;
+    }
+  }
+};
+
+type FollowingListCheck = {
+  readonly from: number;
+  readonly role: ParagraphBlock["role"];
+  readonly predicate: (text: string) => boolean;
+  readonly stopAt: (index: number) => boolean;
+};
+
+const hasFollowingListItemInRole = (
+  lines: readonly ContextLineUnit[],
+  { from, role, predicate, stopAt }: FollowingListCheck,
 ): boolean => {
+  for (let index = from; index < lines.length; index += 1) {
+    const unit = lines[index];
+    if (unit?.kind !== "line" || unit.role !== role || stopAt(index)) {
+      return false;
+    }
+    if (predicate(unit.plainText)) {
+      return !RESTARTED_NUMBERED_ITEM.test(unit.plainText.trim());
+    }
+  }
+  return false;
+};
+
+type ObsahState = {
+  l: number;
+  r: number;
+  soFarL: string;
+  soFarR: string;
+  listItemsL: number;
+  listItemsR: number;
+  hadWrap: boolean;
+  readonly startsInline: boolean;
+};
+
+const isObsahListLine = (text: string): boolean =>
+  LIST_ITEM_START.test(text.trim());
+
+const obsahHitsRepeatedChapter = (
+  lines: readonly ContextLineUnit[],
+  index: number,
+  role: ParagraphBlock["role"],
+  ctx: {
+    readonly soFar: string;
+    readonly items: number;
+    readonly startsInline: boolean;
+  },
+): boolean =>
+  (ctx.items >= 2 || ctx.startsInline) &&
+  repeatsContentsChapterLine(lines, index, role, ` ${chapterKey(ctx.soFar)} `);
+
+const extendObsahSpan = (
+  pair: ContextLinePair,
+  state: ObsahState,
+): AlignedSpan | null =>
+  extendToEqualInlines(
+    pair,
+    { startL: state.l, startR: state.r },
+    {
+      canAppendLeft: (idx, cur) =>
+        !obsahHitsRepeatedChapter(pair.leftLines, idx, pair.role, {
+          soFar: state.soFarL === "" ? cur : `${state.soFarL}\n${cur}`,
+          items:
+            state.listItemsL +
+            countListItems(pair.leftLines, state.l, idx, isObsahListLine),
+          startsInline: state.startsInline,
+        }),
+      canAppendRight: (idx, cur) =>
+        !obsahHitsRepeatedChapter(pair.rightLines, idx, pair.role, {
+          soFar: state.soFarR === "" ? cur : `${state.soFarR}\n${cur}`,
+          items:
+            state.listItemsR +
+            countListItems(pair.rightLines, state.r, idx, isObsahListLine),
+          startsInline: state.startsInline,
+        }),
+    },
+  );
+
+const recordObsahSpan = (
+  pair: ContextLinePair,
+  state: ObsahState,
+  span: AlignedSpan,
+): void => {
+  state.soFarL = joinPlainLines(
+    state.soFarL,
+    pair.leftLines,
+    state.l,
+    span.endL,
+  );
+  state.soFarR = joinPlainLines(
+    state.soFarR,
+    pair.rightLines,
+    state.r,
+    span.endR,
+  );
+  state.listItemsL += countListItems(
+    pair.leftLines,
+    state.l,
+    span.endL,
+    isObsahListLine,
+  );
+  state.listItemsR += countListItems(
+    pair.rightLines,
+    state.r,
+    span.endR,
+    isObsahListLine,
+  );
+  if (span.endL - state.l > 1 || span.endR - state.r > 1) {
+    state.hadWrap = true;
+  }
+  state.l = span.endL;
+  state.r = span.endR;
+};
+
+type RegionStepOutcome = "continue" | "break" | "fail";
+
+const advanceObsahNonListStep = (
+  pair: ContextLinePair,
+  state: ObsahState,
+  uL: Extract<ContextLineUnit, { kind: "line" }>,
+  uR: Extract<ContextLineUnit, { kind: "line" }>,
+): RegionStepOutcome => {
+  const { leftLines, rightLines, role, leftForeign, rightForeign } = pair;
+  const stopLeft = (idx: number) =>
+    obsahHitsRepeatedChapter(leftLines, idx, role, {
+      soFar: state.soFarL,
+      items: state.listItemsL,
+      startsInline: state.startsInline,
+    });
+  const stopRight = (idx: number) =>
+    obsahHitsRepeatedChapter(rightLines, idx, role, {
+      soFar: state.soFarR,
+      items: state.listItemsR,
+      startsInline: state.startsInline,
+    });
+  if (sameLineInlines(uL.inlines, uR.inlines, leftForeign, rightForeign)) {
+    const continues =
+      hasFollowingListItemInRole(leftLines, {
+        from: state.l + 1,
+        role,
+        predicate: isObsahListLine,
+        stopAt: stopLeft,
+      }) &&
+      hasFollowingListItemInRole(rightLines, {
+        from: state.r + 1,
+        role,
+        predicate: isObsahListLine,
+        stopAt: stopRight,
+      });
+    if (!continues) {
+      return "break";
+    }
+    recordObsahSpan(pair, state, { endL: state.l + 1, endR: state.r + 1 });
+    return "continue";
+  }
+  const span = extendObsahSpan(pair, state);
+  if (span === null) {
+    return "break";
+  }
+  const spanItemsL = countListItems(
+    leftLines,
+    state.l,
+    span.endL,
+    isObsahListLine,
+  );
+  const spanItemsR = countListItems(
+    rightLines,
+    state.r,
+    span.endR,
+    isObsahListLine,
+  );
+  const continues =
+    spanItemsL > 0 ||
+    spanItemsR > 0 ||
+    (hasFollowingListItemInRole(leftLines, {
+      from: span.endL,
+      role,
+      predicate: isObsahListLine,
+      stopAt: stopLeft,
+    }) &&
+      hasFollowingListItemInRole(rightLines, {
+        from: span.endR,
+        role,
+        predicate: isObsahListLine,
+        stopAt: stopRight,
+      }));
+  if (!continues) {
+    return "break";
+  }
+  recordObsahSpan(pair, state, span);
+  state.hadWrap = true;
+  return "continue";
+};
+
+const advanceObsahStep = (
+  pair: ContextLinePair,
+  state: ObsahState,
+): RegionStepOutcome => {
+  const { leftLines, rightLines, role, leftForeign, rightForeign } = pair;
+  const uL = leftLines[state.l];
+  const uR = rightLines[state.r];
+  if (
+    uL?.kind !== "line" ||
+    uR?.kind !== "line" ||
+    uL.role !== role ||
+    uR.role !== role
+  ) {
+    return "break";
+  }
+  if (
+    obsahHitsRepeatedChapter(leftLines, state.l, role, {
+      soFar: state.soFarL,
+      items: state.listItemsL,
+      startsInline: state.startsInline,
+    }) ||
+    obsahHitsRepeatedChapter(rightLines, state.r, role, {
+      soFar: state.soFarR,
+      items: state.listItemsR,
+      startsInline: state.startsInline,
+    })
+  ) {
+    return "break";
+  }
+  if (isObsahListLine(uL.plainText) || isObsahListLine(uR.plainText)) {
+    const span = extendObsahSpan(pair, state);
+    if (span === null) {
+      return "fail";
+    }
+    recordObsahSpan(pair, state, span);
+    return "continue";
+  }
+  if (
+    BARE_LIST_MARKER.test(uL.plainText.trim()) &&
+    BARE_LIST_MARKER.test(uR.plainText.trim()) &&
+    sameLineInlines(uL.inlines, uR.inlines, leftForeign, rightForeign)
+  ) {
+    recordObsahSpan(pair, state, { endL: state.l + 1, endR: state.r + 1 });
+    const bodySpan = extendObsahSpan(pair, state);
+    if (bodySpan === null) {
+      return "fail";
+    }
+    recordObsahSpan(pair, state, bodySpan);
+    return "continue";
+  }
+  return advanceObsahNonListStep(pair, state, uL, uR);
+};
+
+const matchObsahRegion = (
+  pair: ContextLinePair,
+  { startL, startR }: LineStart,
+): (AlignedSpan & { readonly chapterKey: string }) | null => {
+  const firstL = pair.leftLines[startL];
+  const firstR = pair.rightLines[startR];
+  if (firstL?.kind !== "line" || firstR?.kind !== "line") {
+    return null;
+  }
+  const state: ObsahState = {
+    l: startL,
+    r: startR,
+    soFarL: "",
+    soFarR: "",
+    listItemsL: 0,
+    listItemsR: 0,
+    hadWrap: false,
+    startsInline:
+      INLINE_CONTENTS_START.test(firstL.plainText.trimStart()) ||
+      INLINE_CONTENTS_START.test(firstR.plainText.trimStart()),
+  };
+  const opening = extendObsahSpan(pair, state);
+  if (opening === null) {
+    return null;
+  }
+  recordObsahSpan(pair, state, opening);
+
+  while (state.l < pair.leftLines.length && state.r < pair.rightLines.length) {
+    const outcome = advanceObsahStep(pair, state);
+    if (outcome === "fail") {
+      return null;
+    }
+    if (outcome === "break") {
+      break;
+    }
+  }
+  if (
+    state.l <= startL ||
+    state.r <= startR ||
+    (state.hadWrap &&
+      Math.max(state.listItemsL, state.listItemsR) < 2 &&
+      !state.startsInline)
+  ) {
+    return null;
+  }
+  return {
+    endL: state.l,
+    endR: state.r,
+    chapterKey: ` ${chapterKey(state.soFarL)} `,
+  };
+};
+
+type PrintedListState = {
+  l: number;
+  r: number;
+  listItemsL: number;
+  listItemsR: number;
+  hadWrap: boolean;
+  prevWasNonList: boolean;
+};
+
+type PrintedListConfig = {
+  readonly obsahChapterKey: string;
+  readonly isItem: (text: string) => boolean;
+  readonly stopChapterLeft: (idx: number) => boolean;
+  readonly stopChapterRight: (idx: number) => boolean;
+  readonly guards: AppendGuards;
+};
+
+const printedListConfigOf = (
+  pair: ContextLinePair,
+  obsahChapterKey: string,
+): PrintedListConfig => {
+  const stopChapterLeft = (idx: number) => {
+    const unit = pair.leftLines[idx];
+    return (
+      unit?.kind !== "line" ||
+      isChapterHeadingLine(unit.plainText, obsahChapterKey)
+    );
+  };
+  const stopChapterRight = (idx: number) => {
+    const unit = pair.rightLines[idx];
+    return (
+      unit?.kind !== "line" ||
+      isChapterHeadingLine(unit.plainText, obsahChapterKey)
+    );
+  };
+  return {
+    obsahChapterKey,
+    isItem: (text: string) => isPrintedListItem(text, obsahChapterKey),
+    stopChapterLeft,
+    stopChapterRight,
+    guards: {
+      canAppendLeft: (idx) => !stopChapterLeft(idx),
+      canAppendRight: (idx) => !stopChapterRight(idx),
+    },
+  };
+};
+
+const advancePrintedListNonListStep = (
+  pair: ContextLinePair,
+  state: PrintedListState,
+  cfg: PrintedListConfig,
+  units: {
+    readonly uL: Extract<ContextLineUnit, { kind: "line" }>;
+    readonly uR: Extract<ContextLineUnit, { kind: "line" }>;
+  },
+): RegionStepOutcome => {
+  const { leftLines, rightLines, role, leftForeign, rightForeign } = pair;
+  if (
+    sameLineInlines(
+      units.uL.inlines,
+      units.uR.inlines,
+      leftForeign,
+      rightForeign,
+    )
+  ) {
+    const continues =
+      hasFollowingListItemInRole(leftLines, {
+        from: state.l + 1,
+        role,
+        predicate: cfg.isItem,
+        stopAt: cfg.stopChapterLeft,
+      }) &&
+      hasFollowingListItemInRole(rightLines, {
+        from: state.r + 1,
+        role,
+        predicate: cfg.isItem,
+        stopAt: cfg.stopChapterRight,
+      });
+    if (!continues) {
+      return "break";
+    }
+    state.l += 1;
+    state.r += 1;
+    state.prevWasNonList = true;
+    return "continue";
+  }
+  const span = extendToEqualInlines(
+    pair,
+    { startL: state.l, startR: state.r },
+    cfg.guards,
+  );
+  if (span === null) {
+    return "break";
+  }
+  const spanItemsL = countListItems(leftLines, state.l, span.endL, cfg.isItem);
+  const spanItemsR = countListItems(rightLines, state.r, span.endR, cfg.isItem);
+  const continues =
+    spanItemsL > 0 ||
+    spanItemsR > 0 ||
+    (hasFollowingListItemInRole(leftLines, {
+      from: span.endL,
+      role,
+      predicate: cfg.isItem,
+      stopAt: cfg.stopChapterLeft,
+    }) &&
+      hasFollowingListItemInRole(rightLines, {
+        from: span.endR,
+        role,
+        predicate: cfg.isItem,
+        stopAt: cfg.stopChapterRight,
+      }));
+  if (!continues) {
+    return "break";
+  }
+  state.listItemsL += spanItemsL;
+  state.listItemsR += spanItemsR;
+  state.hadWrap = true;
+  state.l = span.endL;
+  state.r = span.endR;
+  state.prevWasNonList = spanItemsL === 0 && spanItemsR === 0;
+  return "continue";
+};
+
+const advancePrintedListStep = (
+  pair: ContextLinePair,
+  state: PrintedListState,
+  cfg: PrintedListConfig,
+): RegionStepOutcome => {
+  const { leftLines, rightLines, role, leftForeign, rightForeign } = pair;
+  const uL = leftLines[state.l];
+  const uR = rightLines[state.r];
+  if (
+    uL?.kind !== "line" ||
+    uR?.kind !== "line" ||
+    uL.role !== role ||
+    uR.role !== role ||
+    isChapterHeadingLine(uL.plainText, cfg.obsahChapterKey) ||
+    isChapterHeadingLine(uR.plainText, cfg.obsahChapterKey)
+  ) {
+    return "break";
+  }
+  if (cfg.isItem(uL.plainText) || cfg.isItem(uR.plainText)) {
+    if (
+      state.prevWasNonList &&
+      (RESTARTED_NUMBERED_ITEM.test(uL.plainText.trim()) ||
+        RESTARTED_NUMBERED_ITEM.test(uR.plainText.trim()))
+    ) {
+      return "break";
+    }
+    const span = extendToEqualInlines(
+      pair,
+      { startL: state.l, startR: state.r },
+      cfg.guards,
+    );
+    if (span === null) {
+      return "fail";
+    }
+    state.listItemsL += countListItems(
+      leftLines,
+      state.l,
+      span.endL,
+      cfg.isItem,
+    );
+    state.listItemsR += countListItems(
+      rightLines,
+      state.r,
+      span.endR,
+      cfg.isItem,
+    );
+    if (span.endL - state.l > 1 || span.endR - state.r > 1) {
+      state.hadWrap = true;
+    }
+    state.l = span.endL;
+    state.r = span.endR;
+    state.prevWasNonList = false;
+    return "continue";
+  }
+  if (
+    isBarePrintedListMarker(leftLines, state.l, role, cfg.obsahChapterKey) &&
+    isBarePrintedListMarker(rightLines, state.r, role, cfg.obsahChapterKey) &&
+    sameLineInlines(uL.inlines, uR.inlines, leftForeign, rightForeign)
+  ) {
+    if (
+      state.prevWasNonList &&
+      (BARE_RESTARTED_NUMBERED_ITEM.test(uL.plainText.trim()) ||
+        BARE_RESTARTED_NUMBERED_ITEM.test(uR.plainText.trim()))
+    ) {
+      return "break";
+    }
+    const bodySpan = extendToEqualInlines(
+      pair,
+      { startL: state.l + 1, startR: state.r + 1 },
+      cfg.guards,
+    );
+    if (bodySpan === null) {
+      return "fail";
+    }
+    state.listItemsL += countListItems(
+      leftLines,
+      state.l + 1,
+      bodySpan.endL,
+      cfg.isItem,
+    );
+    state.listItemsR += countListItems(
+      rightLines,
+      state.r + 1,
+      bodySpan.endR,
+      cfg.isItem,
+    );
+    if (
+      bodySpan.endL - (state.l + 1) > 1 ||
+      bodySpan.endR - (state.r + 1) > 1
+    ) {
+      state.hadWrap = true;
+    }
+    state.l = bodySpan.endL;
+    state.r = bodySpan.endR;
+    state.prevWasNonList = false;
+    return "continue";
+  }
+  return advancePrintedListNonListStep(pair, state, cfg, { uL, uR });
+};
+
+const matchPrintedListRegion = (
+  pair: ContextLinePair,
+  { startL, startR }: LineStart,
+  obsahChapterKey: string,
+): AlignedSpan | null => {
+  const cfg = printedListConfigOf(pair, obsahChapterKey);
+  const state: PrintedListState = {
+    l: startL,
+    r: startR,
+    listItemsL: 0,
+    listItemsR: 0,
+    hadWrap: false,
+    prevWasNonList: false,
+  };
+  while (state.l < pair.leftLines.length && state.r < pair.rightLines.length) {
+    const outcome = advancePrintedListStep(pair, state, cfg);
+    if (outcome === "fail") {
+      return null;
+    }
+    if (outcome === "break") {
+      break;
+    }
+  }
+  if (
+    state.l <= startL ||
+    state.r <= startR ||
+    (state.hadWrap && Math.max(state.listItemsL, state.listItemsR) < 2)
+  ) {
+    return null;
+  }
+  return { endL: state.l, endR: state.r };
+};
+
+const matchIntroListSpan = (
+  pair: ContextLinePair,
+  start: LineStart,
+  obsahChapterKey: string,
+): AlignedSpan | null => {
+  const cfg = printedListConfigOf(pair, obsahChapterKey);
+  const span = extendToEqualInlines(pair, start, cfg.guards);
+  if (span === null) {
+    return null;
+  }
+  const items = Math.max(
+    countListItems(pair.leftLines, start.startL, span.endL, cfg.isItem),
+    countListItems(pair.rightLines, start.startR, span.endR, cfg.isItem),
+  );
+  return items >= 2 ? span : null;
+};
+
+type ContextBlockCompare = {
+  readonly left: readonly Block[];
+  readonly right: readonly Block[];
+  readonly leftForeign: ForeignHrefPredicate;
+  readonly rightForeign: ForeignHrefPredicate;
+  readonly initialObsahChapterKey?: string;
+};
+
+const sameContextBlocks = ({
+  left,
+  right,
+  leftForeign,
+  rightForeign,
+  initialObsahChapterKey = "",
+}: ContextBlockCompare): boolean => {
   // Preserve the exact pre-existing comparison so no previously composable pair regresses.
   if (sameBlocks(left, right, commonContextKey)) {
     return true;
   }
-  const leftUnits = groupContextUnits(left);
-  const rightUnits = groupContextUnits(right);
-  return (
-    leftUnits.length === rightUnits.length &&
-    leftUnits.every((unit, index) => {
-      const other = rightUnits.at(index);
-      return (
-        other !== undefined &&
-        sameContextUnit(unit, other, leftForeign, rightForeign)
+  const leftLines = expandContextLines(left);
+  const rightLines = expandContextLines(right);
+  let i = 0;
+  let j = 0;
+  let obsahChapterKey = initialObsahChapterKey;
+
+  while (i < leftLines.length && j < rightLines.length) {
+    const leftUnit = leftLines[i];
+    const rightUnit = rightLines[j];
+    if (leftUnit === undefined || rightUnit === undefined) {
+      return false;
+    }
+    if (leftUnit.kind !== "line" || rightUnit.kind !== "line") {
+      if (
+        !sameNonLineContextUnit(leftUnit, rightUnit, leftForeign, rightForeign)
+      ) {
+        return false;
+      }
+      i += 1;
+      j += 1;
+      continue;
+    }
+    if (leftUnit.role !== rightUnit.role) {
+      return false;
+    }
+    const pair: ContextLinePair = {
+      leftLines,
+      rightLines,
+      role: leftUnit.role,
+      leftForeign,
+      rightForeign,
+    };
+    if (
+      CONTENTS_START.test(leftUnit.plainText.trimStart()) &&
+      CONTENTS_START.test(rightUnit.plainText.trimStart())
+    ) {
+      const matched = matchObsahRegion(pair, { startL: i, startR: j });
+      if (matched !== null && matched.endL > i && matched.endR > j) {
+        obsahChapterKey =
+          obsahChapterKey === ""
+            ? matched.chapterKey
+            : `${obsahChapterKey}${matched.chapterKey}`;
+        i = matched.endL;
+        j = matched.endR;
+        continue;
+      }
+    }
+    if (
+      isPrintedListItem(leftUnit.plainText, obsahChapterKey) ||
+      isPrintedListItem(rightUnit.plainText, obsahChapterKey) ||
+      isBarePrintedListMarker(leftLines, i, leftUnit.role, obsahChapterKey) ||
+      isBarePrintedListMarker(rightLines, j, rightUnit.role, obsahChapterKey)
+    ) {
+      const matched = matchPrintedListRegion(
+        pair,
+        { startL: i, startR: j },
+        obsahChapterKey,
       );
-    })
-  );
+      if (matched !== null && matched.endL > i && matched.endR > j) {
+        i = matched.endL;
+        j = matched.endR;
+        continue;
+      }
+    }
+    if (
+      sameLineInlines(
+        leftUnit.inlines,
+        rightUnit.inlines,
+        leftForeign,
+        rightForeign,
+      )
+    ) {
+      i += 1;
+      j += 1;
+      continue;
+    }
+    // Single-line intro + list beside multi-line intro + list (accepted only
+    // when the matched span itself carries at least two printed list items).
+    const introListSpan = matchIntroListSpan(
+      pair,
+      { startL: i, startR: j },
+      obsahChapterKey,
+    );
+    if (
+      introListSpan !== null &&
+      introListSpan.endL > i &&
+      introListSpan.endR > j
+    ) {
+      i = introListSpan.endL;
+      j = introListSpan.endR;
+      continue;
+    }
+    return false;
+  }
+
+  return i === leftLines.length && j === rightLines.length;
 };
 
 const sameBlocks = (
@@ -817,36 +1559,39 @@ const allFragmentsShareContext = (
   const firstLinkedSuffix = fragments.find(({ suffix, isForeignHref }) =>
     hasForeignLinksInBlocks(suffix, isForeignHref),
   );
+  const suffixObsahChapterKey = extractObsahChapterKey(first.prefix);
   return fragments.every(
     ({ prefix, suffix, isForeignHref }) =>
-      sameContextBlocks(
-        first.prefix,
-        prefix,
-        first.isForeignHref,
-        isForeignHref,
-      ) &&
-      sameContextBlocks(
-        first.suffix,
-        suffix,
-        first.isForeignHref,
-        isForeignHref,
-      ) &&
+      sameContextBlocks({
+        left: first.prefix,
+        right: prefix,
+        leftForeign: first.isForeignHref,
+        rightForeign: isForeignHref,
+      }) &&
+      sameContextBlocks({
+        left: first.suffix,
+        right: suffix,
+        leftForeign: first.isForeignHref,
+        rightForeign: isForeignHref,
+        initialObsahChapterKey: suffixObsahChapterKey,
+      }) &&
       (firstLinkedPrefix === undefined ||
         !hasForeignLinksInBlocks(prefix, isForeignHref) ||
-        sameContextBlocks(
-          firstLinkedPrefix.prefix,
-          prefix,
-          firstLinkedPrefix.isForeignHref,
-          isForeignHref,
-        )) &&
+        sameContextBlocks({
+          left: firstLinkedPrefix.prefix,
+          right: prefix,
+          leftForeign: firstLinkedPrefix.isForeignHref,
+          rightForeign: isForeignHref,
+        })) &&
       (firstLinkedSuffix === undefined ||
         !hasForeignLinksInBlocks(suffix, isForeignHref) ||
-        sameContextBlocks(
-          firstLinkedSuffix.suffix,
-          suffix,
-          firstLinkedSuffix.isForeignHref,
-          isForeignHref,
-        )),
+        sameContextBlocks({
+          left: firstLinkedSuffix.suffix,
+          right: suffix,
+          leftForeign: firstLinkedSuffix.isForeignHref,
+          rightForeign: isForeignHref,
+          initialObsahChapterKey: suffixObsahChapterKey,
+        })),
   );
 };
 

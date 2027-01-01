@@ -1206,3 +1206,350 @@ test("mixed v6/v7 context still rejects word, mark, own-host link, and competing
   expect(threeWay.error.reason).toBe("common-context-conflict");
   return undefined;
 });
+
+test.each([
+  {
+    name: "numbered list (last item wrapped in intro)",
+    introA: `<p>1. první věc<br>2. druhá věc</p>`,
+    introB: `<p>1. první věc<br>2. druhá<br>věc</p>`,
+    closingA: `<p>Společný závěr.</p>`,
+    closingB: `<p>Společný závěr.</p>`,
+  },
+  {
+    name: "numbered list (last item wrapped in closing)",
+    introA: `<p>Úvodní odstavec.</p>`,
+    introB: `<p>Úvodní odstavec.</p>`,
+    closingA: `<p>1. první věc<br>2. druhá věc</p>`,
+    closingB: `<p>1. první věc<br>2. druhá<br>věc</p>`,
+  },
+  {
+    name: "numbered list (last item wrapped in one post, followed by shared prose)",
+    introA: `<p>1. první věc<br>2. druhá věc</p><p>Další odstavec.</p>`,
+    introB: `<p>1. první věc<br>2. druhá<br>věc</p><p>Další odstavec.</p>`,
+    closingA: `<p>Společný závěr.</p>`,
+    closingB: `<p>Společný závěr.</p>`,
+  },
+  {
+    name: "numbered list (last item wrapped at different breaks on both posts)",
+    introA: `<p>1. první věc<br>2. druhá dlouhá<br>věc</p><p>Další odstavec.</p>`,
+    introB: `<p>1. první věc<br>2. druhá<br>dlouhá věc</p><p>Další odstavec.</p>`,
+    closingA: `<p>Společný závěr.</p>`,
+    closingB: `<p>Společný závěr.</p>`,
+  },
+  {
+    name: "numbered list (last item wrapped across three lines with inline bold)",
+    introA: `<p>1. první věc<br><strong>2. druhá dlouhá věc</strong></p>`,
+    introB: `<p>1. první věc<br><strong>2. druhá<br>dlouhá<br>věc</strong></p>`,
+    closingA: `<p>Společný závěr.</p>`,
+    closingB: `<p>Společný závěr.</p>`,
+  },
+  {
+    name: "single-line numbered list beside wrapped-last-item multi-line list",
+    introA: `<p>1. první věc 2. druhá věc</p>`,
+    introB: `<p>1. první věc<br>2. druhá<br>věc</p>`,
+    closingA: `<p>Společný závěr.</p>`,
+    closingB: `<p>Společný závěr.</p>`,
+  },
+  {
+    name: "single-line intro and list beside multi-line intro and wrapped list",
+    introA: `<p>Soud zjistil toto: 1. první věc 2. druhá věc</p>`,
+    introB: `<p>Soud zjistil toto:<br>1. první věc<br>2. druhá<br>věc</p>`,
+    closingA: `<p>Společný závěr.</p>`,
+    closingB: `<p>Společný závěr.</p>`,
+  },
+  {
+    name: "uppercase lettered list with wrapped last item",
+    introA: `<p>A) první věc<br>B) druhá věc</p>`,
+    introB: `<p>A) první věc<br>B) druhá<br>věc</p>`,
+    closingA: `<p>Společný závěr.</p>`,
+    closingB: `<p>Společný závěr.</p>`,
+  },
+  {
+    name: "lowercase lettered list with wrapped last item",
+    introA: `<p>a) první věc<br>b) druhá věc</p>`,
+    introB: `<p>a) první věc<br>b) druhá<br>věc</p>`,
+    closingA: `<p>Společný závěr.</p>`,
+    closingB: `<p>Společný závěr.</p>`,
+  },
+  {
+    name: "bulleted list with wrapped last item",
+    introA: `<p>• první věc<br>• druhá věc</p>`,
+    introB: `<p>• první věc<br>• druhá<br>věc</p>`,
+    closingA: `<p>Společný závěr.</p>`,
+    closingB: `<p>Společný závěr.</p>`,
+  },
+  {
+    name: "non-chapter Roman list with wrapped last item",
+    introA: `<p>I. první věc<br>II. druhá věc</p>`,
+    introB: `<p>I. první věc<br>II. druhá<br>věc</p>`,
+    closingA: `<p>Společný závěr.</p>`,
+    closingB: `<p>Společný závěr.</p>`,
+  },
+  {
+    name: "bare list markers on both posts with wrapped first and last items",
+    introA: `<p>1)<br>první věc<br>2) druhá věc<br>3) třetí věc<br>4)<br>čtvrtá dlouhá věc</p>`,
+    introB: `<p>1)<br>první<br>věc<br>2) druhá věc<br>3) třetí věc<br>4)<br>čtvrtá<br>dlouhá věc</p>`,
+    closingA: `<p>Společný závěr.</p>`,
+    closingB: `<p>Společný závěr.</p>`,
+  },
+])(
+  "shared list composes across v6/v7 and re-reads for $name",
+  ({ introA, introB, closingA, closingB }) => {
+    const obsah =
+      "OBSAH<br>I. Úvod<br>II. Rozhodnutí<br>1. První oddíl<br>2. Druhý oddíl<br>III. Závěr";
+    const html1 = sbirkaReportHtml({
+      obsah,
+      intro: introA,
+      sectionHtml: `<p>1. První oddíl</p><p>Text prvního oddílu.</p>`,
+      closing: closingA,
+    });
+    const html2 = sbirkaReportHtml({
+      obsah,
+      intro: introB,
+      sectionHtml: `<p>2. Druhý oddíl</p><p>Text druhého oddílu.</p>`,
+      closing: closingB,
+    });
+    const v6A = parseSbirkaSection({
+      postId: "701",
+      html: html1,
+      legacyRead: true,
+    });
+    const v6B = parseSbirkaSection({
+      postId: "702",
+      html: html2,
+      legacyRead: true,
+    });
+    const v7A = parseSbirkaSection({ postId: "703", html: html1 });
+    const v7B = parseSbirkaSection({ postId: "704", html: html2 });
+
+    for (const pair of [
+      [v6A, v6B],
+      [v6A, v7B],
+      [v7A, v6B],
+      [v7A, v7B],
+      [v7B, v7A],
+    ] as const) {
+      const composed = compose(pair).unwrap(
+        `Expected wrapped list (${pair.map((p) => p.publication.sourceDocumentId).join("+")}) to compose`,
+      );
+      expect(composed.payload.text).toContain("Text prvního oddílu.");
+      expect(composed.payload.text).toContain("Text druhého oddílu.");
+    }
+  },
+);
+
+test("wrapped final OBSAH item composes before a centred bold chapter heading", () => {
+  const chapterOne = `<p style="text-align: center"><strong>I. ÚVOD</strong></p>`;
+  const html1 = sbirkaReportHtml({
+    obsah: "OBSAH<br>I. Úvod<br>II. Rozhodnutí<br>III. Závěr a doporučení",
+    chapterOne,
+    sectionHtml: `<p>1. První oddíl</p><p>Text 1.</p>`,
+  }).replace("<p>III. ZÁVĚR</p>", "<p>III. ZÁVĚR A DOPORUČENÍ</p>");
+  const html2 = sbirkaReportHtml({
+    obsah: "OBSAH<br>I. Úvod<br>II. Rozhodnutí<br>III. Závěr a<br>doporučení",
+    chapterOne,
+    sectionHtml: `<p>2. Druhý oddíl</p><p>Text 2.</p>`,
+  }).replace("<p>III. ZÁVĚR</p>", "<p>III. ZÁVĚR A DOPORUČENÍ</p>");
+
+  const v6A = parseSbirkaSection({
+    postId: "711",
+    html: html1,
+    legacyRead: true,
+  });
+  const v6B = parseSbirkaSection({
+    postId: "712",
+    html: html2,
+    legacyRead: true,
+  });
+  const v7A = parseSbirkaSection({ postId: "713", html: html1 });
+  const v7B = parseSbirkaSection({ postId: "714", html: html2 });
+  for (const pair of [
+    [v6A, v6B],
+    [v6A, v7B],
+    [v7A, v6B],
+    [v7A, v7B],
+  ] as const) {
+    const composed = compose(pair).unwrap();
+    expect(composed.payload.text).toContain("Text 1.");
+    expect(composed.payload.text).toContain("Text 2.");
+  }
+});
+
+test("wrapped last list item stays strict on single-item lists, word/mark edits, and surrounding prose splits", () => {
+  const obsah =
+    "OBSAH<br>I. Úvod<br>II. Rozhodnutí<br>1. První oddíl<br>2. Druhý oddíl<br>III. Závěr";
+  const conflictPairs: readonly [string, string][] = [
+    // Single-item list cannot unwrap across blocks (same as main).
+    [`<p>1. první věc</p>`, `<p>1. první<br>věc</p>`],
+    // Word change inside wrapped last item stays conflict.
+    [
+      `<p>1. první věc<br>2. druhá věc</p>`,
+      `<p>1. první věc<br>2. druhá<br>jiná</p>`,
+    ],
+    // Formatting change inside wrapped last item stays conflict.
+    [
+      `<p>1. první věc<br>2. druhá věc</p>`,
+      `<p>1. první věc<br><strong>2. druhá</strong><br>věc</p>`,
+    ],
+    // Different prose paragraph cutting right after a wrapped list stays conflict.
+    [
+      `<p>1. první věc<br>2. druhá věc</p><p>První věta. Druhá věta.</p>`,
+      `<p>1. první věc<br>2. druhá<br>věc</p><p>První věta.</p><p>Druhá věta.</p>`,
+    ],
+    // Different prose paragraph cutting right before a list stays conflict.
+    [
+      `<p>První věta. Druhá věta.</p><p>1. první věc<br>2. druhá věc</p>`,
+      `<p>První věta.</p><p>Druhá věta.</p><p>1. první věc<br>2. druhá věc</p>`,
+    ],
+    // Mismatched bare list markers terminate cleanly as a conflict.
+    [
+      `<p>1)<br>první věc<br>2) druhá věc<br>3) třetí věc</p>`,
+      `<p>9)<br>první věc<br>2) druhá věc<br>3) třetí věc</p>`,
+    ],
+  ];
+
+  for (const [index, [introA, introB]] of conflictPairs.entries()) {
+    const a = parseSbirkaSection({
+      postId: `720-${index}`,
+      html: sbirkaReportHtml({
+        obsah,
+        intro: introA,
+        sectionHtml: `<p>1. První oddíl</p><p>Text 1.</p>`,
+      }),
+    });
+    const b = parseSbirkaSection({
+      postId: `730-${index}`,
+      html: sbirkaReportHtml({
+        obsah,
+        intro: introB,
+        sectionHtml: `<p>2. Druhý oddíl</p><p>Text 2.</p>`,
+      }),
+    });
+    const result = compose([a, b]);
+    expect(Result.isError(result)).toBe(true);
+    if (Result.isOk(result)) {
+      return panic(`Expected conflict on case ${index}`);
+    }
+    expect(result.error.reason).toBe("common-context-conflict");
+  }
+  return undefined;
+});
+
+test.each([3, 22])(
+  "multi-post collection decision with %i sections composes across all-old, single re-reads, and 220 random old/new mixtures",
+  (partCount) => {
+    const obsahLines = [
+      "OBSAH",
+      "I. Úvod",
+      "II. Rozhodnutí",
+      ...Array.from(
+        { length: partCount },
+        (_, index) => `${index + 1}. Oddíl číslo ${index + 1}`,
+      ),
+      "III. Závěr",
+    ];
+    const buildParts = (legacyFlags: readonly boolean[]) =>
+      Array.from({ length: partCount }, (_, index) => {
+        const ordinal = index + 1;
+        // Vary wrapping in OBSAH and shared lists across parts as real posts do.
+        const obsah =
+          ordinal % 3 === 0
+            ? obsahLines
+                .map((line) => (line === "III. Závěr" ? "III.<br>Závěr" : line))
+                .join("<br>")
+            : obsahLines.join("<br>");
+        const intro =
+          ordinal % 2 === 0
+            ? `<p>Společný úvod se seznamem:</p><p>1. první věc<br>2. druhá<br>věc</p><p>Viz <a href="https://example.com/ref/1">nález</a>.</p>`
+            : `<p>Společný úvod se seznamem:</p><p>1. první věc<br>2. druhá věc</p><p>Viz <a href="https://example.com/ref/1">nález</a>.</p>`;
+        const closing =
+          ordinal % 4 === 0
+            ? `<p>1. závěrečný bod<br>2. poslední<br>bod</p>`
+            : `<p>1. závěrečný bod<br>2. poslední bod</p>`;
+        return parseSbirkaSection({
+          postId: `multi-${partCount}-${ordinal}`,
+          legacyRead: legacyFlags[index] === true,
+          html: sbirkaReportHtml({
+            obsah,
+            chapterOne: `<p>I. ÚVOD</p>`,
+            intro,
+            sectionHtml: [
+              `<p>${ordinal}. Oddíl číslo ${ordinal}</p>`,
+              ...Array.from(
+                { length: 1 + (ordinal % 4) },
+                (_paragraph, pIndex) =>
+                  `<p>Odstavec ${pIndex + 1} oddílu ${ordinal}.</p>`,
+              ),
+            ].join(""),
+            closing,
+          }),
+        });
+      });
+
+    const allOld = buildParts(Array.from({ length: partCount }, () => true));
+    const allNew = buildParts(Array.from({ length: partCount }, () => false));
+
+    const assertComposes = (parts: readonly LoadedCollectionPublication[]) => {
+      const composed = compose(parts).unwrap();
+      expect(composed.plan.publications).toHaveLength(partCount);
+      expect(composed.payload.text).toContain("Odstavec 1 oddílu 1.");
+      expect(composed.payload.text).toContain(
+        `Odstavec 1 oddílu ${partCount}.`,
+      );
+    };
+
+    // Deploy alone (all old), all re-read (all new), and every single-part re-read.
+    assertComposes(allOld);
+    assertComposes(allNew);
+    for (let index = 0; index < partCount; index += 1) {
+      const singleReread = allOld.map((part, i) =>
+        i === index ? (allNew[i] ?? part) : part,
+      );
+      assertComposes(singleReread);
+    }
+
+    // 220 deterministic random old/new mixtures (plus all 2^3 mixtures for 3 parts).
+    let state = 20_270_101 + partCount * 97;
+    const nextBit = () => {
+      state = (state * 48_271) % 2_147_483_647;
+      return state % 2 === 1;
+    };
+    const mixtures: boolean[][] =
+      partCount === 3
+        ? Array.from({ length: 8 }, (_, mask) => [
+            mask % 2 === 1,
+            Math.floor(mask / 2) % 2 === 1,
+            Math.floor(mask / 4) % 2 === 1,
+          ])
+        : [];
+    while (mixtures.length < 220) {
+      mixtures.push(Array.from({ length: partCount }, () => nextBit()));
+    }
+    for (const flags of mixtures) {
+      const mixed = flags.map((isOld, i) =>
+        isOld
+          ? (allOld[i] ?? panic("Missing old part"))
+          : (allNew[i] ?? panic("Missing new part")),
+      );
+      assertComposes(mixed);
+    }
+
+    // Mutating a single word in one part's shared context still fails closed.
+    const mutated = parseSbirkaSection({
+      postId: `multi-${partCount}-mutated`,
+      html: sbirkaReportHtml({
+        obsah: obsahLines.join("<br>"),
+        intro: `<p>Společný úvod se seznamem:</p><p>1. první věc<br>2. jiná<br>věc</p><p>Viz <a href="https://example.com/ref/1">nález</a>.</p>`,
+        sectionHtml: `<p>${partCount}. Oddíl číslo ${partCount}</p><p>Odstavec 1 oddílu ${partCount}.</p>`,
+        closing: `<p>1. závěrečný bod<br>2. poslední bod</p>`,
+      }),
+    });
+    const failed = compose([...allNew.slice(0, -1), mutated]);
+    expect(Result.isError(failed)).toBe(true);
+    if (Result.isOk(failed)) {
+      return panic("Expected word mutation in multi-part context to conflict");
+    }
+    expect(failed.error.reason).toBe("common-context-conflict");
+    return undefined;
+  },
+);

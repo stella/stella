@@ -163,7 +163,7 @@ export type CzNsSbirkaPage = {
   /** The text cell's markup, its heading included. */
   textHtml: string | undefined;
   /**
-   * Non-empty unlabelled table rows beyond the first text row (never dropped
+   * Non-empty unlabelled table rows beyond the retained text row (never dropped
    * silently; reported by field-coverage inspection as unmapped fields).
    */
   extraUnlabelledRows: number;
@@ -207,12 +207,11 @@ export const readCzNsSbirkaPage = (html: string): CzNsSbirkaPage => {
     const valueCell = cells.eq(1);
     const heading = valueCell.children(TEXT_HEADING_SELECTOR);
     if (label === "" && heading.length > 0) {
-      if (textHtml === undefined) {
-        textHeading = collapse(visibleHtmlText(heading));
-        textHtml = valueCell.html() ?? "";
-      } else {
+      if (textHtml !== undefined) {
         extraUnlabelledRows += 1;
       }
+      textHeading = collapse(visibleHtmlText(heading));
+      textHtml = valueCell.html() ?? "";
       continue;
     }
     if (label.endsWith(":") && label.length > 1) {

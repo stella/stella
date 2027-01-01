@@ -1294,4 +1294,64 @@ test("a legacy attachment without document_part serves the exact pre-split body 
   expect(sha256Hex(JSON.stringify(ast.blocks))).toBe(
     "5266240cd6b0695f1cffbdbb07e44107a4c9efe41aff56379dcaae2d11403972",
   );
+
+  // Two heading text rows on a legacy attachment without document_part: the
+  // last heading row wins in either order, matching pre-split read behavior.
+  const extraHeadingRow = `<tr><td></td><td><div class="detail-section__table-heading"><span>Druhy</span></div><p>Text B.</p></td></tr>`;
+  const expectedRecordedText = result.fulltext;
+  for (const [label, detailHtml, expectedText] of [
+    [
+      "appended",
+      recordedDetail.replace("</tbody>", () => `${extraHeadingRow}</tbody>`),
+      "Druhy\n\nText B.",
+    ],
+    [
+      "prepended",
+      recordedDetail.replace("<tbody>", () => `<tbody>${extraHeadingRow}`),
+      expectedRecordedText,
+    ],
+  ] as const) {
+    const rowId = createSafeId<"caseLawDecision">();
+    const rowPostId = `${postId}-${label}`;
+    const envelopeWithExtra = encodeSourceRawEnvelope({
+      listing: JSON.stringify({ postId: rowPostId }),
+      detail: detailHtml,
+    });
+    const extraKey = rawDocumentPayloadKey(
+      { family: RAW_SOURCE_FAMILY.CASE_LAW, sourceId, documentId: rowId },
+      sha256Hex(envelopeWithExtra),
+    );
+    store.put(
+      envBase.S3_BUCKET,
+      extraKey,
+      envelopeWithExtra,
+      SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+    );
+    await fixture.db.insert(caseLawDecisions).values({
+      id: rowId,
+      sourceId,
+      sourceDocumentId: `legacy-sbirka-${rowPostId}`,
+      caseNumber: `16 Co 468/2003-${label}`,
+      court: "Městský soud v Praze",
+      country: "CZE",
+      language: "cs",
+      fulltext: "",
+    });
+    await fixture.db.insert(caseLawHeldDecisionAttachments).values({
+      sourceId: collectionSourceId,
+      sourceDocumentId: rowPostId,
+      hostDecisionId: rowId,
+      matchBasis: HELD_DECISION_MATCH_BASIS.COURT_DOCKET_DATE,
+      sourceUrl: `https://sbirka.nsoud.cz/sbirka/${rowPostId}/`,
+      sourceHash: sha256Hex(envelopeWithExtra),
+      sourceRawS3Key: extraKey,
+      sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+      documentPart: null,
+      observedAt: new Date(observedAt),
+      observationOrder: 100n,
+    });
+    const extraResult = await readApi(rowId);
+    expect(extraResult.bodySource.textSource).toBe("collection");
+    expect(extraResult.fulltext).toBe(expectedText);
+  }
 });

@@ -108,15 +108,36 @@ describe("an entry's detail page", () => {
     expect(withExtraText.textHtml).toContain("Text A.");
     expect(withExtraText.extraUnlabelledRows).toBe(1);
 
-    // Duplicate heading row: keeps the first text row and counts the second.
+    // Duplicate heading row: last text row wins (matching pre-split behavior)
+    // and the extra row stays counted.
     const withDuplicateHeading = readCzNsSbirkaPage(
       wrapTable(
-        `<tr><td></td><td><div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div><p>Text B.</p></td></tr>`,
+        `<tr><td></td><td><div class="detail-section__table-heading"><span>Druhy</span></div><p>Text B.</p></td></tr>`,
       ),
     );
-    expect(withDuplicateHeading.textHtml).toContain("Text A.");
-    expect(withDuplicateHeading.textHtml).not.toContain("Text B.");
+    expect(withDuplicateHeading.textHeading).toBe("Druhy");
+    expect(withDuplicateHeading.textHtml).toContain("Text B.");
+    expect(withDuplicateHeading.textHtml).not.toContain("Text A.");
     expect(withDuplicateHeading.extraUnlabelledRows).toBe(1);
+
+    // Recorded page with a second heading row in either order: last wins and
+    // the extra row is counted.
+    const recorded = czNsSbirkaRecordedPage("9586");
+    const recordedPage = readCzNsSbirkaPage(recorded);
+    const secondHeadingRow = `<tr><td></td><td><div class="detail-section__table-heading"><span>Druhy</span></div><p>Text B.</p></td></tr>`;
+    const appendedHeading = readCzNsSbirkaPage(
+      recorded.replace("</tbody>", () => `${secondHeadingRow}</tbody>`),
+    );
+    expect(appendedHeading.textHeading).toBe("Druhy");
+    expect(appendedHeading.textHtml).toContain("Text B.");
+    expect(appendedHeading.extraUnlabelledRows).toBe(1);
+
+    const prependedHeading = readCzNsSbirkaPage(
+      recorded.replace("<tbody>", () => `<tbody>${secondHeadingRow}`),
+    );
+    expect(prependedHeading.textHeading).toBe(CZ_NS_SBIRKA_TEXT_HEADING);
+    expect(prependedHeading.textHtml).toBe(recordedPage.textHtml);
+    expect(prependedHeading.extraUnlabelledRows).toBe(1);
 
     // Single-cell unlabelled row is counted; empty spacer row is ignored.
     const withColspanAndSpacer = readCzNsSbirkaPage(
@@ -126,13 +147,16 @@ describe("an entry's detail page", () => {
     );
     expect(withColspanAndSpacer.extraUnlabelledRows).toBe(1);
 
-    // Multiple extra unlabelled rows are counted individually.
+    // Multiple extra unlabelled rows are counted individually and the last
+    // heading row still wins.
     const withTwoExtra = readCzNsSbirkaPage(
       wrapTable(
         `<tr><td></td><td><p>Text B.</p></td></tr>` +
           `<tr><td></td><td><div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div><p>Text C.</p></td></tr>`,
       ),
     );
+    expect(withTwoExtra.textHtml).toContain("Text C.");
+    expect(withTwoExtra.textHtml).not.toContain("Text A.");
     expect(withTwoExtra.extraUnlabelledRows).toBe(2);
   });
 });
