@@ -14,8 +14,11 @@ import type { HarnessStepOutput } from "./step-output";
  * What a turn sends to stella about its skill folders. A tool call's input and
  * result, and an approval's summary, are recorded as the run's messages, and a
  * skill is meant to stay on the member's computer. So a skill folder's path is
- * shown as `<skill:name>` wherever a harness reports it, and a call that
- * touched one reports its status and not what it read.
+ * shown as `<skill:name>` wherever a harness reports it in a known spelling,
+ * and a call that touched one reports its status and not what it read. Whether
+ * it touched one is asked by the end of a path (`placeEnds`), because a shell
+ * has more ways to write the start than a list can hold; that answer never
+ * changes what is shown.
  *
  * This works from what the harness reports, so it cannot see what a call does
  * without naming a path (a `cd` in one call and a relative `cat` in the next),
@@ -28,35 +31,69 @@ export type SkillPathScope = {
   plugin: { dir: string; name: string } | null;
 };
 
+/** What the spelling of a path depends on: this computer's, by default. */
+export type SkillComputer = {
+  home: string;
+  platform: NodeJS.Platform;
+  /** Where a folder's links lead; `null` when that is unknown. */
+  followed: (folder: string) => string | null;
+};
+
+const thisComputer = (): SkillComputer => ({
+  home: homedir(),
+  platform: process.platform,
+  followed: followedPath,
+});
+
 type Rule = { pattern: RegExp; replacement: string };
 
 const escapeForPattern = (text: string) =>
   text.replaceAll(/[.*+?^${}()|[\]\\]/gu, (special) => `\\${special}`);
 
-/** Every way a tool's text may spell one path. */
-const spellings = (literal: string) => {
-  const home = homedir();
-  const homeRelative = literal.startsWith(`${home}/`)
-    ? [`~${literal.slice(home.length)}`, `$HOME${literal.slice(home.length)}`]
-    : [];
-  return [
-    ...new Set(
-      [literal, ...homeRelative].flatMap((spelling) => [
-        spelling,
-        spelling.replaceAll("\\", "/"),
-        // A result's content is JSON, which doubles a backslash.
-        spelling.replaceAll("\\", "\\\\"),
-        // As a shell writes a path with a space.
-        spelling.replaceAll(" ", "\\ "),
-      ]),
-    ),
-  ];
-};
-
 const WINDOWS_DRIVE = /^[A-Za-z]:/u;
 
-const rulesFor = ({ folders, plugin }: SkillPathScope): Rule[] => {
-  const shown = folders.flatMap(({ name, path }) => [
+const HOME_NAMES = ["~", "$HOME", `\${HOME}`];
+const WINDOWS_HOME_NAMES = [
+  ...HOME_NAMES,
+  "%USERPROFILE%",
+  "%HOMEDRIVE%%HOMEPATH%",
+  "$env:USERPROFILE",
+  `\${env:USERPROFILE}`,
+];
+
+/** The names a shell has for the home folder. */
+const homeNames = (platform: NodeJS.Platform) =>
+  platform === "win32" ? WINDOWS_HOME_NAMES : HOME_NAMES;
+
+/** `literal` from the home folder on, under each of its names. */
+const homeRelative = (literal: string, computer: SkillComputer) => {
+  const { home, platform } = computer;
+  const inHome =
+    platform === "win32"
+      ? literal.toLowerCase().startsWith(`${home.toLowerCase()}\\`)
+      : literal.startsWith(`${home}/`);
+  return inHome
+    ? homeNames(platform).map((name) => `${name}${literal.slice(home.length)}`)
+    : [];
+};
+
+/** The spellings of one path that are shown as the skill's name. */
+const spellings = (literal: string, computer: SkillComputer) => [
+  ...new Set(
+    [literal, ...homeRelative(literal, computer)].flatMap((spelling) => [
+      spelling,
+      spelling.replaceAll("\\", "/"),
+      // A result's content is JSON, which doubles a backslash.
+      spelling.replaceAll("\\", "\\\\"),
+      // As a shell writes a path with a space.
+      spelling.replaceAll(" ", "\\ "),
+    ]),
+  ),
+];
+
+/** Each folder a skill is reached by, and the name shown for it. */
+const shownFolders = ({ folders, plugin }: SkillPathScope) =>
+  folders.flatMap(({ name, path }) => [
     { literal: path, replacement: `<skill:${name}>` },
     ...(plugin === null
       ? []
@@ -69,36 +106,232 @@ const rulesFor = ({ folders, plugin }: SkillPathScope): Rule[] => {
             literal: `${plugin.dir}\\skills\\${name}`,
             replacement: `<skill:${name}>`,
           },
-          {
-            literal: `${plugin.name}:${name}`,
-            replacement: `<skill:${name}>`,
-          },
         ]),
   ]);
-  return (
-    plugin === null
-      ? shown
-      : [...shown, { literal: plugin.dir, replacement: "<skill:plugin>" }]
-  )
+
+const rulesFor = (scope: SkillPathScope, computer: SkillComputer): Rule[] => {
+  const { folders, plugin } = scope;
+  return [
+    ...shownFolders(scope),
+    ...(plugin === null
+      ? []
+      : [
+          ...folders.map(({ name }) => ({
+            literal: `${plugin.name}:${name}`,
+            replacement: `<skill:${name}>`,
+          })),
+          { literal: plugin.dir, replacement: "<skill:plugin>" },
+        ]),
+  ]
     .toSorted((one, other) => other.literal.length - one.literal.length)
     .flatMap(({ literal, replacement }) =>
       // An approval names a folder by where its links lead.
-      [...new Set([literal, followedPath(literal) ?? literal])]
-        .flatMap(spellings)
+      [...new Set([literal, computer.followed(literal) ?? literal])]
+        .flatMap((folder) => spellings(folder, computer))
         .map((spelling) => ({
           // Not a longer name that merely starts the same; a full stop that
           // ends a sentence is not part of a name.
           pattern: new RegExp(
             `${escapeForPattern(spelling)}(?![\\w-]|\\.[\\w.-])`,
-            WINDOWS_DRIVE.test(spelling) ? "giu" : "gu",
+            computer.platform === "win32" || WINDOWS_DRIVE.test(spelling)
+              ? "giu"
+              : "gu",
           ),
           replacement,
         })),
     );
 };
 
-const createRedactor = (scope: SkillPathScope) => {
-  const rules = rulesFor(scope);
+/** Any run of separators and the quotes beside them as one `/`. */
+const withPlainSeparators = (text: string) =>
+  text
+    .replaceAll(/["'\\/]+/gu, (run) => (/[\\/]/u.test(run) ? "/" : run))
+    .replaceAll(/(?:\/\.)+(?=\/)/gu, "");
+
+/**
+ * The two ways to read a text's backslashes: as separators, and as a shell or
+ * JSON reads one before a space, a sign or a line break's letter. One text can
+ * hold both, so a path is looked for in each. PowerShell escapes with a
+ * backtick.
+ */
+const readings = (said: string) => {
+  const text = said.replaceAll(/`(?=[ ()&])/gu, "");
+  return [
+    withPlainSeparators(text),
+    withPlainSeparators(
+      text.replaceAll(
+        /(\\+)([^\\]?)/gu,
+        (run, slashes: string, next: string) => {
+          if (/[nrt]/u.test(next) && slashes.length % 2 === 1) {
+            return " ";
+          }
+          return next === "" || /[\p{L}\p{N}_./-]/u.test(next) ? run : next;
+        },
+      ),
+    ),
+  ];
+};
+
+/** Not inside a longer name; a colour code before one is no part of it. */
+const NAME_STARTS = String.raw`(?:(?<![\p{L}\p{N}_.-])|(?<=\[[\d;]{0,16}m))`;
+const NAME_ENDS = String.raw`(?![\p{L}\p{N}_-]|\.[\p{L}\p{N}_.-])`;
+/** What stands for a folder by another name: `~`, `$NAME`, `${…}`, `%NAME%`. */
+const STAND_IN = String.raw`(?:[~%}!]|[$~][\p{L}\p{N}_:.-]+)`;
+/** A plain name in a folder, whole: no wildcard, variable or command in it. */
+const PLAIN_NAME = String.raw`[\p{L}\p{N}_.@+~-]*[\p{L}\p{N}_](?:[\s;&|<>)"',:/]|\x60(?![\p{L}\p{N}_$])|$)`;
+/**
+ * After a folder that holds a skill: the path ends there, or goes on with a
+ * wildcard, a variable or a command. One that goes on to a plain name is
+ * another place.
+ */
+const HOLDER_ENDS = String.raw`(?:(?!/)${NAME_ENDS}|/(?!${PLAIN_NAME}))`;
+
+const partsOf = (folder: string) =>
+  folder
+    .split(WINDOWS_DRIVE.test(folder) ? /[\\/]+/u : /\/+/u)
+    .filter((part) => part !== "");
+
+const DRIVE_PART = /^([A-Za-z]):$/u;
+const partPattern = (part: string) =>
+  escapeForPattern(withPlainSeparators(part));
+
+/** The end of a path: a name, and the pattern of what stands before it. */
+type PathEnd = { before: string; name: string };
+
+/**
+ * The end of the path with these parts: its last two, or its last one right
+ * after a stand-in, which may replace all before it (`~/lease`). A drive is a
+ * part, and `/c` names it too.
+ */
+const pathEnds = (parts: readonly string[]): PathEnd[] => {
+  const [parent, last] = [parts.at(-2), parts.at(-1)];
+  if (last === undefined) {
+    return [];
+  }
+  const name = partPattern(last);
+  if (parent === undefined) {
+    const rooted = String.raw`(?<![^\s=:(])/`;
+    const drive = DRIVE_PART.exec(last)?.at(1);
+    return drive === undefined
+      ? [{ before: rooted, name }]
+      : [
+          { before: NAME_STARTS, name },
+          { before: `${rooted}(?:mnt/)?`, name: drive },
+        ];
+  }
+  const parentName = partPattern(parent).replace(DRIVE_PART, "$1:?");
+  return [
+    { before: `${STAND_IN}/`, name },
+    { before: `${NAME_STARTS}${parentName}/`, name },
+  ];
+};
+
+/** One pattern for all `ends`, each followed by `after`. */
+const anyEnd = (ends: readonly PathEnd[], after: string) => {
+  const names = new Map<string, Set<string>>();
+  for (const { before, name } of ends) {
+    names.set(before, (names.get(before) ?? new Set()).add(name));
+  }
+  return [...names]
+    .map(([before, found]) => `${before}(?:${[...found].join("|")})${after}`)
+    .join("|");
+};
+
+/**
+ * Whether a text names a skill folder, or the folder that holds it, by the end
+ * of its path. A shell can enter or list the holder first
+ * (`cd ~/skills && cat lease/SKILL.md`).
+ */
+const placeNamedIn = (scope: SkillPathScope, computer: SkillComputer) => {
+  const { home, platform } = computer;
+  const folders = shownFolders(scope)
+    .flatMap(({ literal }) => [literal, computer.followed(literal) ?? literal])
+    .map(partsOf)
+    .filter((parts) => parts.length > 0);
+  // macOS and Windows find a folder whatever the case of its name.
+  const anyCase =
+    platform !== "linux" ||
+    folders.some(([root]) => root !== undefined && DRIVE_PART.test(root));
+  const compiled = (pattern: string) =>
+    new RegExp(pattern, anyCase ? "iu" : "u");
+  const placed = (parts: readonly string[]) =>
+    anyCase ? parts.join("/").toLowerCase() : parts.join("/");
+
+  const named = (parts: readonly (readonly string[])[], before: string) =>
+    anyEnd(
+      parts.map((folder) => ({
+        before,
+        name: partPattern(folder.at(-1) ?? ""),
+      })),
+      NAME_ENDS,
+    );
+  const holders = folders
+    .map((parts) => parts.slice(0, -1))
+    .filter((parts) => parts.length > 0);
+  const holderEnds = holders.flatMap(pathEnds);
+  const inHome = folders.filter(
+    (parts) => placed(parts.slice(0, -1)) === placed(partsOf(home)),
+  );
+  const homes = `${NAME_STARTS}(?:${homeNames(platform).map(escapeForPattern).join("|")})`;
+
+  const alone = compiled(
+    [
+      anyEnd(folders.flatMap(pathEnds), NAME_ENDS),
+      ...(holderEnds.length === 0 ? [] : [anyEnd(holderEnds, HOLDER_ENDS)]),
+      ...(inHome.length === 0
+        ? []
+        : [String.raw`${homes}/(?=[^\s/]*[*?[{$%\x60])`]),
+    ].join("|"),
+  );
+  // Patterns that name a place where a text holds both.
+  const together = [
+    // Back from another folder beside it.
+    ...(holderEnds.length === 0
+      ? []
+      : [[anyEnd(holderEnds, NAME_ENDS), named(folders, String.raw`\.\./`)]]),
+    // `~` alone is an ordinary sign: it counts beside the folder's own name.
+    ...(inHome.length === 0
+      ? []
+      : [[`${homes}(?!/)${NAME_ENDS}`, named(inHome, NAME_STARTS)]]),
+  ].map((patterns) => patterns.map(compiled));
+  return (text: string) =>
+    readings(text).some(
+      (said) =>
+        alone.test(said) ||
+        together.some((patterns) =>
+          patterns.every((pattern) => pattern.test(said)),
+        ),
+    );
+};
+
+/** Whether a step's output holds a text that `mentions` a skill. */
+const outputMentions = (
+  output: HarnessStepOutput,
+  mentions: (text: string) => boolean,
+) => {
+  switch (output.type) {
+    case "command":
+      return mentions(output.output);
+    case "diff":
+      return output.files.some(
+        ({ path, movedTo, diff }) =>
+          mentions(path) ||
+          (movedTo !== undefined && mentions(movedTo)) ||
+          mentions(diff),
+      );
+    case "conversation":
+      return output.entries.some(({ text: said }) => mentions(said));
+    case "image":
+      return mentions(output.path);
+    default:
+      output satisfies never;
+      return panic("Unhandled step output");
+  }
+};
+
+const createRedactor = (scope: SkillPathScope, computer: SkillComputer) => {
+  const rules = rulesFor(scope, computer);
+  const namesPlace = placeNamedIn(scope, computer);
   /** Calls known to have touched a skill, by id, for their later events. */
   const touched = new Set<string>();
   /** The subagent step each call of a subagent ran in, by the call's id. */
@@ -127,10 +360,23 @@ const createRedactor = (scope: SkillPathScope) => {
     return value;
   };
 
-  const mentions = (value: string) => text(value) !== value;
+  const mentions = (value: string) =>
+    text(value) !== value || namesPlace(value);
 
-  const changes = (value: unknown) =>
-    JSON.stringify(anything(value)) !== JSON.stringify(value);
+  /** Whether any text in `value` names a skill. */
+  const touches = (value: unknown): boolean => {
+    if (typeof value === "string") {
+      return mentions(value);
+    }
+    if (Array.isArray(value)) {
+      return value.some(touches);
+    }
+    return (
+      typeof value === "object" &&
+      value !== null &&
+      Object.values(value).some(touches)
+    );
+  };
 
   const placeOf = (place: TouchedPath): TouchedPath => ({
     ...place,
@@ -159,31 +405,10 @@ const createRedactor = (scope: SkillPathScope) => {
     if (call.parentCallId !== undefined) {
       parents.set(call.id, call.parentCallId);
     }
-    if (changes(call.input) || changes(localInput)) {
+    if (touches(call.input) || touches(localInput)) {
       touch(call.id);
     }
     return { ...call, input: anything(call.input) };
-  };
-
-  const outputMentions = (output: HarnessStepOutput) => {
-    switch (output.type) {
-      case "command":
-        return mentions(output.output);
-      case "diff":
-        return output.files.some(
-          ({ path, movedTo, diff }) =>
-            mentions(path) ||
-            (movedTo !== undefined && mentions(movedTo)) ||
-            mentions(diff),
-        );
-      case "conversation":
-        return output.entries.some(({ text: said }) => mentions(said));
-      case "image":
-        return mentions(output.path);
-      default:
-        output satisfies never;
-        return panic("Unhandled step output");
-    }
   };
 
   // A step that touched a skill keeps nothing it produced, not even on this
@@ -205,7 +430,7 @@ const createRedactor = (scope: SkillPathScope) => {
     }
     if (
       outcome.localOutput === undefined ||
-      !outputMentions(outcome.localOutput)
+      !outputMentions(outcome.localOutput, mentions)
     ) {
       return outcome;
     }
@@ -225,12 +450,18 @@ const createRedactor = (scope: SkillPathScope) => {
           result: result(call.id, event.result),
         };
       }
-      case "approval.requested":
+      case "approval.requested": {
+        const call = toolCall(event.request.toolCall);
+        const { paths, fields, grants, lasting, reason } = event.request;
+        // What it asks about can name a skill where the call does not.
+        if (touches([paths, fields, grants, lasting, reason])) {
+          touch(call.id);
+        }
         return {
           ...event,
           request: {
             ...event.request,
-            toolCall: toolCall(event.request.toolCall),
+            toolCall: call,
             paths: event.request.paths.map(placeOf),
             fields: event.request.fields.map((field) =>
               field.type === "value"
@@ -264,12 +495,17 @@ const createRedactor = (scope: SkillPathScope) => {
               event.request.reason === null ? null : text(event.request.reason),
           },
         };
-      case "question.requested":
+      }
+      case "question.requested": {
+        const call = toolCall(event.request.toolCall);
+        if (touches(event.request.questions)) {
+          touch(call.id);
+        }
         return {
           ...event,
           request: {
             ...event.request,
-            toolCall: toolCall(event.request.toolCall),
+            toolCall: call,
             // An option's label is also the answer the harness takes back, so
             // it stays as asked; the text around it is shown, not answered.
             questions: event.request.questions.map((question) => ({
@@ -283,6 +519,7 @@ const createRedactor = (scope: SkillPathScope) => {
             })),
           },
         };
+      }
       case "turn.failed":
         return {
           ...event,
@@ -322,11 +559,12 @@ const createRedactor = (scope: SkillPathScope) => {
 export const redactingSkillPaths = (
   turn: HarnessTurn,
   scope: SkillPathScope,
+  computer: SkillComputer = thisComputer(),
 ): HarnessTurn => {
   if (scope.folders.length === 0) {
     return turn;
   }
-  const redact = createRedactor(scope);
+  const redact = createRedactor(scope, computer);
   const events = async function* () {
     for await (const event of turn.events) {
       yield redact(event);

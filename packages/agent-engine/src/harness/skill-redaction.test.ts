@@ -13,7 +13,11 @@ import {
   type HarnessToolCall,
   type HarnessToolResult,
 } from "./events";
-import { redactingSkillPaths, type SkillPathScope } from "./skill-redaction";
+import {
+  redactingSkillPaths,
+  type SkillComputer,
+  type SkillPathScope,
+} from "./skill-redaction";
 import { HARNESS_TOOL_NAMES, shownToolInput } from "./tool-parts";
 
 const FOLDER = "/srv/member/skills/fixture-skill";
@@ -27,6 +31,7 @@ const STATUS_ONLY = JSON.stringify({ status: "completed" });
 const through = async (
   events: readonly HarnessEvent[],
   scope: SkillPathScope = SCOPE,
+  computer?: SkillComputer,
 ) => {
   const turn: HarnessTurn = {
     events: (async function* () {
@@ -40,7 +45,7 @@ const through = async (
     dispose: async () => undefined,
   };
   const seen: HarnessEvent[] = [];
-  for await (const event of redactingSkillPaths(turn, scope).events) {
+  for await (const event of redactingSkillPaths(turn, scope, computer).events) {
     seen.push(event);
   }
   return seen;
@@ -544,4 +549,393 @@ describe("what a turn reports about its skill folders", () => {
     };
     expect(redactingSkillPaths(turn, { folders: [], plugin: null })).toBe(turn);
   });
+});
+
+/** What a skill says; it stays on the member's computer. */
+const SENTENCE = "Arrears above two months end the lease.";
+
+type Place = { home: string; platform: NodeJS.Platform; folder: string };
+
+const MAC: Place = {
+  home: "/Users/me",
+  platform: "darwin",
+  folder: "/Users/me/.claude/skills/lease-review",
+};
+const WINDOWS: Place = {
+  home: String.raw`C:\Users\me`,
+  platform: "win32",
+  folder: String.raw`C:\Users\me\.claude\skills\lease-review`,
+};
+
+const COMPUTERS = { macOS: MAC, Windows: WINDOWS } as const;
+
+const on = async (
+  { home, platform, folder }: Place,
+  events: readonly HarnessEvent[],
+  {
+    leadsTo = null,
+    plugin = null,
+  }: { leadsTo?: string | null; plugin?: SkillPathScope["plugin"] } = {},
+) =>
+  await through(
+    events,
+    { folders: [{ name: "lease-review", path: folder }], plugin },
+    { home, platform, followed: () => leadsTo },
+  );
+
+const bash = (command: string): HarnessToolCall => ({
+  id: "call-1",
+  name: HARNESS_TOOL_NAMES.commandExecution,
+  input: { command },
+});
+const said = (output: string): HarnessToolResult => ({
+  content: JSON.stringify({ status: "completed", output }),
+  status: "succeeded",
+  localOutput: { type: "command", output },
+});
+const agent = (id: string, parentCallId?: string): HarnessToolCall => ({
+  id,
+  name: HARNESS_TOOL_NAMES.nativeTool,
+  input: { tool: "Agent", detail: { kind: "subagent", description: "" } },
+  ...(parentCallId === undefined ? {} : { parentCallId }),
+});
+const reported: HarnessToolResult = {
+  content: STATUS_ONLY,
+  status: "succeeded",
+  localOutput: {
+    type: "conversation",
+    entries: [{ role: "report", text: SENTENCE }],
+    droppedBytes: 0,
+  },
+};
+const asking = (
+  toolCall: HarnessToolCall,
+  asked: Partial<HarnessApprovalRequest> = {},
+): HarnessEvent => ({
+  type: "approval.requested",
+  request: {
+    requestId: "r-1",
+    kind: "command",
+    toolCall,
+    paths: [],
+    fields: [],
+    grants: [],
+    lasting: null,
+    toolNamedBy: "harness",
+    reason: null,
+    options: [],
+    ...asked,
+  },
+});
+
+/** Every place a text that names a skill can stand in. */
+const PLACES: Record<string, (text: string) => readonly HarnessEvent[]> = {
+  "the command": (text) => [completed(bash(text), said(SENTENCE))],
+  "the command as it started": (text) => [
+    { type: "tool.started", toolCall: bash(text) },
+    completed({ ...bash(text), input: {} }, said(SENTENCE)),
+  ],
+  "input kept on this computer": (text) => [
+    completed({ ...bash("run"), localInput: { text } }, said(SENTENCE)),
+  ],
+  "what it printed": (text) => [
+    completed(bash("run"), said(`${text}\n${SENTENCE}`)),
+  ],
+  "a subagent's step": (text) => [
+    { type: "tool.started", toolCall: agent("outer") },
+    { type: "tool.started", toolCall: agent("inner", "outer") },
+    completed({ ...bash(text), parentCallId: "inner" }, said(SENTENCE)),
+    completed(agent("inner", "outer"), reported),
+    completed(agent("outer"), reported),
+  ],
+  "an approval's command": (text) => [
+    asking(bash(text)),
+    completed({ ...bash(text), input: {} }, said(SENTENCE)),
+  ],
+  "a question": (text) => [
+    {
+      type: "question.requested",
+      request: {
+        requestId: "r-1",
+        toolCall: bash("run"),
+        answerWith: "response",
+        questions: [
+          {
+            id: "q1",
+            header: "",
+            prompt: text,
+            options: [],
+            allowsFreeText: true,
+            multiSelect: false,
+            secret: false,
+          },
+        ],
+      },
+    },
+    completed(bash("run"), said(SENTENCE)),
+  ],
+  "an approval's reason": (text) => [
+    asking(bash("run"), { reason: text }),
+    completed(bash("run"), said(SENTENCE)),
+  ],
+};
+
+/** The places after which the skill's sentence is still in what leaves. */
+const placesThatTell = async (
+  place: Place,
+  text: string,
+  links?: Parameters<typeof on>[2],
+) => {
+  const told = await Promise.all(
+    Object.entries(PLACES).map(async ([name, events]) => {
+      const seen = await on(place, events(text), links);
+      return JSON.stringify(seen).includes(SENTENCE) ? [name] : [];
+    }),
+  );
+  return told.flat();
+};
+
+describe("whether a step touched a skill", () => {
+  test.each([
+    `cat \${HOME}/.claude/skills/lease-review/SKILL.md`,
+    'cat "$HOME"/.claude/skills/lease-review/SKILL.md',
+    'cat "$HOME"/".claude"/skills/"lease-review"/SKILL.md',
+    "cat ~/.Claude/Skills/Lease-Review/SKILL.md",
+    "cat ~/.claude//skills/./lease-review/SKILL.md",
+    "cd ~/.claude && cat skills/lease-review/SKILL.md",
+    "cd ~/.claude/skills && cat lease-review/SKILL.md",
+    "cd ~/.claude/skills/ && cat lease-review/SKILL.md",
+    "S=~/.claude/skills; cat $S/lease-review/SKILL.md",
+    "cat ~/.claude/skills/*/SKILL.md",
+    "cat ~/.claude/skills/lease-*/SKILL.md",
+    "cat ~/.claude/skills/$NAME/SKILL.md",
+    "find ~/.claude/skills -name SKILL.md -exec cat {} +",
+    "cat ~/.claude/skills/`echo lease-review`/SKILL.md",
+    "cat ~/.claude/skills/lease`echo -review`/SKILL.md",
+    "cat ~/.claude/skills/@(lease-review)/SKILL.md",
+    "cd ~/.claude/skills/.; cat lease-review/SKILL.md",
+    "cat ~/.claude/skills/another/../lease-review/SKILL.md",
+    "cd ~/.claude/skills/another && cat ../lease-review/SKILL.md",
+  ])("on macOS: %s", async (command) => {
+    expect(await placesThatTell(MAC, command)).toEqual([]);
+  });
+
+  test.each([
+    "cat ~/.claude/skills/lease-review/SKILL.md",
+    "cat $HOME/.claude/skills/lease-review/SKILL.md",
+    `cat \${HOME}/.claude/skills/lease-review/SKILL.md`,
+    'cat "$HOME"/".claude"/skills/lease-review/SKILL.md',
+    "cat /c/Users/me/.claude/skills/lease-review/SKILL.md",
+    "cat /mnt/c/users/ME/.claude/SKILLS/lease-review/SKILL.md",
+    String.raw`gc ~\.claude\skills\lease-review\SKILL.md`,
+    String.raw`gc ~\\.claude\\skills\\lease-review\\SKILL.md`,
+    String.raw`gc $env:USERPROFILE\.claude\skills\lease-review\SKILL.md`,
+    String.raw`gc "$env:USERPROFILE\.claude"\skills\lease-review\SKILL.md`,
+    String.raw`type %USERPROFILE%\.claude\skills\lease-review\SKILL.md`,
+    String.raw`type %HOMEDRIVE%%HOMEPATH%\.claude\skills\lease-review\SKILL.md`,
+    String.raw`type C:\Users\me/.claude\skills/lease-review\SKILL.md`,
+    String.raw`type C:\Users\me\.claude\skills\*\SKILL.md`,
+    String.raw`type C:\Users\me\.claude\skills\%NAME%\SKILL.md`,
+    "type C:/Users/me/.claude/skills/lease-%X%/SKILL.md",
+    String.raw`cd /d %USERPROFILE%\.claude\skills && type lease-review\SKILL.md`,
+    "cd ~/.claude/skills && cat lease-review/SKILL.md",
+    "S=~/.claude/skills; cat $S/lease-review/SKILL.md",
+    "cat ~/.claude/skills/*/SKILL.md",
+  ])("on Windows: %s", async (command) => {
+    expect(await placesThatTell(WINDOWS, command)).toEqual([]);
+  });
+
+  test.each([
+    [
+      "macOS",
+      "/Users/me/my skills/lease review",
+      `cat \${HOME}/"my skills/lease review"/SKILL.md`,
+    ],
+    [
+      "macOS",
+      "/Users/me/my skills/lease review",
+      `cat \${HOME}/my\\ skills/lease\\ review/SKILL.md`,
+    ],
+    [
+      "macOS",
+      "/Users/me/my skills/lease review",
+      String.raw`cd ~/my\ skills && cat lease*/SKILL.md`,
+    ],
+    [
+      "Windows",
+      String.raw`C:\Users\me\my skills\lease review`,
+      String.raw`cat ~/my\ skills/lease\ review/SKILL.md`,
+    ],
+    [
+      "Windows",
+      String.raw`C:\Users\me\my skills\lease review`,
+      "gc ~\\my` skills\\lease` review\\SKILL.md",
+    ],
+    ["macOS", "/Users/me/lease-review", `cat \${HOME}/lease-review/SKILL.md`],
+    ["macOS", "/Users/me/lease-review", "cd ~ && cat lease-review/SKILL.md"],
+    [
+      "macOS",
+      "/skills/lease-review",
+      "cd /skills && cat lease-review/SKILL.md",
+    ],
+    [
+      "Windows",
+      String.raw`C:\Users\me\lease-review`,
+      String.raw`type %USERPROFILE%\lease-review\SKILL.md`,
+    ],
+    [
+      "Windows",
+      String.raw`C:\Users\me\AppData\Roaming\lease-review`,
+      String.raw`type %APPDATA%\lease-review\SKILL.md`,
+    ],
+    ["Windows", String.raw`D:\lease-review`, "cat /d/lease-review/SKILL.md"],
+    [
+      "Windows",
+      String.raw`D:\lease-review`,
+      "cd /d && cat lease-review/SKILL.md",
+    ],
+    [
+      "Windows",
+      String.raw`D:\lease-review`,
+      String.raw`cd /d "D:\" && type lease-review\SKILL.md`,
+    ],
+    [
+      "Windows",
+      String.raw`c:\users\me\lease-review`,
+      String.raw`cd /d %HOMEDRIVE%%HOMEPATH% && type lease-review\SKILL.md`,
+    ],
+    ["macOS", "/Users/me/lease-review", "cat ~/lease-*/SKILL.md"],
+  ] as const)("on %s kept at %s: %s", async (computer, folder, command) => {
+    expect(
+      await placesThatTell({ ...COMPUTERS[computer], folder }, command),
+    ).toEqual([]);
+  });
+
+  test("by where a link leads, and by the plugin's own link", async () => {
+    expect(
+      await placesThatTell(MAC, "cat $V/office/lease-kit/SKILL.md", {
+        leadsTo: "/Volumes/data/office/lease-kit",
+      }),
+    ).toEqual([]);
+    expect(
+      await placesThatTell(
+        { ...MAC, folder: "/Users/me/office/lease-kit" },
+        "cat $P/skills/lease-review/SKILL.md",
+        { plugin: { dir: PLUGIN, name: "local-skills" } },
+      ),
+    ).toEqual([]);
+  });
+
+  test("by a path after a line break or a colour code in a JSON result", async () => {
+    const answers = await Promise.all(
+      [
+        JSON.stringify(`found\nskills/lease-review/SKILL.md\n${SENTENCE}`),
+        JSON.stringify(
+          `\u001B[35mskills/lease-review/SKILL.md\u001B[m ${SENTENCE}`,
+        ),
+        JSON.stringify(`found\nskills\\lease-review\\SKILL.md\n${SENTENCE}`),
+      ].map(async (content) =>
+        on(WINDOWS, [completed(bash("run"), { content, status: "succeeded" })]),
+      ),
+    );
+    expect(answers.map((seen) => lastCompleted(seen).result.content)).toEqual([
+      STATUS_ONLY,
+      STATUS_ONLY,
+      STATUS_ONLY,
+    ]);
+  });
+
+  test.each([
+    ["macOS", MAC.folder, "cat ~/project/notes.md"],
+    ["macOS", MAC.folder, "cat ~/.claude/settings.json"],
+    ["macOS", MAC.folder, "cat ~/.claude/skills/lease-review-old/SKILL.md"],
+    ["macOS", MAC.folder, "cat ~/.claude/skills/lease-review.bak/SKILL.md"],
+    ["macOS", MAC.folder, "cat ~/.claude/skills/another/SKILL.md"],
+    ["macOS", MAC.folder, "cat ~/.claude/myskills/lease-review/notes.md"],
+    ["macOS", MAC.folder, "cat projects/lease-review/notes.md"],
+    [
+      "macOS",
+      "/Users/me/Documents/lease-review",
+      "cat ~/Documents/project/notes.md",
+    ],
+    [
+      "macOS",
+      "/Users/me/Documents/lease-review",
+      "cat /Users/me/Documents/project/*.md",
+    ],
+    ["macOS", "/Users/me/lease-review", "cat ~/project/notes.md"],
+    ["macOS", "/Users/me/lease-review", "awk '$1 ~ /pat/' notes.md"],
+    ["macOS", "/Users/me/lease-review", "ls ~"],
+    ["macOS", "/Users/me/lease-review", "ls ~/project/*.md"],
+    ["macOS", "/skills/lease-review", "echo skills lease-review"],
+    ["macOS", "/lease-review", "echo lease-review"],
+    [
+      "Windows",
+      WINDOWS.folder,
+      String.raw`type %USERPROFILE%\project\notes.md`,
+    ],
+    [
+      "Windows",
+      WINDOWS.folder,
+      String.raw`type C:\Users\me\.claude\skills\another\SKILL.md`,
+    ],
+    [
+      "Windows",
+      String.raw`C:\Users\me\Documents\lease-review`,
+      String.raw`type C:\Users\me\Documents\project\notes.md`,
+    ],
+  ] as const)(
+    "not on %s with a skill at %s: %s",
+    async (computer, folder, command) => {
+      const printed = "Clause 4 caps arrears.";
+      const event = lastCompleted(
+        await on({ ...COMPUTERS[computer], folder }, [
+          completed(bash(command), said(printed)),
+        ]),
+      );
+      expect(event.toolCall).toEqual(bash(command));
+      expect(event.result).toEqual(said(printed));
+    },
+  );
+
+  test("never changes what is shown: a project's own file with the same end stays as it is", async () => {
+    const file = "/Volumes/work/.claude/skills/lease-review/notes.md";
+    const seen = await on(MAC, [
+      asking(bash(`cat ${file}`), {
+        paths: [{ type: "located", path: file }],
+        reason: `Reads ${file}`,
+      }),
+      completed(bash(`cat ${file}`), said(SENTENCE)),
+    ]);
+    expect(seen[0]).toEqual(
+      asking(bash(`cat ${file}`), {
+        paths: [{ type: "located", path: file }],
+        reason: `Reads ${file}`,
+      }),
+    );
+    expect(lastCompleted(seen)).toEqual({
+      type: "tool.completed",
+      toolCall: bash(`cat ${file}`),
+      result: { content: STATUS_ONLY, status: "succeeded" },
+    });
+  });
+
+  test.each([
+    String.raw`~\.claude\skills\lease-review`,
+    "~/.claude/skills/lease-review",
+    "$HOME/.claude/skills/lease-review",
+    String.raw`%USERPROFILE%\.claude\skills\lease-review`,
+    String.raw`%userprofile%\.claude\Skills\lease-review`,
+    String.raw`$env:USERPROFILE\.claude\skills\lease-review`,
+  ])(
+    "a home folder's Windows name is shown as the skill: %s",
+    async (folder) => {
+      const event = lastCompleted(
+        await on(WINDOWS, [completed(bash(`run ${folder} now`), said(""))]),
+      );
+      expect(event.toolCall.input).toEqual({
+        command: "run <skill:lease-review> now",
+      });
+    },
+  );
 });
