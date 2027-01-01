@@ -62,6 +62,7 @@ import {
   THREAD_STORED_CONTENT_SEND_MODE,
   threadStoredContentSendModeOf,
 } from "@/api/lib/chat/thread-stored-content-send-mode";
+import { anonymizeDeletedAccountRow } from "@/api/lib/db/account-row";
 import { maskStepText } from "@/api/lib/desktop-runner/run-output-mask";
 import {
   copyStepContents,
@@ -897,6 +898,7 @@ test("a co-worker's copy keeps its words and its file once their author's accoun
     });
     await deleteUserFiles({ ...erased, s3KeysToDelete });
     await deleteChatThreadsAndFileLinks(erased);
+    await anonymizeDeletedAccountRow(erased.tx, authorId);
   });
   for (const key of s3KeysToDelete) {
     fakeS3.objects.delete(`${BUCKET}/${key}`);

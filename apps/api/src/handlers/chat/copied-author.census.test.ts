@@ -49,9 +49,27 @@ const relationalReads = (source: string) =>
     return source.slice(start, end);
   });
 
+/** Whether a relational read takes more than a plain list of other columns. */
+const takesAuthorColumns = (read: string): boolean => {
+  // Its own options only: a joined table's `columns` stand deeper.
+  let depth = 0;
+  let own = "";
+  for (const char of read) {
+    depth += { "{": 1, "}": -1 }[char] ?? 0;
+    own += depth <= 2 ? char : "";
+  }
+  const columns = /\bcolumns\s*:\s*\{([^{}]*)\}/u.exec(own)?.at(1);
+  return (
+    columns === undefined ||
+    /\b(?:origin|authorUserId)\b|\.\.\./u.test(columns) ||
+    // A list of exclusions takes every column it does not name.
+    !/:\s*true\b/u.test(columns)
+  );
+};
+
 const readsAuthor = (source: string): boolean =>
   READS_AUTHOR.some((pattern) => pattern.test(source)) ||
-  relationalReads(source).some((read) => !/\bcolumns\s*:/u.test(read)) ||
+  relationalReads(source).some(takesAuthorColumns) ||
   // Raw SQL over the two tables.
   (/\b(?:chat_messages|user_files)\b/u.test(source) &&
     /\bauthor_user_id\b/u.test(source));
@@ -77,6 +95,10 @@ test.each([
   "tx.select({ ...getColumns(chatMessages) }).from(chatMessages)",
   "tx.update(userFiles).set({ fileName }).where(own()).returning()",
   "tx.query.chatMessages.findMany({ where: { id: { eq: id } }, limit: 1 })",
+  "tx.query.chatMessages.findMany({ columns: { id: true, authorUserId: true } })",
+  "tx.query.userFiles.findFirst({ columns: { s3Key: false } })",
+  "tx.query.userFiles.findFirst({ columns: { ...FILE_COLUMNS, id: true } })",
+  "tx.query.userFiles.findMany({ with: { thread: { columns: { id: true } } } })",
   "sql`SELECT m.author_user_id FROM chat_messages m`",
 ])("the census sees %s", (source) => {
   expect(readsAuthor(source)).toBe(true);
