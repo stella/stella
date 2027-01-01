@@ -49,8 +49,9 @@ test("a sign-out asked for one sign-in leaves the next one alone", async () => {
   const asked = drawn.at(-1);
   expect(asked?.state.status).toBe("signed-in");
   const ended: string[] = [];
-  asked?.registerBeforeSessionEnd((reason) => {
+  asked?.registerBeforeSessionEnd(async (reason) => {
     ended.push(reason);
+    await Promise.resolve();
   });
 
   // Meanwhile the lock screen's sign-out goes through, and someone signs in.
