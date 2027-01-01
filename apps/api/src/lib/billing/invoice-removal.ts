@@ -876,6 +876,79 @@ type CreateReplacementOptions = {
   recordAuditEvent: AuditRecorder;
 };
 
+// Only the copy projection may flow from an issued row into the new draft.
+// Reset fields are supplied by the correction, omitted fields use insert defaults.
+const REPLACEMENT_FIELDS = {
+  id: "omit",
+  externalChangeKey: "omit",
+  externalId: "omit",
+  externalSource: "omit",
+  importedAt: "omit",
+  organizationId: "reset",
+  clientId: "copy",
+  workspaceId: "reset",
+  invoiceNumber: "reset",
+  documentType: "copy",
+  originalInvoiceId: "omit",
+  correctsInvoiceId: "reset",
+  billingMode: "copy",
+  flatFeeAmount: "copy",
+  finalizedAt: "omit",
+  reference: "copy",
+  status: "reset",
+  invoiceDate: "copy",
+  taxableSupplyDate: "copy",
+  dueDate: "copy",
+  currency: "copy",
+  language: "copy",
+  sellerProfileId: "copy",
+  settlementAccountId: "copy",
+  settlementScheme: "omit",
+  settlementIban: "omit",
+  settlementBic: "omit",
+  settlementAccountNumber: "omit",
+  settlementSortCode: "omit",
+  settlementRoutingNumber: "omit",
+  settlementAccountType: "omit",
+  settlementBankName: "omit",
+  settlementSnapshottedAt: "omit",
+  issuedSellerVatPayer: "omit",
+  paymentInstruction: "copy",
+  numberDuplicate: "omit",
+  buyerName: "copy",
+  buyerRegistrationId: "copy",
+  buyerTaxId: "copy",
+  buyerVatId: "copy",
+  buyerAddressLine1: "copy",
+  buyerAddressLine2: "copy",
+  buyerCity: "copy",
+  buyerPostalCode: "copy",
+  buyerCountry: "copy",
+  netAmount: "omit",
+  vatAmount: "omit",
+  vatExchangeRate: "omit",
+  vatExchangeRateSource: "omit",
+  vatExchangeRateDate: "omit",
+  vatExchangeRateReference: "omit",
+  vatExchangeRateTaxPoint: "omit",
+  totalAmount: "omit",
+  notes: "copy",
+  sentAt: "omit",
+  paidAt: "omit",
+  createdAt: "omit",
+  updatedAt: "omit",
+} as const satisfies Record<
+  keyof typeof invoices.$inferInsert,
+  "copy" | "reset" | "omit"
+>;
+
+type ReplacementFields = typeof REPLACEMENT_FIELDS;
+type ReplacementKeys<Action extends "copy" | "reset"> = {
+  [K in keyof ReplacementFields]: ReplacementFields[K] extends Action
+    ? K
+    : never;
+}[keyof ReplacementFields];
+
 /** A draft with the original's buyer, dates and lines, linked to it. */
 const createReplacement = async (
   tx: Transaction,
@@ -910,7 +983,14 @@ const createReplacement = async (
       buyerCity: true,
       buyerPostalCode: true,
       buyerCountry: true,
-    },
+      documentType: true,
+      invoiceDate: true,
+      taxableSupplyDate: true,
+      dueDate: true,
+      currency: true,
+      language: true,
+      sellerProfileId: true,
+    } satisfies Record<ReplacementKeys<"copy">, true>,
   });
   if (!original) {
     return panic("The locked invoice disappeared before its correction");
@@ -921,23 +1001,18 @@ const createReplacement = async (
   ) {
     return Result.err(paymentInstructionPaused());
   }
+  const reset = {
+    organizationId,
+    workspaceId: matterId,
+    correctsInvoiceId: invoice.id,
+    invoiceNumber: null,
+    status: INVOICE_STATUS.DRAFT,
+  } satisfies Required<
+    Pick<typeof invoices.$inferInsert, ReplacementKeys<"reset">>
+  >;
   const [replacement] = await tx
     .insert(invoices)
-    .values({
-      ...original,
-      organizationId,
-      workspaceId: matterId,
-      documentType: invoice.documentType,
-      correctsInvoiceId: invoice.id,
-      invoiceNumber: null,
-      invoiceDate: invoice.invoiceDate,
-      taxableSupplyDate: invoice.taxableSupplyDate,
-      dueDate: invoice.dueDate,
-      currency: invoice.currency,
-      language: invoice.language,
-      sellerProfileId: invoice.sellerProfileId,
-      status: INVOICE_STATUS.DRAFT,
-    })
+    .values({ ...original, ...reset })
     .returning({ id: invoices.id });
   if (!replacement) {
     return panic("Invoice insert returned no row");
