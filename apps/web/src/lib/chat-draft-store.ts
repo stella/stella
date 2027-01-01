@@ -420,24 +420,24 @@ export const useChatDraftStore = create<ChatDraftStore>((set, get) => ({
     }),
 }));
 
+/** The thread's draft with the keystrokes its composers still hold: what any
+ *  change to a draft from outside its composer starts from. */
+export const readWholeChatDraft = (
+  threadKey: string,
+): ChatDraftState | null => {
+  flushComposers(threadKey);
+  return useChatDraftStore.getState().getDraft(threadKey);
+};
+
 const addToDraft = (
   threadKey: string,
   addTo: (doc: JSONContent) => JSONContent,
 ): void => {
-  flushComposers(threadKey);
-  useChatDraftStore.setState((state) => {
-    const currentDraft =
-      state.draftsByThreadKey[threadKey] ?? createChatDraftState();
-    return {
-      draftsByThreadKey: {
-        ...state.draftsByThreadKey,
-        [threadKey]: {
-          ...currentDraft,
-          doc: addTo(currentDraft.doc),
-          updatedAt: Temporal.Now.instant().epochMilliseconds,
-        },
-      },
-    };
+  const currentDraft = readWholeChatDraft(threadKey) ?? createChatDraftState();
+  useChatDraftStore.getState().setDraft(threadKey, {
+    ...currentDraft,
+    doc: addTo(currentDraft.doc),
+    updatedAt: Temporal.Now.instant().epochMilliseconds,
   });
 };
 

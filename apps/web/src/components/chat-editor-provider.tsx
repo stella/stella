@@ -54,6 +54,7 @@ import {
 } from "@/components/chat-decision-passage";
 import {
   applyDraftDocToEditor,
+  asOwnUndoStep,
   CHAT_DRAFT_ECHO_META,
   updateCarriesDraftEcho,
 } from "@/components/chat-editor-echo";
@@ -102,8 +103,10 @@ import {
   createEmptyChatDraftDoc,
   hasFileInChatDraft,
   hasTypedChatDraft,
+  isChatDraftEmpty,
   isEmptyChatDraftDoc,
   nextDraftForEditorUpdate,
+  readWholeChatDraft,
   registerComposerFlush,
   shouldApplyStoredDraftToEditor,
   useChatDraftStore,
@@ -733,10 +736,12 @@ export const ChatEditorProvider = ({ children }: React.PropsWithChildren) => {
       if (activeEditor?.restoreUnsentDraft(submitted)) {
         return;
       }
-      const store = useChatDraftStore.getState();
-      store.setDraft(
+      useChatDraftStore.getState().setDraft(
         threadKey,
-        recoverUnsentDraft({ submitted, current: store.getDraft(threadKey) }),
+        recoverUnsentDraft({
+          submitted,
+          current: readWholeChatDraft(threadKey),
+        }),
       );
     },
     [],
@@ -1642,30 +1647,36 @@ export const useChatEditor = ({
       if (!isUsableEditor(editor)) {
         return;
       }
-      if (editor.isEmpty) {
-        setContent(content);
-        return;
-      }
-      editor.commands.insertContentAt(
-        editor.state.doc.content.size,
-        normalizeOptionalArray(createChatComposerDocument(content).content),
-      );
+      asOwnUndoStep(editor, () => {
+        if (editor.isEmpty) {
+          setContent(content);
+          return;
+        }
+        editor.commands.insertContentAt(
+          editor.state.doc.content.size,
+          normalizeOptionalArray(createChatComposerDocument(content).content),
+        );
+      });
     },
     [editor, setContent],
   );
 
-  // The suggestion that stands alone in the composer, as it was put there.
-  // Another one takes its place; anything the person wrote stays.
-  const untouchedSuggestionRef = useRef<JSONContent | null>(null);
+  // The suggestion that stands alone in its thread's composer, as it was put
+  // there. Another one takes its place; anything the person wrote stays.
+  const untouchedSuggestionRef = useRef<{
+    doc: JSONContent;
+    threadKey: string;
+  } | null>(null);
   const selectPrompt = useLatestCallback((prompt: PromptSuggestion) => {
     if (!isUsableEditor(editor)) {
       return;
     }
     editor.view.dispatch(closeHistory(editor.state.tr));
+    const untouched = untouchedSuggestionRef.current;
     const standsAlone =
       editor.isEmpty ||
-      (untouchedSuggestionRef.current !== null &&
-        areDraftDocsEqual(editor.getJSON(), untouchedSuggestionRef.current));
+      (untouched?.threadKey === threadKey &&
+        areDraftDocsEqual(editor.getJSON(), untouched.doc));
     switch (prompt.type) {
       case "question": {
         const question = composerStoredMarkdown(prompt.body);
@@ -1694,7 +1705,9 @@ export const useChatEditor = ({
         prompt satisfies never;
         panic("Unhandled prompt suggestion");
     }
-    untouchedSuggestionRef.current = standsAlone ? editor.getJSON() : null;
+    untouchedSuggestionRef.current = standsAlone
+      ? { doc: editor.getJSON(), threadKey }
+      : null;
     editor.view.dispatch(closeHistory(editor.state.tr));
     focusEditorAtEnd(editor);
   });
@@ -1706,7 +1719,7 @@ export const useChatEditor = ({
       }
 
       markDraftStarted();
-      insertChatMention(editor, mention);
+      asOwnUndoStep(editor, () => insertChatMention(editor, mention));
     },
     [editor, markDraftStarted],
   );
@@ -1718,7 +1731,9 @@ export const useChatEditor = ({
       }
 
       markDraftStarted();
-      insertPastedTextChip(editor, attrs);
+      asOwnUndoStep(editor, () => {
+        insertPastedTextChip(editor, attrs);
+      });
     },
     [editor, markDraftStarted],
   );
@@ -1734,14 +1749,16 @@ export const useChatEditor = ({
       markDraftStarted();
       const content = chatDraftTextContent(text);
       const { doc } = editor.state;
-      // An empty composer is one empty paragraph: write inside it.
-      if (editor.isEmpty && doc.firstChild?.type.name === "paragraph") {
-        editor.commands.insertContentAt(1, content);
-        return;
-      }
-      editor.commands.insertContentAt(doc.content.size, {
-        type: "paragraph",
-        content,
+      asOwnUndoStep(editor, () => {
+        // An empty composer is one empty paragraph: write inside it.
+        if (editor.isEmpty && doc.firstChild?.type.name === "paragraph") {
+          editor.commands.insertContentAt(1, content);
+          return;
+        }
+        editor.commands.insertContentAt(doc.content.size, {
+          type: "paragraph",
+          content,
+        });
       });
     },
     [editor, markDraftStarted],
@@ -1792,6 +1809,54 @@ export const useChatEditor = ({
   useLayoutSyncEffect(
     () => registerComposerFlush(threadKey, debouncedPersistEditorDraft.flush),
     [debouncedPersistEditorDraft, threadKey],
+  );
+
+  // The button's prompt that waits behind the credential warning.
+  const endHeldPromptRef = useRef<(() => void) | null>(null);
+  // The thread that took this composer's over (a file's chat another session
+  // stored first). No surface opens the old one again.
+  const supersededRef = useRef<{ by: string; threadKey: string } | null>(null);
+
+  /** Empties the composer and its thread's draft. */
+  const clearComposer = useCallback(() => {
+    // A pending mirror write must not resurrect the cleared draft.
+    debouncedPersistEditorDraft.cancel();
+    clearDraft(threadKey);
+    draftStartedThreadKeyRef.current = null;
+    if (!isUsableEditor(editor)) {
+      return;
+    }
+    attachmentsRef.current = [];
+    editor
+      .chain()
+      .setMeta(CHAT_DRAFT_ECHO_META, true)
+      .command(({ tr }) => {
+        tr.setDocAttribute(PASTED_TEXT_ATTACHMENTS_ATTR, []);
+        return true;
+      })
+      .clearContent()
+      .run();
+  }, [clearDraft, debouncedPersistEditorDraft, editor, threadKey]);
+
+  // Leaving the thread, for another one or with the page, ends the warning:
+  // its prompt belongs to the thread it was pressed in. Runs after the cleanups
+  // above, so the stored draft has the last keys and takes the prompt.
+  useLayoutSyncEffect(
+    () => () => {
+      endHeldPromptRef.current?.();
+      endHeldPromptRef.current = null;
+      const superseded = supersededRef.current;
+      if (superseded?.threadKey !== threadKey) {
+        return;
+      }
+      supersededRef.current = null;
+      const late = readWholeChatDraft(threadKey);
+      clearDraft(threadKey);
+      if (late !== null && !isChatDraftEmpty(late)) {
+        restoreUnsentDraftIntoThread(superseded.by, late);
+      }
+    },
+    [clearDraft, restoreUnsentDraftIntoThread, threadKey],
   );
 
   const updateAttachments = useCallback(
@@ -1973,14 +2038,29 @@ export const useChatEditor = ({
         restoreUnsentDraftIntoThread(threadKey, submitted);
         throw error;
       }
-      if (outcome.kind === "kept") {
-        restoreUnsentDraftIntoThread(
-          outcome.restoreThreadKey ?? threadKey,
-          submitted,
-        );
+      if (outcome.kind !== "kept") {
+        return;
       }
+      const by = outcome.restoreThreadKey ?? threadKey;
+      if (by === threadKey) {
+        restoreUnsentDraftIntoThread(threadKey, submitted);
+        return;
+      }
+      // No surface opens this thread again: what its box holds by now goes
+      // along, behind what was not sent.
+      supersededRef.current = { by, threadKey };
+      const held = readWholeChatDraft(threadKey);
+      if (committedThreadKeyRef.current === threadKey) {
+        clearComposer();
+      } else {
+        clearDraft(threadKey);
+      }
+      restoreUnsentDraftIntoThread(
+        by,
+        recoverUnsentDraft({ submitted, current: held }),
+      );
     },
-    [restoreUnsentDraftIntoThread, threadKey],
+    [clearComposer, clearDraft, restoreUnsentDraftIntoThread, threadKey],
   );
 
   const submit = useCallback(
@@ -1996,12 +2076,16 @@ export const useChatEditor = ({
         !confirmedCredentialSendRef.current &&
         containsCredentialCandidate(editor.getText())
       ) {
-        warnCredentialSend(() => {
-          confirmedCredentialSendRef.current = true;
-          detached(
-            submitHandlerRef.current?.(action ?? CHAT_MEMBER_SEND_ACTION.send),
-            "chat-editor-provider.credential-send-anyway",
-          );
+        warnCredentialSend({
+          sendAnyway: () => {
+            confirmedCredentialSendRef.current = true;
+            detached(
+              submitHandlerRef.current?.(
+                action ?? CHAT_MEMBER_SEND_ACTION.send,
+              ),
+              "chat-editor-provider.credential-send-anyway",
+            );
+          },
         });
         return;
       }
@@ -2017,33 +2101,10 @@ export const useChatEditor = ({
       // the composer chip already showed so the sent chip looks the same.
       seedReferenceHints(queryClient, doc);
 
-      // A pending mirror write must not resurrect the draft this submit is
-      // about to clear.
-      debouncedPersistEditorDraft.cancel();
-      clearDraft(threadKey);
-      attachmentsRef.current = [];
-      editor
-        .chain()
-        .setMeta(CHAT_DRAFT_ECHO_META, true)
-        .command(({ tr }) => {
-          tr.setDocAttribute(PASTED_TEXT_ATTACHMENTS_ATTR, []);
-          return true;
-        })
-        .clearContent()
-        .run();
-      draftStartedThreadKeyRef.current = null;
-
+      clearComposer();
       await deliver({ attachments: files, doc }, html, send);
     },
-    [
-      clearDraft,
-      debouncedPersistEditorDraft,
-      deliver,
-      editor,
-      queryClient,
-      threadKey,
-      warnCredentialSend,
-    ],
+    [clearComposer, deliver, editor, queryClient, warnCredentialSend],
   );
 
   const sendPrompt = useCallback(
@@ -2061,17 +2122,30 @@ export const useChatEditor = ({
           content.textBetween(0, content.size, "\n", "\n"),
         )
       ) {
-        warnCredentialSend(() => {
-          detached(
-            sendNow(),
-            "chat-editor-provider.credential-send-prompt-anyway",
-          );
+        // One prompt waits at a time: the earlier one goes back to the box.
+        endHeldPromptRef.current?.();
+        endHeldPromptRef.current = warnCredentialSend({
+          sendAnyway: () => {
+            detached(
+              sendNow(),
+              "chat-editor-provider.credential-send-prompt-anyway",
+            );
+          },
+          onUnsent: () => {
+            restoreUnsentDraftIntoThread(threadKey, { attachments: [], doc });
+          },
         });
         return;
       }
       await sendNow();
     },
-    [deliver, editor, warnCredentialSend],
+    [
+      deliver,
+      editor,
+      restoreUnsentDraftIntoThread,
+      threadKey,
+      warnCredentialSend,
+    ],
   );
 
   const canSubmit = !isEmpty || attachments.length > 0;

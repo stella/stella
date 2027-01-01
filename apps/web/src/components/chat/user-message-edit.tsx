@@ -810,10 +810,12 @@ const UserMessageEditForm = ({
     if (containsCredentialCandidate(current.getText())) {
       // "Send anyway" can come after the form closed (its editor is gone):
       // it sends only while this edit's session is still open.
-      warnCredentialSend(() => {
-        session.run(() => {
-          sendFrom(current);
-        });
+      warnCredentialSend({
+        sendAnyway: () => {
+          session.run(() => {
+            sendFrom(current);
+          });
+        },
       });
       return;
     }

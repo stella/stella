@@ -855,6 +855,16 @@ test.each([
       expect(sent).not.toContain("lease.txt");
 
       // The server refuses every turn here: the box still holds its own.
+      await waitFor(() =>
+        expect(
+          queuedChatSendStatus({
+            scope: "global",
+            threadId: ensureLegalDocumentChatThread({
+              documentKey: activeLegalDocumentRef(CIVIL_CODE).key,
+            }),
+          }),
+        ).toBe("refused"),
+      );
       await waitFor(async () =>
         expect((await shownComposer()).getText()).toBe(TYPED_WORDS),
       );
