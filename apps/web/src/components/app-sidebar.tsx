@@ -112,6 +112,7 @@ import {
 import { SidebarEntityRow } from "@/components/sidebar-entity-row";
 import { SidebarUserMenu } from "@/components/sidebar-user-menu";
 import Tooltip from "@/components/tooltip";
+import { useSidebarFrameHints } from "@/components/use-sidebar-frame-hints";
 import {
   getWorkspacePrimaryNavItems,
   primaryNavLayout,
@@ -147,10 +148,7 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useTimeBillingChromeEnabled } from "@/hooks/use-time-billing-preview";
 import { useTimeChromeVisible } from "@/hooks/use-time-chrome-visible";
 import { useFormatter } from "@/i18n/formatting-context";
-import {
-  rememberFrameHints,
-  sidebarMatterRows,
-} from "@/lib/account/presentation-prefs/frame-hints";
+import { sidebarMatterRows } from "@/lib/account/presentation-prefs/frame-hints";
 import { getBrowserPresentationPrefs } from "@/lib/account/presentation-prefs/provider";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { isPlaceholderThreadTitle } from "@/lib/chat-thread-title";
@@ -511,20 +509,21 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
     matterIds.indexOf(workspaceId) === firstPaint.unfoldedRow
       ? firstPaint.room
       : 0;
-  const [unfoldedHeight, setUnfoldedHeight] = useState(0);
-  const mattersRead = workspaces !== undefined;
-  const matterRows = sidebarMatterRows({
-    pinned: pinned.length,
-    recent: recents.length,
-    unfoldedRow:
-      expandedMatterId === null ? -1 : matterIds.indexOf(expandedMatterId),
+  const setMatterRoom = useSidebarFrameHints({
+    isCollapsed,
+    isMobile,
+    matterRows:
+      workspaces === undefined
+        ? undefined
+        : sidebarMatterRows({
+            pinned: pinned.length,
+            recent: recents.length,
+            unfoldedRow:
+              expandedMatterId === null
+                ? -1
+                : matterIds.indexOf(expandedMatterId),
+          }),
   });
-  useExternalSyncEffect(() => {
-    // The rail has no unfolded matter and the phone's sheet is no first paint.
-    if (mattersRead && !isCollapsed && !isMobile) {
-      rememberFrameHints({ matterRoom: unfoldedHeight, matterRows });
-    }
-  }, [isCollapsed, isMobile, matterRows, mattersRead, unfoldedHeight]);
 
   const toggleMatterExpansion = (workspaceId: string) => {
     setMatterExpansion({
@@ -906,7 +905,7 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
                 arePageLinksLoading={areCallerFeaturesLoading}
                 pageLinks={matterPageLinks}
                 onTogglePin={togglePin}
-                onUnfolded={setUnfoldedHeight}
+                onUnfolded={setMatterRoom}
                 unfoldedRoom={roomFor(ws.id)}
                 runs={runsByWorkspaceId.get(ws.id)}
                 workspace={ws}
@@ -926,7 +925,7 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
                 arePageLinksLoading={areCallerFeaturesLoading}
                 pageLinks={matterPageLinks}
                 onTogglePin={togglePin}
-                onUnfolded={setUnfoldedHeight}
+                onUnfolded={setMatterRoom}
                 unfoldedRoom={roomFor(ws.id)}
                 runs={runsByWorkspaceId.get(ws.id)}
                 workspace={ws}
