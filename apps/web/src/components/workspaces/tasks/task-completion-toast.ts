@@ -16,7 +16,7 @@ type TaskStatusChange = {
 /**
  * A completed task leaves the agenda the moment the status saves, so the
  * change is confirmed with a way back to where it was. Undo leaves alone a
- * status someone has changed since.
+ * status changed since; the one from before means the save was not read back.
  */
 export const notifyTaskCompletion = ({
   currentStatus,
@@ -38,7 +38,11 @@ export const notifyTaskCompletion = ({
             label: t("common.undo"),
             onClick: () => {
               const current = currentStatus();
-              if (current === undefined || current === next) {
+              if (
+                current === undefined ||
+                current === next ||
+                current === previous
+              ) {
                 restore(previous);
               }
             },

@@ -968,6 +968,44 @@ test("a status chosen before a change made elsewhere is drawn is sent on the ver
   await waitFor(() => expect(client.isMutating()).toBe(0));
 });
 
+test.each([{ isClosed: false }, { isClosed: true }])(
+  "Undo restores a completed task that was not read back (panel closed $isClosed)",
+  async ({ isClosed }) => {
+    const sent = serveStatusSaves({ reads: 1, hold: Promise.resolve(null) });
+    const toasts = spyOn(stellaToast, "add");
+    try {
+      const client = signedInClient();
+      const panel = renderPanel(client);
+      await screen.findByRole("combobox", { name: messages.tasks.status });
+      await chooseStatus("done");
+      await waitFor(() => expect(client.isMutating()).toBe(0));
+      const undo = toasts.mock.calls
+        .map(([toast]) => toast)
+        .find(({ title }) => title === messages.tasks.taskCompleted)?.action;
+      if (isClosed) {
+        panel.unmount();
+      }
+      render(
+        <button onClick={undo?.onClick} type="button">
+          {messages.common.undo}
+        </button>,
+      );
+      await act(async () => {
+        fireEvent.click(
+          screen.getByRole("button", { name: messages.common.undo }),
+        );
+      });
+      await waitFor(() => expect(client.isMutating()).toBe(0));
+      expect(sent).toEqual([
+        { status: "done", expectedUpdatedAt: versionAt(0) },
+        { status: "open", expectedUpdatedAt: versionAt(1) },
+      ]);
+    } finally {
+      toasts.mockRestore();
+    }
+  },
+);
+
 test.each([
   { earlier: "none", offersUndo: true },
   { earlier: "under way", offersUndo: false },
