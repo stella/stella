@@ -247,7 +247,7 @@ test(
       );
     expect((await readTime()).status).toBe("billed");
 
-    // The last number of the series goes to the next invoice.
+    // The last number of its year goes to the next invoice of that year.
     const deletion = page.getByRole("dialog", {
       name: `Delete invoice ${number}?`,
     });
@@ -265,13 +265,17 @@ test(
       name: "Delete invoice",
       exact: true,
     });
+    // The series counts by year, and the next invoice is one issued today: in
+    // January that is another year than last month's invoice.
+    const today = Temporal.Now.plainDateISO(BILLING_TIME_ZONE);
+    const release =
+      Temporal.PlainDate.from(invoiceDate).year === today.year
+        ? `The next invoice in the series will reuse number ${number}.`
+        : `Number ${number} will be free again. The series may give it to a later invoice.`;
     await openDeletion();
-    await expect(
-      deletion.getByText(
-        `The next invoice in the series will reuse number ${number}.`,
-        { exact: true },
-      ),
-    ).toBeVisible(ready);
+    await expect(deletion.getByText(release, { exact: true })).toBeVisible(
+      ready,
+    );
     await expect(confirmDeletion).toBeDisabled();
     await deletion
       .getByRole("textbox", { name: "Reason", exact: true })
