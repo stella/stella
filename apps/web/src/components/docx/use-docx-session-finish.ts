@@ -360,7 +360,7 @@ export const useDocxSessionFinish = ({
         ? waitForDecisions(entityId)
         : undefined;
       const draft = activeDraft(state);
-      let hasEnded = false;
+      const edit = { hasEnded: false };
       const finishBy = async (by: LeaveWay) =>
         await finishAfterCheckpoints(async (prepare) => {
           const end = async () => await finalize(prepare, by);
@@ -369,12 +369,12 @@ export const useDocxSessionFinish = ({
           const left = await (draft === null
             ? end()
             : finishDocxDraft(draft, end));
-          hasEnded = left === "ended";
+          edit.hasEnded = left === "ended";
           return left === true;
         }, decisions);
       const left = await finishBy(way);
       // Nobody makes a version of that text any more: a save keeps the copy.
-      return hasEnded ? await finishBy("close") : left;
+      return edit.hasEnded ? await finishBy("close") : left;
     },
   };
 };

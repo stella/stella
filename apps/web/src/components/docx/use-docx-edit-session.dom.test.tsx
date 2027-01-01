@@ -1598,7 +1598,9 @@ describe("going on to another page from a document in the side panel", () => {
       /** Without the one every new version of this document brings. */
       const notices = () =>
         addToast.mock.calls
-          .map(([{ title }]) => title)
+          .map(([{ title }]) =>
+            typeof title === "string" ? title : "not a plain text",
+          )
           .filter((title) => title !== "Save to SharePoint or OneDrive");
       return { ...opened, notices };
     };
