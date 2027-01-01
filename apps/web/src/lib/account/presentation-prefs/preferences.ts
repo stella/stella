@@ -77,6 +77,8 @@ const frameHintsSchema = v.object(frameHintsEntries);
 export type FrameHints = v.InferOutput<typeof frameHintsSchema>;
 /** What a browser that has told nothing yet holds, and one signed out. */
 export const NO_FRAME_HINTS = v.parse(frameHintsSchema, {});
+export const frameHintsOf = (prefs: FrameHints): FrameHints =>
+  v.parse(frameHintsSchema, prefs);
 
 // Not strict: a browser keeps its cookie for a long time, and a preference that
 // has since been removed must not cost the person all the others.

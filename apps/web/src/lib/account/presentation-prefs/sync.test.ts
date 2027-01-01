@@ -1,6 +1,8 @@
-import { expect, test } from "bun:test";
+import { expect, mock, test } from "bun:test";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
+
+import { DEFAULT_DECISION_TABLE_LAYOUT } from "@/features/case-law/decision-column-preferences.logic";
 
 import { defaultPresentationPrefs } from "./preferences";
 import type { PresentationPrefs } from "./preferences";
@@ -132,4 +134,57 @@ test("a failed save rejects its caller and later changes still persist", async (
     theme: "system",
     sidebarOpen: false,
   });
+});
+
+const CZECH_LAYOUTS = { CZE: DEFAULT_DECISION_TABLE_LAYOUT };
+
+/** A browser whose every answer is a new object, as a real one's is. */
+const createAnsweringSync = () => {
+  let cookie: PresentationPrefs = {
+    ...defaultPresentationPrefs,
+    decisionLayouts: CZECH_LAYOUTS,
+  };
+  const sync = createPresentationPrefsSync({
+    initialPrefs: cookie,
+    read: async () => await Promise.resolve(structuredClone(cookie)),
+    write: async (patch) => {
+      cookie = structuredClone({ ...cookie, ...patch });
+      return await Promise.resolve(cookie);
+    },
+  });
+  const told = mock(() => undefined);
+  sync.subscribe(told);
+  return { sync, told };
+};
+
+test("a write of one part leaves every other part the same object", async () => {
+  const { sync, told } = createAnsweringSync();
+  const before = sync.getSnapshot();
+  await sync.update(() => ({ theme: "dark" }));
+  const after = sync.getSnapshot();
+  expect(after.theme).toBe("dark");
+  expect(after.decisionLayouts).toBe(before.decisionLayouts);
+  expect(after.statuteLayouts).toBe(before.statuteLayouts);
+  expect(told).toHaveBeenCalledTimes(1);
+});
+
+test("a write that changes nothing tells nobody", async () => {
+  const { sync, told } = createAnsweringSync();
+  const before = sync.getSnapshot();
+  await sync.update(({ theme }) => ({
+    decisionLayouts: structuredClone(CZECH_LAYOUTS),
+    theme,
+  }));
+  expect(sync.getSnapshot()).toBe(before);
+  expect(told).not.toHaveBeenCalled();
+});
+
+test("a write of the frame is kept for the next page and leaves this one at rest", async () => {
+  const { sync, told } = createAnsweringSync();
+  await sync.update(() => ({ matterRows: "pR", matterRoom: 132 }));
+  expect(sync.getSnapshot()).toMatchObject({
+    matterRows: "pR",
+    matterRoom: 132,
+  });
+  expect(told).not.toHaveBeenCalled();
 });

@@ -13,6 +13,10 @@ import type { QuestionColumnSurface } from "@/features/case-law/research/questio
 import { UNSEARCHED_SCOPE } from "@/features/case-law/research/question-columns.logic";
 import de from "@/i18n/langs/de.json";
 import en from "@/i18n/langs/en.json";
+import { defaultPresentationPrefs } from "@/lib/account/presentation-prefs/preferences";
+import type { PresentationPrefs } from "@/lib/account/presentation-prefs/preferences";
+import { createPresentationPrefsSync } from "@/lib/account/presentation-prefs/sync";
+import type { PresentationPrefsSync } from "@/lib/account/presentation-prefs/sync";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/law/cases" });
 const originalFetch = globalThis.fetch;
@@ -46,6 +50,10 @@ const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { ActionCapabilitiesProvider } =
   await import("@/lib/organization/feature-access/capability-actions");
+const { PresentationPrefsProvider } =
+  await import("@/lib/account/presentation-prefs/provider");
+const { useDecisionColumnPreferences } =
+  await import("@/features/case-law/decision-column-preferences");
 const { DecisionTable } =
   await import("@/features/case-law/components/decision-table");
 const { usePageSelection } = await import("./-case-law-page-selection");
@@ -107,6 +115,7 @@ const Fixture = ({
   onAnswerControls?.({
     showPage: (page, rows) => setAnswer({ page, rows }),
   });
+  const { layout } = useDecisionColumnPreferences("cze");
   const rowIds = answer.rows.map(({ id }) => id);
   const [selectedIds, setSelectedIds] = usePageSelection(answer.page, rowIds);
   const questions: QuestionColumnSurface = {
@@ -160,7 +169,7 @@ const Fixture = ({
               firstRowNumber={1}
               hasLaterRows={false}
               isLoading={false}
-              layout={DEFAULT_DECISION_TABLE_LAYOUT}
+              layout={layout}
               onLayoutChange={() => undefined}
               onSelectedIdsChange={setSelectedIds}
               questions={questions}
@@ -174,10 +183,23 @@ const Fixture = ({
   );
 };
 
-const renderFixture = (props: ComponentProps<typeof Fixture> = {}) => {
+const renderFixture = ({
+  sync,
+  ...props
+}: ComponentProps<typeof Fixture> & { sync?: PresentationPrefsSync } = {}) => {
   const rootRoute = createRootRoute();
   const caseRoute = createRoute({
-    component: () => <Fixture {...props} />,
+    component: () =>
+      sync === undefined ? (
+        <Fixture {...props} />
+      ) : (
+        <PresentationPrefsProvider
+          initialPrefs={sync.getSnapshot()}
+          sync={sync}
+        >
+          <Fixture {...props} />
+        </PresentationPrefsProvider>
+      ),
     getParentRoute: () => rootRoute,
     path: "/law/cases",
   });
@@ -186,6 +208,32 @@ const renderFixture = (props: ComponentProps<typeof Fixture> = {}) => {
   });
   return render(<RouterProvider router={router} />);
 };
+
+// The frame is written a moment after a page has loaded, and again from other
+// tabs, while the reader is at work in the table.
+test("a column's open menu outlives a write of the app frame", async () => {
+  let cookie: PresentationPrefs = {
+    ...defaultPresentationPrefs,
+    decisionLayouts: { CZE: DEFAULT_DECISION_TABLE_LAYOUT },
+  };
+  const sync = createPresentationPrefsSync({
+    initialPrefs: cookie,
+    read: async () => await Promise.resolve(structuredClone(cookie)),
+    write: async (patch) => {
+      cookie = structuredClone({ ...cookie, ...patch });
+      return await Promise.resolve(cookie);
+    },
+  });
+  const view = renderFixture({ sync });
+  fireEvent.click(await waitFor(() => view.getByText(question.question)));
+  const item = await waitFor(() =>
+    view.getByRole("button", { name: en.aiColumns.runColumnPage }),
+  );
+  await act(async () => {
+    await sync.update(() => ({ matterRows: "pR", matterRoom: 132 }));
+  });
+  expect(item.isConnected).toBe(true);
+});
 
 test("the selection action receives only selected decision ids and Clear empties its scope", async () => {
   const onRun = mock((_selectedIds: readonly string[]) => undefined);
