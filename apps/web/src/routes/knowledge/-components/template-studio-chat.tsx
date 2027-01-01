@@ -1255,7 +1255,7 @@ const OpenTemplateStudioChat = ({
 
   const hasThreadContent = hasSentOrQueuedMessages || error !== undefined;
   const lastMessageId = messages.at(-1)?.id ?? null;
-  const { setScrollBox } = useThreadScroll({
+  const { scrollToEnd, setScrollBox } = useThreadScroll({
     threadKey: getChatThreadKey(threadRef),
     file: undefined,
     lastMessageId,
@@ -1552,6 +1552,7 @@ const OpenTemplateStudioChat = ({
               data={data}
               models={null}
               onNewThread={hasSentOrQueuedMessages ? startNewThread : null}
+              scrollToEnd={scrollToEnd}
               status="ready"
               threadRef={threadRef}
             />

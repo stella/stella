@@ -161,6 +161,7 @@ import type { ChatBrowserGate } from "@/features/chat/chat-runtime";
 import { DesktopFeatureUpdateNotice } from "@/features/chat/desktop-feature-update";
 import { recordShownCallInput } from "@/features/chat/shown-call-inputs";
 import { waitingCallInputOptions } from "@/features/chat/waiting-call-input";
+import { awaitsReader, isReaderFollowing } from "@/hooks/use-stick-to-bottom";
 import type { TranslationKey } from "@/i18n/types";
 import { SIGNED_OUT_QUERY_OWNER } from "@/lib/account/auth-query-owner";
 import { MEMORY_KIND_KEYS } from "@/lib/account/memory-kind-keys";
@@ -785,15 +786,19 @@ const AlwaysAllowSiteButton = ({
   );
 };
 
-/** The card's box. */
+/** The card's box. While it waits on the member (`awaits`, the approval's
+ * id), the chat keeps its answers in view for a reader who follows. */
 const ApprovalCardFrame = ({
   asksForDecision,
+  awaits,
   children,
 }: {
   asksForDecision: boolean;
+  awaits: string | null;
   children: ReactNode;
 }) => (
   <div
+    {...awaitsReader(awaits)}
     className={cn(
       "my-1 rounded-lg border text-sm",
       asksForDecision
@@ -1101,7 +1106,14 @@ export const ToolApprovalCard = ({
   }
 
   return (
-    <ApprovalCardFrame asksForDecision={asksForDecision}>
+    <ApprovalCardFrame
+      asksForDecision={asksForDecision}
+      awaits={
+        isAwaitingDecision && !automaticResponse?.shouldRespond
+          ? approvalId
+          : null
+      }
+    >
       {automaticResponse?.shouldRespond && (
         <AutomaticApprovalResponse
           key={automaticResponse.key}
@@ -1214,6 +1226,14 @@ const ToolApprovalStatus = ({
   );
 };
 
+/** The chat brings its card into view; the focus moves nothing, and it never
+ * goes to an answer the reader does not see. */
+const focusWhereFollowed = (control: HTMLElement | null) => {
+  if (control !== null && isReaderFollowing(control)) {
+    focusUnlessWriting(control, { preventScroll: true });
+  }
+};
+
 /** The buttons of a card that asks: what it offers, and a denial. */
 const ApprovalAnswers = ({
   allowSite,
@@ -1282,7 +1302,7 @@ const ApprovalAnswers = ({
             <Button
               disabled={blockReason !== null}
               disabledReason={blockReason}
-              ref={focusUnlessWriting}
+              ref={focusWhereFollowed}
               onClick={containedEventHandler(() => {
                 handleApprove(approvalId, name);
               })}
@@ -2636,7 +2656,7 @@ const webSearchCard = ({
       const scope =
         permission === null ? asked.scope : searchScopeForCard(asked);
       return (
-        <ApprovalCardFrame asksForDecision>
+        <ApprovalCardFrame asksForDecision awaits={approvalId}>
           <WebSearchApproval
             key={`web-search:${approvalId}`}
             id={approvalId}

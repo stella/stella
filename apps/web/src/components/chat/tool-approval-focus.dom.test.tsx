@@ -20,6 +20,8 @@ const { Input } = await import("@stll/ui/input");
 const { Textarea } = await import("@stll/ui/textarea");
 const { ChatApprovalContext } = await import("./chat-approval-context");
 const { ToolApprovalCard } = await import("./tool-approval-card");
+const { ConversationContent, ConversationScrollProvider } =
+  await import("@/components/ai-elements/conversation");
 
 afterEach(cleanup);
 afterAll(async () => {
@@ -140,4 +142,56 @@ test("a question that cannot be allowed yet takes the focus too, and allows noth
   expect(document.activeElement).toBe(allow);
   press("Enter");
   expect(answered).toEqual([]);
+});
+
+test("a question the reader is not taken to leaves the focus where it is", () => {
+  const queryClient = new QueryClient();
+  const chat = (call: string | null) => (
+    <QueryClientProvider client={queryClient}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <ChatApprovalContext value={testChatApprovalContextValue}>
+          <ConversationScrollProvider>
+            <ConversationContent>
+              {call !== null && (
+                <ToolApprovalCard
+                  asked={null}
+                  isAwaitingUser
+                  isTurnActive={false}
+                  key={call}
+                  part={pending(call)}
+                />
+              )}
+            </ConversationContent>
+          </ConversationScrollProvider>
+        </ChatApprovalContext>
+      </IntlProvider>
+    </QueryClientProvider>
+  );
+  const view = render(chat(null));
+  const box = view.container.querySelector<HTMLElement>(
+    '[data-slot="scroll-area-viewport"]',
+  );
+  if (box === null) {
+    throw new TypeError("The chat has no scroll box");
+  }
+  Object.defineProperties(box, {
+    clientHeight: { value: 300 },
+    scrollHeight: { value: 1000 },
+  });
+  fireEvent.wheel(box, { deltaY: -20 });
+  view.rerender(chat("first"));
+  const allow = view.getByRole("button", {
+    name: messages.chat.approval.allowOnce,
+  });
+  expect(document.activeElement).toBe(document.body);
+
+  // Back at the end, the next one takes it.
+  box.scrollTop = 700;
+  fireEvent.scroll(box);
+  view.rerender(chat("second"));
+  expect(document.activeElement).not.toBe(allow);
+  expect(document.activeElement).toBe(
+    view.getByRole("button", { name: messages.chat.approval.allowOnce }),
+  );
+  queryClient.clear();
 });

@@ -2,14 +2,20 @@ import type { ReactNode } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, describe, expect, test } from "bun:test";
+import { IntlProvider } from "use-intl";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import messages from "@/i18n/langs/en.json";
+
 GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
 
-const { fireEvent, render } = await import("@testing-library/react");
-const { ConversationContent, ConversationScrollProvider } =
-  await import("@/components/ai-elements/conversation");
+const { act, fireEvent, render } = await import("@testing-library/react");
+const {
+  ConversationContent,
+  ConversationScrollButton,
+  ConversationScrollProvider,
+} = await import("@/components/ai-elements/conversation");
 
 const { useThreadScroll } =
   await import("@/components/ai-suggestions/use-thread-scroll");
@@ -49,17 +55,21 @@ const DOCKED_THREAD = {
 };
 
 const DockedChat = () => {
-  const { setScrollBox } = useThreadScroll(DOCKED_THREAD);
+  const { scrollToEnd, setScrollBox } = useThreadScroll(DOCKED_THREAD);
   return (
-    <div data-slot="scroll-area-viewport" ref={setScrollBox}>
-      <div />
-    </div>
+    <>
+      <div data-slot="scroll-area-viewport" ref={setScrollBox}>
+        <div />
+      </div>
+      <ConversationScrollButton scrollToEnd={scrollToEnd} />
+    </>
   );
 };
 
 const ConversationChat = () => (
   <ConversationScrollProvider>
     <ConversationContent />
+    <ConversationScrollButton />
   </ConversationScrollProvider>
 );
 
@@ -78,7 +88,11 @@ const openChat = (chat: ReactNode) => {
     callback(0);
     return 0;
   };
-  const view = render(chat);
+  const view = render(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      {chat}
+    </IntlProvider>,
+  );
   const box = view.container.querySelector<HTMLElement>(
     '[data-slot="scroll-area-viewport"]',
   );
@@ -96,16 +110,37 @@ const openChat = (chat: ReactNode) => {
   /** The browser tells of the app's own scroll only later. */
   const growUntold = (height: number) => {
     contentHeight = height;
-    for (const report of resized) {
-      report();
-    }
+    act(() => {
+      for (const report of resized) {
+        report();
+      }
+    });
   };
   const growTo = (height: number) => {
     growUntold(height);
     fireEvent.scroll(box);
   };
   growTo(contentHeight);
-  return { box, close: view.unmount, growTo, growUntold };
+  /** A card that waits comes into the chat and ends at `end` in it, with room
+   *  for a composer that floats over the last `covered` pixels. */
+  const ask = (end: number, covered = 0) => {
+    const card = document.createElement("div");
+    card.dataset["awaitsReader"] = "approval";
+    card.getBoundingClientRect = () =>
+      new DOMRect(0, 0, 100, end - box.scrollTop);
+    const content =
+      box.querySelector('[data-slot="conversation-content"]') ??
+      box.firstElementChild;
+    if (!content) {
+      throw new TypeError("The chat has no content");
+    }
+    content.append(card);
+    content.getBoundingClientRect = () =>
+      new DOMRect(0, 0, 100, end + covered - box.scrollTop);
+  };
+  const toEnd = () =>
+    view.queryByRole("button", { name: messages.common.scrollToBottom });
+  return { ask, box, close: view.unmount, growTo, growUntold, toEnd };
 };
 
 describe.each([
@@ -148,6 +183,96 @@ describe.each([
     growTo(1200);
 
     expect(box.scrollTop).toBe(650);
+    close();
+  });
+
+  test("the way to the end shows only while the reader is further up", () => {
+    const { box, close, growTo, toEnd } = openChat(chat);
+    growTo(1200);
+    expect(toEnd()).toBeNull();
+
+    box.scrollTop = 650;
+    fireEvent.scroll(box);
+    expect(toEnd()).not.toBeNull();
+    growTo(1400);
+    expect(toEnd()).not.toBeNull();
+
+    box.scrollTop = 1400 - VIEW_HEIGHT;
+    fireEvent.scroll(box);
+    expect(toEnd()).toBeNull();
+    close();
+  });
+
+  test("the way to the end goes there and follows what comes next", () => {
+    const { box, close, growTo, toEnd } = openChat(chat);
+    box.scrollTop = 200;
+    fireEvent.scroll(box);
+    const button = toEnd();
+    if (button === null) {
+      throw new TypeError("The chat shows no way to its end");
+    }
+    fireEvent.click(button);
+    expect(box.scrollTop).toBe(1000 - VIEW_HEIGHT);
+    expect(toEnd()).toBeNull();
+
+    growTo(1400);
+    expect(box.scrollTop).toBe(1400 - VIEW_HEIGHT);
+    expect(toEnd()).toBeNull();
+    close();
+  });
+
+  test("a chat that fits its view has no way to the end", () => {
+    const { box, close, growTo, toEnd } = openChat(chat);
+    box.scrollTop = 200;
+    fireEvent.scroll(box);
+    growTo(VIEW_HEIGHT);
+    expect(toEnd()).toBeNull();
+    close();
+  });
+
+  test("a question with more below it is where a following reader is", () => {
+    const { ask, box, close, growTo, toEnd } = openChat(chat);
+    ask(1176);
+    growTo(2000);
+    expect(box.scrollTop).toBe(1200 - VIEW_HEIGHT);
+    expect(toEnd()).toBeNull();
+
+    box.scrollTop = 1500;
+    fireEvent.scroll(box);
+    growTo(2100);
+    expect(box.scrollTop).toBe(1500);
+    expect(toEnd()).toBeNull();
+    close();
+  });
+
+  test("a question ends above the room a floating composer covers", () => {
+    const { ask, box, close, growTo } = openChat(chat);
+    ask(1176, 128);
+    growTo(2000);
+    expect(box.scrollTop).toBe(1200 + 128 - VIEW_HEIGHT);
+    close();
+  });
+
+  test("text selected in the chat holds it, text in the message field does not", () => {
+    const { box, close, growTo, toEnd } = openChat(chat);
+    const field = document.createElement("p");
+    field.textContent = "A message being written";
+    document.body.append(field);
+    const selection = document.getSelection();
+    selection?.selectAllChildren(field);
+    growTo(1200);
+    expect(box.scrollTop).toBe(1200 - VIEW_HEIGHT);
+
+    const answer = document.createElement("p");
+    answer.textContent = "The notice period";
+    box.firstElementChild?.append(answer);
+    selection?.selectAllChildren(answer);
+    growTo(1400);
+    expect(box.scrollTop).toBe(1200 - VIEW_HEIGHT);
+    expect(toEnd()).not.toBeNull();
+
+    selection?.removeAllRanges();
+    field.remove();
     close();
   });
 });

@@ -1,12 +1,10 @@
 import {
   type ComponentProps,
-  type ReactElement,
   type ReactNode,
   useSyncExternalStore,
 } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import type { RenderResult } from "@testing-library/react";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import { BROWSER_CONTROL_TOOL_NAME } from "@stll/api-contract/browser-control";
@@ -30,7 +28,7 @@ import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
 import type { ProposedDocxInput } from "./tool-approval-card.logic";
 
 GlobalRegistrator.register({ url: "https://app.example.test" });
-const { act, cleanup, fireEvent, render, waitFor } =
+const { act, cleanup, render, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -40,8 +38,6 @@ const { default: czech } = await import("@/i18n/langs/cs.json");
 const { installReadyTranslators } = await import("@/testing/i18n-catalog");
 const { ChatApprovalContext } = await import("./chat-approval-context");
 const { ToolApprovalCard } = await import("./tool-approval-card");
-const { ConversationContent, ConversationScrollProvider } =
-  await import("@/components/ai-elements/conversation");
 const { shownCallInputsOf } = await import("@/features/chat/shown-call-inputs");
 const { mcpConnectionsOptions } = await import("@/lib/knowledge/queries");
 const { SIGNED_OUT_QUERY_OWNER } =
@@ -127,9 +123,7 @@ const renderPendingCard = (
     approvalIdsAwaitedAtOpen = new Set<string>(),
     blockedApprovalTools,
     deliver,
-    renderIn = render,
   }: {
-    renderIn?: (card: ReactElement) => RenderResult;
     approvalIdsAwaitedAtOpen?: ReadonlySet<string>;
     blockedApprovalTools?: ReadonlySet<"web_search">;
     deliver?: () => Promise<ChatAnswerDelivery>;
@@ -139,7 +133,7 @@ const renderPendingCard = (
   const denied: string[] = [];
   const answers = createShownQuestionAnswers();
   const queryClient = new QueryClient();
-  const view = renderIn(
+  const view = render(
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <AnsweringChat
@@ -294,51 +288,42 @@ test("a browser card that asked before the ceiling was read answers itself once 
   queryClient.clear();
 });
 
-const spyOnReveals = () => {
-  const revealed: { element: Element; options: unknown }[] = [];
-  spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (
-    this: Element,
-    options?: boolean | ScrollIntoViewOptions,
-  ) {
-    revealed.push({ element: this, options });
-  });
-  return revealed;
-};
+/** The card the chat keeps in view for a reader who follows. */
+const waitingCard = (view: ReturnType<typeof render>) =>
+  view.container.querySelector<HTMLElement>("[data-awaits-reader]");
 
-test("a card that starts to wait never moves a reader who is further up", async () => {
-  const revealed = spyOnReveals();
-  const Chat = ({ children }: { children?: ReactNode }) => (
-    <ConversationScrollProvider>
-      <ConversationContent>{children}</ConversationContent>
-    </ConversationScrollProvider>
-  );
-  const chat = render(<Chat />);
-  const box = chat.container.querySelector(
-    '[data-slot="scroll-area-viewport"]',
-  );
-  if (box === null) {
-    throw new TypeError("The chat has no scroll box");
-  }
-  Object.defineProperty(box, "scrollHeight", { value: 1000 });
-  fireEvent.wheel(box, { deltaY: -20 });
-
-  const { queryClient } = renderPendingCard(
+test("a card that waits on the member is marked as what the chat shows", async () => {
+  const { queryClient, view } = renderPendingCard(
     async () => await Promise.resolve(true),
     {
       approvalIdsAwaitedAtOpen: new Set(["approval_pending-tool-call"]),
-      renderIn: (card) => {
-        chat.rerender(<Chat>{card}</Chat>);
-        return chat;
-      },
     },
   );
   await act(async () => {
     await Promise.resolve();
   });
 
-  chat.getByRole("button", { name: messages.chat.approval.allowOnce });
-  expect(revealed).toEqual([]);
-  expect(box.scrollTop).toBe(0);
+  const allow = view.getByRole("button", {
+    name: messages.chat.approval.allowOnce,
+  });
+  const card = waitingCard(view);
+  expect(card?.contains(allow)).toBe(true);
+  expect(card?.dataset["awaitsReader"]).toBe("approval_pending-tool-call");
+  queryClient.clear();
+});
+
+test("a card answered on its own is never what the chat shows", async () => {
+  const { approved, queryClient, view } = renderPendingCard(
+    async () => await Promise.resolve(true),
+  );
+  expect(waitingCard(view)).toBeNull();
+
+  await act(async () => {
+    await waitFor(() => {
+      expect(approved).toEqual(["approval_pending-tool-call"]);
+    });
+  });
+  expect(waitingCard(view)).toBeNull();
   queryClient.clear();
 });
 

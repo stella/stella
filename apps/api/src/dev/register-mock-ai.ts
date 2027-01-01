@@ -830,43 +830,29 @@ type DocumentCallChunksOptions = {
   timestamp: number;
 };
 
-/** Sections of the answer that comes before a question: some arrive one by one,
- *  the rest all at once, right before the question. */
-const LONG_ANSWER_SECTIONS = { paced: 60, atOnce: 12 } as const;
-const LONG_ANSWER_SECTION_DELAY_MS = 100;
-
-const longAnswerSection = (index: number) =>
-  `Section ${String(index + 1)}. The supplier keeps the records of the contract for the whole notice period.\n\n`;
+/** Enough for several views of the narrowest chat. */
+const LONG_ANSWER_SECTIONS = 40;
 
 /**
  * @yields Each delta of the long answer.
  */
-async function* longAnswerChunks({
+function* longAnswerChunks({
   messageId,
   model,
   timestamp,
 }: Pick<
   DocumentCallChunksOptions,
   "messageId" | "model" | "timestamp"
->): AsyncGenerator<AdapterYieldChunk> {
-  const { atOnce, paced } = LONG_ANSWER_SECTIONS;
-  const content = (delta: string) =>
-    ({
+>): Generator<AdapterYieldChunk> {
+  for (let index = 1; index <= LONG_ANSWER_SECTIONS; index++) {
+    yield {
       type: EventType.TEXT_MESSAGE_CONTENT,
       messageId,
-      delta,
+      delta: `Section ${String(index)}. The supplier keeps the records of the contract for the whole notice period.\n\n`,
       model,
       timestamp,
-    }) satisfies AdapterYieldChunk;
-  for (let index = 0; index < paced; index++) {
-    yield content(longAnswerSection(index));
-    await Bun.sleep(LONG_ANSWER_SECTION_DELAY_MS);
+    };
   }
-  yield content(
-    Array.from({ length: atOnce }, (_, index) =>
-      longAnswerSection(paced + index),
-    ).join(""),
-  );
 }
 
 /**

@@ -19,6 +19,7 @@ import {
   useStickToBottom,
   useStickToBottomContext,
 } from "@/hooks/use-stick-to-bottom";
+import type { ScrollToEnd } from "@/hooks/use-stick-to-bottom";
 
 type ConversationScrollProviderProps = {
   children: ReactNode;
@@ -96,7 +97,10 @@ export const ConversationContent = ({
 type ConversationScrollButtonProps = Omit<
   ComponentProps<typeof Button>,
   "onClick" | "size" | "variant"
->;
+> & {
+  /** The chat it scrolls, where that is not the conversation around it. */
+  scrollToEnd?: ScrollToEnd | undefined;
+};
 
 /**
  * The scroll-to-bottom action. It lives in the middle of the composer's
@@ -106,16 +110,14 @@ type ConversationScrollButtonProps = Omit<
  */
 export const ConversationScrollButton = ({
   className,
+  scrollToEnd,
   ...props
 }: ConversationScrollButtonProps) => {
   const t = useTranslations();
-  const stickToBottom = useMaybeStickToBottomContext();
+  const conversation = useMaybeStickToBottomContext();
+  const chat = scrollToEnd ?? conversation;
 
-  if (
-    stickToBottom === null ||
-    !stickToBottom.isScrollable ||
-    stickToBottom.isAtBottom
-  ) {
+  if (chat === null || !chat.isScrollable || chat.isAtBottom) {
     return null;
   }
 
@@ -126,7 +128,7 @@ export const ConversationScrollButton = ({
       aria-label={t("common.scrollToBottom")}
       className={cn("rounded-full before:rounded-full", className)}
       {...props}
-      onClick={() => stickToBottom.scrollToBottom()}
+      onClick={() => chat.scrollToBottom()}
       size="xs"
       type="button"
       variant="outline"

@@ -249,6 +249,58 @@ const askIn = async (
   await chat.page().keyboard.press("Enter");
 };
 
+/** The last words of the answer before `askApprovalAfterAnswer`'s question. */
+const LAST_SECTION = "Section 40.";
+const ASK_NOW = "e2e:ask-now";
+
+/** Holds the rest of an answer back where its question comes, until the
+ *  returned function lets it through: what comes before is then on screen
+ *  however slow the machine is. */
+const holdQuestion = async (page: Page) => {
+  await page.addInitScript((askNow) => {
+    const asked = new Promise<void>((resolve) => {
+      window.addEventListener(askNow, () => resolve(), { once: true });
+    });
+    const plainFetch = window.fetch.bind(window);
+    window.fetch = Object.assign(
+      async (...request: Parameters<typeof fetch>) => {
+        const response = await plainFetch(...request);
+        const type = response.headers.get("content-type") ?? "";
+        if (response.body === null || !type.includes("text/event-stream")) {
+          return response;
+        }
+        let unfinished = "";
+        const held = new TransformStream<string, string>({
+          flush: (answer) => answer.enqueue(unfinished),
+          transform: async (text, answer) => {
+            const events = (unfinished + text).split("\n\n");
+            unfinished = events.pop() ?? "";
+            for (const event of events) {
+              if (event.includes("TOOL_CALL_START")) {
+                await asked;
+              }
+              answer.enqueue(`${event}\n\n`);
+            }
+          },
+        });
+        return new Response(
+          response.body
+            .pipeThrough(new TextDecoderStream())
+            .pipeThrough(held)
+            .pipeThrough(new TextEncoderStream()),
+          response,
+        );
+      },
+      window.fetch,
+    );
+  }, ASK_NOW);
+  return async () => {
+    await page.evaluate((askNow) => {
+      window.dispatchEvent(new Event(askNow));
+    }, ASK_NOW);
+  };
+};
+
 /** The chat's own scroll container, found from something inside it. */
 const scrollerOf = async (inside: Locator) => {
   const scroller = await inside.evaluateHandle((element) => {
@@ -365,6 +417,41 @@ const answersOf = (chat: Locator, answer: string) =>
     has: chat.page().getByRole("button", { name: answer, exact: true }),
   });
 
+/** The round button in the status row that goes to the chat's end. */
+const toEndOf = (chat: Locator, words: typeof messages | typeof german) =>
+  chat.getByRole("button", { name: words.common.scrollToBottom, exact: true });
+
+/** The corners and the middle of `button` are its own: nothing covers it, and
+ *  the chat's transcript and its message field end before it begins. */
+const standsClearOf = async (button: Locator, others: Locator[]) => {
+  const own = await button.evaluate((element) => {
+    const { bottom, left, right, top } = element.getBoundingClientRect();
+    const middle = (top + bottom) / 2;
+    return {
+      bottom,
+      left,
+      right,
+      top,
+      uncovered: [left + 3, (left + right) / 2, right - 3].every((x) =>
+        element.contains(document.elementFromPoint(x, middle)),
+      ),
+    };
+  });
+  expect(own.uncovered).toBe(true);
+  for (const other of others) {
+    const box = await other.evaluate((element) => {
+      const { bottom, left, right, top } = element.getBoundingClientRect();
+      return { bottom, left, right, top };
+    });
+    const apart =
+      box.bottom <= own.top ||
+      own.bottom <= box.top ||
+      box.right <= own.left ||
+      own.right <= box.left;
+    expect(apart).toBe(true);
+  }
+};
+
 for (const [name, language, words] of [
   ["document chat", "en", messages],
   ["document chat", "de", german],
@@ -417,6 +504,53 @@ for (const [name, language, words] of [
             .click(ready);
           await expect(bar).toHaveCount(0);
         }
+      });
+
+      test(`the way to the end covers nothing and answers to the keys at ${width}px`, async ({
+        baseURL,
+        page,
+        world,
+      }) => {
+        await readIn(page, language, baseURL ?? "http://localhost:3000");
+        await page.setViewportSize({ width, height: VIEWPORT_HEIGHT });
+        const chat = await CHATS[name].open(page, world);
+        await askIn(chat);
+        const bar = answersOf(chat, words.chat.approval.deny);
+        await expect(bar).toBeVisible(ready);
+        const scroller = await scrollerOf(bar);
+        const field = messageField(chat);
+        const toEnd = toEndOf(chat, words);
+        await growAbove(bar, 300);
+        await expect
+          .poll(async () => await scroller.hiddenBelow(bar, field))
+          .toBe(0);
+        await scroller.atRest();
+        await expect(toEnd).toHaveCount(0);
+
+        await bar.hover();
+        await page.mouse.wheel(0, -60);
+        await expect(toEnd).toBeVisible();
+        await expect(field).toBeFocused();
+        await standsClearOf(toEnd, [
+          chat.locator('[data-slot="chat-thread-scroll"]'),
+          field,
+        ]);
+
+        const readingAt = await scroller.offset();
+        for (let presses = 0; presses < 8; presses++) {
+          await page.keyboard.press("Tab");
+          if (await toEnd.evaluate((el) => el === document.activeElement)) {
+            break;
+          }
+        }
+        await expect(toEnd).toBeFocused();
+        expect(await scroller.offset()).toBe(readingAt);
+        await page.keyboard.press("Enter");
+        await expect
+          .poll(async () => await scroller.hiddenBelow(bar, field))
+          .toBe(0);
+        expect(await scroller.hiddenAbove(bar)).toBe(0);
+        await expect(toEnd).toHaveCount(0);
       });
     }
   });
@@ -572,12 +706,14 @@ for (const [name, width] of [
       world,
     }) => {
       const { open, ownChatId } = CHATS[name];
+      const askNow = await holdQuestion(page);
       const chat = await open(page, world);
       await askIn(chat, MOCK_CHAT_PROMPT.askApprovalAfterAnswer);
       const bar = answersOf(chat, deny);
       // The answer is followed while it is written.
-      await expect(chat.getByText("Section 12.")).toBeInViewport(ready);
+      await expect(chat.getByText(LAST_SECTION)).toBeInViewport(ready);
       await expect(bar).toHaveCount(0);
+      await askNow();
       await expect(bar).toBeAttached(ready);
       const chatId = await ownChatId?.(page);
       if (chatId) {
@@ -591,6 +727,7 @@ for (const [name, width] of [
         .toBe(0);
       expect(await scroller.hiddenAbove(bar)).toBe(0);
       await expect(field).toBeFocused();
+      await expect(toEndOf(chat, messages)).toHaveCount(0);
       await growAbove(bar, 60);
       await expect
         .poll(async () => await scroller.hiddenBelow(bar, field))
@@ -603,10 +740,11 @@ for (const [name, width] of [
       world,
     }) => {
       const { open, ownChatId } = CHATS[name];
+      const askNow = await holdQuestion(page);
       const chat = await open(page, world);
       await askIn(chat, MOCK_CHAT_PROMPT.askApprovalAfterAnswer);
       // The answer is still being written here.
-      const section = chat.getByText("Section 12.");
+      const section = chat.getByText(LAST_SECTION);
       await expect(section).toBeAttached(ready);
       const scroller = await scrollerOf(section);
       await section.hover();
@@ -617,6 +755,7 @@ for (const [name, width] of [
       const bar = answersOf(chat, deny);
       await expect(bar).toHaveCount(0);
 
+      await askNow();
       await expect(bar).toBeAttached(ready);
       const chatId = await ownChatId?.(page);
       if (chatId) {
@@ -627,28 +766,130 @@ for (const [name, width] of [
       await growAbove(bar, 60);
       await scroller.atRest();
       expect(await scroller.offset()).toBe(readingAt);
+
+      // The button says there is more below, and goes there.
+      const field = messageField(chat);
+      const toEnd = toEndOf(chat, messages);
+      await expect(toEnd).toBeVisible();
+      await expect(field).toBeFocused();
+      await toEnd.click();
+      await expect
+        .poll(async () => await scroller.hiddenBelow(bar, field))
+        .toBe(0);
+      expect(await scroller.hiddenAbove(bar)).toBe(0);
+      await expect(toEnd).toHaveCount(0);
+      await growAbove(bar, 60);
+      await expect
+        .poll(async () => await scroller.hiddenBelow(bar, field))
+        .toBe(0);
+      await expect(toEnd).toHaveCount(0);
     });
   });
 }
 
-test("document chat: a reader who turns the wheel up while the chat still scrolls is not pulled back", async ({
+test("document chat: a question that comes while text is selected shows its button, which brings the answers", async ({
   page,
   world,
 }) => {
   await page.setViewportSize({ width: 390, height: VIEWPORT_HEIGHT });
+  const askNow = await holdQuestion(page);
   const chat = await CHATS["document chat"].open(page, world);
+  await askIn(chat, "Compare the contracts");
+  await expect(
+    chat.getByRole("button", { name: messages.common.regenerate, exact: true }),
+  ).toBeVisible(ready);
   await askIn(chat);
-  const bar = answersOf(chat, deny);
-  await expect(bar).toBeVisible(ready);
-  const scroller = await scrollerOf(bar);
+  // Not the answer being written: that one is drawn anew as it goes on.
+  const sent = chat.getByText(MOCK_CHAT_PROMPT.askApproval);
+  await expect(sent).toBeInViewport(ready);
+  const scroller = await scrollerOf(sent);
   await scroller.atRest();
-  await bar.hover();
-
-  await growAbove(bar, 80);
-  await page.mouse.wheel(0, -20);
-  await scroller.atRest();
+  await sent.dblclick({ position: { x: 12, y: 8 } });
+  // Nobody writes now, so the question could take the focus.
+  await expect(messageField(chat)).not.toBeFocused();
+  const selected = async () =>
+    await page.evaluate(() => document.getSelection()?.toString().trim());
+  expect(await selected()).toBe("Look");
   const readingAt = await scroller.offset();
-  await growAbove(bar, 60);
-  await scroller.atRest();
+
+  await askNow();
+  const toEnd = toEndOf(chat, messages);
+  await expect(toEnd).toBeVisible(ready);
+  const bar = answersOf(chat, deny);
+  await expect(bar).toBeAttached();
   expect(await scroller.offset()).toBe(readingAt);
+  expect(await selected()).toBe("Look");
+  await toEnd.click();
+  const field = messageField(chat);
+  await expect.poll(async () => await scroller.hiddenBelow(bar, field)).toBe(0);
+  expect(await scroller.hiddenAbove(bar)).toBe(0);
+  await expect(toEnd).toHaveCount(0);
 });
+
+/** What stands below the question, and who put it there. */
+const BELOW_THE_QUESTION = {
+  "messages that wait their turn": {
+    after: async (chat: Locator) => {
+      for (const words of ["Then the deadlines", "Then the penalties"]) {
+        await askIn(chat, words);
+        await expect(chat.getByText(words)).toBeAttached(ready);
+      }
+      return chat.getByText("Then the penalties");
+    },
+    before: null,
+    names: ["document chat", "template chat"],
+  },
+  "suggestion cards": {
+    after: async (chat: Locator) =>
+      chat.locator('[data-status="pending"]').last(),
+    before: async (chat: Locator) => {
+      await askIn(chat, MOCK_CHAT_PROMPT.editTemplate);
+      await expect(chat.locator('[data-status="pending"]')).toBeAttached(ready);
+    },
+    names: ["template chat"],
+  },
+} as const;
+
+for (const [what, { after, before, names }] of Object.entries(
+  BELOW_THE_QUESTION,
+)) {
+  for (const name of names) {
+    test(`${name}: a question is in view with ${what} below it, which stay in reach`, async ({
+      page,
+      world,
+    }) => {
+      // Low enough for what is below to fill most of the chat.
+      await page.setViewportSize({ width: 390, height: 600 });
+      const chat = await CHATS[name].open(page, world);
+      await before?.(chat);
+      await askIn(chat);
+      const bar = answersOf(chat, deny);
+      await expect(bar).toBeVisible(ready);
+      const last = await after(chat);
+      const scroller = await scrollerOf(bar);
+      const field = messageField(chat);
+      const toEnd = toEndOf(chat, messages);
+      await scroller.atRest();
+      expect(await scroller.distanceToEnd()).toBeGreaterThan(60);
+      expect(await scroller.hiddenBelow(bar, field)).toBe(0);
+      expect(await scroller.hiddenAbove(bar)).toBe(0);
+      await expect(toEnd).toHaveCount(0);
+
+      // The reader goes on to what is below and stays there.
+      await bar.hover();
+      await page.mouse.wheel(0, 1000);
+      await expect.poll(scroller.distanceToEnd).toBeLessThan(1);
+      await expect(last).toBeInViewport();
+      const readingAt = await scroller.offset();
+      await growAbove(bar, 40);
+      await scroller.atRest();
+      expect(await scroller.offset()).toBe(readingAt);
+      await expect(toEnd).toHaveCount(0);
+
+      // Once it is answered they follow the end again.
+      await chat.getByRole("button", { name: deny, exact: true }).click(ready);
+      await expect(bar).toHaveCount(0);
+      await expect.poll(scroller.distanceToEnd).toBeLessThan(1);
+    });
+  }
+}
