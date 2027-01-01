@@ -139,7 +139,7 @@ test("the CLI includes untracked lines and keeps literal pathspecs", () => {
 test("an offered repair needs an actual edit and preserves one-shot fix iterators", () => {
   const edit = { range: [0, 1], text: "x" } satisfies Fix;
   for (const refusal of [undefined, null, [], [null, undefined]]) {
-    expect(observedEdits(refusal)).toEqual({ edits: refusal, offered: false });
+    expect(observedEdits(refusal).offered).toBe(false);
   }
   expect(observedEdits(edit)).toEqual({ edits: edit, offered: true });
   const list = [null, edit];

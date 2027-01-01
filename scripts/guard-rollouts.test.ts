@@ -340,6 +340,7 @@ test("sparse and batched reads preserve literal paths, changed lines and deletio
     }
     const blob = git("rev-parse", "HEAD:lost.ts").toString().trim();
     execFileSync("git", ["update-index", "--index-info"], {
+      maxBuffer: 2 ** 20,
       cwd: root,
       input: `100644 ${blob} 2\tconflict.ts\n100644 ${blob} 3\tconflict.ts\n`,
     });
