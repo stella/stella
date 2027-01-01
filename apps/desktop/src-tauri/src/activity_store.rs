@@ -239,6 +239,19 @@ impl StoredBatches {
   }
 }
 
+/// Every day as an app's deletion finds it.
+pub struct AppDeletionDays {
+  pub readable: Vec<AppDeletionDay>,
+  /// Days a newer release wrote, which the deletion cannot finish.
+  pub newer_format: BTreeSet<NaiveDate>,
+}
+
+pub struct AppDeletionDay {
+  pub date: NaiveDate,
+  pub segments: Vec<ActivitySegment>,
+  pub skipped: Vec<String>,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ActivityDayFile {
@@ -680,17 +693,6 @@ impl ActivityStore {
     }
   }
 
-  /// Whether any day file in this store belongs to a newer release (by
-  /// envelope version or unknown payload shape) or still has a sidecar.
-  pub fn has_newer_format_day(&self) -> Result<bool, EncryptedReadError> {
-    for date in self.day_dates().map_err(EncryptedReadError::Unavailable)? {
-      if self.is_newer_format_day(date)? {
-        return Ok(true);
-      }
-    }
-    Ok(false)
-  }
-
   /// Merges the sidecar day file into the primary day file once the primary
   /// is readable again: writes the merged primary file first, then removes
   /// the sidecar. Returns `true` when a sidecar was merged and removed.
@@ -742,19 +744,16 @@ impl ActivityStore {
   /// at startup (`install`); a failed merge is logged and deferred so the
   /// sidecar stays intact and recording continues.
   pub(crate) fn merge_readable_compat_days(&self) {
-    let entries = match Self::day_entries_root(&self.root) {
-      Ok(entries) => entries,
-      Err(error) => {
-        tracing::warn!(%error, "activity sidecar listing deferred");
-        return;
-      }
+    let Ok(entries) = Self::day_entries_root(&self.root) else {
+      tracing::warn!("activity sidecar listing deferred");
+      return;
     };
     for (_, kind) in entries {
       let DayEntryKind::Compat(date) = kind else {
         continue;
       };
-      if let Err(error) = self.merge_compat_day(date) {
-        tracing::warn!(%error, "activity sidecar merge deferred");
+      if self.merge_compat_day(date).is_err() {
+        tracing::warn!("activity sidecar merge deferred");
       }
     }
   }
@@ -847,6 +846,43 @@ impl ActivityStore {
         })
         .unwrap_or_default(),
     )
+  }
+
+  /// What an app's deletion needs of every day, read before it changes
+  /// anything. Refuses while a readable day holds a pending batch or a day
+  /// is damaged. A batch inside a newer release's file cannot be read and
+  /// does not count: that file is never changed.
+  pub fn load_days_for_app_deletion(
+    &self,
+  ) -> Result<AppDeletionDays, ActivityDeletionError> {
+    let mut readable = Vec::new();
+    let mut newer_format = BTreeSet::new();
+    for date in self
+      .day_dates()
+      .map_err(ActivityDeletionError::Unavailable)?
+    {
+      // The primary is read even beside a sidecar: only it can hold a batch.
+      match self.load_pending_checked(date) {
+        Ok(Some(_)) => return Err(ActivityDeletionError::PendingBatch),
+        Ok(None) | Err(EncryptedReadError::Incompatible(_)) => {}
+        Err(error) => return Err(error.into()),
+      }
+      if self.is_newer_format_day(date)? {
+        newer_format.insert(date);
+      }
+      if let Some(mut day) = self.load_day_file_for_read(date)? {
+        day.bring_current();
+        readable.push(AppDeletionDay {
+          date,
+          segments: day.segments,
+          skipped: day.skipped,
+        });
+      }
+    }
+    Ok(AppDeletionDays {
+      readable,
+      newer_format,
+    })
   }
 
   fn mutate_compat_day(
@@ -3714,7 +3750,7 @@ mod tests {
     store.save_day(newer_day, &[segment("sidecar")]).unwrap();
     store.save_day(normal_day, &[segment("normal")]).unwrap();
 
-    assert!(store.has_newer_format_day().unwrap());
+    assert!(store.is_newer_format_day(newer_day).unwrap());
     assert_eq!(
       store.delete_all_days(),
       Ok(ActivityDeletionOutcome::NewerDaysKept)

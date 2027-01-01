@@ -203,14 +203,14 @@ type DraftedEntries = DraftedRange[];
 const getEditingDisabledReason = (
   submission: Submission,
   stoppedReason: ActivityDaySnapshot["stoppedReason"],
-  newerFormatDay: boolean,
+  entryBlockedReason: string | undefined,
   t: ReturnType<typeof useTranslations<"activity">>,
 ): string | undefined => {
   if (stoppedReason !== null) {
     return t("stoppedNotice", { reason: t(STOP_REASON_KEYS[stoppedReason]) });
   }
-  if (newerFormatDay) {
-    return t("newerFormatDayEntryDisabled");
+  if (entryBlockedReason !== undefined) {
+    return entryBlockedReason;
   }
   switch (submission.type) {
     case "submitting":
@@ -727,10 +727,14 @@ export function useActivityDaySession({
     snapshot,
   });
   const timeZone = Temporal.Now.timeZoneId();
+  // A newer version's day takes no entry here, so nothing opens the form.
+  const entryBlockedReason = snapshot.newerFormatDay
+    ? t("newerFormatDayEntryDisabled")
+    : undefined;
   const editingDisabledReason = getEditingDisabledReason(
     submission,
     snapshot.stoppedReason,
-    snapshot.newerFormatDay,
+    entryBlockedReason,
     t,
   );
   const editable = editingDisabledReason === undefined;
@@ -795,6 +799,9 @@ export function useActivityDaySession({
     editable,
     editingDisabledReason,
     elsewhere,
+    /** Why no entry form opens on this day at all, if anything stops it;
+     * `editingDisabledReason` alone leaves the form open to read. */
+    entryBlockedReason,
     errorMessage: errorMessage ?? skips.failed,
     /** The day's matching still waits on the shortlist, the matters the day
      * names outside it, or this computer's learning: a row shown now would
@@ -882,7 +889,9 @@ export const ActivityDayCalendar = ({
   // Opening a card never asks stella AI for anything: a draft waits for
   // the card's own Draft action.
   const open = (next: OpenCard) => {
-    setOpenCard(next);
+    if (session.entryBlockedReason === undefined) {
+      setOpenCard(next);
+    }
   };
   const openNext = (after: ActivitySuggestion) => {
     const next = nextSuggestion(suggestions, {
@@ -920,6 +929,7 @@ export const ActivityDayCalendar = ({
     suggestions,
     narrativeFor: (suggestion) => narratives.editFor(suggestion).narrative,
     onActivate: (suggestion) => open({ id: suggestion.id, type: "suggestion" }),
+    suggestionDisabledReason: session.entryBlockedReason,
     titlesNoticeFor: titlesNotices.forApps,
     calendarColumn: calendar.column,
     calendarEvents: calendar.lane.timed,
@@ -1514,6 +1524,8 @@ type CalendarColumnsOptions = {
   suggestions: readonly ActivitySuggestion[];
   narrativeFor: (suggestion: ActivitySuggestion) => string;
   onActivate: (suggestion: ActivitySuggestion) => void;
+  /** Why no suggestion can be opened, if anything stops it. */
+  suggestionDisabledReason: string | undefined;
   /** Why browsers among these apps recorded no titles, with the action that
    * records them; `null` when there is nothing to explain. */
   titlesNoticeFor: (identifiers: readonly string[]) => ReactElement | null;
@@ -1540,6 +1552,7 @@ function useCalendarColumns({
   suggestions,
   narrativeFor,
   onActivate,
+  suggestionDisabledReason,
   titlesNoticeFor,
   calendarColumn,
   calendarEvents,
@@ -1774,6 +1787,7 @@ function useCalendarColumns({
         }),
         // The description reads under the time, as on a timesheet.
         ...(narrative.length > 0 ? { caption: narrative } : {}),
+        disabledReason: suggestionDisabledReason,
         endMs: piece.endMs,
         id: `${suggestion.id}:${String(piece.startMs)}`,
         kind: "entry",

@@ -91,10 +91,16 @@ pub fn activity_exclude_app(
   identifier: String,
   name: String,
   history: ActivityHistoryDisposition,
-) -> Result<ActivityDeletionOutcome, String> {
-  update(&app, &state, &caller, |manager| {
+) -> Result<ActivityDeletionOutcome, ActivityDeletionError> {
+  let outcome = update(&app, &state, &caller, |manager| {
     manager.exclude_app(&identifier, &name, history)
-  })
+  });
+  if outcome.is_err() {
+    // A failed write can come after the app went on the list: the windows
+    // read what was really saved.
+    activity::emit_changed(&app);
+  }
+  outcome
 }
 
 #[tauri::command]

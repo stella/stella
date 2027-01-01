@@ -975,6 +975,23 @@ test("a newer-format day shows sidecar segments with one plain notice and disabl
   expect(notice?.getAttribute("role")).toBeNull();
   expect(notice?.className).not.toContain("text-destructive");
 
+  // The suggestion is off with the update reason, and a press (Enter and
+  // Space press a button too) opens no card.
+  const suggestionBlock = rendered.container.querySelector<HTMLButtonElement>(
+    'button[data-state="suggestion"]',
+  );
+  expect(suggestionBlock?.getAttribute("aria-disabled")).toBe("true");
+  const blockReasonId = suggestionBlock?.getAttribute("aria-describedby") ?? "";
+  expect(
+    rendered.container.querySelector(`#${blockReasonId}`)?.textContent,
+  ).toBe(defaultMessages.activity.newerFormatDayEntryDisabled);
+  testing.fireEvent.click(
+    suggestionBlock ?? panic("The day has one suggestion block"),
+  );
+  expect(
+    rendered.container.querySelector("[data-activity-entry-times]"),
+  ).toBeNull();
+
   const { result } = testing.renderHook(
     () =>
       useActivityDaySession({
@@ -997,12 +1014,14 @@ test("a newer-format day shows sidecar segments with one plain notice and disabl
     defaultMessages.activity.newerFormatDayEntryDisabled,
   );
 
-  // Review list view also shows the one plain notice line and disables entering.
-  const ReviewWrapper = () => {
+  // Review list view also shows the one plain notice line and disables every
+  // way into the entry form (Make time entry, Review next, row selection, and
+  // Add time manually) with the same reason.
+  const ReviewWrapper = ({ day }: { day: ActivityDaySnapshot }) => {
     const session = useActivityDaySession({
       onOpenDayTime: noop,
       onReviewStatusChange: noop,
-      snapshot,
+      snapshot: day,
     });
     return (
       <ActivityReview
@@ -1010,16 +1029,22 @@ test("a newer-format day shows sidecar segments with one plain notice and disabl
         onOpenSettings={noop}
         onOpenTimesheet={noop}
         session={session}
-        snapshot={snapshot}
+        snapshot={day}
       />
     );
   };
   const reviewView = testing.render(
     <DesktopIntlProvider language="en" messages={defaultMessages}>
-      <ReviewWrapper />
+      <ReviewWrapper day={snapshot} />
     </DesktopIntlProvider>,
   );
-  await testing.act(nextMacrotask);
+  await testing.waitFor(() => {
+    expect(
+      reviewView.queryByRole("button", {
+        name: defaultMessages.activity.review.makeEntry,
+      }),
+    ).not.toBeNull();
+  });
   const reviewNotice = reviewView.container.querySelector(
     "[data-activity-newer-format-day]",
   );
@@ -1027,4 +1052,53 @@ test("a newer-format day shows sidecar segments with one plain notice and disabl
     defaultMessages.activity.newerFormatDay,
   );
   expect(reviewNotice?.getAttribute("role")).toBeNull();
+
+  for (const label of [
+    defaultMessages.activity.review.makeEntry,
+    defaultMessages.activity.review.reviewNext,
+    defaultMessages.activity.review.addManually,
+  ]) {
+    const button = reviewView.getByRole("button", { name: label });
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    const describedBy = button.getAttribute("aria-describedby") ?? "";
+    expect(
+      reviewView.container.querySelector(`#${describedBy}`)?.textContent,
+    ).toBe(defaultMessages.activity.newerFormatDayEntryDisabled);
+    testing.fireEvent.click(button);
+  }
+  const checkbox = reviewView.getByRole("checkbox");
+  expect(checkbox.getAttribute("aria-disabled")).toBe("true");
+  testing.fireEvent.click(checkbox);
+  expect(
+    reviewView.container.querySelector("[data-activity-entry-editor]"),
+  ).toBeNull();
+
+  // Other disabled reasons (e.g. recording stopped) still allow opening rows.
+  reviewView.unmount();
+  const stoppedView = testing.render(
+    <DesktopIntlProvider language="en" messages={defaultMessages}>
+      <ReviewWrapper
+        day={{
+          ...snapshot,
+          newerFormatDay: false,
+          stoppedReason: "notAvailable",
+        }}
+      />
+    </DesktopIntlProvider>,
+  );
+  await testing.waitFor(() => {
+    expect(
+      stoppedView.queryByRole("button", {
+        name: defaultMessages.activity.review.makeEntry,
+      }),
+    ).not.toBeNull();
+  });
+  const stoppedMakeEntry = stoppedView.getByRole("button", {
+    name: defaultMessages.activity.review.makeEntry,
+  });
+  expect(stoppedMakeEntry.getAttribute("aria-disabled")).toBeNull();
+  const stoppedReviewNext = stoppedView.getByRole("button", {
+    name: defaultMessages.activity.review.reviewNext,
+  });
+  expect(stoppedReviewNext.getAttribute("aria-disabled")).toBeNull();
 });

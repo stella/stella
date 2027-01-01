@@ -151,7 +151,7 @@ const BLOCKED_DELETION_NOTICE = {
   available: "pendingActivityProtected",
   pending: "pendingActivityProtected",
   unavailable: "errorRead",
-  keyMissing: "pendingActivityProtected",
+  keyMissing: "deletionOnly",
   unreadable: "unreadableEraseNotice",
   incompatible: "incompatibleActivity",
 } as const satisfies Record<
@@ -1214,13 +1214,26 @@ export const ActivitySettingsPane = () => {
               });
               return;
             }
-            fail(t("errorUpdate"));
+            fail(
+              t(
+                failure === "unreadable"
+                  ? "unreadableEraseNotice"
+                  : "deletionOnly",
+              ),
+            );
             return;
           case "pendingBatch":
             fail(t("pendingActivityProtected"));
             return;
           case "unavailable":
-            fail(t("errorRead"));
+            // Excluding an app also saves a setting: what failed is a change.
+            fail(
+              t(
+                command === "activity_exclude_app"
+                  ? "errorUpdate"
+                  : "errorRead",
+              ),
+            );
             return;
           case null:
             fail(t("errorUpdate"));

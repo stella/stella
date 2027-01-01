@@ -82,6 +82,8 @@ const renderPane = async (native: {
   deleteDayOutcome?: string;
   deleteOtherOutcome?: string;
   excludedApps?: unknown[];
+  /** What excluding an app is refused with. */
+  excludeRefusal?: { type: string; message?: string };
   scoped?: {
     rule: ActivityScopedExclusion;
     rules: ActivityScopedExclusion[];
@@ -152,6 +154,10 @@ const renderPane = async (native: {
         return native.deleteOtherOutcome;
       }
       if (command === "activity_exclude_app") {
+        if (native.excludeRefusal !== undefined) {
+          // oxlint-disable-next-line typescript/only-throw-error -- a native command rejects with its serialized error
+          throw native.excludeRefusal;
+        }
         native.excludedApps?.push(args);
         return "deleted";
       }
@@ -190,20 +196,22 @@ const renderPane = async (native: {
             : [];
         void emit(ACTIVITY_CHANGED_EVENT);
       }
-      if (
-        command === "billing_draft_get_settings" &&
-        native.draftPolicy !== undefined
-      ) {
+      // Each failed read is reported once per window, so a read left without
+      // an answer here would fail whichever test happens to mount it first.
+      if (command === "activity_get_matter_rules") {
+        return { type: "unavailable" };
+      }
+      if (command === "billing_draft_get_settings") {
         if (native.draftSettingsAnswer !== undefined) {
           return native.draftSettingsAnswer;
         }
+        const policy = native.draftPolicy ?? "account";
         return {
-          policy: native.draftPolicy,
+          policy,
           scopeKey: '["org_fixture","user_fixture"]',
           settings: {
             consent: native.draftConsent ?? "revoked",
-            effectiveMode:
-              native.draftPolicy === "managedOff" ? "off" : "plain",
+            effectiveMode: policy === "managedOff" ? "off" : "plain",
             preference: null,
             revision: "revision-1",
           },
@@ -785,3 +793,65 @@ test("deletion-only settings view shows the partial deletion line for other acco
     expect(queryByRole("alertdialog")).toBeNull();
   });
 });
+
+for (const { deletionStatus, notice } of [
+  { deletionStatus: "unreadable", notice: messages.unreadableEraseNotice },
+  { deletionStatus: "keyMissing", notice: messages.deletionOnly },
+  { deletionStatus: "unavailable", notice: messages.errorRead },
+] as const) {
+  test(`deleting an app's history is blocked on ${deletionStatus} without sending a command`, async () => {
+    const calls: { command: string; args: unknown }[] = [];
+    const { findByRole } = await renderPane({
+      readable: true,
+      apps: [CHROME],
+      calls,
+      snapshot: { deletionStatus },
+    });
+    const group = await findByRole("group", {
+      name: messages.captureModeLabel.replace("{name}", () => CHROME.name),
+    });
+    fireEvent.click(
+      within(group).getByRole("button", { name: messages.captureModeNothing }),
+    );
+    const excludeDialog = await findByRole("alertdialog");
+    fireEvent.click(
+      within(excludeDialog).getByRole("button", {
+        name: messages.deleteHistory,
+      }),
+    );
+    await within(excludeDialog).findByText(notice);
+    expect(calls.map(({ command }) => command)).not.toContain(
+      "activity_exclude_app",
+    );
+  });
+}
+
+for (const { refusal, notice } of [
+  {
+    refusal: { type: "pendingBatch" },
+    notice: messages.pendingActivityProtected,
+  },
+  {
+    refusal: { type: "unavailable", message: "activity write failed" },
+    notice: messages.errorUpdate,
+  },
+]) {
+  test(`deleting an app's history refused with ${refusal.type} says why in its question`, async () => {
+    const { findByRole } = await renderPane({
+      readable: true,
+      apps: [CHROME],
+      excludeRefusal: refusal,
+    });
+    const group = await findByRole("group", {
+      name: messages.captureModeLabel.replace("{name}", () => CHROME.name),
+    });
+    fireEvent.click(
+      within(group).getByRole("button", { name: messages.captureModeNothing }),
+    );
+    const question = await findByRole("alertdialog");
+    fireEvent.click(
+      within(question).getByRole("button", { name: messages.deleteHistory }),
+    );
+    await within(question).findByText(notice);
+  });
+}

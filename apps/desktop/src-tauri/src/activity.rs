@@ -21,7 +21,7 @@ use crate::logging::best_effort;
 use chrono::{DateTime, Days, FixedOffset, Local, NaiveDate, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
 use std::{
-  collections::{BTreeMap, BTreeSet, btree_map::Entry},
+  collections::{BTreeMap, BTreeSet},
   path::PathBuf,
   sync::{Arc, Mutex, OnceLock, PoisonError},
   time::{Duration, Instant},
@@ -36,7 +36,7 @@ use crate::{
   activity_sampler_health::{self, Phase, SamplerHealth},
   activity_schedule::{SampleSchedule, SampleTrigger},
   activity_scoped_exclusions::{self, ScopedExclusion},
-  activity_store::ActivityStore,
+  activity_store::{ActivityStore, AppDeletionDays},
   feature_gate::{DesktopFeature, FeatureAccess, FeatureGates, OffReason},
   foreground_app::{self, AppExclusion, FrontWindow},
   keychain::{self, LocalDataKey, LocalDataKeyLookup},
@@ -1995,45 +1995,94 @@ impl ActivityManager {
     identifier: &str,
     name: &str,
     history: ActivityHistoryDisposition,
-  ) -> Result<ActivityDeletionOutcome, String> {
-    let exclusion = AppExclusion::new(identifier, name)
-      .ok_or_else(|| "activity application is invalid".to_string())?;
-    if self.is_excluded(&exclusion.identifier) {
-      return match history {
-        ActivityHistoryDisposition::Keep => Ok(ActivityDeletionOutcome::Deleted),
-        ActivityHistoryDisposition::Delete => self.delete_app_history(&exclusion),
-      };
-    }
-    if self.settings.excluded_apps.len() >= MAX_EXCLUSIONS {
-      return Err("activity exclusion limit reached".to_string());
-    }
-    if self
-      .open
-      .as_ref()
-      .is_some_and(|open| exclusion.matches_identifier(&open.segment.app_identifier))
-    {
-      self.close_open_at_last_sample();
-    }
-    self.update_settings(|settings| {
-      settings.excluded_apps.push(exclusion.clone());
-      foreground_app::normalize_exclusions(&mut settings.excluded_apps, MAX_EXCLUSIONS);
+  ) -> Result<ActivityDeletionOutcome, ActivityDeletionError> {
+    let exclusion = AppExclusion::new(identifier, name).ok_or_else(|| {
+      ActivityDeletionError::Unavailable("activity application is invalid".to_string())
     })?;
-    match history {
-      ActivityHistoryDisposition::Keep => Ok(ActivityDeletionOutcome::Deleted),
-      ActivityHistoryDisposition::Delete => self.delete_app_history(&exclusion),
+    let already_excluded = self.is_excluded(&exclusion.identifier);
+    if already_excluded && history == ActivityHistoryDisposition::Keep {
+      return Ok(ActivityDeletionOutcome::Deleted);
+    }
+    self.require_deletable()?;
+    if !already_excluded && self.settings.excluded_apps.len() >= MAX_EXCLUSIONS {
+      return Err(ActivityDeletionError::Unavailable(
+        "activity exclusion limit reached".to_string(),
+      ));
+    }
+    // Every refusal comes before the first change to settings, memory or disk.
+    let stored = match history {
+      ActivityHistoryDisposition::Keep => None,
+      ActivityHistoryDisposition::Delete => Some(self.days_for_app_deletion()?),
+    };
+    if !already_excluded {
+      self
+        .update_settings(|settings| {
+          settings.excluded_apps.push(exclusion.clone());
+          foreground_app::normalize_exclusions(
+            &mut settings.excluded_apps,
+            MAX_EXCLUSIONS,
+          );
+        })
+        .map_err(ActivityDeletionError::Unavailable)?;
+      if self
+        .open
+        .as_ref()
+        .is_some_and(|open| exclusion.matches_identifier(&open.segment.app_identifier))
+      {
+        self.close_open_at_last_sample();
+      }
+    }
+    match stored {
+      None => Ok(ActivityDeletionOutcome::Deleted),
+      Some(stored) => self.delete_app_history(&exclusion, stored),
     }
   }
 
+  /// Why stored history cannot be changed now, in the terms a deletion
+  /// answers with.
+  fn require_deletable(&self) -> Result<(), ActivityDeletionError> {
+    match self.persistence {
+      ActivityPersistence::Encrypted(_) | ActivityPersistence::MemoryOnly => Ok(()),
+      ActivityPersistence::Incompatible(_) => Err(ActivityDeletionError::Incompatible),
+      ActivityPersistence::Unreadable(_) => Err(ActivityDeletionError::Unreadable),
+      ActivityPersistence::KeyMissing(_) => Err(ActivityDeletionError::KeyMissing),
+      ActivityPersistence::Initializing
+      | ActivityPersistence::KeychainNotAnswering
+      | ActivityPersistence::DeletionOnly(_)
+      | ActivityPersistence::KeyUnreadable(_) => {
+        Err(ActivityDeletionError::Unavailable(
+          "activity recovery state is unavailable".to_string(),
+        ))
+      }
+    }
+  }
+
+  /// Refuses while any day holds a pending batch or cannot be read.
+  fn days_for_app_deletion(&self) -> Result<AppDeletionDays, ActivityDeletionError> {
+    if let ActivityPersistence::Encrypted(store) = &self.persistence {
+      return store.load_days_for_app_deletion();
+    }
+    if self.pending_batches.is_empty() {
+      Ok(AppDeletionDays {
+        readable: Vec::new(),
+        newer_format: BTreeSet::new(),
+      })
+    } else {
+      Err(ActivityDeletionError::PendingBatch)
+    }
+  }
+
+  /// A failed write leaves the app excluded and its day dirty: the same
+  /// deletion asked again finishes it.
   fn delete_app_history(
     &mut self,
     exclusion: &AppExclusion,
-  ) -> Result<ActivityDeletionOutcome, String> {
-    if let ActivityPersistence::Encrypted(store) = &self.persistence {
-      for date in store.day_dates()? {
-        if let Entry::Vacant(entry) = self.days.entry(date) {
-          entry.insert(store.load_day(date)?);
-        }
-      }
+    stored: AppDeletionDays,
+  ) -> Result<ActivityDeletionOutcome, ActivityDeletionError> {
+    let mut stored_skipped = BTreeMap::new();
+    for day in stored.readable {
+      self.days.entry(day.date).or_insert(day.segments);
+      stored_skipped.insert(day.date, day.skipped);
     }
     for (date, segments) in &mut self.days {
       let before = segments.len();
@@ -2042,24 +2091,25 @@ impl ActivityManager {
         self.dirty.insert(*date);
       }
     }
-    self.flush(Utc::now())?;
+    self
+      .flush(Utc::now())
+      .map_err(ActivityDeletionError::Unavailable)?;
     // A skipped row of work no matter claimed is named by the document
     // path or window title it was recorded under: once that app's time is
     // gone, so is the name. Every day is checked, not only the days changed
     // now, so a deletion retried after a partial failure still forgets them.
-    let mut dates: Vec<NaiveDate> = self.days.keys().copied().collect();
-    dates.extend(self.skipped.keys().copied());
-    dates.sort_unstable();
-    dates.dedup();
+    let skipped = match &self.persistence {
+      ActivityPersistence::Encrypted(_) => stored_skipped,
+      _ => self.skipped.clone(),
+    };
     let open = self
       .open
       .as_ref()
       .map(|open| (open.partition.date, open.segment.clone()));
-    for date in dates {
-      if self.is_newer_format_day(date) {
+    for (date, ids) in skipped {
+      if stored.newer_format.contains(&date) {
         continue;
       }
-      let ids = self.skipped_for_day(date)?;
       let mut segments = self.days.get(&date).cloned().unwrap_or_default();
       // The stretch being recorded is not in its day yet.
       segments.extend(
@@ -2077,21 +2127,17 @@ impl ActivityManager {
         continue;
       }
       if let ActivityPersistence::Encrypted(store) = &self.persistence {
-        store.save_skipped(date, &kept)?;
+        store
+          .save_skipped(date, &kept)
+          .map_err(ActivityDeletionError::Unavailable)?;
       } else {
         self.skipped.insert(date, kept);
       }
     }
-    let kept_newer = match &self.persistence {
-      ActivityPersistence::Encrypted(store) => store
-        .has_newer_format_day()
-        .map_err(|error| error.to_string())?,
-      _ => false,
-    };
-    Ok(if kept_newer {
-      ActivityDeletionOutcome::NewerDaysKept
-    } else {
+    Ok(if stored.newer_format.is_empty() {
       ActivityDeletionOutcome::Deleted
+    } else {
+      ActivityDeletionOutcome::NewerDaysKept
     })
   }
 
@@ -5695,10 +5741,12 @@ mod tests {
     let date = local_date(at(0));
     let pending = review_batch();
     manager.reserve_batch(date, pending.clone()).unwrap();
-    manager
-      .delete_app_history(&AppExclusion::new("word", "Word").unwrap())
-      .unwrap();
-    assert!(store.load_day(date).unwrap().is_empty());
+    assert_eq!(
+      manager.exclude_app("word", "Word", ActivityHistoryDisposition::Delete),
+      Err(ActivityDeletionError::PendingBatch)
+    );
+    assert!(!manager.is_excluded("word"));
+    assert_eq!(store.load_day(date).unwrap().len(), 1);
     assert_eq!(store.load_pending(date).unwrap(), Some(pending.clone()));
     assert!(
       !manager
@@ -9938,6 +9986,309 @@ mod tests {
       ]
     );
     ActivityStore::remove(&root).unwrap();
+  }
+
+  /// Everything a deletion may change, in memory and on disk.
+  #[derive(Debug, PartialEq)]
+  struct HistoryState {
+    settings: ActivitySettings,
+    days: BTreeMap<NaiveDate, Vec<ActivitySegment>>,
+    dirty: BTreeSet<NaiveDate>,
+    skipped: BTreeMap<NaiveDate, Vec<String>>,
+    open: Option<ActivitySegment>,
+    generation: u64,
+    files: BTreeMap<PathBuf, Vec<u8>>,
+  }
+
+  fn history_state(manager: &ActivityManager, root: &std::path::Path) -> HistoryState {
+    HistoryState {
+      settings: manager.settings.clone(),
+      days: manager.days.clone(),
+      dirty: manager.dirty.clone(),
+      skipped: manager.skipped.clone(),
+      open: manager.open.as_ref().map(|open| open.segment.clone()),
+      generation: manager.observation_generation,
+      files: directory_bytes(root),
+    }
+  }
+
+  fn directory_bytes(root: &std::path::Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut files = BTreeMap::new();
+    for entry in std::fs::read_dir(root).unwrap() {
+      let path = entry.unwrap().path();
+      if path.is_dir() {
+        files.extend(directory_bytes(&path));
+      } else {
+        files.insert(path.clone(), std::fs::read(&path).unwrap());
+      }
+    }
+    files
+  }
+
+  /// A store that has recorded "mail" today and is still recording it, with
+  /// "mail" and a skipped row of it stored yesterday.
+  fn recording_mail(label: &str) -> (ActivityManager, ActivityStore, PathBuf) {
+    let (today, yesterday) = deletion_days();
+    let now = local_day_span(today).0 + chrono::Duration::hours(10);
+    let root = std::env::temp_dir()
+      .join(format!("stella-exclude-{label}-{}", uuid::Uuid::new_v4()));
+    let store = ActivityStore::new([9; 32], root.clone());
+    let earlier = local_day_span(yesterday).0 + chrono::Duration::hours(10);
+    store
+      .save_day(
+        yesterday,
+        &[ActivitySegment {
+          app_identifier: "mail".into(),
+          app_name: "Mail".into(),
+          window_title: None,
+          document: None,
+          browser_host: None,
+          matter_id: None,
+          call: false,
+          start: earlier,
+          end: earlier + chrono::Duration::minutes(5),
+        }],
+      )
+      .unwrap();
+    store
+      .save_skipped(yesterday, &["unmatched:app:mail@0".into()])
+      .unwrap();
+    let mut manager = ActivityManager::new();
+    manager.install(
+      ActivityPersistence::Encrypted(store.clone()),
+      recording_settings(),
+      now,
+    );
+    store.save_settings(&manager.settings).unwrap();
+    for (seconds, app) in [(0, "word"), (10, "word"), (10, "mail"), (20, "mail")] {
+      manager.observe(now + chrono::Duration::seconds(seconds), active(app));
+    }
+    manager.flush(now + chrono::Duration::seconds(20)).unwrap();
+    manager.observe(now + chrono::Duration::seconds(25), active("mail"));
+    (manager, store, root)
+  }
+
+  fn deletion_days() -> (NaiveDate, NaiveDate) {
+    (
+      NaiveDate::from_ymd_opt(2026, 3, 10).unwrap(),
+      NaiveDate::from_ymd_opt(2026, 3, 9).unwrap(),
+    )
+  }
+
+  #[test]
+  fn a_pending_batch_on_any_day_refuses_app_deletion_and_changes_nothing() {
+    let (today, yesterday) = deletion_days();
+    let old = NaiveDate::from_ymd_opt(2025, 12, 1).unwrap();
+    for pending_day in [today, yesterday, old] {
+      let (mut manager, store, root) = recording_mail("pending");
+      store.save_pending(pending_day, &review_batch()).unwrap();
+      let before = history_state(&manager, &root);
+      assert_eq!(
+        manager.exclude_app("mail", "Mail", ActivityHistoryDisposition::Delete),
+        Err(ActivityDeletionError::PendingBatch)
+      );
+      assert_eq!(history_state(&manager, &root), before);
+
+      assert_eq!(
+        manager.exclude_app("mail", "Mail", ActivityHistoryDisposition::Keep),
+        Ok(ActivityDeletionOutcome::Deleted)
+      );
+      assert!(manager.is_excluded("mail"));
+
+      // An app already on the list answers the same.
+      let excluded = history_state(&manager, &root);
+      assert_eq!(
+        manager.exclude_app("mail", "Mail", ActivityHistoryDisposition::Delete),
+        Err(ActivityDeletionError::PendingBatch)
+      );
+      assert_eq!(
+        manager.exclude_app("mail", "Mail", ActivityHistoryDisposition::Keep),
+        Ok(ActivityDeletionOutcome::Deleted)
+      );
+      assert_eq!(history_state(&manager, &root), excluded);
+      ActivityStore::remove(&root).unwrap();
+    }
+  }
+
+  #[test]
+  fn a_pending_batch_in_memory_refuses_app_deletion_and_changes_nothing() {
+    let mut manager = recording_manager();
+    manager.observe(at(0), active("word"));
+    manager.observe(at(5), active("word"));
+    let date = local_date(at(0));
+    manager.reserve_batch(date, review_batch()).unwrap();
+    let days = manager.days.clone();
+    assert_eq!(
+      manager.exclude_app("word", "Word", ActivityHistoryDisposition::Delete),
+      Err(ActivityDeletionError::PendingBatch)
+    );
+    assert!(!manager.is_excluded("word"));
+    assert!(manager.open.is_some());
+    assert_eq!(manager.days, days);
+    assert_eq!(
+      manager.exclude_app("word", "Word", ActivityHistoryDisposition::Keep),
+      Ok(ActivityDeletionOutcome::Deleted)
+    );
+  }
+
+  /// A merge that failed at start leaves a sidecar beside a readable day,
+  /// whose batch is still waiting.
+  #[test]
+  fn a_pending_batch_beside_a_sidecar_refuses_app_deletion() {
+    let (_, yesterday) = deletion_days();
+    let (mut manager, store, root) = recording_mail("sidecar");
+    store.save_pending(yesterday, &review_batch()).unwrap();
+    let days = root.join("days");
+    crate::local_store::EncryptedJsonFile::new(
+      [9; 32],
+      days.join(format!("{}.compat.json.enc", format_date(yesterday))),
+      "activity",
+    )
+    .with_associated_data(format!("activity:day-compat:{}", format_date(yesterday)))
+    .persist(&serde_json::json!({ "segments": [] }))
+    .unwrap();
+    let before = history_state(&manager, &root);
+    assert_eq!(
+      manager.exclude_app("mail", "Mail", ActivityHistoryDisposition::Delete),
+      Err(ActivityDeletionError::PendingBatch)
+    );
+    assert_eq!(history_state(&manager, &root), before);
+    ActivityStore::remove(&root).unwrap();
+  }
+
+  #[test]
+  fn an_unreadable_day_refuses_app_deletion_and_changes_nothing() {
+    let (_, yesterday) = deletion_days();
+    for with_sidecar in [false, true] {
+      let (mut manager, _, root) = recording_mail("unreadable");
+      let path = root
+        .join("days")
+        .join(format!("{}.json.enc", format_date(yesterday)));
+      if with_sidecar {
+        crate::local_store::EncryptedJsonFile::new(
+          [9; 32],
+          root
+            .join("days")
+            .join(format!("{}.compat.json.enc", format_date(yesterday))),
+          "activity",
+        )
+        .with_associated_data(format!("activity:day-compat:{}", format_date(yesterday)))
+        .persist(&serde_json::json!({ "segments": [] }))
+        .unwrap();
+      }
+      std::fs::write(&path, b"damaged").unwrap();
+      let before = history_state(&manager, &root);
+      assert_eq!(
+        manager.exclude_app("mail", "Mail", ActivityHistoryDisposition::Delete),
+        Err(ActivityDeletionError::Unreadable)
+      );
+      assert_eq!(history_state(&manager, &root), before);
+      ActivityStore::remove(&root).unwrap();
+    }
+  }
+
+  /// A batch inside a day from a newer release cannot be read, so it cannot
+  /// refuse; its file stays as it is and the answer says so.
+  #[test]
+  fn app_deletion_leaves_a_newer_day_and_its_batch_untouched() {
+    let (today, yesterday) = deletion_days();
+    let now = local_day_span(today).0 + chrono::Duration::hours(10);
+    for v1_payload in [false, true] {
+      let f = newer_day_fixture("exclude-newer", yesterday, v1_payload);
+      let mut manager = ActivityManager::new();
+      manager.install(
+        ActivityPersistence::Encrypted(f.store.clone()),
+        recording_settings(),
+        now,
+      );
+      for (seconds, app) in [(0, "mail"), (10, "mail"), (10, "word"), (20, "word")] {
+        manager.observe(now + chrono::Duration::seconds(seconds), active(app));
+      }
+      manager.stop(now + chrono::Duration::seconds(20)).unwrap();
+
+      assert_eq!(
+        manager.exclude_app("mail", "Mail", ActivityHistoryDisposition::Delete),
+        Ok(ActivityDeletionOutcome::NewerDaysKept)
+      );
+      assert!(manager.is_excluded("mail"));
+      assert_eq!(std::fs::read(&f.primary_path).unwrap(), f.primary_bytes);
+      assert!(!f.compat_path.exists());
+      let remaining = f.store.load_day(today).unwrap();
+      assert_eq!(remaining.len(), 1);
+      assert_eq!(remaining[0].app_identifier, "word");
+      ActivityStore::remove(&f.root).unwrap();
+    }
+  }
+
+  /// A write can still fail after every check: the answer is an error, and
+  /// the same deletion asked again finishes.
+  #[cfg(unix)]
+  #[test]
+  fn app_deletion_that_fails_on_a_write_says_so_and_finishes_when_asked_again() {
+    let (today, yesterday) = deletion_days();
+    let (mut manager, store, root) = recording_mail("write-failure");
+    let path = root
+      .join("days")
+      .join(format!("{}.json.enc", format_date(today)));
+    std::fs::remove_file(&path).unwrap();
+    std::os::unix::fs::symlink(root.join("elsewhere"), &path).unwrap();
+    assert!(matches!(
+      manager.exclude_app("mail", "Mail", ActivityHistoryDisposition::Delete),
+      Err(ActivityDeletionError::Unavailable(_))
+    ));
+
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(
+      manager.exclude_app("mail", "Mail", ActivityHistoryDisposition::Delete),
+      Ok(ActivityDeletionOutcome::Deleted)
+    );
+    assert!(manager.is_excluded("mail"));
+    assert!(store.load_day(yesterday).unwrap().is_empty());
+    assert!(store.load_skipped(yesterday).unwrap().is_empty());
+    let remaining = store.load_day(today).unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].app_identifier, "word");
+    ActivityStore::remove(&root).unwrap();
+  }
+
+  #[test]
+  fn blocked_stores_refuse_app_deletion_with_their_own_reason() {
+    let root = PathBuf::from("blocked-history");
+    let unavailable = || {
+      ActivityDeletionError::Unavailable(
+        "activity recovery state is unavailable".to_string(),
+      )
+    };
+    for (persistence, expected) in [
+      (
+        ActivityPersistence::Unreadable(root.clone()),
+        ActivityDeletionError::Unreadable,
+      ),
+      (
+        ActivityPersistence::KeyMissing(root.clone()),
+        ActivityDeletionError::KeyMissing,
+      ),
+      (
+        ActivityPersistence::Incompatible(root.clone()),
+        ActivityDeletionError::Incompatible,
+      ),
+      (ActivityPersistence::Initializing, unavailable()),
+      (ActivityPersistence::KeychainNotAnswering, unavailable()),
+      (
+        ActivityPersistence::DeletionOnly(root.clone()),
+        unavailable(),
+      ),
+      (ActivityPersistence::KeyUnreadable(root), unavailable()),
+    ] {
+      let mut manager = ActivityManager::new();
+      manager.persistence = persistence;
+      let settings = manager.settings.clone();
+      assert_eq!(
+        manager.exclude_app("mail", "Mail", ActivityHistoryDisposition::Delete),
+        Err(expected)
+      );
+      assert_eq!(manager.settings, settings);
+    }
   }
 
   #[test]
