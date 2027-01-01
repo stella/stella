@@ -1,0 +1,94 @@
+import type { QueryClient } from "@tanstack/react-query";
+import type { RouterHistory } from "@tanstack/react-router";
+import { Result } from "better-result";
+
+import { withTimeout } from "@stll/concurrency/with-timeout";
+import { Temporal } from "@stll/time";
+
+import { isWorkHeld } from "@/hooks/open-work-flag";
+import {
+  isDocumentEnding,
+  isPageHeld,
+  readPageMember,
+} from "@/lib/account/page-document";
+import { getAnalytics } from "@/lib/analytics/provider";
+import { readPageSession } from "@/lib/auth-queries";
+import { tellSessionEnded } from "@/lib/errors/session-expired";
+import { isAuthFlowPathname } from "@/lib/redirect";
+
+/** For how long an answer that the page's member is signed in counts. */
+const ANSWER_COUNTS_MS = 30_000;
+const ANSWER_WAIT_MS = 1000;
+
+/**
+ * A page with unsaved work stays when another one is chosen and nobody is
+ * signed in any more: the next page would be refused. Installed before any
+ * editor's own question. Only a clear answer keeps the page; no answer lets
+ * the person go on.
+ */
+export const keepPageOnceSignedOut = (
+  history: Pick<RouterHistory, "block">,
+  queryClient: QueryClient,
+  now: () => number = () => Temporal.Now.instant().epochMilliseconds,
+) => {
+  let answered: { member: unknown; at: number } | undefined;
+  let asking: Promise<boolean> | undefined;
+  let lastMove: object | undefined;
+
+  const isMemberGone = async (): Promise<boolean> => {
+    const member = readPageMember();
+    const session = await Result.tryPromise(
+      async () =>
+        // Not through the query: the page would act on "nobody" by itself.
+        await withTimeout(
+          async () =>
+            await readPageSession(queryClient, { bypassCookieCache: true }),
+          { label: "Asking who is signed in", timeoutMs: ANSWER_WAIT_MS },
+        ),
+    );
+    asking = undefined;
+    if (session.isErr()) {
+      getAnalytics().captureError(session.error, {
+        fingerprintKey: "page-leave-check:read",
+        scope: { type: "handler", handlerId: "page-leave-check.read" },
+      });
+      return false;
+    }
+    if (session.value === null) {
+      tellSessionEnded();
+      return true;
+    }
+    answered = { member, at: now() };
+    // Held now, with its own notice, as without an organization. A page that
+    // holds no text has none and goes.
+    return isPageHeld() && !isDocumentEnding();
+  };
+
+  return history.block({
+    enableBeforeUnload: false,
+    blockerFn: async ({ action, currentLocation, nextLocation }) => {
+      const move = {};
+      // Back and Forward have moved the address already: they always go on.
+      const isInHistory = action !== "PUSH" && action !== "REPLACE";
+      const isSamePage = currentLocation.pathname === nextLocation.pathname;
+      // The page changes its own view also while a move waits for its answer.
+      lastMove = isSamePage && !isInHistory ? lastMove : move;
+      const member = readPageMember();
+      if (
+        isInHistory ||
+        isSamePage ||
+        member === null ||
+        isPageHeld() ||
+        isDocumentEnding() ||
+        isAuthFlowPathname(nextLocation.pathname) ||
+        !isWorkHeld(queryClient) ||
+        (answered?.member === member && now() - answered.at < ANSWER_COUNTS_MS)
+      ) {
+        return false;
+      }
+      asking ??= isMemberGone();
+      // The last of several moves counts.
+      return (await asking) || move !== lastMove;
+    },
+  });
+};
