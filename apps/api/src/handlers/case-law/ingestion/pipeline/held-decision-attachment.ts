@@ -1753,6 +1753,39 @@ const sameAttachmentVersion = ({
     JSON.stringify(sortDeep(metadata));
 
 /**
+ * What an observation changes on the stored attachment. One without text never
+ * replaces a stored document: only the version already held is unchanged.
+ */
+const attachmentChange = (
+  observed: ObservedDecision["observed"],
+  version: AttachmentVersion,
+): "unchanged" | "changed" | "loses-document" => {
+  if (sameAttachmentVersion(version)) {
+    return "unchanged";
+  }
+  const { stored, rawHash, documentPart } = version;
+  if (
+    stored === undefined ||
+    payloadCarriesDocument({
+      text: observed.fulltext ?? null,
+      sections: observed.sections ?? null,
+      ast: observed.documentAst,
+    })
+  ) {
+    return "changed";
+  }
+  if (stored.documentBodyS3Key !== null) {
+    return "loses-document";
+  }
+  // A part stored before its document was kept is read from its page, so the
+  // page is its document. A source without document parts keeps none.
+  if (documentPart === null || stored.sourceRawS3Key === null) {
+    return "changed";
+  }
+  return stored.sourceHash === rawHash ? "unchanged" : "loses-document";
+};
+
+/**
  * The write-time step of a source that declares `HeldDecisionAttachment`:
  * attach the record to the one held decision it names, park it when several
  * or a withdrawn one match, or hand it back to be written as a decision of
@@ -1805,15 +1838,17 @@ export const attachToHeldDecision = async (
     return Result.ok(plan.step);
   }
   const { host, basis, stored, writeRoute, declaresIdentifiers } = plan;
-  if (
-    stored?.documentBodyS3Key !== undefined &&
-    stored.documentBodyS3Key !== null &&
-    !payloadCarriesDocument({
-      text: observed.fulltext ?? null,
-      sections: observed.sections ?? null,
-      ast: observed.documentAst,
-    })
-  ) {
+  const declared = declaredIdentifiersOf(declaration, observed);
+  const change = attachmentChange(observed, {
+    stored,
+    rawHash: observed.rawHash,
+    // Compared as stored: a source that may not declare stores none.
+    declared: declaresIdentifiers ? declared : [],
+    documentPart,
+    encodedBody,
+    metadata: metadata.value,
+  });
+  if (change === "loses-document") {
     return Result.err(
       new UnpersistableDecisionFieldError({
         message:
@@ -1822,23 +1857,11 @@ export const attachToHeldDecision = async (
       }),
     );
   }
-  const declared = declaredIdentifiersOf(declaration, observed);
   // A record that moved to another host is written there, unchanged or not.
   const staysOnHost =
     declaration.recordKind !== "companion" ||
     stored?.hostDecisionId === host.id;
-  if (
-    staysOnHost &&
-    sameAttachmentVersion({
-      stored,
-      rawHash: observed.rawHash,
-      // Compared as stored: a source that may not declare stores none.
-      declared: declaresIdentifiers ? declared : [],
-      documentPart,
-      encodedBody,
-      metadata: metadata.value,
-    })
-  ) {
+  if (staysOnHost && change === "unchanged") {
     return Result.ok(
       writeRoute === "own-row"
         ? { type: "own-row" }
