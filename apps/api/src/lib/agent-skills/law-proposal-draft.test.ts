@@ -93,7 +93,11 @@ describe("proposals prompted by a change in the law", () => {
   });
 
   test.each([
-    { at: "the new wording", now: "Nejvýše 3 × 106 Bq.", power: true },
+    {
+      at: "the new wording",
+      now: "Do 30 dnů, nejvýše 3 × 106 Bq.",
+      power: true,
+    },
     { at: "the earlier wording", previously: "1 bar = 105 Pa", power: true },
     { at: "neither wording", now: "Nejvýše 25 m2.", power: false },
   ])(
@@ -123,7 +127,17 @@ describe("proposals prompted by a change in the law", () => {
     },
   );
 
-  test.each(["3 × 106 Bq", "3 × 10⁶ Bq", "3 x 10^6 Bq", "106 Bq"])(
+  test.each([
+    "3 × 106 Bq",
+    "3 × 10⁶ Bq",
+    "3 x 10^6 Bq",
+    "106 Bq",
+    "3 000 000 Bq",
+    "3.000.000 Bq",
+    "3000000 Bq",
+    "3e6 Bq",
+    "3 mil. Bq",
+  ])(
     "an answer that writes the power as %s keeps that line and says so",
     async (written) => {
       const result = await draftSkillLawProposal(
@@ -146,6 +160,35 @@ describe("proposals prompted by a change in the law", () => {
       expect(draft.summary).toContain("ověřte v úředním znění");
     },
   );
+
+  test("a number the new wording also states outside its power passes", async () => {
+    const next = `Lhůta činí 30 dnů od úhrady 106 Kč podle ${citation}`;
+    const result = await draftSkillLawProposal(
+      {
+        ...input,
+        evidence: {
+          ...input.evidence,
+          now: "Lhůta je 30 dnů od úhrady 106 Kč, do 3 × 106 Bq.",
+        },
+      },
+      answer({ replacements: [next], summary }),
+    );
+    expect(result.unwrap("valid proposal")).toMatchObject({
+      body: next,
+      summary,
+    });
+  });
+
+  test.each([
+    { case: "kept by the check", line: `Do 3 000 000 Bq podle ${citation}` },
+    { case: "left by the model", line: original },
+  ])("a figure to look at is not an unchanged law: $case", async ({ line }) => {
+    const result = await draftSkillLawProposal(
+      { ...input, evidence: { ...input.evidence, now: "Do 3 × 106 Bq." } },
+      answer({ replacements: [line], summary }),
+    );
+    expect(result).toMatchObject({ error: { reason: "figure_unclear" } });
+  });
 
   test("a power the line already held does not hold its change back", async () => {
     const held = `Do 3 × 106 Bq činí lhůta 15 dnů podle ${citation}`;

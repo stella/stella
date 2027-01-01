@@ -689,6 +689,7 @@ const askMemberComputer = async (
       return { type: "member_ended" };
     case "stale_passage":
     case "unchanged":
+    case "figure_unclear":
     case "cancelled":
       return { type: "refused", reason };
     case "generation_failed":
@@ -1014,7 +1015,11 @@ const draft = async (job: LeasedJob, options: DraftOptions) => {
     if (reason === "held") {
       await giveBack(job, { db, now });
     }
-    if (reason === "unchanged" || reason === "stale_passage") {
+    if (
+      reason === "unchanged" ||
+      reason === "figure_unclear" ||
+      reason === "stale_passage"
+    ) {
       await finish();
     }
     return reason;

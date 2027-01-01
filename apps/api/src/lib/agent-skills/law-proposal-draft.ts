@@ -30,8 +30,8 @@ import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
 import { ActionUnavailableError } from "@/api/lib/errors/action-unavailable-error";
 import { inlineScriptWarning } from "@/api/lib/legal-search/legislation-inline-script";
 import {
+  bringsDoubtfulNumber,
   powerOnLine,
-  writesPowerOf,
 } from "@/api/lib/legal-search/statute-figure-note";
 import { LIMITS } from "@/api/lib/limits";
 import type { AIExecutionRecord } from "@/api/lib/rate-limit/action-desktop-paths";
@@ -112,6 +112,7 @@ class SkillLawDraftError extends TaggedError("SkillLawDraftError")<{
     | "generation_failed"
     | "invalid_output"
     | "unchanged"
+    | "figure_unclear"
     | "cancelled";
 }> {
   static {
@@ -461,13 +462,19 @@ const citationKeys = (mentions: ReturnType<typeof locateLawCitations>) =>
     ),
   );
 
-const figureNote = (
+/** What a power on the line, in either wording, changes about a draft. */
+const figureReading = (
   country: AdmittedProvisionJurisdiction | undefined,
   provisions: readonly string[],
-) =>
-  inlineScriptWarning({
-    powerOnLine: country !== undefined && powerOnLine({ country, provisions }),
-  });
+) => {
+  const doubtful =
+    country !== undefined && powerOnLine({ country, provisions });
+  return {
+    note: inlineScriptWarning({ powerOnLine: doubtful }),
+    // The law changed, and a person has to read by how much.
+    unchanged: doubtful ? "figure_unclear" : "unchanged",
+  } as const;
+};
 
 /** Added to the summary where a line kept its words, in the law's language. */
 const LINE_KEPT = {
@@ -475,7 +482,7 @@ const LINE_KEPT = {
   SVK: "Riadok s číselným údajom zostal bez zmeny, údaj overte v úradnom znení.",
 } as const satisfies Record<AdmittedProvisionJurisdiction, string>;
 
-/** A line that took over a power printed on the line stays as it was. */
+/** A line with a number the new wording does not clearly state stays as it was. */
 const keepDoubtfulLines = (
   answer: v.InferOutput<typeof lawRevisionSchema>,
   sent: readonly string[],
@@ -486,7 +493,7 @@ const keepDoubtfulLines = (
 ) => {
   const replacements = answer.replacements.map((next, position) => {
     const previous = sent.at(position) ?? next;
-    return writesPowerOf(now, { next, previous }) ? previous : next;
+    return bringsDoubtfulNumber(now, { next, previous }) ? previous : next;
   });
   return country === undefined ||
     Bun.deepEquals(replacements, answer.replacements)
@@ -516,6 +523,7 @@ export const draftSkillLawProposal = async (
   const { country, lines, targets, selected } = affected;
   const { previously, now, inForce, provision, transitional } = evidence;
   const requests = countRequests(startCall);
+  const figures = figureReading(country, [now, previously]);
   const sent = targets.map(
     (index) => lines.at(index)?.replace(/\r$/u, "") ?? panic("No such line"),
   );
@@ -530,7 +538,7 @@ export const draftSkillLawProposal = async (
       previously,
       now,
       inForce,
-      ...figureNote(country, [now, previously]),
+      ...figures.note,
       lines: sent,
     }),
   };
@@ -581,7 +589,7 @@ export const draftSkillLawProposal = async (
   }
   const revised = lines.join("\n");
   if (revised === body) {
-    return refused("unchanged");
+    return refused(figures.unchanged);
   }
   if (
     revised.includes("\0") ||

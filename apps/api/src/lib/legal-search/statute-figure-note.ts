@@ -6,8 +6,6 @@
  *
  * The forms are heuristics, measured on passages of Czech and Slovak acts.
  */
-import { panic } from "better-result";
-
 import type { Block } from "@stll/legal-ast/document-ast";
 import { lawBlockText } from "@stll/legal-ast/text-gap";
 import { normalizeUnicode } from "@stll/text-normalize";
@@ -95,24 +93,47 @@ export const powerOnLine = ({
 }: PowerOnLineOptions): boolean =>
   POWER_COUNTRIES.has(country) && provisions.some(holdsPower);
 
-/** One spelling for `10⁶`, `10^6`, `10<sup>6</sup>` and the printed `106`. */
-const onTheLine = (text: string): string =>
-  normalizeUnicode(text, "NFKC")
-    .replaceAll(/<\/?sup>| ?\^ ?|[{}]/gu, "")
-    .replaceAll(/[–−]/gu, "-");
+/** Each number in one spelling: `10^6` as `106`, `3 000` and `3.000` as `3000`. */
+const numbersIn = (text: string): Set<string> =>
+  new Set(
+    normalizeUnicode(text, "NFKC")
+      .replaceAll(/<\/?sup>| ?\^ ?|\*\*|[{}]/gu, "")
+      .replaceAll(/[–−]/gu, "-")
+      .replaceAll(/(?<=\d)[ .](?=\d{3}(?!\d))/gu, "")
+      .toLowerCase()
+      .match(/10-\d+|\d+(?:[.,]\d+)?(?:e[+-]?\d+)?/gu),
+  );
 
-/** Whether `next` writes a power of `text` that `previous` did not hold. */
-export const writesPowerOf = (
+/** A text without its powers on the line and the factors before them. */
+const withoutPowers = (text: string): string => {
+  // By code unit, as the matches are counted.
+  const kept = text.split("");
+  for (const form of Object.values(POWER_FORMS)) {
+    for (const { 0: hit, index } of text.matchAll(form)) {
+      let start = index;
+      while (/[\d., \u00a0]/u.test(text.charAt(start - 1))) {
+        start -= 1;
+      }
+      kept.fill("|", start, index + hit.length);
+    }
+  }
+  return kept.join("");
+};
+
+/**
+ * Whether `next` brings in a number that neither `previous` held nor `text`
+ * states outside its powers: one read off a power, or calculated from it.
+ */
+export const bringsDoubtfulNumber = (
   text: string,
   { next, previous }: { next: string; previous: string },
-): boolean =>
-  Object.values(POWER_FORMS)
-    .flatMap((form) => [...text.matchAll(form)])
-    .some(([hit]) => {
-      const digits = /10-?\d+/u.exec(onTheLine(hit))?.at(0) ?? panic("No ten");
-      const number = new RegExp(String.raw`(?<!\d)${digits}(?!\d)`, "u");
-      return number.test(onTheLine(next)) && !number.test(onTheLine(previous));
-    });
+): boolean => {
+  const stated = withoutPowers(text);
+  return (
+    stated !== text &&
+    !numbersIn(next).isSubsetOf(numbersIn(previous).union(numbersIn(stated)))
+  );
+};
 
 /** An act cut at its headings; words before the first are a unit too. */
 export const splitAtHeadings = (blocks: readonly Block[]): Block[][] => {
