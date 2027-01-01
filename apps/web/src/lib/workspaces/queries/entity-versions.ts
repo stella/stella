@@ -39,6 +39,7 @@ export type EntityVersion = {
   sourceKind: EntityVersionSourceKind;
   /** Where a file the member's browser downloaded for a chat came from. */
   browserDownload: EntityVersionsResponseData["versions"][number]["browserDownload"];
+  importOrigin: EntityVersionsResponseData["versions"][number]["importOrigin"];
   /** What a saved comparison could not accept or reject in each version. */
   unresolvedTrackedChanges: EntityVersionsResponseData["versions"][number]["unresolvedTrackedChanges"];
   createdAt: string;
@@ -176,6 +177,47 @@ export const entityVersionsOptions = ({
         RESOURCE_TYPE.ENTITY_VERSION,
         RESOURCE_TYPE.FIELD,
       ],
+      scope: { type: "workspace", workspaceId },
+    },
+  );
+
+type VersionChangesKey = {
+  workspaceId: string;
+  entityId: string;
+  versionId: string;
+  /** The version the changes are counted from; a deletion can move it. */
+  previousVersionId: string;
+};
+
+/** What one version changed. Saved versions never change, so neither does this. */
+export const versionChangesOptions = ({
+  workspaceId,
+  entityId,
+  versionId,
+  previousVersionId,
+}: VersionChangesKey) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: [
+        "entity-version-changes",
+        workspaceId,
+        entityId,
+        versionId,
+        previousVersionId,
+      ],
+      staleTime: Number.POSITIVE_INFINITY,
+      retry: shouldRetryAPIRequest,
+      queryFn: async ({ signal }) => {
+        const response = await api
+          .entities({ workspaceId })
+          .entity({ entityId })
+          .versions({ versionId: toSafeId<"entityVersion">(versionId) })
+          .diff.get({ fetch: { signal } });
+        return unwrapApiResponse(response).segments;
+      },
+    }),
+    {
+      resources: [RESOURCE_TYPE.ENTITY_VERSION],
       scope: { type: "workspace", workspaceId },
     },
   );

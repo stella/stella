@@ -34,6 +34,7 @@ const version = {
   diffWordsRemoved: null,
   sourceKind: "upload",
   browserDownload: null,
+  importOrigin: null,
   unresolvedTrackedChanges: null,
   createdAt: "2026-10-01T12:00:00.000Z",
   author: null,
@@ -161,7 +162,7 @@ test("a refused label stays in the open editor, and saving it closes the editor"
     }
   };
 
-  fireEvent.contextMenu(view.getByText("v1"));
+  fireEvent.contextMenu(view.getByText(messages.fileDetail.firstVersion));
   await waitFor(() => expect(editor()).not.toBeNull());
   fireEvent.change(editor() ?? panic("Expected the label editor"), {
     target: { value: "Signed by both" },
@@ -232,7 +233,9 @@ test("deleting a version names the text it would end, and asks again when the se
     [{ ...version, id: "019a0000-0000-7000-8000-000000000206" }],
   );
   const words = messages.workspaces.endingText;
-  const row = view.getAllByText("v1").at(0) ?? panic("Expected the version");
+  const row =
+    view.getAllByText(messages.fileDetail.firstVersion).at(0) ??
+    panic("Expected the version");
   fireEvent.contextMenu(row);
   fireEvent.click(await view.findByText(messages.fileDetail.deleteVersion));
 
