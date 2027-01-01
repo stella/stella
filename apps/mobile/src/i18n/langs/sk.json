@@ -1362,6 +1362,7 @@
     "none": "Žiadny diktát nečaká. Začnite tlačidlom Akcia, Siri alebo v Ovládacom centre.",
     "noneTitle": "Nie je čo skontrolovať",
     "openFailed": "Nahrávku sa nepodarilo otvoriť. Skúste to znova.",
+    "otherVersionLost": "Použije sa len verzia, ktorú vidíte. Vaše opravy v tej druhej sa stratia.",
     "pause": "Pozastaviť prehrávanie",
     "play": "Prehrať nahrávku",
     "record": "Nahrať",

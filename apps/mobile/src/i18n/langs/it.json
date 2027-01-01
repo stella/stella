@@ -1362,6 +1362,7 @@
     "none": "Nessuna dettatura in attesa. Avviane una con il tasto Azione, Siri o il Centro di Controllo.",
     "noneTitle": "Niente da rivedere",
     "openFailed": "Impossibile aprire la registrazione. Riprova.",
+    "otherVersionLost": "Verrà usata solo la versione che vedi. Le tue correzioni nell’altra andranno perse.",
     "pause": "Metti in pausa",
     "play": "Riproduci la registrazione",
     "record": "Registra",

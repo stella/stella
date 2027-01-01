@@ -1167,6 +1167,7 @@
   "quickDictation.none": "No dictation is waiting. Start one with the Action Button, Siri or Control Center.",
   "quickDictation.noneTitle": "Nothing to review",
   "quickDictation.openFailed": "Couldn’t open the recording. Try again.",
+  "quickDictation.otherVersionLost": "Only the version you see will be used. Your corrections to the other one will be lost.",
   "quickDictation.pause": "Pause playback",
   "quickDictation.play": "Play recording",
   "quickDictation.record": "Record",

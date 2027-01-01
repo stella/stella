@@ -5,7 +5,10 @@ import { useTranslations } from "use-intl";
 
 import { useKeptDictations } from "@/components/kept-dictations";
 import { useSession } from "@/connection/session-provider";
-import { quickDictationPhase } from "@/native/quick-dictation";
+import {
+  holdQuickDictation,
+  releaseQuickDictation,
+} from "@/native/quick-dictation";
 import type { HeldDictations } from "@/state/kept-dictations";
 import { signOutTelling } from "@/state/sign-out";
 
@@ -68,7 +71,8 @@ export const useSignOut = () => {
         const outcome = await signOutTelling({
           asks: agrees,
           kept: async () => (kept === null ? "unknown" : await kept.held()),
-          quickDictation: quickDictationPhase,
+          quickDictation: holdQuickDictation,
+          releaseQuickDictation,
           signOut,
         });
         if (outcome === undefined) {

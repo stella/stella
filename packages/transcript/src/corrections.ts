@@ -489,6 +489,22 @@ const nonEmptyLines = (text: string) =>
   text.split(LINE_BREAK).filter((line) => line.trim().length > 0);
 
 /**
+ * By the words, whatever their case: a sentence's first word is read without
+ * its capital, and the same word inside one keeps it.
+ */
+const eachOnce = (corrections: readonly Correction[]): Correction[] => {
+  const found = new Map<string, Correction>();
+  for (const correction of corrections) {
+    const key = `${correction.from}\u0000${correction.to}`.toLowerCase();
+    const known = found.get(key);
+    if (known === undefined || known.to === known.to.toLowerCase()) {
+      found.set(key, correction);
+    }
+  }
+  return [...found.values()];
+};
+
+/**
  * The words the person corrected in a text edited as a whole, each once: a
  * cleaned-up dictation in its editor, `base` as it was given to them. Lines
  * are compared with their own lines while there are as many as before, so a
@@ -516,26 +532,16 @@ export const correctionsBetween = (
       unmatchedEdited.add(after);
       diffs.push([before, after]);
     }
-    // By the words, whatever their case: a sentence's first word is read
-    // without its capital, and the same word inside one keeps it.
-    const found = new Map<string, Correction>();
-    for (const [before, after] of diffs) {
-      if (unmatchedEdited.has(before) || unmatchedBase.has(after)) {
-        continue;
-      }
-      for (const candidate of editsOf(
-        { text: before, start: 0, end: before.length },
-        after,
-      ).corrections) {
-        const key = `${candidate.from}\u0000${candidate.to}`.toLowerCase();
-        const known = found.get(key);
-        if (known === undefined || known.to === known.to.toLowerCase()) {
-          found.set(key, candidate);
-        }
-      }
-    }
-    return [...found.values()];
+    return eachOnce(
+      diffs.flatMap(([before, after]) =>
+        unmatchedEdited.has(before) || unmatchedBase.has(after)
+          ? []
+          : editsOf({ text: before, start: 0, end: before.length }, after)
+              .corrections,
+      ),
+    );
   }
-  return editsOf({ text: base, start: 0, end: base.length }, edited)
-    .corrections;
+  return eachOnce(
+    editsOf({ text: base, start: 0, end: base.length }, edited).corrections,
+  );
 };

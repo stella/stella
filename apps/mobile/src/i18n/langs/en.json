@@ -1362,6 +1362,7 @@
     "none": "No dictation is waiting. Start one with the Action Button, Siri or Control Center.",
     "noneTitle": "Nothing to review",
     "openFailed": "Couldn’t open the recording. Try again.",
+    "otherVersionLost": "Only the version you see will be used. Your corrections to the other one will be lost.",
     "pause": "Pause playback",
     "play": "Play recording",
     "record": "Record",

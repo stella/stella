@@ -1362,6 +1362,7 @@
     "none": "Nėra laukiančio diktavimo. Pradėkite veiksmo mygtuku, Siri arba valdymo centre.",
     "noneTitle": "Nėra ką peržiūrėti",
     "openFailed": "Nepavyko atidaryti įrašo. Bandykite dar kartą.",
+    "otherVersionLost": "Bus panaudota tik matoma versija. Jūsų pataisymai kitoje versijoje bus prarasti.",
     "pause": "Pristabdyti atkūrimą",
     "play": "Leisti įrašą",
     "record": "Įrašyti",

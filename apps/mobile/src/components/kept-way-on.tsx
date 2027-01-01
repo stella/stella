@@ -4,7 +4,7 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 
-import type { WayOn } from "@/components/kept-recording-words";
+import type { WayOn } from "@/state/kept-way-on";
 
 /**
  * What moves a kept recording on, the main button last: trying it again,

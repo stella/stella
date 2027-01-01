@@ -1,7 +1,7 @@
 import type { ComponentProps } from "react";
 
 import { plugin } from "bun";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, jest, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
 import {
@@ -53,8 +53,26 @@ registerDomEnvironment({ url: "http://localhost:3000/" });
 
 // Before the app's modules: the restored sign-in keeps the fetch it finds.
 const previousFetch = globalThis.fetch;
+/** What the server answers when asked to clean a text up. */
+const cleanups: { answer: () => Promise<Response> } = {
+  answer: async () => await Promise.reject(new TypeError("unused")),
+};
 globalThis.fetch = Object.assign(
-  async () => await Promise.resolve(new Response(null, { status: 503 })),
+  async (input: RequestInfo | URL) => {
+    const { pathname } = new URL(
+      input instanceof Request ? input.url : String(input),
+    );
+    if (pathname.endsWith("/oauth2/token")) {
+      return Response.json({
+        access_token: "opaque",
+        expires_in: 900,
+        token_type: "Bearer",
+      });
+    }
+    return pathname.endsWith("/dictation/cleanup")
+      ? await cleanups.answer()
+      : new Response(null, { status: 503 });
+  },
   { preconnect: () => undefined },
 );
 
@@ -101,15 +119,22 @@ const Engine = ({ onChange, readMarkdown }: EditorProps) => {
   return (
     <>
       <output>{text}</output>
-      <button
-        onClick={() => {
-          setText(`${text}!`);
-          void onChange(`${text}!`);
-        }}
-        type="button"
-      >
-        type
-      </button>
+      {[
+        { label: "type", written: `${text}!` },
+        { label: "add an accent", written: text.replace("clean", "cleán") },
+        { label: "take it back", written: text.replace("cleán", "clean") },
+      ].map(({ label, written }) => (
+        <button
+          key={label}
+          onClick={() => {
+            setText(written);
+            void onChange(written);
+          }}
+          type="button"
+        >
+          {label}
+        </button>
+      ))}
     </>
   );
 };
@@ -209,6 +234,9 @@ afterEach(() => {
   copied.length = 0;
   device.os = "ios";
   device.share = "shared";
+  device.agrees = false;
+  device.asked.length = 0;
+  device.replaced.length = 0;
 });
 afterAll(async () => {
   globalThis.fetch = previousFetch;
@@ -301,6 +329,93 @@ test.each([
     expect(device.leaves === null).toBe(left === "0");
   },
 );
+
+const typeTranscript = async (text: string) => {
+  await act(async () => {
+    device.types?.(text);
+  });
+};
+const toChat = async () => {
+  await press(messages.tabs.more);
+  await press(t.sendToChat);
+};
+
+test.each([true, false])(
+  "a chat takes one version: corrections to the other are asked about, yes is %p",
+  async (agrees) => {
+    device.agrees = agrees;
+    await open();
+    await press(t.transcript);
+    await typeTranscript("it is clean, and more");
+    await press(t.cleaned);
+    await toChat();
+    expect(device.asked).toEqual([t.otherVersionLost]);
+    expect(device.replaced).toHaveLength(agrees ? 1 : 0);
+    // Not sent: the screen still holds both.
+    expect(device.leaves).not.toBeNull();
+  },
+);
+
+test("a matter takes one version just as well", async () => {
+  await open();
+  await press("type");
+  await press(t.transcript);
+  await press(messages.scan.saveTitle);
+  expect(device.asked).toEqual([t.otherVersionLost]);
+});
+
+test("nothing is asked when the other version has no corrections, or was copied", async () => {
+  await open();
+  await toChat();
+  expect(device.replaced).toHaveLength(1);
+  await press("type");
+  await press(t.copy);
+  await press(t.transcript);
+  await toChat();
+  expect(device.replaced).toHaveLength(2);
+  expect(device.asked).toEqual([]);
+});
+
+/** Lets the pause pass after which a correction is offered. */
+const pauseTyping = async () => {
+  await act(async () => {
+    jest.advanceTimersByTime(1000);
+  });
+};
+
+test("a correction taken back is no longer offered", async () => {
+  await open();
+  jest.useFakeTimers();
+  try {
+    await press("add an accent");
+    await pauseTyping();
+    expect(host.textContent).toContain(t.remember);
+    await press("take it back");
+    expect(host.textContent).not.toContain(t.remember);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test("one style is written at a time", async () => {
+  await open();
+  const answers: PromiseWithResolvers<Response>[] = [];
+  cleanups.answer = async () => {
+    const answer = Promise.withResolvers<Response>();
+    answers.push(answer);
+    return await answer.promise;
+  };
+  const { dictationStyleCasual, dictationStyleNotes } = messages.settings;
+  const { dictationStyle } = messages.settings;
+  await press(dictationStyle);
+  await press(dictationStyleNotes);
+  await press(dictationStyle);
+  await press(dictationStyleCasual);
+  expect(answers).toHaveLength(1);
+  await act(async () => {
+    answers.at(0)?.reject(new TypeError("synthetic"));
+  });
+});
 
 const leave = async () => {
   await act(async () => {

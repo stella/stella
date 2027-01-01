@@ -1,10 +1,10 @@
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 
 import { Alert } from "react-native";
 import { useLocale, useTranslations } from "use-intl";
 
 import type { DesktopDictationCleanupStyle } from "@stll/api-contract/desktop-dictation-cleanup";
-import { useMountEffect } from "@stll/ui/effects";
+import { useLatest, useMountEffect } from "@stll/ui/effects";
 
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
@@ -25,11 +25,14 @@ export const STYLE_LABELS = {
  * person's own edits are asked about before they are lost.
  */
 export const useTextCleanup = ({
+  disabled,
   edited,
   onCleaned,
   source,
   transcript,
 }: {
+  /** While the text is on its way somewhere, it is not written anew. */
+  disabled: boolean;
   /** Whether the person changed the cleaned-up text. */
   edited: boolean;
   onCleaned: (text: string) => void;
@@ -59,40 +62,55 @@ export const useTextCleanup = ({
     void read();
   });
 
+  // One at a time, asked as it starts: a menu or a question opened before
+  // may still answer.
+  const writing = useRef(false);
+  const blocked = useLatest(disabled);
+
   const cleanUp = (wanted?: DesktopDictationCleanupStyle) => {
+    if (writing.current || blocked.current) {
+      return;
+    }
+    writing.current = true;
     startCleaning(async () => {
-      setCleanupFailed(false);
-      const session = source.session();
-      if (session === undefined) {
-        end(source);
-        return;
-      }
-      const choice = await readDictationChoice(deviceAccountStore, session);
-      if (choice.isErr()) {
-        setCleanupFailed(true);
-        return;
-      }
-      const result = await cleanUpDictation({
-        fetch,
-        source,
-        locale,
-        transcript,
-        appKind: "document",
-        style: wanted ?? choice.value.style,
-        translateTo: choice.value.translateTo,
-        customInstructions: choice.value.cleanupInstructions,
-        cleanupModel: choice.value.cleanupModel,
+      await write(wanted).finally(() => {
+        writing.current = false;
       });
-      if (result.isErr() || result.value === "") {
-        if (result.isErr() && result.error._tag === "SignedOutError") {
-          end(source);
-        }
-        setCleanupFailed(true);
-        return;
-      }
-      setStyle(wanted ?? choice.value.style);
-      onCleaned(result.value);
     });
+  };
+
+  const write = async (wanted?: DesktopDictationCleanupStyle) => {
+    setCleanupFailed(false);
+    const session = source.session();
+    if (session === undefined) {
+      end(source);
+      return;
+    }
+    const choice = await readDictationChoice(deviceAccountStore, session);
+    if (choice.isErr()) {
+      setCleanupFailed(true);
+      return;
+    }
+    const result = await cleanUpDictation({
+      fetch,
+      source,
+      locale,
+      transcript,
+      appKind: "document",
+      style: wanted ?? choice.value.style,
+      translateTo: choice.value.translateTo,
+      customInstructions: choice.value.cleanupInstructions,
+      cleanupModel: choice.value.cleanupModel,
+    });
+    if (result.isErr() || result.value === "") {
+      if (result.isErr() && result.error._tag === "SignedOutError") {
+        end(source);
+      }
+      setCleanupFailed(true);
+      return;
+    }
+    setStyle(wanted ?? choice.value.style);
+    onCleaned(result.value);
   };
 
   const offerCleanup = () => {

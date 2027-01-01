@@ -1362,6 +1362,7 @@
     "none": "Aucune dictée en attente. Lancez-en une avec le bouton Action, Siri ou le centre de contrôle.",
     "noneTitle": "Rien à relire",
     "openFailed": "Impossible d’ouvrir l’enregistrement. Réessayez.",
+    "otherVersionLost": "Seule la version affichée sera utilisée. Vos corrections dans l’autre seront perdues.",
     "pause": "Mettre en pause",
     "play": "Lire l’enregistrement",
     "record": "Enregistrer",

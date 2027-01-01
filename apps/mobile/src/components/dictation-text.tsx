@@ -38,7 +38,11 @@ import type { AccessTokenSource } from "@/connection/session";
 import { EllipsisIcon } from "@/icons.gen";
 import { copyText } from "@/native/quick-dictation";
 import type { Dictated } from "@/state/dictation";
-import { losesText, shownText } from "@/state/dictation-draft";
+import {
+  leavesEditsBehind,
+  losesText,
+  shownText,
+} from "@/state/dictation-draft";
 import type { Cleaned, DictationDraft } from "@/state/dictation-draft";
 import { useUiColors } from "@/theme";
 
@@ -123,6 +127,25 @@ const useDraftDismissal = ({
   };
 };
 
+/**
+ * For a place that takes the text shown and closes the screen: asks first
+ * when that loses the person's corrections to the other version.
+ */
+const useTakeShown = (draft: DictationDraft) => {
+  const t = useTranslations("quickDictation");
+  const link = useTranslations("link");
+  return (action: string, go: () => void) => {
+    if (!leavesEditsBehind(draft)) {
+      go();
+      return;
+    }
+    Alert.alert(action, t("otherVersionLost"), [
+      { style: "cancel", text: link("cancel") },
+      { text: action, onPress: go },
+    ]);
+  };
+};
+
 /** The dictation as it stands: what was heard, and its cleaned-up text. */
 const draftsOf = ({
   raw,
@@ -190,7 +213,7 @@ export const DictationText = ({
   const text = shownText(draft);
   const takeWhole = () => {
     setTaken((earlier) => [...earlier, text]);
-    if (!losesText({ ...draft, taken: [...taken, text] })) {
+    if (!leavesEditsBehind(draft)) {
       letGo();
     }
   };
@@ -198,6 +221,17 @@ export const DictationText = ({
   const [moreOpen, setMoreOpen] = useState(false);
   const [exportError, setExportError] = useState<ExportError>();
   const [copying, startCopying] = useTransition();
+  // What a plain-text place takes: the words, without their formatting marks.
+  const plain =
+    shown === null ? raw : blocksToText(parseCleanedMarkdown(shown.text));
+  const { exportFile, failed, preparing } = useDictationExport({
+    keptId: initial.keptId,
+    onShared: () => {
+      takeWhole();
+    },
+    plain,
+    text,
+  });
   const {
     cleaning,
     cleanupFailed,
@@ -206,6 +240,7 @@ export const DictationText = ({
     restyle,
     style,
   } = useTextCleanup({
+    disabled: preparing,
     edited: cleaned !== null && cleaned.text !== cleaned.base,
     onCleaned: (result) => {
       setVersion("polished");
@@ -219,17 +254,6 @@ export const DictationText = ({
     source,
     transcript: raw,
   });
-  // What a plain-text place takes: the words, without their formatting marks.
-  const plain =
-    shown === null ? raw : blocksToText(parseCleanedMarkdown(shown.text));
-  const { exportFile, failed, preparing } = useDictationExport({
-    keptId: initial.keptId,
-    onShared: () => {
-      takeWhole();
-    },
-    plain,
-    text,
-  });
   const empty = text.trim() === "" || cleaning || preparing;
 
   const { handOn, letGo, markSending } = useDraftDismissal({
@@ -238,6 +262,8 @@ export const DictationText = ({
     unsaved: losesText(draft),
     busy: cleaning || preparing,
   });
+
+  const takeShown = useTakeShown(draft);
 
   const sendToChat = () => {
     markSending();
@@ -325,6 +351,7 @@ export const DictationText = ({
             ) : null}
             {shown !== null && style !== undefined ? (
               <ChoiceMenu
+                disabled={cleaning || preparing}
                 onChange={restyle}
                 options={DESKTOP_DICTATION_CLEANUP_STYLES.map((value) => ({
                   label: settings(STYLE_LABELS[value]),
@@ -429,7 +456,9 @@ export const DictationText = ({
               className="grow px-3"
               disabled={empty}
               onPress={() => {
-                exportFile("matter");
+                takeShown(scan("saveTitle"), () => {
+                  exportFile("matter");
+                });
               }}
               variant="outline"
             >
@@ -449,7 +478,9 @@ export const DictationText = ({
             setMoreOpen(false);
           }}
           onFile={exportFile}
-          onSendToChat={sendToChat}
+          onSendToChat={() => {
+            takeShown(t("sendToChat"), sendToChat);
+          }}
           onShare={share}
           open={moreOpen}
         />
