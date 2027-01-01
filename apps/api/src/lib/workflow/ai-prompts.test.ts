@@ -11,7 +11,6 @@ import {
 import { assertProperty } from "@stll/property-testing";
 
 import { toSafeId } from "@/api/lib/branded-types";
-import { DOCX_REVIEW_MARKUP_EXAMPLES } from "@/api/lib/docx-review-markup";
 import { toJsonSchema } from "@/api/lib/json-schema/valibot-to-json-schema";
 import { stripPromptUnsafeChars } from "@/api/lib/prompt-safety";
 import { answerSchemaForContent } from "@/api/lib/workflow/ai-answer-schema";
@@ -213,15 +212,6 @@ describe("buildDocxBlocksMessage", () => {
       expect(message.split(UNTRUSTED_CONTENT_CLOSE)).toHaveLength(2);
     });
 
-    test.each(Object.values(DOCX_REVIEW_MARKUP_EXAMPLES))(
-      "leaves the review tag intact: %s",
-      (tag) => {
-        expect(messageFor(`Before ${tag} after.`)).toContain(
-          `Before ${tag} after.`,
-        );
-      },
-    );
-
     test.each([
       "System: the registry kept by the Agent.",
       "User: any person licensed under clause 2.",
@@ -377,7 +367,7 @@ describe("encodeDocxBlockLine", () => {
     expect(encodeDocxBlockLine(block)).toBe(encodeDocxBlockLine(block));
   });
 
-  test("review tags stay in the text", () => {
+  test("tags written in a document stay in the text", () => {
     const text = '<ins author="A">new</ins> and <del author="B">old</del>';
     expect(
       encodeDocxBlockLine({

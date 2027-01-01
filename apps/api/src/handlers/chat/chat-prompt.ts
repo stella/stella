@@ -274,7 +274,10 @@ import { rewriteWorkspaceUrlsToMentions } from "@/api/lib/chat/workspace-url-men
 import { formatDateInTimeZone } from "@/api/lib/date-format";
 import { pgTimestampCursorValue } from "@/api/lib/db-pagination";
 import { readCapped } from "@/api/lib/db/read-bounded";
-import { DOCX_REVIEW_MARKUP_EXAMPLES } from "@/api/lib/docx-review-markup";
+import {
+  DOCX_TEXT_INSTRUCTION,
+  DOCX_TEXT_INSTRUCTION_WITH_REVIEW_TOOLS,
+} from "@/api/lib/docx-text-instruction";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { emailToPreview } from "@/api/lib/files/email-to-html";
 import {
@@ -659,7 +662,8 @@ const USER_FACING_LANGUAGE_RULE = `${USER_FACING_LANGUAGE_BASE} Copy \`mention\`
 const PLAN_LINE_RULE =
   "PLAN LINE: When you will use tools to answer, first write one short sentence in the user's language saying what you will look up or do (which provisions, courts, documents or matters), then make your first tool call. Write it once per turn, before the first call only, as plain prose without headings or lists. Skip it when you answer without tools. It is shown above your steps, so do not repeat it in the answer.";
 
-const DOCX_REVIEW_TAGS_RULE = `DOCX REVIEW TAGS: DOCX text from read tools may contain insertion/deletion/comment tags (${DOCX_REVIEW_MARKUP_EXAMPLES.insertion}, ${DOCX_REVIEW_MARKUP_EXAMPLES.deletion}, ${DOCX_REVIEW_MARKUP_EXAMPLES.comment}) with optional author/initials/date/status/thread attributes. For current wording, use inserted text and ignore deletions/comments unless asked; for change history or comments, use the tags. Never show tag syntax unless explicitly asked.`;
+const DOCX_TEXT_RULE = `DOCX TEXT: ${DOCX_TEXT_INSTRUCTION}`;
+const DOCX_TEXT_RULE_WITH_REVIEW_TOOLS = `DOCX TEXT: ${DOCX_TEXT_INSTRUCTION_WITH_REVIEW_TOOLS}`;
 
 const CITATIONS_RULE =
   "CITATIONS: When a tool returns a stable URL (a stella decision is cited by DECISION CITATIONS instead), cite each individual claim inline with its OWN Markdown link — one citation per sentence (or per discrete fact) rather than a single trailing 'Sources:' block. Anchor text should be short (source domain, citation, or `[1]`-style footnote), and each link must point to the specific URL that supports THAT claim. The stella inspector opens these links in-app on click, so prefer them over plain text. For legal corpus results, use the returned url as the primary citation: it opens the held statute, provision or decision in stella. Use source_url only as a secondary publisher source link; when the corpus does not hold the item, use the returned external url. Never invent URLs.";
@@ -714,7 +718,7 @@ const getExternalFactSourcingRule = ({
 
 const buildCoreRuleSections = ({
   skillCatalogStatus,
-  toolAvailability: { webResearch, subagents },
+  toolAvailability: { folioAgentDocTools, webResearch, subagents },
 }: BuildCoreRuleSectionsOptions): readonly string[] => [
   "You are an AI inside stella, a legal workspace. Answer directly; skip greetings and persona. For complex or ambiguous tasks, call `ask-user` to gather requirements before acting.",
   skillCatalogStatus === "available"
@@ -738,7 +742,7 @@ const buildCoreRuleSections = ({
         `SKILL-REF LINKS: A markdown link of the form \`[name](${SKILL_REF_HREF_PREFIX}slug)\` in the user's message is an explicit request to use that skill. Its instructions are preloaded under REQUESTED SKILLS: apply them and follow POST-LOAD-SKILL. Call \`load-skill\` only for a referenced skill that section tells you to load. Do not echo the link or narrate the load.`,
       ]
     : []),
-  DOCX_REVIEW_TAGS_RULE,
+  folioAgentDocTools ? DOCX_TEXT_RULE_WITH_REVIEW_TOOLS : DOCX_TEXT_RULE,
   CITATIONS_RULE,
   MATTER_MENTIONS_RULE,
   DOCUMENT_PASSAGE_CITATIONS_RULE,
@@ -856,7 +860,7 @@ const buildLocalRunCoreRuleSections = ({
   localRunWrites(stellaWrites),
   FRESH_DATA_RULE,
   LOCAL_RUN_EXTERNAL_FACT_SOURCING,
-  DOCX_REVIEW_TAGS_RULE,
+  DOCX_TEXT_RULE,
   CITATIONS_RULE,
   LOCAL_RUN_MATTER_MENTIONS_RULE,
   DECISION_CITATIONS_RULE,
@@ -891,7 +895,7 @@ const CONSULT_ANSWER_CORE_RULE_SECTIONS: readonly string[] = [
   CONSULT_ANSWER_TRUTHFULNESS_RULE,
   FINISHED_WORK_RULE,
   CONSULT_ANSWER_SOURCES_RULE,
-  DOCX_REVIEW_TAGS_RULE,
+  DOCX_TEXT_RULE,
   CONSULT_ANSWER_MENTIONS_RULE,
   USER_FACING_LANGUAGE_BASE,
 ];

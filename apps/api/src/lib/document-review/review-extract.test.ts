@@ -12,8 +12,10 @@ import type {
   ExtractAskContentsArgs,
   ReviewAsk,
 } from "@/api/lib/document-review/review-extract";
+import { DOCX_TEXT_INSTRUCTION } from "@/api/lib/docx-text-instruction";
 import { WorkflowIntegrationError } from "@/api/lib/errors/tagged-errors";
 import { brandDerivedPropertyId } from "@/api/lib/safe-id-boundaries";
+import { generateWorkflowData } from "@/api/lib/workflow/ai-generate-batch";
 import type { WorkflowDataOutput } from "@/api/lib/workflow/ai-generate-batch";
 import type { PreparedInputFile } from "@/api/lib/workflow/generate-batch";
 import type { ResolvedFile } from "@/api/lib/workflow/generate-batch-shared";
@@ -22,6 +24,7 @@ import type {
   JustificationFilenames,
 } from "@/api/lib/workflow/parse-justifications";
 import { normalizeJustification } from "@/api/lib/workflow/parse-justifications";
+import { createScriptedTextAdapter } from "@/api/tests/helpers/chat-round-trip";
 import { testUsageMetering } from "@/api/tests/helpers/model-analytics";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { createTestModelPdf } from "@/api/tests/helpers/model-pdf";
@@ -245,9 +248,9 @@ describe("review extraction outcomes", () => {
     ],
   };
 
-  const extract = async (
+  const extractWith = async (
     resolvedFiles: ResolvedFile[],
-    output: WorkflowDataOutput,
+    generate: NonNullable<ExtractAskContentsArgs["generateWorkflowData"]>,
     abortSignal: AbortSignal = new AbortController().signal,
   ) =>
     await extractAskContents({
@@ -271,7 +274,17 @@ describe("review extraction outcomes", () => {
         signal?.throwIfAborted();
         return await Promise.resolve([preparedDocx]);
       },
-      generateWorkflowData: (async ({ properties }) =>
+      generateWorkflowData: generate,
+    });
+
+  const extract = async (
+    resolvedFiles: ResolvedFile[],
+    output: WorkflowDataOutput,
+    abortSignal?: AbortSignal,
+  ) =>
+    await extractWith(
+      resolvedFiles,
+      async ({ properties }) =>
         await Promise.resolve(
           Result.ok({
             output,
@@ -279,11 +292,58 @@ describe("review extraction outcomes", () => {
             properties,
             fit: { type: "whole", files: [preparedDocx] },
           }),
-        )) satisfies ExtractAskContentsArgs["generateWorkflowData"],
-    });
+        ),
+      abortSignal,
+    );
 
   // Derived from the ask, exactly as extraction names it in the request.
   const propertyId = brandDerivedPropertyId(SOURCE_ID);
+
+  test("the model is told what DOCX text holds and is promised no review marks", async () => {
+    const sentRequests: unknown[] = [];
+    const data = {
+      [propertyId]: { answer: "Thirty days", justification: [] },
+    };
+    const scripted = createScriptedTextAdapter([
+      { type: "text", text: JSON.stringify(data), finishReason: "stop" },
+    ]);
+    const extraction = Result.unwrap(
+      await extractWith(
+        [docx],
+        async (args) =>
+          await generateWorkflowData({
+            ...args,
+            decisionModel: null,
+            resolveTextModel: async () =>
+              await Promise.resolve({
+                adapter: {
+                  ...scripted,
+                  async *chatStream(request) {
+                    sentRequests.push(request);
+                    yield* scripted.chatStream(request);
+                  },
+                  structuredOutput: async ({ chatOptions }) => {
+                    sentRequests.push(chatOptions);
+                    return await Promise.resolve({
+                      data,
+                      rawText: JSON.stringify(data),
+                    });
+                  },
+                },
+                keySource: "byok",
+                modelId: "test-model",
+                provider: "anthropic",
+                modelOptions: {},
+              }),
+          }),
+      ),
+    );
+    expect(extraction.outcomeBySourceId.get(SOURCE_ID)?.type).toBe("answered");
+    const sent = JSON.stringify(sentRequests);
+    expect(sent).toContain("Thirty days' written notice.");
+    expect(sent).toContain(JSON.stringify(DOCX_TEXT_INSTRUCTION).slice(1, -1));
+    expect(sent).not.toContain("<review-");
+  });
 
   test("a value the model answered is kept with its outcome", async () => {
     const result = Result.unwrap(

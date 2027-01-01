@@ -1,7 +1,7 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import { CHAT_EDIT_APPLY_MODE } from "@stll/api-contract";
+import { CHAT_EDIT_APPLY_MODE, CHAT_TOOL_SCOPE } from "@stll/api-contract";
 import type { ChatAgentPermissionSubject } from "@stll/api-contract/chat-agent-permission-subject";
 import {
   CHAT_LOCAL_RUN_HARNESSES,
@@ -39,6 +39,7 @@ import {
 } from "@/api/handlers/chat/local-run-web-search-prompt";
 import { resolveChatDocumentClients } from "@/api/handlers/chat/tools/chat-document-clients";
 import { chatToolNamesForSkills } from "@/api/handlers/chat/tools/skill-tool-availability";
+import type { ChatToolScope } from "@/api/handlers/chat/tools/tool-scope";
 import { cloudToolAvailability } from "@/api/handlers/chat/turn-tool-availability";
 import { UNBOUND } from "@/api/lib/agent-skills/binding";
 import {
@@ -812,6 +813,34 @@ describe("a prompt names only the tools of its place", () => {
         webSearch: "asks",
       }),
     ).not.toContain("suggest_changes");
+  });
+
+  test("the open document's reading tools are available exactly where the turn offers them", () => {
+    const availabilityWith = (toolScope: ChatToolScope | undefined) => {
+      const context = {
+        ...cloudContext({
+          hasActiveDocxEditClient: true,
+          hasActiveDocxFileClient: true,
+        }),
+        activeFile: undefined,
+        toolScope,
+      };
+      const offered = chatToolNamesForSkills(context);
+      const { folioAgentDocTools } = cloudToolAvailability({
+        activeSkillContext: null,
+        context,
+        offeredToolNames: () => offered,
+      });
+      return { folioAgentDocTools, offered: offered.has("read_changes") };
+    };
+    expect(availabilityWith(undefined)).toEqual({
+      folioAgentDocTools: true,
+      offered: true,
+    });
+    expect(availabilityWith(CHAT_TOOL_SCOPE.suggestTemplateFields)).toEqual({
+      folioAgentDocTools: false,
+      offered: false,
+    });
   });
 
   test("a run served `suggest_changes` is told how to change the document it sees, and only that one", () => {

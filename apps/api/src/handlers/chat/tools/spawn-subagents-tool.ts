@@ -75,6 +75,7 @@ import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import type { ChatToolMap } from "@/api/lib/chat/chat-tool-types";
 import { buildOrganizationAIInstructionsPrompt } from "@/api/lib/chat/organization-ai-instructions";
 import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
+import { DOCX_TEXT_INSTRUCTION } from "@/api/lib/docx-text-instruction";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -217,6 +218,7 @@ const buildSubagentSystemPrompt = ({
     "You have read tools plus write tools, but no contact with the user. " +
     "When you cannot finish without a decision or fact only the assistant that delegated to you has, call ask_parent with one concise question; otherwise make reasonable assumptions and proceed. " +
     "Any write/mutation you call is queued for user approval and applied only after you finish, not immediately; treat it as proposed, do not retry it, and do not assume it took effect. " +
+    `${DOCX_TEXT_INSTRUCTION} ` +
     "Return a concise final result summarizing what you did and the output the caller needs.";
   return {
     systemSafe: tools[CODE_MODE_EXECUTE_TOOL_NAME]

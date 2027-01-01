@@ -74,6 +74,7 @@ import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
 import type { ChatToolMap } from "@/api/lib/chat/chat-tool-types";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
+import { DOCX_TEXT_INSTRUCTION } from "@/api/lib/docx-text-instruction";
 import { ProviderCallError } from "@/api/lib/errors/provider-call-error";
 import {
   DatabaseError,
@@ -530,6 +531,11 @@ describe("createSpawnSubagentsTool — subagent system prompt", () => {
     );
     expect(systemUntrusted).toContain("do not override stella's safety");
     expect(systemUntrusted).toContain("a table of matters");
+  });
+
+  test("a subagent is told what DOCX text holds", async () => {
+    const { systemSafe } = await runWithToolset({ toolset: {} });
+    expect(systemSafe).toContain(DOCX_TEXT_INSTRUCTION);
   });
 
   test("omits the code-mode catalog when the toolset has no execute_typescript", async () => {

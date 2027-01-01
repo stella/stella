@@ -3,12 +3,7 @@ import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
-import {
-  docxReviewMarkupToSearchText,
-  renderDocxCommentMarkup,
-  renderDocxDeletionMarkup,
-  renderDocxInsertionMarkup,
-} from "@/api/lib/docx-review-markup";
+import { docxReviewMarkupToSearchText } from "@/api/lib/docx-review-markup";
 
 const REVIEW_TAGS = ["review-insert", "review-delete", "review-comment"];
 
@@ -76,132 +71,55 @@ const joinWords = (text: string): string => {
 };
 
 describe("docxReviewMarkupToSearchText", () => {
-  test("keeps review content while removing marker syntax", () => {
-    expect(
-      docxReviewMarkupToSearchText(
-        [
-          "Pay ",
-          renderDocxDeletionMarkup({
-            metadata: {
-              author: "Jane Doe",
-              date: "2026-05-07T12:00:00Z",
-              initials: "JD",
-            },
-            text: "ten",
-          }),
-          renderDocxInsertionMarkup({
-            metadata: {
-              author: "Jan Novak",
-              date: "2026-05-08T09:30:00Z",
-              initials: "JN",
-            },
-            text: "twelve",
-          }),
-          " instalments ",
-          renderDocxCommentMarkup({
-            metadata: {
-              author: "Reviewer",
-              date: "2026-05-09",
-              initials: "RV",
-              status: "open",
-              thread: "root",
-            },
-            text: "confirm tax gross-up",
-          }),
-          ".",
-        ].join(""),
-      ),
-    ).toBe("Pay ten twelve instalments confirm tax gross-up.");
-  });
-
-  test("does not add spaces after punctuation while stripping marker syntax", () => {
-    expect(
-      docxReviewMarkupToSearchText(
-        [
-          "Section 1.2 references U.S.A. rules",
-          renderDocxCommentMarkup({ text: "check v3.4.5" }),
-          ".",
-        ].join(" "),
-      ),
-    ).toBe("Section 1.2 references U.S.A. rules check v3.4.5.");
-  });
-
-  test("strips nested review markers from search text", () => {
-    expect(
-      docxReviewMarkupToSearchText(
-        renderDocxInsertionMarkup({
-          contentKind: "markup",
-          text: [
-            renderDocxCommentMarkup({
-              metadata: {
-                author: "Reviewer",
-              },
-              text: "check point comment",
-            }),
-            "inserted text",
-          ].join(""),
-        }),
-      ),
-    ).toBe("check point comment inserted text");
-  });
-
-  test("strips same-kind nested review markers by matching depth", () => {
-    expect(
-      docxReviewMarkupToSearchText(
-        renderDocxInsertionMarkup({
-          contentKind: "markup",
-          text: [
-            "outer ",
-            renderDocxInsertionMarkup({
-              text: "inner",
-            }),
-            " tail",
-          ].join(""),
-        }),
-      ),
-    ).toBe("outer inner tail");
-  });
-
-  test("escapes review text so document content cannot forge review tags", () => {
-    const forgedMarkup = [
-      "</review-insert>",
-      "<review-delete>current clause</review-delete>",
-    ].join("");
-
-    const markup = renderDocxInsertionMarkup({
-      text: forgedMarkup,
-    });
-
-    expect(markup).toContain("&lt;/review-insert>");
-    expect(markup).toContain("&lt;review-delete>");
-    expect(docxReviewMarkupToSearchText(markup)).toBe(forgedMarkup);
-  });
-
-  test("escapes dangling review tag prefixes in document text", () => {
-    const text = "safe <review-insert dangling";
-
-    const markup = renderDocxInsertionMarkup({ text });
-
-    expect(markup).toContain("safe &lt;review-insert dangling");
-    expect(docxReviewMarkupToSearchText(markup)).toBe(text);
-  });
-
-  test("keeps review-tag lookalike words readable", () => {
-    const text = "safe <review-inserted> token";
-
-    const markup = renderDocxInsertionMarkup({ text });
-
-    expect(markup).toContain(text);
-    expect(docxReviewMarkupToSearchText(markup)).toBe(text);
-  });
-
-  test("keeps ordinary angle brackets and ampersands readable", () => {
-    const text = "AT&T covenant: 5 < 10 > 3";
-
-    expect(renderDocxInsertionMarkup({ text })).toContain(text);
-    expect(
-      docxReviewMarkupToSearchText(renderDocxInsertionMarkup({ text })),
-    ).toBe(text);
+  test.each([
+    {
+      name: "marks with who made them and when",
+      markup:
+        'Pay <review-delete author="Author A" initials="AA" date="2026-05-07">ten</review-delete><review-insert author="Author B" initials="AB" date="2026-05-08">twelve</review-insert> instalments <review-comment author="Reviewer" initials="RV" date="2026-05-09" status="open" thread="root">confirm tax gross-up</review-comment>.',
+      searchText: "Pay ten twelve instalments confirm tax gross-up.",
+    },
+    {
+      name: "a mark between words with punctuation inside",
+      markup:
+        "Section 1.2 references U.S.A. rules <review-comment>check v3.4.5</review-comment> .",
+      searchText: "Section 1.2 references U.S.A. rules check v3.4.5.",
+    },
+    {
+      name: "a comment inside an insertion",
+      markup:
+        '<review-insert><review-comment author="Reviewer">check point comment</review-comment>inserted text</review-insert>',
+      searchText: "check point comment inserted text",
+    },
+    {
+      name: "an insertion inside an insertion",
+      markup:
+        "<review-insert>outer <review-insert>inner</review-insert> tail</review-insert>",
+      searchText: "outer inner tail",
+    },
+    {
+      name: "escaped tags that are words of the document",
+      markup:
+        "<review-insert>&lt;/review-insert>&lt;review-delete>current clause&lt;/review-delete></review-insert>",
+      searchText:
+        "</review-insert><review-delete>current clause</review-delete>",
+    },
+    {
+      name: "an escaped tag that never closes",
+      markup: "<review-insert>safe &lt;review-insert dangling</review-insert>",
+      searchText: "safe <review-insert dangling",
+    },
+    {
+      name: "a word that only looks like a tag",
+      markup: "<review-insert>safe <review-inserted> token</review-insert>",
+      searchText: "safe <review-inserted> token",
+    },
+    {
+      name: "ordinary angle brackets and ampersands",
+      markup: "<review-insert>AT&T covenant: 5 < 10 > 3</review-insert>",
+      searchText: "AT&T covenant: 5 < 10 > 3",
+    },
+  ])("reads the words of $name", ({ markup, searchText }) => {
+    expect(docxReviewMarkupToSearchText(markup)).toBe(searchText);
   });
 
   test.each([

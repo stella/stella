@@ -3,7 +3,7 @@ import * as v from "valibot";
 
 import type { FolioAIBlock } from "@stll/folio-core/server";
 
-import { DOCX_REVIEW_MARKUP_EXAMPLES } from "@/api/lib/docx-review-markup";
+import { DOCX_TEXT_INSTRUCTION } from "@/api/lib/docx-text-instruction";
 import {
   sanitizeForPrompt,
   stripPromptUnsafeChars,
@@ -33,19 +33,9 @@ export const WORKFLOW_SYSTEM_PROMPT =
   "for each propertyId. The justification schema for the current " +
   "batch tells you exactly how to cite each source. " +
   "When the source does not state a property's value, answer null " +
-  "for that property; never invent or guess a value. " +
-  "DOCX block text may contain review tags: " +
-  `${DOCX_REVIEW_MARKUP_EXAMPLES.insertion}, ` +
-  `${DOCX_REVIEW_MARKUP_EXAMPLES.deletion}, and ` +
-  `${DOCX_REVIEW_MARKUP_EXAMPLES.comment}. Treat insert tags as text that ` +
-  "belongs to the reviewed version, delete tags as text that was removed, " +
-  "and comment tags as reviewer notes attached near the surrounding text. " +
-  "Use tag attributes such as author, initials, date, status, and thread " +
-  "when the prompt asks who made a change, when it was made, or whether a " +
-  "comment is resolved or a reply. " +
-  "Use these tags when the prompt asks about edits, prior wording, removed " +
-  "language, additions, redlines, or comments. Otherwise answer without " +
-  "showing the tag syntax.";
+  `for that property; never invent or guess a value. ${DOCX_TEXT_INSTRUCTION} ` +
+  "Where the answer cannot hold that sentence (a date, a number, a choice), " +
+  "answer null.";
 
 const WITHHELD_TEXT_INSTRUCTION =
   "The marker [… text withheld …] means that part of the " +

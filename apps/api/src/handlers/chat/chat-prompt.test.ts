@@ -31,6 +31,7 @@ import type { ActiveChatSkillContext } from "@/api/handlers/chat/active-skill-co
 import { selectStatuteProvisions } from "@/api/handlers/chat/active-statute-selection.logic";
 import { createChatAttachmentPart } from "@/api/handlers/chat/chat-message-parts";
 import { chatScriptReadToolNames } from "@/api/handlers/chat/tools/execute/chat-code-mode";
+import { createFolioAgentDocTools } from "@/api/handlers/chat/tools/folio-agent-tools";
 import {
   READ_TOOL_REF_FIELD_MAP,
   WRITE_TOOL_REF_FIELD_MAP,
@@ -47,7 +48,10 @@ import type {
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
-import { DOCX_REVIEW_MARKUP_EXAMPLES } from "@/api/lib/docx-review-markup";
+import {
+  DOCX_TEXT_INSTRUCTION,
+  DOCX_TEXT_INSTRUCTION_WITH_REVIEW_TOOLS,
+} from "@/api/lib/docx-text-instruction";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   wholeChatPrompt,
@@ -1212,10 +1216,6 @@ describe("chat prompt builders", () => {
       expect(prompt).toContain("declare function external_list_matters");
       expect(prompt).toContain("external_search_across_matters");
       expect(prompt).not.toContain("declare function external_list_invoices");
-      // The tags read tools put into DOCX text, as those tools spell them.
-      for (const tag of Object.values(DOCX_REVIEW_MARKUP_EXAMPLES)) {
-        expect(prompt).toContain(tag);
-      }
     }
   });
 
@@ -1393,6 +1393,47 @@ describe("chat prompt builders", () => {
       "spawn_subagents",
     ]) {
       expect(local).not.toContain(cloudOnly);
+    }
+  });
+
+  test("every chat turn is told what DOCX text holds, and of the review tools only where it has them", () => {
+    const targets = [
+      {
+        target: { type: "cloud", tools: FULL_TOOL_AVAILABILITY },
+        instruction: DOCX_TEXT_INSTRUCTION_WITH_REVIEW_TOOLS,
+      },
+      {
+        target: {
+          type: "cloud",
+          tools: { ...FULL_TOOL_AVAILABILITY, folioAgentDocTools: false },
+        },
+        instruction: DOCX_TEXT_INSTRUCTION,
+      },
+      {
+        target: {
+          type: "local_run",
+          webSearch: "unasked",
+          stellaWrites: "asks",
+          skillTools: [],
+          stellaTools: new Set<string>(),
+        },
+        instruction: DOCX_TEXT_INSTRUCTION,
+      },
+      {
+        target: { type: "consult_answer", writtenOn: "stella" },
+        instruction: DOCX_TEXT_INSTRUCTION,
+      },
+    ] as const;
+    for (const { target, instruction } of targets) {
+      const prompt = buildGlobalPrompt({
+        promptTarget: target,
+        userContext: null,
+      });
+      expect(prompt).toContain(instruction);
+      expect(prompt).not.toContain("<review-");
+      expect(prompt.includes("`read_changes`")).toBe(
+        instruction === DOCX_TEXT_INSTRUCTION_WITH_REVIEW_TOOLS,
+      );
     }
   });
 
@@ -2450,6 +2491,15 @@ describe("system prompt tool-reference guard", () => {
       library: false,
       subagents: false,
     },
+    {
+      docxEditMode: null,
+      templateAuthoring: false,
+      documentReview: false,
+      webResearch: "none",
+      folioAgentDocTools: false,
+      library: false,
+      subagents: false,
+    },
   ];
 
   test("every tool named in the prompt is registered for that config", () => {
@@ -2464,6 +2514,11 @@ describe("system prompt tool-reference guard", () => {
       }
       if (availability.templateAuthoring) {
         registered.add(TEMPLATE_AUTHORING_TOOL_NAME);
+      }
+      if (availability.folioAgentDocTools) {
+        for (const name of Object.keys(createFolioAgentDocTools())) {
+          registered.add(name);
+        }
       }
 
       for (const prompt of buildAssembledPrompts(availability)) {

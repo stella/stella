@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import type { SafeDb } from "@/api/db/safe-db";
 import type { AIUsageMetering } from "@/api/lib/analytics/tanstack-ai";
 import { toSafeId } from "@/api/lib/branded-types";
+import { DOCX_TEXT_INSTRUCTION } from "@/api/lib/docx-text-instruction";
 import {
   DocumentTooLargeError,
   WorkflowIntegrationError,
@@ -375,6 +376,18 @@ describe("a request over its model's budget", () => {
     });
     return { result, sentRequests };
   };
+
+  test("the model is told what DOCX text holds and is promised no review marks", async () => {
+    const { sentRequests } = await generate(
+      docxWithBlocks(["The rent is 120."]),
+      [],
+      { succeed: true },
+    );
+    const sent = JSON.stringify(sentRequests);
+    expect(sent).toContain("The rent is 120.");
+    expect(sent).toContain(JSON.stringify(DOCX_TEXT_INSTRUCTION).slice(1, -1));
+    expect(sent).not.toContain("<review-");
+  });
 
   test("sends exactly the final static cache marker and completes the workflow result", async () => {
     const { result, sentRequests } = await generate(

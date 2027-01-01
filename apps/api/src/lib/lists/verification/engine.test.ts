@@ -16,6 +16,7 @@ import type { SafeDb } from "@/api/db/safe-db";
 import { env } from "@/api/env";
 import type { AIUsageMetering } from "@/api/lib/analytics/tanstack-ai";
 import { toSafeId } from "@/api/lib/branded-types";
+import { DOCX_TEXT_INSTRUCTION } from "@/api/lib/docx-text-instruction";
 import { ModelDeadlineExceededError } from "@/api/lib/errors/provider-call-error";
 import { decideFeatureAccess } from "@/api/lib/feature-access/policy";
 import {
@@ -51,7 +52,11 @@ import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 const testState = createTestState({ file: import.meta.path, config: env });
 
-type Captured = { tenantWorkspaceIds: readonly string[]; messages: unknown[] };
+type Captured = {
+  tenantWorkspaceIds: readonly string[];
+  messages: unknown[];
+  system: string;
+};
 
 const captured: Captured[] = [];
 const answers: unknown[] = [];
@@ -174,6 +179,22 @@ describe("locateQuote", () => {
 });
 
 describe("extractClaims", () => {
+  test("the model is told what DOCX text holds", async () => {
+    answers.push({ claims: [] });
+    await extractClaims({
+      passages: wholeDocumentPassages([
+        {
+          id: "b1",
+          text: "The rent is 120.",
+          source: { type: "docx-block", blockId: "b1" },
+        },
+      ]),
+      deps,
+    });
+    expect(captured).toHaveLength(1);
+    expect(captured.at(0)?.system).toContain(DOCX_TEXT_INSTRUCTION);
+  });
+
   test("repeated statements with equivalent whitespace keep distinct anchors", async () => {
     const text = "paid on time; paid\ton time again";
     const raw = {

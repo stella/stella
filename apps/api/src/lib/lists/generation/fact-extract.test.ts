@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 import type { SafeDb } from "@/api/db/safe-db";
 import type { AIUsageMetering } from "@/api/lib/analytics/tanstack-ai";
 import { toSafeId } from "@/api/lib/branded-types";
+import { DOCX_TEXT_INSTRUCTION } from "@/api/lib/docx-text-instruction";
 import { decideFeatureAccess } from "@/api/lib/feature-access/policy";
 import {
   FEATURE_REGISTRY,
@@ -24,7 +25,7 @@ import type { generateTanStackObjectForTask } from "@/api/lib/tanstack-ai-genera
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
-type Captured = { messages: unknown[] };
+type Captured = { messages: unknown[]; system: string };
 
 const captured: Captured[] = [];
 const answers: unknown[] = [];
@@ -116,6 +117,13 @@ const rawFact = (overrides: Record<string, unknown>) => ({
 });
 
 describe("extractFacts", () => {
+  test("the model is told what DOCX text holds", async () => {
+    answers.push({ facts: [] });
+    await extractFacts({ blocks: BLOCKS, request: null, deps });
+    expect(captured).toHaveLength(1);
+    expect(captured.at(0)?.system).toContain(DOCX_TEXT_INSTRUCTION);
+  });
+
   test("pins each fact to the located words and repairs a misquote once", async () => {
     answers.push(
       {
