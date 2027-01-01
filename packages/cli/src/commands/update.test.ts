@@ -227,7 +227,13 @@ describe("native self update", () => {
     } finally {
       child.kill();
       await child.exited;
-      await rm(dir, { recursive: true, force: true, maxRetries: 10 });
+      // Windows can hold the file of a program that has just ended for a few seconds.
+      await rm(dir, {
+        recursive: true,
+        force: true,
+        maxRetries: 10,
+        retryDelay: 1000,
+      });
     }
   }, 30_000);
 
