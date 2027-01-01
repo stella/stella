@@ -1,3 +1,4 @@
+// parser-output-unchanged: a helper that returns a block's stored text is renamed; no parser calls it.
 // parser-output-unchanged: law block projection is used only at delivery.
 // parser-output-unchanged: [case-law-citations] law reads do not participate in decision citation extraction.
 // parser-output-unchanged: reads the statute text gap, an inline no decision parser writes; a text without one is returned as it is.
