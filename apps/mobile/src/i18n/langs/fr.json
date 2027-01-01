@@ -1419,7 +1419,7 @@
     "cleanupRecipient": "L’IA corrige les erreurs. Son fournisseur reçoit le texte.",
     "cleanupTitle": "Correction du texte",
     "deleteAccount": "Supprimer le compte",
-    "deleteAccountHint": "Ouvre votre compte sur le web, où vous pouvez le supprimer avec tout ce qui vous appartient.",
+    "deleteAccountHint": "Ouvre votre compte sur le web, où vous pouvez le supprimer.",
     "dictationAudioStorage": "Les serveurs de stella ne conservent pas l’audio. Un enregistrement qui n’a pas pu être transcrit reste sur ce téléphone jusqu’à ce qu’il soit transcrit, que vous le supprimiez ou que vous vous déconnectiez.",
     "dictationBuiltInMicrophone": "Micro de l’iPhone",
     "dictationBuiltInMicrophoneHint": "Les AirPods et les haut-parleurs de la voiture gardent leur pleine qualité sonore sans passer en mode appel.",

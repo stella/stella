@@ -5,25 +5,31 @@ type AccountDeletionReassignmentsOptions = {
   reassignments: Readonly<Record<string, string | null>>;
 };
 
-export const validAccountDeletionReassignments = ({
+/** The choices that still name an open task and a member of its matter. */
+export const currentAccountDeletionReassignments = ({
   tasks,
   members,
   reassignments,
-}: AccountDeletionReassignmentsOptions) =>
-  tasks.every(({ entityId, workspaceId }) => {
-    const target = reassignments[entityId];
-    return (
-      !target ||
-      members.some(
-        (member) =>
-          member.workspaceId === workspaceId && member.userId === target,
-      )
-    );
-  });
+}: AccountDeletionReassignmentsOptions): Record<string, string> =>
+  Object.fromEntries(
+    tasks.flatMap(({ entityId, workspaceId }) => {
+      const target = reassignments[entityId];
+      return target &&
+        members.some(
+          (member) =>
+            member.workspaceId === workspaceId && member.userId === target,
+        )
+        ? [[entityId, target]]
+        : [];
+    }),
+  );
 
-/** Active tasks with no selected member lose their assignee on deletion. */
-export const accountDeletionLeavesTasksUnassigned = ({
-  tasks,
-  reassignments,
-}: Omit<AccountDeletionReassignmentsOptions, "members">) =>
-  tasks.some(({ entityId }) => !reassignments[entityId]);
+/** Whether every open task with a chosen member can still go to them. */
+export const validAccountDeletionReassignments = (
+  options: AccountDeletionReassignmentsOptions,
+) => {
+  const current = currentAccountDeletionReassignments(options);
+  return options.tasks.every(
+    ({ entityId }) => !options.reassignments[entityId] || entityId in current,
+  );
+};

@@ -1419,7 +1419,7 @@
     "cleanupRecipient": "AI poprawia błędy. Jej dostawca otrzymuje tekst.",
     "cleanupTitle": "Korekta tekstu",
     "deleteAccount": "Usuń konto",
-    "deleteAccountHint": "Otwiera Twoje konto w przeglądarce, gdzie możesz je usunąć wraz ze wszystkim, co do Ciebie należy.",
+    "deleteAccountHint": "Otwiera Twoje konto w przeglądarce, gdzie możesz je usunąć.",
     "dictationAudioStorage": "Serwery stella nie przechowują dźwięku. Nagranie, którego nie udało się przepisać, zostaje na tym telefonie, dopóki nie zostanie przepisane, nie odrzucisz go lub się nie wylogujesz.",
     "dictationBuiltInMicrophone": "Mikrofon iPhone’a",
     "dictationBuiltInMicrophoneHint": "Słuchawki AirPods i głośniki samochodowe nadal odtwarzają dźwięk w pełnej jakości bez przełączania się w tryb rozmowy.",

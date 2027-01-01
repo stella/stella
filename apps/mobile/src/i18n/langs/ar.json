@@ -1419,7 +1419,7 @@
     "cleanupRecipient": "يصحّح الذكاء الاصطناعي الأخطاء. يتلقّى مزوّد الذكاء الاصطناعي النص.",
     "cleanupTitle": "تصحيح النص",
     "deleteAccount": "حذف الحساب",
-    "deleteAccountHint": "يفتح حسابك على الويب، حيث يمكنك حذفه مع كل ما يخصك.",
+    "deleteAccountHint": "يفتح حسابك على الويب، حيث يمكنك حذفه.",
     "dictationAudioStorage": "لا تخزّن خوادم stella الصوت. يبقى التسجيل الذي تعذّر تفريغه على هذا الهاتف إلى أن يُفرَّغ أو تتجاهله أو تسجّل الخروج.",
     "dictationBuiltInMicrophone": "ميكروفون iPhone",
     "dictationBuiltInMicrophoneHint": "تواصل AirPods أو سماعات السيارة تشغيل الصوت بجودة كاملة من دون الانتقال إلى وضع المكالمات.",

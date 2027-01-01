@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 
 import {
-  accountDeletionLeavesTasksUnassigned,
+  currentAccountDeletionReassignments,
   validAccountDeletionReassignments,
 } from "./deletion-reassignments.logic";
 
@@ -32,6 +32,19 @@ test("account erasure permits default and partial handoff", () => {
     }),
   ).toBe(true);
 });
+test("a choice stands as long as its task and its member do", () => {
+  expect(
+    currentAccountDeletionReassignments({
+      tasks,
+      members,
+      reassignments: {
+        task: "member",
+        second: "outsider",
+        finished: "member",
+      },
+    }),
+  ).toEqual({ task: "member" });
+});
 test("an explicit handoff must name a current member of that matter", () => {
   expect(
     validAccountDeletionReassignments({
@@ -46,25 +59,5 @@ test("an explicit handoff must name a current member of that matter", () => {
       members,
       reassignments: { task: "departed" },
     }),
-  ).toBe(false);
-});
-test("the unassigned notice shows while any active task has no handoff", () => {
-  expect(
-    accountDeletionLeavesTasksUnassigned({ tasks, reassignments: {} }),
-  ).toBe(true);
-  expect(
-    accountDeletionLeavesTasksUnassigned({
-      tasks,
-      reassignments: { task: "member", second: null },
-    }),
-  ).toBe(true);
-  expect(
-    accountDeletionLeavesTasksUnassigned({
-      tasks,
-      reassignments: { task: "member", second: "member" },
-    }),
-  ).toBe(false);
-  expect(
-    accountDeletionLeavesTasksUnassigned({ tasks: [], reassignments: {} }),
   ).toBe(false);
 });
