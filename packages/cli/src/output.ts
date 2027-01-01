@@ -554,7 +554,12 @@ const renderTable = ({
     return EMPTY_PAGE_TEXT[end];
   }
   const first = items.at(0);
-  const allCols = columns ?? (isRecord(first) ? Object.keys(first) : ["value"]);
+  // `writeStatuteWarnings` tells a warning in full, so it is no inferred column.
+  const allCols =
+    columns ??
+    (isRecord(first)
+      ? Object.keys(first).filter((key) => key !== "inlineScriptWarning")
+      : ["value"]);
   const allRows = items.map((item) =>
     allCols.map((col) =>
       isRecord(item) ? formatCell(fieldOf(item, col)) : formatCell(item),

@@ -512,6 +512,42 @@ describe("renderResult (S4)", () => {
     );
   });
 
+  test("a warning on the first row is told once and is no column, unless asked for", () => {
+    const inlineScriptWarning = "a power may stand on the line in this text";
+    const item = {
+      documentId: "wording-1",
+      text: "106 Bq",
+      inlineScriptWarning,
+    };
+    const payload = { items: [item], nextCursor: null };
+    const shown = (
+      format: "json" | "jsonl" | "table",
+      columns?: readonly string[],
+    ) => {
+      const plan = buildRenderPlan({
+        payload,
+        textPath: undefined,
+        itemsKey: "items",
+        singleReadActive: false,
+        columns,
+      });
+      const { out, err, writers } = capture();
+      renderResult({ plan, format, writers, allActive: false });
+      return { out: out.join(""), err: err.join("") };
+    };
+
+    const table = shown("table");
+    expect(table.err).toBe(`wording-1: ${inlineScriptWarning}\n`);
+    expect(table.out).toContain("106 Bq");
+    expect(table.out).not.toContain("inlineScriptWarning");
+    expect(table.out).not.toContain(inlineScriptWarning);
+    expect(shown("table", ["inlineScriptWarning"]).out).toContain(
+      inlineScriptWarning,
+    );
+    expect(JSON.parse(shown("json").out)).toEqual(payload);
+    expect(JSON.parse(shown("jsonl").out)).toEqual(item);
+  });
+
   test.each([
     {
       command: "legislation resolve",
