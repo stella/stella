@@ -994,7 +994,7 @@
         "pointsTitle": "Mida peaks vastus sisaldama?",
         "readAnswerWithSkill": "Loe oskusega antud vastust",
         "readAnswerWithoutSkill": "Loe oskuseta antud vastust",
-        "refusedLegalHold": "Sellel toimikul on õiguslik säilitamiskohustus, seega ei saa seda testis kasutada.",
+        "refusedLegalHold": "See toimik on kustutamise eest kaitstud, seega ei saa seda testis kasutada.",
         "refusedMatterDeleting": "Seda toimikut kustutatakse. Valige teine.",
         "refusedNotMember": "Te ei ole selle toimiku liige. Paluge end lisada või valige teine.",
         "refusedSkillElsewhere": "Seda oskust saab kasutada ainult teises toimikus või teise kliendi jaoks. Valige sobiv toimik.",

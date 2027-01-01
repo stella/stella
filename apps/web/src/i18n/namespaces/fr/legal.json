@@ -994,7 +994,7 @@
         "pointsTitle": "Que doit contenir la réponse ?",
         "readAnswerWithSkill": "Lire la réponse avec la compétence",
         "readAnswerWithoutSkill": "Lire la réponse sans la compétence",
-        "refusedLegalHold": "Ce dossier fait l’objet d’une conservation légale et ne peut pas servir à un test.",
+        "refusedLegalHold": "Ce dossier est protégé contre la suppression et ne peut pas servir à un test.",
         "refusedMatterDeleting": "Ce dossier est en cours de suppression. Choisissez-en un autre.",
         "refusedNotMember": "Vous n’êtes pas membre de ce dossier. Demandez à y être ajouté ou choisissez-en un autre.",
         "refusedSkillElsewhere": "Cette compétence est réservée à un autre dossier ou à un autre client. Choisissez un dossier où elle s’applique.",

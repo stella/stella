@@ -2538,6 +2538,102 @@
         "pl": "osoba",
         "pt-BR": "pessoa"
       }
+    },
+    {
+      "id": "legal-hold",
+      "en": "legal hold",
+      "note": "An English legal term with no settled counterpart in the other locales, where a literal rendering reads as an invented phrase. Every other locale says in plain words that something is protected from deletion. Lint-only entry (not tabulated in TERMINOLOGY.md).",
+      "guidance": "Say in plain words that it is protected from deletion; do not translate the term.",
+      "forbidden": {
+        "ar": [
+          "احتفاظ قانوني",
+          "الاحتفاظ القانوني",
+          "للاحتفاظ القانوني",
+          "لاحتفاظ قانوني"
+        ],
+        "cs": [
+          "právní pozastavení",
+          "právního pozastavení",
+          "právnímu pozastavení",
+          "právním pozastavením",
+          "právní zadržení",
+          "právního zadržení",
+          "právnímu zadržení",
+          "právním zadržením"
+        ],
+        "sk": [
+          "právne zadržanie",
+          "právneho zadržania",
+          "právnemu zadržaniu",
+          "právnom zadržaní",
+          "právnym zadržaním",
+          "právne pozastavenie",
+          "právneho pozastavenia",
+          "právnemu pozastaveniu",
+          "právnom pozastavení",
+          "právnym pozastavením"
+        ],
+        "de": [
+          "rechtliche Aufbewahrung",
+          "rechtlichen Aufbewahrung",
+          "rechtlicher Aufbewahrung"
+        ],
+        "pl": [
+          "obowiązek zachowania danych",
+          "obowiązku zachowania danych",
+          "obowiązkowi zachowania danych",
+          "obowiązkiem zachowania danych"
+        ],
+        "es": ["retención legal", "retenciones legales"],
+        "fr": ["conservation légale", "conservations légales"],
+        "it": ["blocco a fini legali", "blocchi a fini legali"],
+        "pt-BR": ["retenção legal", "retenções legais"],
+        "hu": [
+          "jogi megőrzés",
+          "jogi megőrzést",
+          "jogi megőrzése",
+          "jogi megőrzési",
+          "jogi megőrzésre",
+          "jogi megőrzésnek",
+          "jogi megőrzéssel"
+        ],
+        "et": [
+          "õiguslik säilitamiskohustus",
+          "õigusliku säilitamiskohustuse",
+          "õiguslikku säilitamiskohustust",
+          "õiguslikule säilitamiskohustusele",
+          "õiguslikud säilitamiskohustused"
+        ],
+        "lt": [
+          "teisinio saugojimo prievolė",
+          "teisinio saugojimo prievolės",
+          "teisinio saugojimo prievolę",
+          "teisinio saugojimo prievolei",
+          "teisinio saugojimo prievole"
+        ],
+        "lv": [
+          "juridiskā saglabāšana",
+          "juridiskās saglabāšanas",
+          "juridisko saglabāšanu",
+          "juridiskajai saglabāšanai",
+          "juridiskai saglabāšanai"
+        ]
+      },
+      "translations": {
+        "ar": "الحماية من الحذف",
+        "cs": "ochrana před smazáním",
+        "sk": "ochrana pred vymazaním",
+        "pl": "ochrona przed usunięciem",
+        "de": "Löschschutz",
+        "et": "kustutamiskaitse",
+        "hu": "törlés elleni védelem",
+        "lt": "apsauga nuo ištrynimo",
+        "lv": "aizsardzība pret dzēšanu",
+        "es": "protección contra la eliminación",
+        "fr": "protection contre la suppression",
+        "it": "protezione dall’eliminazione",
+        "pt-BR": "proteção contra exclusão"
+      }
     }
   ]
 }
