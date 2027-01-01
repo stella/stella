@@ -6,11 +6,13 @@ import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { CHAT_MESSAGE_EDIT_ERROR_CODE } from "@stll/api-contract";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 
+import { ACCOUNT_EXPORT_PROJECTIONS } from "@/api/account-export-projections";
 import { member, organization, user } from "@/api/db/auth-schema";
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import {
   chatMessages,
   chatThreads,
+  chatThreadShares,
   chatTurns,
   ORGANIZATION_ACCESS_STATE,
   organizationAccessStates,
@@ -32,6 +34,7 @@ import {
 } from "@/api/handlers/chat/send-message-side-effects";
 import * as externalMcpToolsModule from "@/api/handlers/chat/tools/external-mcp-tools";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
+import { exportAccountRows } from "@/api/lib/account-export/pages";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -44,6 +47,7 @@ import {
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
 import { createChatStreamMock } from "@/api/tests/helpers/chat-stream-mock";
+import { forkTestChat } from "@/api/tests/helpers/fork-test-chat";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { interceptSafeDb } from "@/api/tests/helpers/intercept-safe-db";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
@@ -107,16 +111,15 @@ type Member = {
   userId: SafeId<"user">;
 };
 
+type People = { owner: Member; colleague: Member };
+
 type Seeded = { id: SafeId<"chatMessage">; role: "assistant" | "user" };
 
 const suite = (
   database: GatedTestDb,
   cleanUp: (step: () => Promise<void>) => void,
 ) => {
-  const seedOrganization = async (): Promise<{
-    owner: Member;
-    colleague: Member;
-  }> => {
+  const seedOrganization = async (): Promise<People> => {
     const organizationId = mintAuthProviderId<"organization">();
     const ownerId = mintAuthProviderId<"user">();
     const colleagueId = mintAuthProviderId<"user">();
@@ -387,6 +390,187 @@ const suite = (
     expect(turns).toEqual([{ status: "running", userMessageId: second.id }]);
     // A reload shows exactly the edited history, never the dropped turns.
     expect(await reloadedThread(owner, threadId)).toEqual(edited);
+  });
+
+  const share = async (threadId: SafeId<"chatThread">, people: People) => {
+    await database.insert(chatThreadShares).values({
+      threadId,
+      organizationId: people.owner.organizationId,
+      targetKind: "member",
+      userId: people.colleague.userId,
+      role: "cowork",
+      invitedByUserId: people.owner.userId,
+    });
+  };
+
+  /** Makes a seeded chat a copy, newer than its messages. */
+  const markAsCopy = async (threadId: SafeId<"chatThread">) => {
+    await database
+      .update(chatThreads)
+      .set({ forkedFromMessageId: createSafeId<"chatMessage">() })
+      .where(eq(chatThreads.id, threadId));
+  };
+
+  const wholeRows = async (threadId: SafeId<"chatThread">) =>
+    await database
+      .select()
+      .from(chatMessages)
+      .where(eq(chatMessages.threadId, threadId))
+      .orderBy(asc(chatMessages.createdAt), asc(chatMessages.id))
+      .limit(20);
+
+  test.each([
+    { editor: "owner", stored: "copied" },
+    { editor: "owner", stored: "copied_unknown" },
+    { editor: "colleague", stored: "copied" },
+    { editor: "colleague", stored: "copied_unknown" },
+  ] as const)(
+    "an edit names its sender in a message recorded as copied, and no other message changes: %j",
+    async ({ editor, stored }) => {
+      const people = await seedOrganization();
+      const { colleague, owner } = people;
+      const [first, firstAnswer] = turn(1);
+      const [second] = turn(2);
+      const threadId = await seedThread(owner, [first, firstAnswer, second]);
+      await share(threadId, people);
+      await markAsCopy(threadId);
+      const other = editor === "owner" ? colleague : owner;
+      await database
+        .update(chatMessages)
+        .set({
+          origin: stored,
+          authorUserId: stored === "copied" ? other.userId : null,
+        })
+        .where(eq(chatMessages.threadId, threadId));
+      const before = await wholeRows(threadId);
+
+      expect(
+        await sendMessage.handler(
+          editContext({
+            requester: people[editor],
+            targetMessageId: second.id,
+            text: "Question 2, edited",
+            threadId,
+          }),
+        ),
+      ).toBeInstanceOf(Response);
+
+      const after = await wholeRows(threadId);
+      expect(after.slice(0, 2)).toEqual(before.slice(0, 2));
+      expect(after.slice(2)).toMatchObject([
+        {
+          id: second.id,
+          userId: owner.userId,
+          origin: "copied",
+          authorUserId: people[editor].userId,
+        },
+      ]);
+    },
+  );
+
+  test.each([
+    { editor: "owner", chat: "its own" },
+    { editor: "colleague", chat: "its own" },
+    { editor: "owner", chat: "a copy" },
+    { editor: "colleague", chat: "a copy" },
+  ] as const)(
+    "an edit of a message stored as written changes its text and no other column: %j",
+    async ({ chat, editor }) => {
+      const people = await seedOrganization();
+      const [first, firstAnswer] = turn(1);
+      const [second] = turn(2);
+      const threadId = await seedThread(people.owner, [
+        first,
+        firstAnswer,
+        second,
+      ]);
+      await share(threadId, people);
+      if (chat === "a copy") {
+        await markAsCopy(threadId);
+      }
+      const before = await wholeRows(threadId);
+
+      expect(
+        await sendMessage.handler(
+          editContext({
+            requester: people[editor],
+            targetMessageId: second.id,
+            text: "Question 2, edited",
+            threadId,
+          }),
+        ),
+      ).toBeInstanceOf(Response);
+
+      const after = await wholeRows(threadId);
+      const content = after.at(2)?.content ?? panic("The message must stay");
+      expect(JSON.stringify(content)).toContain("Question 2, edited");
+      expect(after).toEqual(
+        before.map((row) => (row.id === second.id ? { ...row, content } : row)),
+      );
+    },
+  );
+
+  test("words written into a copied message are never the first author's, not in a copy of the copy either", async () => {
+    const people = await seedOrganization();
+    const { colleague: firstAuthor, owner: copier } = people;
+    const [question] = turn(1);
+    const threadId = await seedThread(copier, [question]);
+    await markAsCopy(threadId);
+    await database
+      .update(chatMessages)
+      .set({ origin: "copied", authorUserId: firstAuthor.userId })
+      .where(eq(chatMessages.threadId, threadId));
+
+    // Nobody shares the chat yet, so the edit keeps no history.
+    expect(
+      await sendMessage.handler(
+        editContext({
+          requester: copier,
+          targetMessageId: question.id,
+          text: "Rewritten by the copier",
+          threadId,
+        }),
+      ),
+    ).toBeInstanceOf(Response);
+    expect(await wholeRows(threadId)).toMatchObject([
+      { id: question.id, origin: "copied", authorUserId: copier.userId },
+    ]);
+
+    await database.insert(chatMessages).values({
+      id: createSafeId<"chatMessage">(),
+      threadId,
+      userId: copier.userId,
+      role: "assistant",
+      content: toPersistedChatMessageContentV3({
+        data: [{ type: "text", content: "Answer to the rewritten question" }],
+      }),
+    });
+    await database.delete(chatTurns).where(eq(chatTurns.threadId, threadId));
+    await share(threadId, people);
+    const copyOfCopy = await forkTestChat({
+      organizationId: firstAuthor.organizationId,
+      safeDb: rlsSafeDb(firstAuthor),
+      threadId,
+      userId: firstAuthor.userId,
+    });
+
+    const [copied] = await wholeRows(copyOfCopy);
+    expect(JSON.stringify(copied?.content)).toContain(
+      "Rewritten by the copier",
+    );
+    expect(copied?.authorUserId).not.toBe(firstAuthor.userId);
+    const words: unknown[] = [];
+    for await (const row of exportAccountRows({
+      projections: ACCOUNT_EXPORT_PROJECTIONS,
+      db: database,
+      userId: firstAuthor.userId,
+      table: "chat_messages",
+      signal: new AbortController().signal,
+      scopedDatabase: markRlsDatabase(database),
+    })) {
+      words.push(row);
+    }
+    expect(words).toEqual([]);
   });
 
   describe("refuses an edit it may not make, leaving the thread as stored", () => {

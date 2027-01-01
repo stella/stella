@@ -12,6 +12,8 @@ const READERS = {
     "Locks the message and answers with a revision number.",
   "lib/account-export/pages.ts":
     "The person's own data file; its projections excuse the two columns.",
+  "lib/chat/own-chat-content.ts":
+    "Builds the two columns for the update that stores an edit; selects neither.",
 } as const satisfies Record<string, string>;
 
 const TABLE = String.raw`(?:chatMessages|userFiles)`;
