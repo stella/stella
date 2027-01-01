@@ -47,7 +47,7 @@
   {
     "file": "apps/desktop/src-tauri/src/process_hardening.rs",
     "line": "let mut child = std::process::Command::new(std::env::current_exe()?); // kit-allow: lowering RLIMIT_CORE hard limit is irreversible for the test runner",
-    "reason": "Lowering RLIMIT_CORE maximum and setting PR_SET_DUMPABLE is process-global and irreversible, so the Linux test runs apply() in an isolated child process"
+    "reason": "Lowering RLIMIT_CORE maximum is process-global and irreversible, so the Linux test runs apply() in an isolated child process"
   },
   {
     "file": "apps/desktop/src-tauri/src/test_child_processes.rs",

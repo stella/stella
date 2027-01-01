@@ -25,9 +25,9 @@ bun run --cwd apps/desktop dev
 bun run dev:desktop
 ```
 
-On Linux, the desktop and its helper modes disable core dumps and debugger
-attachment at startup. For a local debugging session, launch with
-`STELLA_ALLOW_CORE_DUMPS=1` to skip both settings. Other values have no effect.
+On Linux, the desktop and its helper modes disable core dumps (`RLIMIT_CORE = 0`)
+at startup. For a local debugging session, launch with
+`STELLA_ALLOW_CORE_DUMPS=1` to skip this setting. Other values have no effect.
 
 The desktop bridge allows these origins by default:
 

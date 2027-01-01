@@ -3,8 +3,10 @@
 
 mod process_hardening;
 
-fn main() -> std::io::Result<()> {
-  process_hardening::apply()?;
+fn main() {
+  if let Err(error) = process_hardening::apply() {
+    eprintln!("stella-desktop: could not disable core dumps: {error}");
+  }
 
   // Codex asks this executable for its ChatGPT token; that mode starts no app.
   if let Some(code) = stella_desktop_lib::run_codex_token_helper() {
@@ -19,5 +21,4 @@ fn main() -> std::io::Result<()> {
     std::process::exit(code);
   }
   stella_desktop_lib::run();
-  Ok(())
 }

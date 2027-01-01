@@ -16,17 +16,15 @@ fn opted_out(value: Option<&std::ffi::OsStr>) -> bool {
 pub fn apply() -> std::io::Result<()> {
   #[cfg(target_os = "linux")]
   {
-    use rustix::process::{
-      DumpableBehavior, Resource, Rlimit, set_dumpable_behavior, setrlimit,
-    };
+    use rustix::process::{Resource, Rlimit, setrlimit};
 
     if opted_out(std::env::var_os(DEBUG_OPT_OUT).as_deref()) {
       return Ok(());
     }
 
-    // A piped core collector can ignore RLIMIT_CORE. Disable dumping in the
-    // kernel too, before any mode reads credentials or starts threads.
-    set_dumpable_behavior(DumpableBehavior::NotDumpable)?;
+    // Disable core dumps before any mode reads credentials or starts threads.
+    // Leaving PR_SET_DUMPABLE untouched until XDG desktop portal / file-dialog
+    // compatibility is verified in a real Linux desktop session.
     setrlimit(
       Resource::Core,
       Rlimit {
@@ -60,7 +58,7 @@ mod tests {
   #[cfg(target_os = "linux")]
   #[test]
   fn linux_process_settings() -> std::io::Result<()> {
-    use rustix::process::{DumpableBehavior, Resource, dumpable_behavior, getrlimit};
+    use rustix::process::{Resource, getrlimit};
 
     // Lowering a hard limit is irreversible for the test runner.
     const CHILD: &str = "STELLA_TEST_PROCESS_HARDENING";
@@ -79,15 +77,14 @@ mod tests {
       return Ok(());
     }
 
-    let before = (dumpable_behavior()?, getrlimit(Resource::Core));
+    let before = getrlimit(Resource::Core);
     apply()?;
-    let after = (dumpable_behavior()?, getrlimit(Resource::Core));
+    let after = getrlimit(Resource::Core);
     if std::env::var_os(DEBUG_OPT_OUT).is_some() {
       assert_eq!(after, before);
     } else {
-      assert_eq!(after.0, DumpableBehavior::NotDumpable);
-      assert_eq!(after.1.current, Some(0));
-      assert_eq!(after.1.maximum, Some(0));
+      assert_eq!(after.current, Some(0));
+      assert_eq!(after.maximum, Some(0));
     }
     Ok(())
   }
