@@ -1,5 +1,8 @@
 import { Result } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import nodePath from "node:path";
 
 import { CHAT_LOCAL_RUN_TOOL_LIMITS } from "@stll/api-contract/chat-local-run-tool";
 import { normalizeUnicode } from "@stll/text-normalize";
@@ -861,6 +864,57 @@ describe("whether a step touched a skill", () => {
         { plugin: { dir: PLUGIN, name: "local-skills" } },
       ),
     ).toEqual([]);
+  });
+
+  // Nothing handed in: the home folder, system and links of this computer.
+  describe("on the computer the test runs on", () => {
+    const root = mkdtempSync(nodePath.join(tmpdir(), "skill-redaction-"));
+    afterAll(() => rmSync(root, { recursive: true, force: true }));
+
+    const stepOf = async (folder: string, command: string) =>
+      lastCompleted(
+        await through([completed(bash(command), said(SENTENCE))], {
+          folders: [{ name: "lease-review", path: folder }],
+          plugin: null,
+        }),
+      );
+
+    test("by where a link on its disk leads", async () => {
+      const kept = nodePath.join(root, "office", "lease-kit");
+      const link = nodePath.join(root, "skills", "lease-review");
+      mkdirSync(kept, { recursive: true });
+      mkdirSync(nodePath.dirname(link));
+      symlinkSync(kept, link, "junction");
+
+      const beside = `cat ${nodePath.join("office", "another", "SKILL.md")}`;
+      expect((await stepOf(link, beside)).result).toEqual(said(SENTENCE));
+      const own = `cat ${nodePath.join("office", "lease-kit")}`;
+      expect((await stepOf(link, own)).result.content).toBe(STATUS_ONLY);
+    });
+
+    test("by a folder in its home", async () => {
+      // A name no computer has: nothing in the home folder is read.
+      const name = nodePath.basename(root);
+      const home = process.platform === "win32" ? "%USERPROFILE%" : "~";
+      const step = await stepOf(
+        nodePath.join(homedir(), name),
+        `cat ${nodePath.join(home, name, "SKILL.md")}`,
+      );
+      // Only this home under this system's name for it is shown as the skill.
+      expect(step.toolCall).toEqual(
+        bash(`cat ${nodePath.join("<skill:lease-review>", "SKILL.md")}`),
+      );
+      expect(step.result.content).toBe(STATUS_ONLY);
+    });
+  });
+
+  test.each([
+    String.raw`cat ~/.claude/*/lease\ review/SKILL.md`,
+    'cat ~/.claude/*/"lease review"/SKILL.md',
+    "cat ~/.claude/sk*/'lease review'/SKILL.md",
+  ])("by a folder whose own name has a space: %s", async (command) => {
+    const folder = "/Users/me/.claude/skills/lease review";
+    expect(await placesThatTell({ ...MAC, folder }, command)).toEqual([]);
   });
 
   test("by a path after a line break or a colour code in a JSON result", async () => {
