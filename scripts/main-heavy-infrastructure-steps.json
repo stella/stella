@@ -794,12 +794,12 @@
       "Cancel merge group after failure in this job",
       "Checkout",
       "Checkout workflow actions",
+      "Compile the Android modules and test the keyboard",
       "Configure the Android project",
       "Install dependencies",
       "Retry checkout",
       "Setup Bun",
       "Start the phone bundles in the app's engine",
-      "Test the Android keyboard",
       "Validate Expo dependency graph"
     ],
     "steps": [
