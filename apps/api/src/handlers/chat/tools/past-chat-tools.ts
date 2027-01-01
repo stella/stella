@@ -17,6 +17,7 @@ import type { ReadChatToolCopies } from "@/api/handlers/chat/tools/chat-tool-cop
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
 import { raiseChatToolError } from "@/api/handlers/chat/tools/tool-failure";
 import type { ChatMessageRole } from "@/api/handlers/chat/types";
+import { titleWasTyped } from "@/api/lib/ai-generation/thread-title";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { WithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-projection";
 import { readWithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-read";
@@ -176,7 +177,7 @@ export const pastChatScopeSql = (scope: PastChatScope): SQL => {
 
 /** Whether a hit's title is judged by its chat's messages: generated, no subject. */
 const titleNeedsMessages = (row: PastChatSearchRow) =>
-  row.threadTitleSource !== "user" && row.subjectDecisionId === null;
+  !titleWasTyped(row.threadTitleSource) && row.subjectDecisionId === null;
 
 type TitleReferences = {
   /** Identifiers named in the first messages of each chat read. */
