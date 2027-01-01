@@ -316,6 +316,13 @@ const scrollerOf = async (inside: Locator) => {
     }
     return current;
   });
+  const roomAbove = async (element: Locator) => {
+    const [area, box] = await Promise.all([
+      scroller.evaluate((el) => el.getBoundingClientRect().top),
+      element.evaluate((el) => el.getBoundingClientRect().top),
+    ]);
+    return box - area;
+  };
   return {
     offset: async () => await scroller.evaluate((el) => el.scrollTop),
     distanceToEnd: async () =>
@@ -349,14 +356,11 @@ const scrollerOf = async (inside: Locator) => {
       ]);
       return Math.max(0, box - Math.min(area, composer));
     },
+    /** How far below the area's top `element` starts; negative above it. */
+    roomAbove,
     /** How far `element` reaches above the area. */
-    hiddenAbove: async (element: Locator) => {
-      const [area, box] = await Promise.all([
-        scroller.evaluate((el) => el.getBoundingClientRect().top),
-        element.evaluate((el) => el.getBoundingClientRect().top),
-      ]);
-      return Math.max(0, area - box);
-    },
+    hiddenAbove: async (element: Locator) =>
+      Math.max(0, -(await roomAbove(element))),
   };
 };
 
@@ -826,6 +830,11 @@ test("document chat: a question that comes while text is selected shows its butt
   await expect(toEnd).toHaveCount(0);
 });
 
+/** The changes to the template that wait below its chat. The composer's
+ *  placeholders, which load beside them, are `pending` too. */
+const suggestionsIn = (chat: Locator) =>
+  chat.locator('[data-slot="chat-thread-scroll"] [data-status="pending"]');
+
 /** What stands below the question, and who put it there. */
 const BELOW_THE_QUESTION = {
   "messages that wait their turn": {
@@ -840,11 +849,10 @@ const BELOW_THE_QUESTION = {
     names: ["document chat", "template chat"],
   },
   "suggestion cards": {
-    after: async (chat: Locator) =>
-      chat.locator('[data-status="pending"]').last(),
+    after: async (chat: Locator) => suggestionsIn(chat).last(),
     before: async (chat: Locator) => {
       await askIn(chat, MOCK_CHAT_PROMPT.editTemplate);
-      await expect(chat.locator('[data-status="pending"]')).toBeAttached(ready);
+      await expect(suggestionsIn(chat)).toBeAttached(ready);
     },
     names: ["template chat"],
   },
@@ -854,6 +862,28 @@ for (const [what, { after, before, names }] of Object.entries(
   BELOW_THE_QUESTION,
 )) {
   for (const name of names) {
+    test(`${name}: the whole question is in view with ${what} below it`, async ({
+      page,
+      world,
+    }) => {
+      await page.setViewportSize({ width: 390, height: 844 });
+      const chat = await CHATS[name].open(page, world);
+      await before?.(chat);
+      await askIn(chat);
+      const bar = answersOf(chat, deny);
+      await expect(bar).toBeVisible(ready);
+      await after(chat);
+      const question = chat.locator("[data-awaits-reader]");
+      const scroller = await scrollerOf(bar);
+      await scroller.atRest();
+      // At the very end its first lines would be above the view.
+      const toEnd = await scroller.distanceToEnd();
+      const room = await scroller.roomAbove(question);
+      expect(toEnd).toBeGreaterThan(room);
+      expect(room).toBeGreaterThanOrEqual(0);
+      expect(await scroller.hiddenBelow(question, messageField(chat))).toBe(0);
+    });
+
     test(`${name}: a question is in view with ${what} below it, which stay in reach`, async ({
       page,
       world,
