@@ -190,7 +190,13 @@ export const DocxEditorTool = () => {
           ) : null}
         </div>
         <div className="min-h-0 flex-1">
-          <EditorSurface source={source} onOpened={setOpenedLoadId} />
+          <EditorSurface
+            source={source}
+            onOpened={(loadId) =>
+              // A replaced document that finishes late stays replaced.
+              setOpenedLoadId((current) => Math.max(current ?? loadId, loadId))
+            }
+          />
         </div>
       </div>
     </IntlProvider>

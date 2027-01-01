@@ -3,8 +3,7 @@ import { panic } from "better-result";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
-import { OOXML_NS } from "@stll/docx-core/xml/namespaces";
-import { ZipArchive } from "@stll/docx-core/zip";
+import { loadDocx, OOXML_NS } from "@stll/docx-utils";
 
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "./wait-budgets";
 
@@ -28,7 +27,7 @@ const readSafe = async () => await readFile(SAFE_PATH);
 
 /** The sample document with a grouped picture at its end. */
 const withGroupedPicture = async () => {
-  const zip = await ZipArchive.read(await readSafe());
+  const zip = await loadDocx(await readSafe());
   const part =
     (await zip.entry(DOCUMENT_PART)?.text()) ?? panic("Missing document part");
   const end = part.lastIndexOf("<w:sectPr");
@@ -83,8 +82,8 @@ test("a document that opens for reading only says so and takes no text", async (
   // The next document, which can be edited, shows that typing had its time.
   await expect(page.getByText("QZQZ")).toHaveCount(0);
   await openFile(page, "plain.docx", await readSafe());
-  await expect(page.getByText(NOTICE)).toHaveCount(0);
   await expect(await typeInto(page, "QZQZ")).toContainText("QZQZ");
+  await expect(page.getByText(NOTICE)).toHaveCount(0);
 });
 
 test("a file that does not open is not called readable", async ({ page }) => {
