@@ -106,7 +106,7 @@ export type HarnessContinuation =
 /** What a turn says when the session it was to continue was lost. */
 const LOST_SESSION_MESSAGES = {
   session_not_saved:
-    "The harness could not save this chat's latest turns, so the turn starts from the chat's messages.",
+    "The harness could not continue its saved session, so this turn starts from the chat's messages.",
 } as const satisfies Record<HarnessSessionLoss, string>;
 
 /** What a turn reports when the session it was to continue was lost. */
