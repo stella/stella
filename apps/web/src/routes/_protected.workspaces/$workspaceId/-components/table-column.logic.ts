@@ -14,14 +14,14 @@ export type AIExtractionProperty = WorkspaceProperty & {
 
 type FileFieldContent = Extract<WorkspaceField["content"], { type: "file" }>;
 
-export type AIExtractionTarget = {
+type AIExtractionTarget = {
   type: "ai-extraction";
   entityId: EntityId;
   fieldId: FieldId;
   property: AIExtractionProperty;
 };
 
-export type SourceFileTarget = {
+type SourceFileTarget = {
   type: "source-file";
   fieldId: FieldId;
   propertyId: PropertyId;
