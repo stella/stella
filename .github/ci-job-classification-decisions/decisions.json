@@ -307,18 +307,6 @@
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
-  "candidate:.github/workflows/core-journeys.yml/journeys": {
-    "kind": "ordinary",
-    "qualifier": "Checks; no publication, tag creation, or deployment."
-  },
-  "candidate:.github/workflows/core-journeys.yml/local-runs": {
-    "kind": "ordinary",
-    "qualifier": "Calls the browser suite for chats on the member's computer with read-only repository, package and artifact tokens; no publication, tag creation, or deployment."
-  },
-  "candidate:.github/workflows/core-journeys.yml/verdict": {
-    "kind": "ordinary",
-    "qualifier": "Checks; no publication, tag creation, or deployment."
-  },
   "candidate:.github/workflows/dated-waiver-healing.yml/heal": {
     "kind": "priority",
     "qualifier": "Publishes dated-waiver fixes with a contents-write app token."
