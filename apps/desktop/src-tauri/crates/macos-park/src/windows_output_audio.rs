@@ -73,8 +73,6 @@ pub fn set_output_volume(id: &str, volume: f32) -> bool {
 
 #[cfg(test)]
 mod tests {
-  use std::io::{Write, stderr};
-
   use super::*;
 
   /// Endpoints with coarse steps answer with the nearest one.
@@ -92,11 +90,6 @@ mod tests {
     }
   }
 
-  /// Written past the test harness, which hides what a passing test prints.
-  fn say(line: &str) {
-    writeln!(stderr(), "{line}").expect("stderr takes a line");
-  }
-
   fn assert_volume(id: &str, expected: f32) {
     let read = output_volume(id).expect("the output answers with its volume");
     assert!(
@@ -105,17 +98,18 @@ mod tests {
     );
   }
 
+  /// Run by hand on a PC with speakers or headphones, from
+  /// `apps/desktop/src-tauri`:
+  /// `cargo test -p stella-desktop-macos the_default_output_is_lowered -- --ignored`
   #[test]
+  #[ignore = "needs a sound output, which CI machines do not have"]
   fn the_default_output_is_lowered_and_put_back() {
-    let Some(id) = default_output_device_id() else {
-      say("windows output volume: no output here, nothing tested");
-      return;
-    };
+    let id = default_output_device_id().expect("this test needs a sound output");
     let before = output_volume(&id).expect("the output answers with its volume");
-    if before <= 2.0 * STEP {
-      say("windows output volume: the output is silent, nothing to lower");
-      return;
-    }
+    assert!(
+      before > 2.0 * STEP,
+      "turn the volume up first, it is at {before}"
+    );
     let put_back = PutBack {
       id: &id,
       volume: before,
@@ -126,7 +120,11 @@ mod tests {
     assert!(output_volume(&id).is_some_and(|read| read < before));
     drop(put_back);
     assert_volume(&id, before);
-    say("windows output volume: lowered and put back");
+  }
+
+  #[test]
+  fn asking_for_the_default_output_does_not_panic() {
+    let _: Option<String> = default_output_device_id();
   }
 
   #[test]
