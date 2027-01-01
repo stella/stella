@@ -382,6 +382,28 @@ const unansweredStoreRead = (cause: unknown): ReplayFailure | null => {
   return unanswered;
 };
 
+const isDocxBrakeBusy = (cause: unknown): boolean => {
+  let current = cause;
+  for (let depth = 0; depth < 6 && isRecord(current); depth++) {
+    if (WorkRefusal.is(current) && current.pool === "docx-light") {
+      return true;
+    }
+    current = current["cause"];
+  }
+  return false;
+};
+
+const isUnstartedWorkerFailure = (cause: unknown): boolean => {
+  let current = cause;
+  for (let depth = 0; depth < 6 && isRecord(current); depth++) {
+    if (SubprocessError.is(current) && current.workerStarted === false) {
+      return true;
+    }
+    current = current["cause"];
+  }
+  return false;
+};
+
 /** Persist classes, never object keys, decision text or exception messages. */
 export const classifyReplayFailure = (cause: unknown): ReplayFailure => {
   // Adapter re-parsing may read metadata: a driver failure is an outage,
@@ -402,8 +424,13 @@ export const classifyReplayFailure = (cause: unknown): ReplayFailure => {
   if (unanswered !== null) {
     return unanswered;
   }
-  if (isEngineLoadFailure(subject)) {
+  if (isEngineLoadFailure(subject) || isUnstartedWorkerFailure(subject)) {
     return replayFailure("unexpected");
+  }
+  if (isDocxBrakeBusy(subject)) {
+    // Worker busy / capacity unavailable is transient infrastructure load,
+    // even when wrapped in ReplayStageError by replayAdapterError.
+    return replayFailure("writer-retryable");
   }
   let current = subject;
   for (let depth = 0; depth < 6; depth++) {
@@ -423,11 +450,6 @@ export const classifyReplayFailure = (cause: unknown): ReplayFailure => {
         current.termination?.reason !== "cancelled")
     ) {
       return replayFailure("adapter-exception");
-    }
-    if (WorkRefusal.is(current) && current.pool === "docx-light") {
-      // Worker busy / capacity unavailable is transient infrastructure load,
-      // not a fault of the decision row.
-      return replayFailure("writer-retryable");
     }
     if (
       current["name"] === "TimeoutError" ||

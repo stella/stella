@@ -291,11 +291,18 @@ const putBounded = <K, V>(
   map.set(key, val);
 };
 
+const docxSubprocessError = (
+  fields: ConstructorParameters<typeof SubprocessError>[0] & {
+    readonly workerStarted: boolean;
+  },
+): SubprocessError => new SubprocessError(fields);
+
 const classifyWorkerFailure = ({
   error,
   op,
   timedOut,
   deadlineShortened,
+  workerReady,
   callerCancelled,
   durationMs,
   recordOutcome,
@@ -304,6 +311,7 @@ const classifyWorkerFailure = ({
   op: string;
   timedOut: boolean;
   deadlineShortened: boolean;
+  workerReady: boolean;
   callerCancelled: boolean;
   durationMs: number;
   recordOutcome: (
@@ -321,18 +329,19 @@ const classifyWorkerFailure = ({
     ) {
       return error;
     }
-    return new SubprocessError({
+    return docxSubprocessError({
       exitCode: null,
       message: "DOCX parser worker cancelled",
       termination: {
         reason: SUBPROCESS_TERMINATION_REASON.cancelled,
         signalCode: "SIGKILL",
       },
+      workerStarted: workerReady,
       cause: error,
     });
   }
   if (timedOut) {
-    if (deadlineShortened) {
+    if (deadlineShortened || !workerReady) {
       recordOutcome(op, "busy", durationMs);
       return new WorkRefusal({
         message: "Work capacity is unavailable",
@@ -363,6 +372,15 @@ const classifyWorkerFailure = ({
     SubprocessError.is(error) &&
     error.termination?.reason === SUBPROCESS_TERMINATION_REASON.memory
   ) {
+    if (!workerReady) {
+      recordOutcome(op, "busy", durationMs);
+      return new WorkRefusal({
+        message: "Work capacity is unavailable",
+        reason: "busy",
+        retryAfterMs: 1000,
+        pool: "docx-light",
+      });
+    }
     recordOutcome(op, "memory", durationMs);
     return new DocumentParserLimitError({
       message: DOCUMENT_PARSER_LIMIT_MESSAGE,
@@ -382,6 +400,15 @@ const classifyWorkerFailure = ({
     SubprocessError.is(error) &&
     error.termination?.reason === SUBPROCESS_TERMINATION_REASON.timeout
   ) {
+    if (deadlineShortened || !workerReady) {
+      recordOutcome(op, "busy", durationMs);
+      return new WorkRefusal({
+        message: "Work capacity is unavailable",
+        reason: "busy",
+        retryAfterMs: 1000,
+        pool: "docx-light",
+      });
+    }
     recordOutcome(op, "timeout", durationMs);
     return new DocumentParserLimitError({
       message: DOCUMENT_PARSER_LIMIT_MESSAGE,
@@ -389,14 +416,26 @@ const classifyWorkerFailure = ({
       op,
     });
   }
-  const crash = SubprocessError.is(error)
-    ? error
-    : new SubprocessError({
-        exitCode: null,
-        message: "DOCX parser worker failed unexpectedly",
-        termination: null,
-        cause: error,
-      });
+  let crash: SubprocessError;
+  if (!SubprocessError.is(error)) {
+    crash = docxSubprocessError({
+      exitCode: null,
+      message: "DOCX parser worker failed unexpectedly",
+      termination: null,
+      workerStarted: workerReady,
+      cause: error,
+    });
+  } else if (error.workerStarted === undefined) {
+    crash = docxSubprocessError({
+      message: error.message,
+      exitCode: error.exitCode,
+      termination: error.termination,
+      cause: error.cause,
+      workerStarted: workerReady,
+    });
+  } else {
+    crash = error;
+  }
   recordOutcome(op, "crashed", durationMs);
   observeFailure(crash, {
     sink: DOCX_PARSER_CRASH_SINK,
@@ -410,8 +449,15 @@ type ManagedWorker = {
   releaseChildRss: (() => void) | null;
   idleTimer: ReturnType<typeof setTimeout> | null;
   activeCall: PendingCall | null;
+  ready: boolean;
   disposed: boolean;
 };
+
+const isReadyEnvelope = (value: unknown): boolean =>
+  typeof value === "object" &&
+  value !== null &&
+  "ready" in value &&
+  value.ready === true;
 
 type WorkerSlotState = {
   current: ManagedWorker | null;
@@ -643,51 +689,67 @@ const createWorkerLifecycle = ({
         if (managed === null) {
           return;
         }
-        const pending = managed.activeCall;
-        if (pending === null) {
-          return;
-        }
         const decodedResult = Result.try({
           try: (): unknown => deserialize(frame),
           catch: (error) =>
-            new SubprocessError({
+            docxSubprocessError({
               cause: error,
               exitCode: null,
               message: "DOCX parser worker returned unreadable binary frame",
               termination: null,
-              workerStarted: true,
+              workerStarted: managed.ready,
             }),
         });
         if (Result.isError(decodedResult)) {
-          rejectManagedCall(managed, decodedResult.error);
+          if (managed.activeCall !== null) {
+            rejectManagedCall(managed, decodedResult.error);
+          }
           return;
         }
         const decoded = decodedResult.value;
+        if (isReadyEnvelope(decoded)) {
+          managed.ready = true;
+          return;
+        }
+        const pending = managed.activeCall;
+        if (pending === null) {
+          return;
+        }
         if (!isResponseEnvelope(decoded) || decoded.id !== pending.id) {
           rejectManagedCall(
             managed,
-            new SubprocessError({
+            docxSubprocessError({
               exitCode: null,
               message: "DOCX parser worker returned invalid response envelope",
               termination: null,
-              workerStarted: true,
+              workerStarted: managed.ready,
             }),
           );
           return;
         }
+        managed.ready = true;
         managed.activeCall = null;
         pending.resolve(decoded);
       },
     });
     if (Result.isError(opened)) {
       rssReservation.value();
-      return opened;
+      return Result.err(
+        docxSubprocessError({
+          message: opened.error.message,
+          exitCode: opened.error.exitCode,
+          termination: opened.error.termination,
+          cause: opened.error.cause,
+          workerStarted: false,
+        }),
+      );
     }
     const managed: ManagedWorker = {
       worker: opened.value,
       releaseChildRss: rssReservation.value,
       idleTimer: null,
       activeCall: null,
+      ready: false,
       disposed: false,
     };
     managedRef = managed;
@@ -703,18 +765,18 @@ const createWorkerLifecycle = ({
         managed.activeCall = null;
         pending.reject(
           Result.isError(exitResult)
-            ? new SubprocessError({
+            ? docxSubprocessError({
                 message: exitResult.error.message,
                 exitCode: exitResult.error.exitCode,
                 termination: exitResult.error.termination,
-                workerStarted: true,
+                workerStarted: managed.ready,
                 cause: exitResult.error.cause,
               })
-            : new SubprocessError({
+            : docxSubprocessError({
                 exitCode: 0,
                 message: "DOCX parser worker exited before answering",
                 termination: null,
-                workerStarted: true,
+                workerStarted: managed.ready,
               }),
         );
       }
@@ -783,13 +845,14 @@ const acquireLiveWorkerForCall = async ({
   if (Result.isError(workerResult)) {
     if (callState.timedOut) {
       return Result.err(
-        new SubprocessError({
+        docxSubprocessError({
           exitCode: null,
           message: "DOCX parser worker timed out while acquiring slot",
           termination: {
             reason: SUBPROCESS_TERMINATION_REASON.timeout,
             signalCode: "SIGKILL",
           },
+          workerStarted: false,
         }),
       );
     }
@@ -799,7 +862,7 @@ const acquireLiveWorkerForCall = async ({
   if (callState.timedOut || callState.callerCancelled) {
     lifecycle.disposeManaged(acquired);
     return Result.err(
-      new SubprocessError({
+      docxSubprocessError({
         exitCode: null,
         message: callState.timedOut
           ? "DOCX parser worker timed out before dispatch"
@@ -810,6 +873,7 @@ const acquireLiveWorkerForCall = async ({
             : SUBPROCESS_TERMINATION_REASON.cancelled,
           signalCode: "SIGKILL",
         },
+        workerStarted: false,
       }),
     );
   }
@@ -876,6 +940,7 @@ const executeOnWorker = async <TOp extends DocxLightOp>({
           op,
           timedOut: callState.timedOut,
           deadlineShortened,
+          workerReady: managed?.ready ?? false,
           callerCancelled: callState.callerCancelled,
           durationMs: performance.now() - startedAt,
           recordOutcome,
@@ -907,11 +972,12 @@ const executeOnWorker = async <TOp extends DocxLightOp>({
           ...(options === undefined ? {} : { options }),
         }),
       catch: (error) =>
-        new SubprocessError({
+        docxSubprocessError({
           cause: error,
           exitCode: null,
           message: "DOCX parser request could not be serialized",
           termination: null,
+          workerStarted: false,
         }),
     });
     if (Result.isError(framePayloadResult)) {
@@ -956,11 +1022,12 @@ const executeOnWorker = async <TOp extends DocxLightOp>({
         lifecycle.disposeManaged(managed);
         return Result.err(
           mapWorkerFailure(
-            new SubprocessError({
+            docxSubprocessError({
               exitCode: null,
               message:
                 "DOCX parser worker pipe closed before receiving request",
               termination: null,
+              workerStarted: false,
             }),
           ),
         );
@@ -985,7 +1052,7 @@ const executeOnWorker = async <TOp extends DocxLightOp>({
         recordOutcome(op, "refused", performance.now() - startedAt);
         return Result.err(typed);
       }
-      const crash = new SubprocessError({
+      const crash = docxSubprocessError({
         exitCode: 0,
         message: "DOCX parser worker failed unexpectedly",
         termination: null,
@@ -996,11 +1063,11 @@ const executeOnWorker = async <TOp extends DocxLightOp>({
     if (!isDocxLightOpResult(op, response.result)) {
       return Result.err(
         mapWorkerFailure(
-          new SubprocessError({
+          docxSubprocessError({
             exitCode: 0,
             message: "DOCX parser worker returned unexpected result shape",
             termination: null,
-            workerStarted: true,
+            workerStarted: false,
           }),
         ),
       );
