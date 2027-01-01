@@ -940,23 +940,33 @@ describe("with no usable cloud model", () => {
     expect(reads).toEqual(["access", "runners", "open"]);
   });
 
-  test("a request whose computer stopped ends every later call the same way", async () => {
-    const fake = fakeDeps({
-      cloud,
-      answers: [
-        { type: "finished", outcome: "failed" },
-        { type: "text", text: "never asked" },
-      ],
-    });
-    const deps = { ...fake.deps, session: createCompletionSession() };
-    const first = await refusalOf({ ...fake, deps });
-    const second = await refusalOf({ ...fake, deps });
-    expect([first.reason, second.reason]).toEqual([
-      { type: "failed" },
-      { type: "failed" },
-    ]);
-    expect(fake.started).toHaveLength(1);
-  });
+  test.each([
+    [{ type: "finished", outcome: "failed" }, { type: "failed" }],
+    [
+      {
+        type: "ended",
+        view: {
+          state: "rejected",
+          rejectReason: "disk_full",
+          lostReason: null,
+        },
+      },
+      { type: "disk_full" },
+    ],
+  ] as const)(
+    "a request whose computer ends %j ends every later call the same way",
+    async (answer, reason) => {
+      const fake = fakeDeps({
+        cloud,
+        answers: [answer, { type: "text", text: "never asked" }],
+      });
+      const deps = { ...fake.deps, session: createCompletionSession() };
+      const first = await refusalOf({ ...fake, deps });
+      const second = await refusalOf({ ...fake, deps });
+      expect([first.reason, second.reason]).toEqual([reason, reason]);
+      expect(fake.started).toHaveLength(1);
+    },
+  );
 
   test("turning agents off mid-request stops the computer for later calls in the same session", async () => {
     const turnedOff = {
