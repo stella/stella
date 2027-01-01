@@ -3,7 +3,7 @@ import * as fc from "fast-check";
 import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
-import { normalizeUnicode } from "@stll/text-normalize";
+import { normalizeUnicode, regExpEscape } from "@stll/text-normalize";
 
 import {
   documentAstSchema,
@@ -694,6 +694,162 @@ test("inline/script numbers stay apart from their base at exact offsets", async 
           }
           start = projected.indexOf(";", start) + 1;
         }
+      },
+    ),
+  );
+});
+
+const PRINTED_SIGNS = ["-", "–", "—", "−", "‐", "‑", "‒", "+", "⁺"] as const;
+
+/** A raised sign as law text spells it behind a ten. */
+const signOf = (printed: string): string =>
+  flattenInlineText(
+    [{ type: "text", text: "10" }, superscript(`${printed}1`)],
+    "law",
+  ).slice("10^".length, -1);
+
+test.each<[string, Inline[], (sign: string) => string]>([
+  [
+    "behind a full stop",
+    [{ type: "text", text: "2000 min." }],
+    (sign) => `2000 min.^${sign}1`,
+  ],
+  ["behind a comma", [{ type: "text", text: "s," }], (sign) => `s,^${sign}1`],
+  [
+    "behind a percent sign",
+    [{ type: "text", text: "5 %" }],
+    (sign) => `5 %^${sign}1`,
+  ],
+  [
+    "behind a minus left on the line",
+    [{ type: "text", text: "10-" }],
+    (sign) => `10-^${sign}1`,
+  ],
+])("a signed number raised %s keeps its mark", (_, base, expected) => {
+  for (const printed of PRINTED_SIGNS) {
+    expect(
+      flattenInlineText([...base, superscript(`${printed}1`)], "law"),
+    ).toBe(expected(signOf(printed)));
+  }
+});
+
+test("a raised piece that goes on behind its signed number keeps the mark", () => {
+  for (const printed of PRINTED_SIGNS) {
+    const sign = signOf(printed);
+    expect(
+      flattenInlineText(
+        [
+          { type: "text", text: "(1 - " },
+          {
+            type: "italic",
+            children: [
+              { type: "text", text: "e" },
+              {
+                type: "superscript",
+                children: [
+                  { type: "text", text: `${printed}0,3 · P` },
+                  {
+                    type: "subscript",
+                    children: [{ type: "text", text: "hyd" }],
+                  },
+                ],
+              },
+            ],
+          },
+          { type: "text", text: ")" },
+        ],
+        "law",
+      ),
+    ).toBe(`(1 - e^${sign}0,3 · Phyd)`);
+    // The number of a power, and behind it the sign of a note.
+    expect(
+      flattenInlineText(
+        [
+          { type: "text", text: "(m" },
+          superscript(`${printed}1(3e)`),
+          { type: "text", text: " (CV" },
+        ],
+        "law",
+      ),
+    ).toBe(`(m^${sign}1(3e) (CV`);
+  }
+});
+
+test("a signed note number with its bracket is no power", () => {
+  for (const printed of PRINTED_SIGNS) {
+    for (const note of ["1)", "12)", "1 )", "1,2)"]) {
+      for (const base of ["word", "word.", "(word)"]) {
+        expect(
+          flattenInlineText(
+            [{ type: "text", text: base }, superscript(`${printed}${note}`)],
+            "law",
+          ),
+        ).not.toContain("^");
+      }
+    }
+  }
+});
+
+test("digits raised behind a sign on the line are a power of the number before it", () => {
+  for (const printed of PRINTED_SIGNS) {
+    expect(
+      flattenInlineText(
+        [
+          { type: "text", text: `2 x 10${printed}` },
+          superscript("3"),
+          { type: "text", text: " mol" },
+        ],
+        "law",
+      ),
+    ).toBe(`2 x 10${printed}^3 mol`);
+    // Behind a word, a dash alone gives the number no base.
+    expect(
+      flattenInlineText(
+        [{ type: "text", text: `word ${printed}` }, superscript("3")],
+        "law",
+      ),
+    ).not.toContain("^");
+  }
+});
+
+test("inline/scripts a raised sign and number never lose their mark", async () => {
+  await assertProperty(
+    "inline/scripts a raised sign and number never lose their mark",
+    fc.property(
+      fc.constantFrom("10", "min.", "s,", "m", "(a)", "%", "10-", "“", "µ/"),
+      fc.constantFrom(...PRINTED_SIGNS),
+      fc.constantFrom("", " ", "\u00A0"),
+      fc.constantFrom("1", "6", "12", "0,3", "2.65"),
+      fc.constantFrom("", " · P", "(3e)", "/2", " h"),
+      fc.constantFrom("", " ", "\n"),
+      (base, printed, space, number, behind, gap) => {
+        const raised = superscript(`${printed}${space}${number}${behind}`);
+        const mark = new RegExp(
+          `\\^[${regExpEscape(signOf(printed))}${regExpEscape(printed)}]\\s*${regExpEscape(number)}`,
+          "u",
+        );
+        const nodes: Inline[] = [{ type: "text", text: base }, raised];
+        expect(flattenInlineText(nodes, "law")).toMatch(mark);
+        // White space that is no base, and the start of a line.
+        for (const before of ["", "\n", `.${gap || " "}`]) {
+          expect(
+            flattenInlineText([{ type: "text", text: before }, raised], "law"),
+          ).not.toContain("^");
+        }
+        // Without a raised piece nothing gets a mark.
+        expect(
+          flattenInlineText(
+            [
+              { type: "text", text: base },
+              { type: "text", text: `${printed}${space}${number}${behind}` },
+            ],
+            "law",
+          ),
+        ).not.toContain("^");
+        // Only law text reads this way: the stored and printed words do not.
+        expect(flattenInlineText(nodes, "rendered")).toBe(
+          `${base}${printed}${space}${number}${behind}`,
+        );
       },
     ),
   );

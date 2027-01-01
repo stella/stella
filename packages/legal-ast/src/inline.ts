@@ -569,6 +569,38 @@ const isPowerOfWord = (before: readonly string[], value: string): boolean =>
   SIGNED_NUMBER.test(value) ||
   (DECIMAL.test(value) && (FRACTION.test(value) || endsInNumericBase(before)));
 
+/**
+ * A raised piece that opens with a sign and its number: the number of a power,
+ * whatever the piece says behind it ("-0,3 · P", "-1(3e)"). A bracket that
+ * closes right behind the number belongs to a note's own number ("-1)").
+ */
+const OPENS_WITH_SIGNED_NUMBER =
+  /^[+⁺\p{Dash}]\s*\p{Nd}+(?:[.,]\p{Nd}+)?(?![\p{Nd}.,]*\s*\))/u;
+
+/** A sign on the line, directly behind a digit: "10-" before a raised "3". */
+const ENDS_IN_SIGNED_BASE = /\p{Nd}[+⁺\p{Dash}]$/u;
+
+/**
+ * Whether a number raised behind a printed character is a power by its sign,
+ * raised with it or left on the line. Space or a line's start is no base.
+ */
+const isPowerBySign = (before: readonly string[], text: string): boolean => {
+  const base = endOf(before);
+  return (
+    (/\S$/u.test(base) && OPENS_WITH_SIGNED_NUMBER.test(text)) ||
+    (ENDS_IN_SIGNED_BASE.test(base) && /^\p{Nd}+(?:\s|$)/u.test(text))
+  );
+};
+
+/** A letter or a closing bracket, with or without space before the number. */
+const isPowerBehindWord = (
+  before: readonly string[],
+  precedingCharacter: string,
+  value: string,
+): boolean =>
+  /[\p{L}\p{M}\p{Pe}]/u.test(precedingCharacter) &&
+  isPowerOfWord(before, value);
+
 /** Where a delimiter was put, and how many spaces its number's sign lost. */
 type ScriptDelimiter = { at: number; spacesAfterSign: number };
 
@@ -918,8 +950,8 @@ export const flattenInlineText = (
       }
     } else if (law && raised) {
       delimited =
-        /[\p{L}\p{M}\p{Pe}]/u.test(precedingCharacter) &&
-        isPowerOfWord(parts, shown);
+        isPowerBySign(parts, withoutInvisible(text)) ||
+        isPowerBehindWord(parts, precedingCharacter, shown);
     }
     const before = text.slice(0, at);
     const after = text.slice(at + value.length);
