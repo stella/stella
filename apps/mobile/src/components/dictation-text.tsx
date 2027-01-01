@@ -7,7 +7,6 @@ import { useNavigation, usePreventRemove, useRouter } from "expo-router";
 import {
   Alert,
   ScrollView,
-  Share,
   useColorScheme,
   useWindowDimensions,
   View,
@@ -32,6 +31,7 @@ import {
   useKeyboardShown,
 } from "@/components/keyboard-avoiding-pane";
 import { RememberFixBar } from "@/components/remember-fix-bar";
+import { shareOut } from "@/components/share-out";
 import { useDictationExport } from "@/components/use-dictation-export";
 import { STYLE_LABELS, useTextCleanup } from "@/components/use-text-cleanup";
 import type { AccessTokenSource } from "@/connection/session";
@@ -239,11 +239,11 @@ export const DictationText = ({
     setExportError(undefined);
     startCopying(async () => {
       const shared = await Result.tryPromise(
-        async () => await Share.share({ message: plain }),
+        async () => await shareOut({ message: plain }),
       );
       if (shared.isErr()) {
         setExportError("shareFailed");
-      } else if (shared.value.action === Share.sharedAction) {
+      } else if (shared.value) {
         takeWhole();
       }
     });

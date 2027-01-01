@@ -149,6 +149,8 @@ afterEach(() => {
   });
   root = createRoot(host);
   copied.length = 0;
+  device.os = "ios";
+  device.share = "shared";
 });
 afterAll(async () => {
   globalThis.fetch = previousFetch;
@@ -173,7 +175,11 @@ const open = async () => {
 const press = async (label: string) => {
   await act(async () => {
     [...host.querySelectorAll("button")]
-      .find(({ textContent }) => textContent === label)
+      .find(
+        (button) =>
+          button.textContent === label ||
+          button.getAttribute("aria-label") === label,
+      )
       ?.click();
   });
 };
@@ -220,3 +226,22 @@ test("until it is copied, leaving asks and signing out counts it", async () => {
   expect(await counted()).toBe("1");
   expect(device.leaves).not.toBeNull();
 });
+
+test.each([
+  { os: "ios", share: "shared", left: "0" },
+  { os: "ios", share: "dismissed", left: "1" },
+  // Android says "shared" either way.
+  { os: "android", share: "dismissed", left: "1" },
+  { os: "android", share: "shared", left: "1" },
+] as const)(
+  "on $os a share that was $share leaves $left to lose",
+  async ({ os, share, left }) => {
+    device.os = os;
+    device.share = share;
+    await open();
+    await press(messages.tabs.more);
+    await press(messages.link.share);
+    expect(await counted()).toBe(left);
+    expect(device.leaves === null).toBe(left === "0");
+  },
+);

@@ -4,11 +4,11 @@ import { Result } from "better-result";
 import { randomUUID } from "expo-crypto";
 import { Directory, File, Paths } from "expo-file-system";
 import { useNavigation, useRouter } from "expo-router";
-import { Share } from "react-native";
 import { useFormatter, useTranslations } from "use-intl";
 
 import { useMountEffect } from "@stll/ui/effects";
 
+import { shareOut } from "@/components/share-out";
 import { epochMilliseconds } from "@/connection/clock";
 import { UPLOAD_ORIGIN } from "@/state/document-upload";
 import { readLocalFile } from "@/state/local-file";
@@ -110,8 +110,7 @@ export const useDictationExport = ({
               return "discard";
             }
             if (destination !== "matter") {
-              const { action } = await Share.share({ url: file.uri });
-              if (action === Share.sharedAction) {
+              if (await shareOut({ url: file.uri })) {
                 onShared();
               }
               return "discard";

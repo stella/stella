@@ -32,6 +32,10 @@ export const device: {
   openAuthSession: OpenAuthSession;
   /** What the person's event stream answers. */
   openEventStream: () => Promise<Response>;
+  /** The platform the app runs on. */
+  os: "ios" | "android";
+  /** How the person leaves the share sheet; only iOS tells the app. */
+  share: "shared" | "dismissed";
   /** The sign-in the device kept, if any. */
   session: StoredSession | null;
   /** How tall any view says it is; the screen is 800 points tall. */
@@ -43,6 +47,8 @@ export const device: {
   leaves: null,
   openAuthSession: async () => await Promise.resolve({ type: "cancel" }),
   openEventStream: async () => await unused(),
+  os: "ios",
+  share: "shared",
   session: null,
   viewHeight: 400,
 };
@@ -186,13 +192,24 @@ void mock.module("react-native", () => ({
   Modal,
   PanResponder: { create: () => ({ panHandlers: {} }) },
   Platform: {
-    OS: "ios",
-    select: (values: Record<string, unknown>) => values["ios"],
+    get OS() {
+      return device.os;
+    },
+    select: (values: Record<string, unknown>) => values[device.os],
   },
   Pressable: Pressed,
   RefreshControl: Nothing,
   ScrollView: Shown,
-  Share: {},
+  Share: {
+    sharedAction: "sharedAction",
+    share: async () =>
+      await Promise.resolve({
+        action:
+          device.os === "android" || device.share === "shared"
+            ? "sharedAction"
+            : "dismissedAction",
+      }),
+  },
   StyleSheet: { create: (styles: unknown) => styles, hairlineWidth: 1 },
   Text: Worded,
   TextInput: Nothing,
