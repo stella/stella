@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { afterAll, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
@@ -146,6 +146,13 @@ testState.beforeAll(async () => {
   await db.execute(
     sql`CREATE TEXT SEARCH CONFIGURATION public.stella_unaccent (COPY = pg_catalog.simple)`,
   );
+}, 30_000);
+
+// Every test starts from the same rows, whichever order the tests run in.
+beforeEach(async () => {
+  await db.delete(legislationSearchDocuments).where(sql`true`);
+  await db.delete(legislationDocuments).where(sql`true`);
+  await db.delete(legislationSources).where(sql`true`);
 
   await db.insert(legislationSources).values({
     id: sourceId,
@@ -195,7 +202,7 @@ testState.beforeAll(async () => {
       updatedAt: new Date("2026-01-01T00:00:00.000Z"),
     }),
   ]);
-}, 30_000);
+});
 
 afterAll(async () => {
   if (client !== undefined) {
@@ -433,7 +440,12 @@ test("the stale scan breaks equal update timestamps by document id", async () =>
   await indexLegislationDocument(firstStaleCorpusId, scopedDb, dependencies);
   readKeys.length = 0;
 
-  const staleAt = new Date("2027-01-01T00:00:00.000Z");
+  // One instant for both rows, after the time their projections were stored.
+  const staleAt = sql`(
+    SELECT max(${legislationSearchDocuments.updatedAt}) + interval '1 day'
+    FROM ${legislationSearchDocuments}
+    WHERE ${legislationSearchDocuments.documentId} IN (${firstStaleCorpusId}, ${laterStaleCorpusId})
+  )`;
   await db
     .update(legislationDocuments)
     .set({ updatedAt: staleAt })
@@ -461,6 +473,9 @@ test("a failed projection names the error class in its log fields", async () => 
       fulltext: "unprojectable fixture",
       sections: null,
       textS3Key: corpusKey,
+      // Sorts ahead of every other fixture in the backfill's missing scan.
+      createdAt: new Date("2020-01-01T00:00:00.000Z"),
+      updatedAt: new Date("2020-01-01T00:00:00.000Z"),
     }),
   );
 
@@ -552,7 +567,12 @@ test("a document whose text outgrows the tsvector ceiling is still indexed", asy
 }, 30_000);
 
 test("the corpus engine neither reads nor writes the projection", async () => {
+  await indexLegislationDocument(fulltextId, scopedDb, {
+    readText: async () => "unused corpus sentinel",
+    resolveConfig: async () => ({ regconfig: "simple", useUnaccent: false }),
+  });
   const before = await db.select().from(legislationSearchDocuments);
+  expect(before.map(({ documentId }) => documentId)).toEqual([fulltextId]);
   const dependencies = {
     provider: "corpus-index",
     readText: async () => panic("The corpus text was read"),
@@ -578,13 +598,7 @@ test("the corpus engine neither reads nor writes the projection", async () => {
 });
 
 test("the pg-fts provider fills an empty projection completely", async () => {
-  await db.delete(legislationSearchDocuments).where(sql`true`);
-  // Some fixtures carry an update time ahead of the clock, which keeps their
-  // rows stale however often they are written.
-  await db
-    .update(legislationDocuments)
-    .set({ updatedAt: new Date("2026-01-01T00:00:00.000Z") })
-    .where(eq(legislationDocuments.sourceId, sourceId));
+  expect(await db.select().from(legislationSearchDocuments)).toEqual([]);
   const documents = await db
     .select({ id: legislationDocuments.id })
     .from(legislationDocuments);
