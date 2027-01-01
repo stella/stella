@@ -17,6 +17,7 @@ const {
   ConversationScrollProvider,
 } = await import("@/components/ai-elements/conversation");
 
+const { chatEnd } = await import("@/hooks/chat-question-focus");
 const { useThreadScroll } =
   await import("@/components/ai-suggestions/use-thread-scroll");
 
@@ -60,6 +61,7 @@ const DockedChat = () => {
     <>
       <div data-slot="scroll-area-viewport" ref={setScrollBox}>
         <div />
+        <div {...chatEnd} />
       </div>
       <ConversationScrollButton scrollToEnd={scrollToEnd} />
     </>
@@ -121,13 +123,16 @@ const openChat = (chat: ReactNode) => {
     fireEvent.scroll(box);
   };
   growTo(contentHeight);
-  /** A card that waits comes into the chat and ends at `end` in it, with room
-   *  for a composer that floats over the last `covered` pixels. */
-  const ask = (end: number, covered = 0) => {
+  /** A card that waits comes into the chat and ends at `end` in it, with
+   *  `room` below it, which a docked composer may cover. */
+  const ask = (
+    end: number,
+    { height = 100, isCovered = false, room = 0 } = {},
+  ) => {
     const card = document.createElement("div");
     card.dataset["awaitsReader"] = "approval";
     card.getBoundingClientRect = () =>
-      new DOMRect(0, 0, 100, end - box.scrollTop);
+      new DOMRect(0, end - height - box.scrollTop, 100, height);
     const content =
       box.querySelector('[data-slot="conversation-content"]') ??
       box.firstElementChild;
@@ -136,7 +141,10 @@ const openChat = (chat: ReactNode) => {
     }
     content.append(card);
     content.getBoundingClientRect = () =>
-      new DOMRect(0, 0, 100, end + covered - box.scrollTop);
+      new DOMRect(0, 0, 100, end + room - box.scrollTop);
+    content.toggleAttribute("data-docked-composer-clearance", isCovered);
+    card.tabIndex = -1;
+    return card;
   };
   const toEnd = () =>
     view.queryByRole("button", { name: messages.common.scrollToBottom });
@@ -247,11 +255,58 @@ describe.each([
 
   test("a question ends above the room a floating composer covers", () => {
     const { ask, box, close, growTo } = openChat(chat);
-    ask(1176, 128);
+    ask(1176, { isCovered: true, room: 128 });
     growTo(2000);
     expect(box.scrollTop).toBe(1200 + 128 - VIEW_HEIGHT);
     close();
   });
+
+  test("a question that fits is whole, whatever room is left below it", () => {
+    const { ask, box, close, growTo } = openChat(chat);
+    ask(1176, { height: 290, room: 16 });
+    growTo(2000);
+    expect(box.scrollTop).toBe(1176 - 290);
+    close();
+  });
+
+  test("the answers stay clear of the composer where the question does not fit above it", () => {
+    const { ask, box, close, growTo } = openChat(chat);
+    ask(1176, { height: 290, isCovered: true, room: 128 });
+    growTo(2000);
+    expect(box.scrollTop).toBe(1176 + 128 - VIEW_HEIGHT);
+    close();
+  });
+
+  test.each([
+    ["the keyboard", 0],
+    ["the mouse", 1],
+  ])(
+    "pressed from %s, the way to the end takes the focus along only from the keyboard",
+    (_what, detail) => {
+      const { ask, box, close, growTo, toEnd } = openChat(chat);
+      growTo(1200);
+      const pressed = () => {
+        box.scrollTop = 200;
+        fireEvent.scroll(box);
+        const button = toEnd();
+        if (button === null) {
+          throw new TypeError("The chat shows no way to its end");
+        }
+        button.focus();
+        fireEvent.click(button, { detail });
+        const focused = document.activeElement;
+        fireEvent.scroll(box);
+        return focused;
+      };
+      const isFromKeys = detail === 0;
+      const end = box.querySelector("[data-chat-end]");
+      expect(end).not.toBeNull();
+      expect(pressed() === end).toBe(isFromKeys);
+      const card = ask(900);
+      expect(pressed() === card).toBe(isFromKeys);
+      close();
+    },
+  );
 
   test("text selected in the chat holds it, text in the message field does not", () => {
     const { box, close, growTo, toEnd } = openChat(chat);

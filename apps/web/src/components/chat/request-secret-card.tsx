@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
@@ -23,6 +23,7 @@ import type {
 } from "@/components/chat/chat-approval-context";
 import type { RegisteredChatUIToolCallPart } from "@/components/chat/chat-ui-tools-types";
 import { SecretInput } from "@/components/secret-input";
+import { awaitsReader } from "@/hooks/chat-question-focus";
 import type { TranslationKey } from "@/i18n/types";
 import { detached } from "@/lib/detached";
 import { useResourceQuery } from "@/lib/workspace-realtime";
@@ -111,6 +112,8 @@ const RequestSecretCredentialFields = ({
 };
 
 type RequestSecretDetailsProps = {
+  /** The id of the line that says what the value is for. */
+  purposeId: string;
   input: RequestSecretInput;
   secretTarget: SecretTargetResolution | undefined;
   isCheckingTarget: boolean;
@@ -120,6 +123,7 @@ const RequestSecretDetails = ({
   input,
   secretTarget,
   isCheckingTarget,
+  purposeId,
 }: RequestSecretDetailsProps) => {
   const t = useTranslations();
   return (
@@ -127,7 +131,9 @@ const RequestSecretDetails = ({
       <p className="text-muted-foreground">
         {t("chat.requestSecret.description")}
       </p>
-      <p>{t("chat.requestSecret.purposeByAi", { purpose: input.purpose })}</p>
+      <p id={purposeId}>
+        {t("chat.requestSecret.purposeByAi", { purpose: input.purpose })}
+      </p>
       <p className="text-muted-foreground">
         {t(REQUEST_SECRET_KIND_KEYS[input.kind])}
       </p>
@@ -312,6 +318,9 @@ export const RequestSecretCard = ({
     part.state === "complete" ? toolReturnOf(part.output) : undefined;
   const shownOutput = output ?? heldReceipt;
   const isPending = isAwaitingUser && output === undefined;
+  const asksInput = isPending && heldReceipt === undefined ? input : null;
+  const titleId = useId();
+  const purposeId = useId();
   const connectorSlug = input?.target.connectorSlug;
   const savedSecretQuery = useResourceQuery({
     queryKey: ["chat-saved-secret", secretAvailabilityKey, connectorSlug],
@@ -426,16 +435,22 @@ export const RequestSecretCard = ({
       aria-label={t("chat.requestSecret.title")}
       className="bg-muted-subtle my-3 max-w-xl rounded-xl p-4"
       data-slot="request-secret-card"
+      {...awaitsReader(
+        asksInput
+          ? { id: part.id, labelledBy: `${titleId} ${purposeId}` }
+          : null,
+      )}
     >
       <div className="flex items-center gap-2 text-sm font-medium">
         {shownOutput?.status === "provided" ? (
           <CheckIcon aria-hidden="true" className="size-4" />
         ) : null}
-        {t("chat.requestSecret.title")}
+        <span id={titleId}>{t("chat.requestSecret.title")}</span>
       </div>
       {input && shownOutput === undefined ? (
         <RequestSecretDetails
           input={input}
+          purposeId={purposeId}
           isCheckingTarget={savedSecretQuery.isPending}
           secretTarget={secretTarget}
         />
@@ -458,7 +473,7 @@ export const RequestSecretCard = ({
           }
         />
       ) : null}
-      {isPending && input && heldReceipt === undefined ? (
+      {asksInput ? (
         <div className="mt-4 space-y-3">
           {secretTarget ? (
             <RequestSecretCredentialFields

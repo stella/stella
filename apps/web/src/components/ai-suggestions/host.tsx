@@ -74,6 +74,7 @@ import { DockedChatSurface } from "@/components/chat/docked-chat-stack";
 import { DockedComposer } from "@/components/chat/docked-composer";
 import { FLOATING_SURFACE_CLASS } from "@/components/floating-surface";
 import { PromptEditorContent } from "@/components/prompt-editor";
+import { chatEnd } from "@/hooks/chat-question-focus";
 import { usePulse } from "@/hooks/use-pulse";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
@@ -392,6 +393,7 @@ export const ChatThreadCard = ({
         >
           {/* One box, whose size `useThreadScroll` follows. */}
           <div className="flex flex-col gap-3">{children}</div>
+          <div {...chatEnd} className="outline-none" />
         </div>
       </div>
     </DockedChatSurface>

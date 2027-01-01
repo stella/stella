@@ -149,6 +149,29 @@ const submitButton = () => button(messages.chat.askUser.submit);
 const selectedCount = (count: number) =>
   count === 1 ? "1 selected" : `${String(count)} selected`;
 
+test("the card waits on the reader, by its questions, until it is answered", async () => {
+  const { show } = mountCard(pendingPart(input.questions));
+  const card = screen.getByRole("group", {
+    name: [
+      messages.chat.tool["ask-user"],
+      documents.question,
+      side.question,
+    ].join(" "),
+  });
+  expect(card.dataset["awaitsReader"]).toBe("tool-call-ask-user");
+  expect(card.tabIndex).toBe(-1);
+
+  await show(
+    answeredPart([
+      { question: documents.question, selected: ["Lease A"] },
+      { question: side.question, answer: "Tenant" },
+    ]),
+  );
+  expect(card.dataset["awaitsReader"]).toBeUndefined();
+  await show(pendingPart(input.questions), false);
+  expect(document.querySelector("[data-awaits-reader]")).toBeNull();
+});
+
 describe("ask-user card multiple choice", () => {
   test("returning to the card keeps the latest choices after a deselection", async () => {
     const picks = createQuestionPicks({

@@ -138,6 +138,33 @@ afterAll(async () => {
 });
 
 describe("request secret card", () => {
+  test("waits on the reader, by what it is for, until it is answered", async () => {
+    const { queryClient, renderCard, view } = mountCard({});
+    const card = screen.getByRole("group", {
+      name: [
+        messages.chat.requestSecret.title,
+        messages.chat.requestSecret.purposeByAi.replace(
+          "{purpose}",
+          () => input.purpose,
+        ),
+      ].join(" "),
+    });
+    expect(card.dataset["awaitsReader"]).toBe("sample-request-call");
+    expect(card.tabIndex).toBe(-1);
+
+    await act(async () =>
+      view.rerender(
+        renderCard({
+          ...pendingPart(),
+          output: providedOutput,
+          state: "complete",
+        }),
+      ),
+    );
+    expect(card.dataset["awaitsReader"]).toBeUndefined();
+    queryClient.clear();
+  });
+
   test("provides the entered value and renders the completed status", async () => {
     const submissions: {
       toolCallId: string;

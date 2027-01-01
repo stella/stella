@@ -1,4 +1,4 @@
-import { useState, useSyncExternalStore } from "react";
+import { useId, useState, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -66,7 +66,6 @@ import {
 } from "@stll/ui/collapsible";
 import { DecisionBar } from "@stll/ui/decision-bar";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
-import { focusUnlessWriting } from "@stll/ui/editable-target";
 import { useMountEffect } from "@stll/ui/effects";
 import {
   BrainIcon,
@@ -161,7 +160,7 @@ import type { ChatBrowserGate } from "@/features/chat/chat-runtime";
 import { DesktopFeatureUpdateNotice } from "@/features/chat/desktop-feature-update";
 import { recordShownCallInput } from "@/features/chat/shown-call-inputs";
 import { waitingCallInputOptions } from "@/features/chat/waiting-call-input";
-import { awaitsReader, isInFollowedView } from "@/hooks/use-stick-to-bottom";
+import { awaitsReader, firstAnswer } from "@/hooks/chat-question-focus";
 import type { TranslationKey } from "@/i18n/types";
 import { SIGNED_OUT_QUERY_OWNER } from "@/lib/account/auth-query-owner";
 import { MEMORY_KIND_KEYS } from "@/lib/account/memory-kind-keys";
@@ -792,13 +791,15 @@ const ApprovalCardFrame = ({
   asksForDecision,
   awaits,
   children,
+  labelledBy,
 }: {
   asksForDecision: boolean;
   awaits: string | null;
   children: ReactNode;
+  labelledBy: string;
 }) => (
   <div
-    {...awaitsReader(awaits)}
+    {...awaitsReader(awaits === null ? null : { id: awaits, labelledBy })}
     className={cn(
       "my-1 rounded-lg border text-sm",
       asksForDecision
@@ -932,6 +933,8 @@ export const ToolApprovalCard = ({
     questionAnswers,
   } = useChatApproval();
   const t = useTranslations();
+  const titleId = useId();
+  const askedId = useId();
   const name = getApprovalToolName(part);
   const approvalId =
     part.state === "approval-requested" ? getApprovalId(part) : null;
@@ -1096,6 +1099,8 @@ export const ToolApprovalCard = ({
     approvalId,
     waiting: isAwaitingDecision && !isBlocked,
     asked,
+    askedId,
+    titleId,
     name,
     unconfirmedSearch,
     onUnconfirmed: setUnconfirmedSearch,
@@ -1113,6 +1118,7 @@ export const ToolApprovalCard = ({
           ? approvalId
           : null
       }
+      labelledBy={`${titleId} ${askedId}`}
     >
       {automaticResponse?.shouldRespond && (
         <AutomaticApprovalResponse
@@ -1123,7 +1129,9 @@ export const ToolApprovalCard = ({
       {/* Header: icon + label + status */}
       <div className="flex items-center gap-2 px-3 py-2">
         <ToolApprovalLeadingIcon iconHref={mcpIconHref} toolName={name} />
-        <span className="font-medium">{label}</span>
+        <span className="font-medium" id={titleId}>
+          {label}
+        </span>
         <ToolApprovalStatus
           failureLabelKey={failureLabelKey}
           isApproved={isApproved}
@@ -1144,16 +1152,18 @@ export const ToolApprovalCard = ({
         )}
       </div>
 
-      <ToolApprovalSummary
-        activeFileName={activeFileName}
-        browserSite={browserApproval.site}
-        externalInput={showsExternalInput ? externalInput : undefined}
-        waitingInput={waitingInput}
-        isAwaitingDecision={isAwaitingDecision}
-        part={part}
-        scope={scope}
-        providerName={externalMcpProviderName ?? label}
-      />
+      <div id={askedId}>
+        <ToolApprovalSummary
+          activeFileName={activeFileName}
+          browserSite={browserApproval.site}
+          externalInput={showsExternalInput ? externalInput : undefined}
+          waitingInput={waitingInput}
+          isAwaitingDecision={isAwaitingDecision}
+          part={part}
+          scope={scope}
+          providerName={externalMcpProviderName ?? label}
+        />
+      </div>
       <ApprovalReason asked={asked} />
       {scope !== null && (
         <ApprovalScope answers={answersSentTo(offered)} scope={scope} />
@@ -1226,14 +1236,6 @@ const ToolApprovalStatus = ({
   );
 };
 
-/** The chat brings its card into view; the focus moves nothing, and it never
- * goes to an answer the reader does not see. */
-const focusWhereFollowed = (control: HTMLElement | null) => {
-  if (control !== null && isInFollowedView(control)) {
-    focusUnlessWriting(control, { preventScroll: true });
-  }
-};
-
 /** The buttons of a card that asks: what it offers, and a denial. */
 const ApprovalAnswers = ({
   allowSite,
@@ -1302,7 +1304,7 @@ const ApprovalAnswers = ({
             <Button
               disabled={blockReason !== null}
               disabledReason={blockReason}
-              ref={focusWhereFollowed}
+              {...firstAnswer}
               onClick={containedEventHandler(() => {
                 handleApprove(approvalId, name);
               })}
@@ -2626,6 +2628,8 @@ const webSearchCard = ({
   approvalId,
   waiting,
   asked,
+  askedId,
+  titleId,
   name,
   unconfirmedSearch,
   onUnconfirmed,
@@ -2634,6 +2638,8 @@ const webSearchCard = ({
   approvalId: string | null;
   waiting: boolean;
   asked: ToolApprovalCardProps["asked"];
+  askedId: string;
+  titleId: string;
   name: ApprovalToolName;
   unconfirmedSearch: string | null;
   onUnconfirmed: (id: string) => void;
@@ -2656,10 +2662,16 @@ const webSearchCard = ({
       const scope =
         permission === null ? asked.scope : searchScopeForCard(asked);
       return (
-        <ApprovalCardFrame asksForDecision awaits={approvalId}>
+        <ApprovalCardFrame
+          asksForDecision
+          awaits={approvalId}
+          labelledBy={`${titleId} ${askedId}`}
+        >
           <WebSearchApproval
             key={`web-search:${approvalId}`}
             id={approvalId}
+            askedId={askedId}
+            titleId={titleId}
             name={name}
             query={call.input.query}
             permission={permission}

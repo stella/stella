@@ -10,7 +10,7 @@ const { createPortal } = await import("react-dom");
 const { cleanup, fireEvent, render } = await import("@testing-library/react");
 const { CHAT_THREAD_SCROLL_SLOT, restoreThreadScroll, useThreadScroll } =
   await import("./use-thread-scroll");
-const { awaitsReader } = await import("@/hooks/use-stick-to-bottom");
+const { awaitsReader } = await import("@/hooks/chat-question-focus");
 
 afterEach(cleanup);
 afterAll(async () => {
@@ -55,7 +55,14 @@ const Chat = ({
             role="log"
           >
             <div data-testid="content">
-              <div data-testid="card" {...awaitsReader(question)} />
+              <div
+                data-testid="card"
+                {...awaitsReader(
+                  question === null
+                    ? null
+                    : { id: question, labelledBy: "asks" },
+                )}
+              />
             </div>
           </div>,
           slot,
@@ -80,7 +87,7 @@ HTMLElement.prototype.getBoundingClientRect = function () {
     this.dataset["testid"] !== undefined ? this.closest("[role=log]") : null;
   return box === null
     ? plainRect.call(this)
-    : new DOMRect(0, 0, 100, CARD_END - box.scrollTop);
+    : new DOMRect(0, CARD_END - 300 - box.scrollTop, 100, 300);
 };
 
 const open = (shown: Shown) => {

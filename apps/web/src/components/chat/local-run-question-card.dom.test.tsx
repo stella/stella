@@ -218,6 +218,27 @@ const mountCard = (
 const button = (name: string) => screen.getByRole("button", { name });
 const submitButton = () => button(messages.chat.askUser.submit);
 
+test("the card waits on the reader, by its questions, until it is answered", async () => {
+  mountCard();
+  const card = screen.getByRole("group", {
+    name: [
+      messages.chat.tool["ask-user"],
+      ...pause.questions.map(({ prompt }) => prompt),
+    ].join(" "),
+  });
+  expect(card.dataset["awaitsReader"]).toBe(INTERRUPT_ID);
+  expect(card.tabIndex).toBe(-1);
+
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: messages.chat.localRunQuestion.dismiss,
+      }),
+    );
+  });
+  expect(card.dataset["awaitsReader"]).toBeUndefined();
+});
+
 describe("local run question card", () => {
   test("shows each question with its options, its own-words field and a masked secret field", () => {
     const { view } = mountCard();
