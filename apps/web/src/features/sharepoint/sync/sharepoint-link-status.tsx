@@ -42,8 +42,10 @@ import type { TranslationKey } from "@/i18n/types";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
+import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { publishPendingPdf } from "@/lib/pdf/page-editor/publish-pending-pdf";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { useResourceMutation } from "@/lib/workspace-realtime";
@@ -226,6 +228,16 @@ const SharepointLinkSection = ({
   );
   useQueryViewError(conflicts, "SharepointLinkStatus:conflicts");
   const sending = useSharepointPushAfterPublish({ workspaceId, entityId });
+  const sendCurrent = async () => {
+    const saved = await publishPendingPdf({ workspaceId, entityId });
+    if (saved !== null) {
+      sending.sendCurrentVersion(
+        saved?.versionId ??
+          currentVersionId ??
+          panic("Only a document with a current version is sent"),
+      );
+    }
+  };
   const summary = sharepointLinkSummary({
     link,
     viewerUserId: viewer.userId,
@@ -289,10 +301,7 @@ const SharepointLinkSection = ({
             actions={summary.actions}
             entityId={entityId}
             onSendCurrentVersion={() =>
-              sending.sendCurrentVersion(
-                currentVersionId ??
-                  panic("Only a document with a current version is sent"),
-              )
+              detached(sendCurrent(), "sharepoint.send-current")
             }
             workspaceId={workspaceId}
           />

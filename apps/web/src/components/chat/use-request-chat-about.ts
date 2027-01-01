@@ -18,6 +18,8 @@ import { startChatThread } from "@/features/chat/chat-started-here";
 import { createEmptyChatDraftDoc } from "@/lib/chat-draft-store";
 import type { ChatThreadId, ChatThreadRef } from "@/lib/chat-thread-ref";
 import { getChatThreadKey } from "@/lib/chat-thread-ref";
+import { detached } from "@/lib/detached";
+import { publishPendingPdf } from "@/lib/pdf/page-editor/publish-pending-pdf";
 
 export type InspectorChatRequest = {
   /** The matters the chat is scoped to. */
@@ -166,11 +168,33 @@ export const useSidePanelChat = () => {
 export const useRequestChatAbout = (workspaceId?: string) => {
   const openChatInInspector = useOpenChatInInspector();
 
-  return (mentions: ChatMentionOption | ChatMentionOption[]) => {
+  const prepare = async (mentions: ChatMentionOption[]) => {
+    const entities = mentions.filter(
+      (mention) => mention.category === "entity",
+    );
+    if (entities.length > 0) {
+      const results = await Promise.all(
+        entities.map(
+          async (mention) =>
+            await publishPendingPdf({
+              workspaceId: mention.matterId,
+              entityId: mention.resource.id,
+            }),
+        ),
+      );
+      if (results.includes(null)) {
+        return;
+      }
+    }
     openChatInInspector({
       contextMatterIds: workspaceId === undefined ? [] : [workspaceId],
-      mentions: Array.isArray(mentions) ? mentions : [mentions],
+      mentions,
       workspaceId,
     });
   };
+  return (mentions: ChatMentionOption | ChatMentionOption[]) =>
+    detached(
+      prepare(Array.isArray(mentions) ? mentions : [mentions]),
+      "chat.prepare-mentioned-files",
+    );
 };

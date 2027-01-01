@@ -1,5 +1,13 @@
 import { Suspense, useRef, useState } from "react";
 import type { ComponentProps } from "react";
+
+import {
+  usePrefetchQuery,
+  useQuery,
+  useQueryClient,
+  useSuspenseQuery,
+} from "@tanstack/react-query";
+import { useNavigate, useRouter } from "@tanstack/react-router";
 /**
  * Inspector chat tab — full-fat chat surface backed by the same
  * `/chat` endpoint, persistence layer, and `useChat` runtime as the
@@ -16,14 +24,6 @@ import type { ComponentProps } from "react";
  *   - render `ChatThreadMessages` for the transcript
  *   - render the shared `PromptBar` for the composer
  */
-
-import {
-  usePrefetchQuery,
-  useQuery,
-  useQueryClient,
-  useSuspenseQuery,
-} from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 import { useShallow } from "zustand/react/shallow";
 
@@ -146,6 +146,7 @@ import { isPlaceholderThreadTitle } from "@/lib/chat-thread-title";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useSkillLabel } from "@/lib/knowledge/built-in-skills";
+import { publishPendingPdf } from "@/lib/pdf/page-editor/publish-pending-pdf";
 import { REQUIREMENT } from "@/lib/platform/requirements.logic";
 import type { PromptSuggestion } from "@/lib/prompts/types";
 import {
@@ -158,6 +159,7 @@ import { holdQueryRead } from "@/lib/react-query";
 import { runReservedChatCommand } from "@/lib/reserved-chat-commands";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { workspacesNavigationOptions } from "@/lib/workspaces/queries";
+import { getAddressedWorkspaceDocument } from "@/lib/workspaces/use-workspace-view-params";
 
 type ChatTabPanelProps = {
   tab: ChatTab;
@@ -213,6 +215,14 @@ const LoadedChatTabPanel = ({
   // under a matter) or global (chat lives at /chat/$threadId).
   // Use the tab's own workspaceId — undefined means global.
   const tabWorkspaceId = tab.workspaceId;
+  const router = useRouter();
+  const prepareDocument = async () => {
+    const document = getAddressedWorkspaceDocument(router);
+    if (!document?.fieldId || document.workspaceId !== tabWorkspaceId) {
+      return true;
+    }
+    return (await publishPendingPdf({ fieldId: document.fieldId })) !== null;
+  };
   const userContext = useChatUserContext();
   // useLatestCallback so the chat transport's `getUserContext` is a
   // stable reference across renders (matches legacy chat's pattern
@@ -456,7 +466,7 @@ const LoadedChatTabPanel = ({
         // the send never runs on the previous one. A failure was already
         // toasted.
         const runTarget = await sendGate.ensureAvailable();
-        if (runTarget === null) {
+        if (runTarget === null || !(await prepareDocument())) {
           return CHAT_SEND_KEPT;
         }
 
@@ -744,7 +754,7 @@ const LoadedChatTabPanel = ({
       // `/new` with a message starts a new thread's turn.
       composerModels.openDesktopForSend(CHAT_SEND_INTENT.start);
       const runTarget = await sendGate.ensureAvailable();
-      if (runTarget === null) {
+      if (runTarget === null || !(await prepareDocument())) {
         return CHAT_SEND_KEPT;
       }
       const newThreadId = startChatThread();
@@ -889,7 +899,10 @@ const LoadedChatTabPanel = ({
                               );
                               const runTarget =
                                 await sendGate.ensureAvailable();
-                              if (runTarget === null) {
+                              if (
+                                runTarget === null ||
+                                !(await prepareDocument())
+                              ) {
                                 return CHAT_SEND_KEPT;
                               }
                               const message =

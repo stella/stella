@@ -60,6 +60,10 @@ import {
   type ContentTool,
   PDFContentOverlay,
 } from "@/lib/pdf/page-editor/pdf-content-overlay";
+import {
+  usePdfPublication,
+  usePendingPdf,
+} from "@/lib/pdf/page-editor/publish-pending-pdf";
 import { useInlinePdfSave } from "@/lib/pdf/page-editor/use-inline-pdf-save";
 import {
   draftChanged,
@@ -124,7 +128,8 @@ const useInlineEditor = ({
   ...bindings
 }: InlinePdfBindings & { buffer: ArrayBuffer }) => {
   const label = useTranslations("workspaces.pdf.contentEditor");
-  const save = useInlinePdfSave(bindings);
+  const publication = usePdfPublication(bindings);
+  const save = useInlinePdfSave({ ...bindings, onSaved: publication.receive });
   const [bytes] = useState(() => new Uint8Array(buffer));
   const readingPage = usePDFStore((s) => {
     if (s.document?.pageSource !== "document") {
@@ -142,7 +147,7 @@ const useInlineEditor = ({
     onCommit: save.commit,
   });
   const { draft, pending, run } = session;
-  const dirty = save.dirty || session.dirty;
+  const dirty = publication.held || save.dirty || session.dirty;
   useExternalSyncEffect(() => {
     onDirtyChange?.(dirty);
   }, [onDirtyChange, dirty]);
@@ -195,6 +200,7 @@ const useInlineEditor = ({
     }
     return await save.flush();
   };
+  usePendingPdf({ publication, dirty, flush, savedFieldId: save.savedFieldId });
   useBrowserEditEvents(save.live, flush);
   const toggleTools = () => {
     if (locked) {

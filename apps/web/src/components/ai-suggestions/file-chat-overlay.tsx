@@ -215,6 +215,7 @@ import {
 } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { withPublishedPdf } from "@/lib/pdf/page-editor/publish-pending-pdf";
 import { fileOverlaySkillDocument } from "@/lib/prompts/chat-skill-availability.logic";
 import { holdQueryRead } from "@/lib/react-query";
 import {
@@ -863,12 +864,45 @@ const OpenFileChatOverlay = ({
   const attentionPulseSeq = useReviewStore((state) =>
     activeFile ? state.chatInputPulse[activeFile.entityId] : undefined,
   );
+  const preparedPdf = useRef<{ shown: string; saved: string } | null>(null);
+  const withCurrentFile = async (send: () => Promise<ChatSendOutcome>) => {
+    const shown = activeFile?.fileFieldId;
+    if (shown === undefined) {
+      return await send();
+    }
+    const result = await withPublishedPdf(
+      { fieldId: shown },
+      async (receipt) => {
+        if (!receipt) {
+          return await send();
+        }
+        if (!documentOwner.isCurrent()) {
+          return CHAT_SEND_KEPT;
+        }
+        preparedPdf.current = { shown, saved: receipt.fieldId };
+        try {
+          return await send();
+        } finally {
+          preparedPdf.current = null;
+        }
+      },
+    );
+    return result ?? CHAT_SEND_KEPT;
+  };
   const getActiveFile = useLatestCallback(() => {
     if (!activeFile) {
       lastSentDocxEditSnapshotRef.current = null;
       return undefined;
     }
 
+    const pdf = preparedPdf.current;
+    if (pdf && pdf.shown === activeFile.fileFieldId) {
+      return {
+        ...activeFile,
+        fileFieldId: pdf.saved,
+        supportsDocxEdits: false,
+      };
+    }
     const snapshot = docxEditorRef?.current?.createAIEditSnapshot() ?? null;
     lastSentDocxEditSnapshotRef.current = snapshot;
 
@@ -1026,7 +1060,7 @@ const OpenFileChatOverlay = ({
     continuePausedTurn,
     resendLatestMessage,
     sendDestinationOf,
-    sendMessage,
+    sendMessage: sendPreparedMessage,
     queue,
     stop,
     stopPending,
@@ -1075,6 +1109,8 @@ const OpenFileChatOverlay = ({
     threadRef,
     workspaceId,
   });
+  const sendMessage: typeof sendPreparedMessage = async (...args) =>
+    await withCurrentFile(async () => await sendPreparedMessage(...args));
   const router = useRouter();
   const mobile = useIsMobile();
   const mainRoute = chatThreadRoute(threadRef);
@@ -1852,7 +1888,7 @@ const OpenFileChatOverlay = ({
   // `/new <message>`: start the message on a fresh thread before its surface
   // mounts. Runs inside the composer's submit, which restores the draft when
   // this keeps it or throws.
-  const sendNewThreadCommand = async ({
+  const startPreparedThread = async ({
     message,
     files,
     pendingReview,
@@ -1895,6 +1931,8 @@ const OpenFileChatOverlay = ({
     await commitNewThread(newThreadRef.threadId, pendingReview);
     return CHAT_SEND_SENT;
   };
+  const sendNewThreadCommand: typeof startPreparedThread = async (request) =>
+    await withCurrentFile(async () => await startPreparedThread(request));
   const readComposerHtml = (): string => {
     const editor = getLiveEditor(editorController.editor);
     return editor === null ? "" : editor.getHTML();

@@ -40,6 +40,8 @@ import {
 import { selectionToolbarAnchor } from "@/components/selection-toolbar.logic";
 import { useSelectionToolbarSurfaces } from "@/components/use-selection-toolbar-surfaces";
 import { useMessageLocale } from "@/i18n/message-locale";
+import { detached } from "@/lib/detached";
+import { withPublishedPdf } from "@/lib/pdf/page-editor/publish-pending-pdf";
 
 /**
  * Whether the viewer floats the document's chat composer, the only place a
@@ -267,13 +269,19 @@ export const PdfSelectionToolbar = ({
   };
   // The document's chat already carries the document, so the draft only has
   // to say which words are at issue and where they sit.
-  const handToChat = (handoff: FileChatHandoff) => {
-    useInspectorCommandStore.getState().requestFileChatDraft({
-      fileFieldId: citedDocument.fileFieldId,
-      handoff,
-    });
-    clearSelection();
-  };
+  const prepareHandoff = async (handoff: FileChatHandoff) =>
+    await withPublishedPdf(
+      { fieldId: citedDocument.fileFieldId },
+      async (saved) => {
+        useInspectorCommandStore.getState().requestFileChatDraft({
+          fileFieldId: saved?.fieldId ?? citedDocument.fileFieldId,
+          handoff,
+        });
+        clearSelection();
+      },
+    );
+  const handToChat = (handoff: FileChatHandoff) =>
+    detached(prepareHandoff(handoff), "pdf.selection-chat");
 
   return (
     <SelectionToolbar

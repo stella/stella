@@ -76,6 +76,7 @@ import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { readQueryResult } from "@/lib/errors/query-result";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
+import { publishPendingPdf } from "@/lib/pdf/page-editor/publish-pending-pdf";
 import { useResourceMutation } from "@/lib/workspace-realtime";
 
 import {
@@ -194,8 +195,11 @@ export const SharepointSaveDialog = ({
       fileName: name,
       confirmAccessWarning,
       ...document
-    }: SaveVariables) =>
-      await postSharepointLink({
+    }: SaveVariables) => {
+      if ((await publishPendingPdf(document)) === null) {
+        return null;
+      }
+      return await postSharepointLink({
         ...document,
         submit,
         stillWaiting: startWait(),
@@ -207,8 +211,12 @@ export const SharepointSaveDialog = ({
           fileName: name,
           ...(confirmAccessWarning ? { confirmAccessWarning: true } : {}),
         },
-      }),
+      });
+    },
     onSuccess: (known) => {
+      if (known === null) {
+        return;
+      }
       switch (known) {
         case SHAREPOINT_WRITE_WAIT.ended:
           stellaToast.add({
