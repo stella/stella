@@ -201,6 +201,8 @@ type Store = {
   readonly inHand: Map<symbol, string | undefined>;
   /** The phone's files being read, and whether all of them could be. */
   reading: Promise<boolean> | null;
+  /** Dropped since the app started: a listing begun before still has them. */
+  readonly gone: Set<string>;
   stopped: boolean;
 };
 
@@ -228,6 +230,7 @@ export const createKeptDictations = (deps: KeptDictationsDeps) => {
     },
     inHand: new Map(),
     reading: null,
+    gone: new Set(),
     stopped: false,
   };
 
@@ -613,7 +616,11 @@ const loadKept = async (store: Store): Promise<boolean> => {
   }
   const now = store.deps.now();
   for (const kept of listed.value.kept) {
-    if (!keptFor(kept, store.deps.account()) || store.entries.has(kept.id)) {
+    if (
+      !keptFor(kept, store.deps.account()) ||
+      store.entries.has(kept.id) ||
+      store.gone.has(kept.id)
+    ) {
       continue;
     }
     const expiry = expiryOf(kept);
@@ -719,6 +726,7 @@ const drop = (store: Store, id: string) => {
   store.entries.get(id)?.cancelTimer?.();
   store.entries.delete(id);
   store.ownerOf.delete(id);
+  store.gone.add(id);
   store.deps.files.forget(id);
 };
 

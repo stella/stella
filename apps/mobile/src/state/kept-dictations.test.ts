@@ -1410,3 +1410,13 @@ describe("kept dictations", () => {
     });
   });
 });
+
+test("one gone while the phone's files are read stays gone", async () => {
+  const kept = setUp({ outcomes: [] });
+  keepOne(kept);
+  const reading = kept.store.load();
+  kept.store.discard("kept-1");
+  await reading;
+  expect(kept.store.views()).toEqual([]);
+  expect(await kept.store.held()).toBe(0);
+});
