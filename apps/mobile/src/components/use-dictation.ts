@@ -680,7 +680,7 @@ const useKeptControls = ({
     kept?.subscribe ?? NO_SUBSCRIPTION,
     kept?.views ?? (() => NO_KEPT),
   );
-  const { offeredId, shownId, waiting } = keptForField(views, {
+  const { offered, shownId, waiting } = keptForField(views, {
     owner,
     field,
   });
@@ -706,11 +706,16 @@ const useKeptControls = ({
     discardWaiting: (id: string) => {
       kept?.discard(id);
     },
-    /** Whether a text recovered from a closed field of this kind is offered. */
-    offered: offeredId !== undefined,
+    /** The text recovered from a closed field of this kind, offered here. */
+    offered: offered === undefined ? undefined : { keptAt: offered.keptAt },
+    discardOffered: () => {
+      if (offered !== undefined) {
+        kept?.discard(offered.id);
+      }
+    },
     /** Adds the offered text to this field, through `onText`. */
     pasteOffered: () => {
-      const taken = offeredId === undefined ? undefined : kept?.take(offeredId);
+      const taken = offered === undefined ? undefined : kept?.take(offered.id);
       if (taken !== undefined) {
         deliver.current(taken);
       }

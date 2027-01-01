@@ -36,8 +36,8 @@ const DICTATION_FIELDS = [
 
 export type DictationField = (typeof DICTATION_FIELDS)[number];
 
-/** How long a recovered text whose field was closed is offered for pasting. */
-export const RECOVERED_OFFER_MS = 10 * 60 * 1000;
+/** How long the word that nothing was said waits for a field to say it in. */
+export const SILENT_NOTICE_MS = 10 * 60 * 1000;
 
 /** One piece of a kept dictation, in spoken order. */
 export type KeptPiece =
@@ -271,19 +271,18 @@ export const retryDelayMs = (failures: number): number =>
   Math.min(FIRST_RETRY_MS * 2 ** Math.max(0, failures - 1), LONGEST_RETRY_MS);
 
 /**
- * When a kept dictation goes by itself: a recovered text no one pasted, or
- * word that nothing was said. Null for one that stays until the person has
- * its text, discards it, or has heard that words are gone.
+ * When a kept dictation goes by itself: only the word that nothing was said.
+ * Null for one that stays until the person has its text, discards it, or has
+ * heard that words are gone.
  */
 export const expiryOf = ({ state }: KeptDictation): number | null => {
   switch (state.type) {
     case "waiting":
-      return null;
     case "recovered":
-      return state.recoveredAt + RECOVERED_OFFER_MS;
+      return null;
     case "nothing":
       return state.notice === "silent"
-        ? state.endedAt + RECOVERED_OFFER_MS
+        ? state.endedAt + SILENT_NOTICE_MS
         : null;
     default:
       state satisfies never;

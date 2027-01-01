@@ -76,7 +76,8 @@ const IDLE: Dictation = {
   shownId: undefined,
   retryWaiting: nothing,
   discardWaiting: nothing,
-  offered: false,
+  offered: undefined,
+  discardOffered: nothing,
   pasteOffered: nothing,
 };
 

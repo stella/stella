@@ -64,7 +64,6 @@ const useDraftDismissal = ({
   );
   const navigation = useNavigation();
   const chat = useTranslations("chat");
-  const scan = useTranslations("scan");
   const sending = useRef(false);
   const [leaving, setLeaving] = useState(false);
   usePreventRemove(!leaving && (unsaved || busy), ({ repeat }) => {
@@ -85,7 +84,7 @@ const useDraftDismissal = ({
       return;
     }
     Alert.alert(chat("dictationDiscardTitle"), undefined, [
-      { style: "cancel", text: scan("keepEditing") },
+      { style: "cancel", text: chat("dictationBack") },
       {
         style: "destructive",
         text: chat("dictationDiscard"),
@@ -304,47 +303,63 @@ export const DictationText = ({
             ) : null}
           </View>
         </View>
-        {shown === null ? (
-          <ScrollView
-            className="flex-1 px-5"
-            contentContainerClassName="grow"
-            keyboardShouldPersistTaps="handled"
-          >
-            <Textarea
-              accessibilityLabel={t("text")}
-              className="grow"
-              editable={!cleaning && !preparing}
-              onChangeText={(next) => {
-                setRaw(next);
-                forgetFailure();
-                setExportError(undefined);
-              }}
-              style={{ textAlignVertical: "top" }}
-              value={raw}
-            />
-          </ScrollView>
-        ) : (
-          <Editor
-            appearance={scheme === "dark" ? "dark" : "light"}
-            dom={{
-              automaticallyAdjustContentInsets: false,
-              contentInsetAdjustmentBehavior: "never",
-              style: { flex: 1 },
-            }}
-            key={shown.revision}
-            label={t("text")}
-            onChange={async (next) => {
-              setCleaned((last) =>
-                last === null ? null : { ...last, text: next },
-              );
-              setExportError(undefined);
-              await Promise.resolve();
-            }}
-            readMarkdown={async () => await Promise.resolve(shown.text)}
-            readOnly={cleaning || preparing}
-            textScale={fontScale}
-          />
-        )}
+        <View className="flex-1">
+          {cleaned === null ? null : (
+            // One web view for as long as the screen stands. Behind the
+            // transcript it keeps its place and is only out of sight:
+            // without a layout the system takes it down, text and all.
+            <View
+              accessibilityElementsHidden={shown === null}
+              className="absolute inset-0"
+              importantForAccessibility={
+                shown === null ? "no-hide-descendants" : "auto"
+              }
+              pointerEvents={shown === null ? "none" : "auto"}
+              style={{ opacity: shown === null ? 0 : 1 }}
+            >
+              <Editor
+                appearance={scheme === "dark" ? "dark" : "light"}
+                dom={{
+                  automaticallyAdjustContentInsets: false,
+                  contentInsetAdjustmentBehavior: "never",
+                  style: { flex: 1 },
+                }}
+                label={t("text")}
+                onChange={async (next) => {
+                  setCleaned((last) =>
+                    last === null ? null : { ...last, text: next },
+                  );
+                  setExportError(undefined);
+                  await Promise.resolve();
+                }}
+                readMarkdown={async () => await Promise.resolve(cleaned.text)}
+                readOnly={cleaning || preparing}
+                revision={cleaned.revision}
+                textScale={fontScale}
+              />
+            </View>
+          )}
+          {shown === null ? (
+            <ScrollView
+              className="flex-1 px-5"
+              contentContainerClassName="grow"
+              keyboardShouldPersistTaps="handled"
+            >
+              <Textarea
+                accessibilityLabel={t("text")}
+                className="grow"
+                editable={!cleaning && !preparing}
+                onChangeText={(next) => {
+                  setRaw(next);
+                  forgetFailure();
+                  setExportError(undefined);
+                }}
+                style={{ textAlignVertical: "top" }}
+                value={raw}
+              />
+            </ScrollView>
+          ) : null}
+        </View>
         <View
           className="border-border gap-2 border-t px-5 pt-3"
           style={{ paddingBottom: typing ? 12 : Math.max(insets.bottom, 12) }}

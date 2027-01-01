@@ -83,6 +83,7 @@
     "composerPlaceholder": "Klauskite programos stella",
     "dictate": "Diktuoti",
     "dictateHoldHint": "Bakstelėkite, kad diktuotumėte, arba laikykite, kad diktuotumėte, kol atleisite.",
+    "dictationBack": "Grįžti prie diktuoto įrašo",
     "dictationCancel": "Atšaukti diktavimą",
     "dictationChooseModel": "Pasirinkti modelį",
     "dictationDenied": "Diktavimui reikia mikrofono. Leiskite jį stella programai nustatymuose.",

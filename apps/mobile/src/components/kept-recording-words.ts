@@ -58,7 +58,12 @@ export const useKeptReason = ({
 };
 
 /** Which recording it is: when it was made, and how long it is once read. */
-export const useKeptStamp = ({ keptAt, uris }: WaitingRecording): string => {
+export const useKeptStamp = ({
+  keptAt,
+  uris,
+}: Pick<WaitingRecording, "keptAt"> & {
+  uris: readonly string[];
+}): string => {
   const t = useTranslations("chat");
   const format = useFormatter();
   const timeZone = useTimeZone() ?? "UTC";

@@ -4,7 +4,10 @@ import { useTranslations } from "use-intl";
 import { Button } from "@stll/ui/button";
 import { Text } from "@stll/ui/text";
 
-import { useKeptRecordingActions } from "@/components/kept-recording-actions";
+import {
+  useKeptRecordingActions,
+  useKeptTextActions,
+} from "@/components/kept-recording-actions";
 import {
   useKeptReason,
   useKeptStamp,
@@ -18,6 +21,9 @@ import type {
   WaitingRecording,
 } from "@/components/use-dictation";
 import { useRecordingPlayback } from "@/components/use-recording-playback";
+
+/** A text needs none any more. */
+const NO_RECORDINGS: readonly string[] = [];
 
 /** From this text size on, the words stand over the buttons. */
 const STACKED_SCALE = 1.3;
@@ -34,22 +40,18 @@ export const KeptDictationBar = ({
   dictation: ReturnType<typeof useDictation>;
   disabled?: boolean;
 }) => {
-  const t = useTranslations("chat");
-  const quick = useTranslations("quickDictation");
   const { offered, phase, shownId, waiting } = dictation;
   if (phase !== "idle") {
     return null;
   }
   if (offered) {
     return (
-      <View className="border-border mb-2 flex-row flex-wrap items-center justify-end gap-2 rounded-2xl border p-2 ps-3">
-        <Text className="grow" variant="rowTitle">
-          {quick("activityReady")}
-        </Text>
-        <Button disabled={disabled} onPress={dictation.pasteOffered}>
-          {t("dictationPaste")}
-        </Button>
-      </View>
+      <OfferedRow
+        disabled={disabled}
+        keptAt={offered.keptAt}
+        onDiscard={dictation.discardOffered}
+        onPaste={dictation.pasteOffered}
+      />
     );
   }
   const shown = waiting.find(({ id }) => id === shownId);
@@ -66,6 +68,34 @@ export const KeptDictationBar = ({
       }}
       recording={shown}
     />
+  );
+};
+
+const OfferedRow = ({
+  disabled,
+  keptAt,
+  onDiscard,
+  onPaste,
+}: {
+  disabled: boolean;
+  keptAt: number;
+  onDiscard: () => void;
+  onPaste: () => void;
+}) => {
+  const t = useTranslations("chat");
+  const quick = useTranslations("quickDictation");
+  const stamp = useKeptStamp({ keptAt, uris: NO_RECORDINGS });
+  const openActions = useKeptTextActions({ onDiscard, stamp });
+  return (
+    <View className="border-border mb-2 flex-row flex-wrap items-center justify-end gap-1 rounded-2xl border p-2 ps-3">
+      <Text className="grow" variant="rowTitle">
+        {quick("activityReady")}
+      </Text>
+      <MoreButton onPress={openActions} stamp={stamp} />
+      <Button disabled={disabled} onPress={onPaste}>
+        {t("dictationPaste")}
+      </Button>
+    </View>
   );
 };
 

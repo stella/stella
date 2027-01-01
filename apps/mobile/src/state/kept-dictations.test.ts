@@ -5,7 +5,7 @@ import * as v from "valibot";
 import { ApiRequestError } from "@/state/api-request";
 import type { Dictated } from "@/state/dictation";
 
-import { keptDictationSchema, RECOVERED_OFFER_MS } from "./dictation-kept";
+import { keptDictationSchema, SILENT_NOTICE_MS } from "./dictation-kept";
 import type { DictationField, KeptDictation } from "./dictation-kept";
 import { createKeptDictations, keptForField } from "./kept-dictations";
 import type { FinishedPiece, KeptFiles, RetryOutcome } from "./kept-dictations";
@@ -322,7 +322,7 @@ describe("kept dictations", () => {
       await kept.store.retry("kept-1", "field-1");
       expect(kept.disk.recordings.get("kept-1")?.size).toBe(0);
       const stored = readBack(kept.disk);
-      kept.time.advance(RECOVERED_OFFER_MS - 1);
+      kept.time.advance(SILENT_NOTICE_MS - 1);
       expect(kept.disk.described.size).toBe(1);
       kept.time.advance(1);
       expect(kept.disk.described.size).toBe(notice === "failed" ? 1 : 0);
@@ -330,7 +330,7 @@ describe("kept dictations", () => {
       // The same when the app was closed meanwhile.
       const later = setUp({ initial: stored, outcomes: [] });
       later.disk.recordings.set("kept-1", new Set(["2.m4a"]));
-      later.time.advance(RECOVERED_OFFER_MS);
+      later.time.advance(SILENT_NOTICE_MS);
       await later.store.load();
       expect(later.disk.recordings.get("kept-1")?.size ?? 0).toBe(0);
       const field = listener();
@@ -456,7 +456,11 @@ describe("kept dictations", () => {
       },
     ]);
     expect(disk.recordings.get("kept-1")).toEqual(new Set());
-    time.advance(RECOVERED_OFFER_MS);
+    // No clock takes it: it waits until the person does.
+    time.advance(365 * 24 * 60 * 60 * 1000);
+    expect(store.views()).toHaveLength(1);
+    expect(disk.described.size).toBe(1);
+    store.discard("kept-1");
     expect(store.views()).toEqual([]);
     expect(disk.described.size).toBe(0);
   });
@@ -629,7 +633,7 @@ describe("kept dictations", () => {
     });
   });
 
-  test("an earlier run's dictations load for their own account only, and expired offers go", async () => {
+  test("an earlier run's dictations load for their own account only, and word that nothing was said goes", async () => {
     const waiting: KeptDictation = {
       id: "earlier",
       ...ACCOUNT,
@@ -651,11 +655,9 @@ describe("kept dictations", () => {
       ...waiting,
       id: "expired",
       state: {
-        type: "recovered",
-        text: "Old.",
-        names: [],
-        partly: false,
-        recoveredAt: 0,
+        type: "nothing",
+        notice: "silent",
+        endedAt: 0,
       },
     };
     const { disk, retried, store } = setUp({

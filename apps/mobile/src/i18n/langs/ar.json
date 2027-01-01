@@ -83,6 +83,7 @@
     "composerPlaceholder": "اسأل stella",
     "dictate": "إملاء",
     "dictateHoldHint": "انقر للإملاء، أو اضغط مطولًا للإملاء حتى ترفع إصبعك.",
+    "dictationBack": "العودة إلى النص",
     "dictationCancel": "إلغاء الإملاء",
     "dictationChooseModel": "اختيار نموذج",
     "dictationDenied": "يحتاج الإملاء إلى الميكروفون. اسمح به لتطبيق stella في الإعدادات.",

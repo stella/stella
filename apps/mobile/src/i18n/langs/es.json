@@ -83,6 +83,7 @@
     "composerPlaceholder": "Pregunta a stella",
     "dictate": "Dictar",
     "dictateHoldHint": "Toque para dictar o mantenga pulsado para dictar hasta soltar.",
+    "dictationBack": "Volver al texto",
     "dictationCancel": "Cancelar dictado",
     "dictationChooseModel": "Elegir modelo",
     "dictationDenied": "El dictado necesita el micrófono. Permítelo para stella en Ajustes.",

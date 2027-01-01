@@ -83,6 +83,7 @@
     "composerPlaceholder": "stella fragen",
     "dictate": "Diktieren",
     "dictateHoldHint": "Tippen zum Diktieren oder gedrückt halten, um bis zum Loslassen zu diktieren.",
+    "dictationBack": "Zurück zum Diktat",
     "dictationCancel": "Diktat abbrechen",
     "dictationChooseModel": "Modell wählen",
     "dictationDenied": "Zum Diktieren braucht stella das Mikrofon. Erlaube es in den Einstellungen.",

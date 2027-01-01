@@ -83,6 +83,7 @@
     "composerPlaceholder": "Demander à stella",
     "dictate": "Dicter",
     "dictateHoldHint": "Touchez pour dicter, ou maintenez pour dicter jusqu’à ce que vous relâchiez.",
+    "dictationBack": "Revenir au texte",
     "dictationCancel": "Annuler la dictée",
     "dictationChooseModel": "Choisir un modèle",
     "dictationDenied": "La dictée a besoin du micro. Autorisez-le pour stella dans Réglages.",

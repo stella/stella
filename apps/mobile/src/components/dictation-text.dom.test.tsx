@@ -80,7 +80,7 @@ const WebView = (props: EditorProps) => {
   const [starts, setStarts] = useState(0);
   return (
     <>
-      <Engine key={starts} {...props} />
+      <Engine key={`${starts}-${props.revision}`} {...props} />
       <button
         onClick={() => {
           setStarts(starts + 1);
@@ -188,8 +188,9 @@ test("corrections stand after a look at the transcript", async () => {
   await open();
   await press("type");
   await press(t.transcript);
-  expect(shown()).toBeUndefined();
+  expect(host.querySelector("output")?.closest("[hidden]")).not.toBeNull();
   await press(t.cleaned);
+  expect(host.querySelector("output")?.closest("[hidden]")).toBeNull();
   expect(shown()).toBe("It is clean.!");
   await press(t.copy);
   expect(copied).toEqual(["It is clean.!"]);

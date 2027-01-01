@@ -83,6 +83,7 @@
     "composerPlaceholder": "Küsi rakenduselt stella",
     "dictate": "Dikteeri",
     "dictateHoldHint": "Puudutage dikteerimiseks või hoidke all, et dikteerida kuni lahtilaskmiseni.",
+    "dictationBack": "Tagasi teksti juurde",
     "dictationCancel": "Tühista dikteerimine",
     "dictationChooseModel": "Vali mudel",
     "dictationDenied": "Dikteerimiseks on vaja mikrofoni. Luba see rakendusele stella seadetes.",

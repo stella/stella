@@ -83,6 +83,7 @@
     "composerPlaceholder": "Ask stella",
     "dictate": "Dictate",
     "dictateHoldHint": "Tap to dictate, or hold to dictate until you let go.",
+    "dictationBack": "Back to the dictation",
     "dictationCancel": "Cancel dictation",
     "dictationChooseModel": "Choose model",
     "dictationDenied": "Dictation needs the microphone. Allow it for stella in Settings.",

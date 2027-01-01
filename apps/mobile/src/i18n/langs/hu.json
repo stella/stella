@@ -83,6 +83,7 @@
     "composerPlaceholder": "Kérdezze a stella alkalmazást",
     "dictate": "Diktálás",
     "dictateHoldHint": "Koppintson a diktáláshoz, vagy tartsa lenyomva, és a felengedésig diktálhat.",
+    "dictationBack": "Vissza a szöveghez",
     "dictationCancel": "Diktálás megszakítása",
     "dictationChooseModel": "Modell választása",
     "dictationDenied": "A diktáláshoz mikrofon kell. Engedélyezd a stella számára a Beállításokban.",

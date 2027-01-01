@@ -24,6 +24,8 @@ export type DictationEditorProps = {
    * memory pressure, and it then starts from the first props it was given.
    */
   readMarkdown: () => Promise<string>;
+  /** Which writing of the text it is: another one is read and opened anew. */
+  revision: number;
   /** While the text is being written anew, which would replace what is typed. */
   readOnly: boolean;
   /** The person's text size, as the platform scales the app's own text. */
@@ -59,9 +61,9 @@ const DictationEditor = ({
   onChange,
   readMarkdown,
   readOnly,
+  revision,
   textScale,
 }: DictationEditorProps) => {
-  const [opened] = useState(readMarkdown);
   useDomAppearance(appearance);
   useExternalSyncEffect(() => {
     document.documentElement.style.fontSize = `${String(16 * textScale)}px`;
@@ -71,16 +73,31 @@ const DictationEditor = ({
     <>
       <style>{STYLES}</style>
       <div className="dictation">
-        <Suspense>
-          <OpenedEditor
-            label={label}
-            onChange={onChange}
-            opened={opened}
-            readOnly={readOnly}
-          />
-        </Suspense>
+        <Writing
+          key={revision}
+          label={label}
+          onChange={onChange}
+          readMarkdown={readMarkdown}
+          readOnly={readOnly}
+        />
       </div>
     </>
+  );
+};
+
+/** One writing of the text, from the moment it is asked for. */
+const Writing = ({
+  readMarkdown,
+  ...editor
+}: Pick<
+  DictationEditorProps,
+  "label" | "onChange" | "readMarkdown" | "readOnly"
+>) => {
+  const [opened] = useState(readMarkdown);
+  return (
+    <Suspense>
+      <OpenedEditor {...editor} opened={opened} />
+    </Suspense>
   );
 };
 

@@ -83,6 +83,7 @@
     "composerPlaceholder": "Zapytaj aplikację stella",
     "dictate": "Dyktuj",
     "dictateHoldHint": "Stuknij, aby dyktować, lub przytrzymaj, aby dyktować do puszczenia.",
+    "dictationBack": "Wróć do tekstu",
     "dictationCancel": "Anuluj dyktowanie",
     "dictationChooseModel": "Wybierz model",
     "dictationDenied": "Dyktowanie wymaga mikrofonu. Zezwól na nie dla stella w Ustawieniach.",

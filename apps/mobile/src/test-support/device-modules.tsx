@@ -106,16 +106,18 @@ type Measure = (
 const Measured = ({
   children,
   ref,
+  style,
 }: {
   children?: ReactNode;
   ref?: Ref<{ measure: Measure }>;
+  style?: { opacity?: number };
 }) => {
   useImperativeHandle(ref, () => ({
     measure: (told) => {
       told(0, 0, 400, device.viewHeight);
     },
   }));
-  return <div>{children}</div>;
+  return <div hidden={style?.opacity === 0}>{children}</div>;
 };
 
 /** As on iOS: nothing once it is closed, and then it says that it has gone. */

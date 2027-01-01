@@ -83,6 +83,7 @@
     "composerPlaceholder": "Opýtajte sa aplikácie stella",
     "dictate": "Diktovať",
     "dictateHoldHint": "Ťuknutím začnete diktovať, podržaním diktujete, kým nepustíte.",
+    "dictationBack": "Späť k diktátu",
     "dictationCancel": "Zrušiť diktovanie",
     "dictationChooseModel": "Vybrať model",
     "dictationDenied": "Diktovanie potrebuje mikrofón. Povoľte ho pre aplikáciu stella v Nastaveniach.",

@@ -12,7 +12,6 @@ import {
   lacksPiece,
   RecordingReadError,
   recordingsToTranscribe,
-  RECOVERED_OFFER_MS,
   refusalOf,
   retriesByItself,
   retryDelayMs,
@@ -212,7 +211,7 @@ describe("kept dictations", () => {
         recoveredAt: 5000,
       },
     };
-    expect(expiryOf(recovered)).toBe(5000 + RECOVERED_OFFER_MS);
+    expect(expiryOf(recovered)).toBeNull();
     expect(expiryOf(KEPT)).toBeNull();
   });
 

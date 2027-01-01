@@ -83,6 +83,7 @@
     "composerPlaceholder": "Chiedi a stella",
     "dictate": "Detta",
     "dictateHoldHint": "Tocca per dettare, oppure tieni premuto per dettare finché non rilasci.",
+    "dictationBack": "Torna al testo",
     "dictationCancel": "Annulla dettatura",
     "dictationChooseModel": "Scegli modello",
     "dictationDenied": "La dettatura richiede il microfono. Consenti l’accesso a stella in Impostazioni.",

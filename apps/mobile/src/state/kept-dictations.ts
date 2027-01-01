@@ -392,7 +392,7 @@ export const keptForField = (
     firstShown(waiting.filter((view) => view.owner === owner)) ??
     firstShown(waiting);
   return {
-    offeredId: orphaned.find(({ status }) => status === "recovered")?.id,
+    offered: orphaned.find(({ status }) => status === "recovered"),
     shownId: shown?.id,
     waiting,
   };

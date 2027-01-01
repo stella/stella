@@ -68,6 +68,7 @@
   "chat.composerPlaceholder": "Ask stella",
   "chat.dictate": "Dictate",
   "chat.dictateHoldHint": "Tap to dictate, or hold to dictate until you let go.",
+  "chat.dictationBack": "Back to the dictation",
   "chat.dictationCancel": "Cancel dictation",
   "chat.dictationChooseModel": "Choose model",
   "chat.dictationDenied": "Dictation needs the microphone. Allow it for stella in Settings.",
