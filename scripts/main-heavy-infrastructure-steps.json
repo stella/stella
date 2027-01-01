@@ -1258,7 +1258,6 @@
   "desktop-rust-tests": {
     "displayName": { "prefix": "Desktop Rust Tests (", "suffix": ")" },
     "declaredStepNames": [
-      "Build every desktop test without running it",
       "Cancel merge group after failure in this job",
       "Check",
       "Checkout",
@@ -1275,14 +1274,12 @@
       "Restore Rust dependencies and build artifacts",
       "Retry checkout",
       "Retry checkout of workflow actions",
-      "Run the tests of Windows primitives",
-      "Run the tests of files and folders",
+      "Run the desktop tests",
       "Save Rust dependencies and build artifacts",
       "Setup Bun for the desktop transport smoke",
       "Setup Rust",
       "Smoke native desktop transport against the local API contract",
       "Smoke test native Activity capture",
-      "Test",
       "Test signer against the certificate store",
       "Test signer against the keychain",
       "Verify crate environment readers"

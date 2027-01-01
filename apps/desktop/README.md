@@ -57,12 +57,13 @@ composition completes before any request is sent. Sign-in preserves the query.
 Use the lowest layer that reaches the failure; browser mocks do not prove
 native behavior.
 
-| Layer               | Command                                   | Covers                                                                                |
-| ------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------- |
-| Logic and contracts | `bun --filter @stll/desktop test`         | State transitions, serialization, capability boundaries                               |
-| Renderer            | `bun --filter @stll/desktop test:browser` | Real UI in Chromium and WebKit, keyboard, pointer, menus, layout; native IPC is faked |
-| Native macOS        | `bun --filter @stll/desktop test:native`  | Real AppKit/WKWebView panel lifecycle                                                 |
-| Built app (Windows) | `desktop-journey.yml`, nightly            | The release build with the real clipboard, shortcut, storage and windows              |
+| Layer               | Command                                   | Covers                                                                                                                   |
+| ------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Logic and contracts | `bun --filter @stll/desktop test`         | State transitions, serialization, capability boundaries                                                                  |
+| Renderer            | `bun --filter @stll/desktop test:browser` | Real UI in Chromium and WebKit, keyboard, pointer, menus, layout; native IPC is faked                                    |
+| Native Rust         | `cargo test --workspace` in `src-tauri`   | The app's own code and its crates. CI runs them on macOS and on Windows; tests for one system's own code run only there. |
+| Native macOS        | `bun --filter @stll/desktop test:native`  | Real AppKit/WKWebView panel lifecycle                                                                                    |
+| Built app (Windows) | `desktop-journey.yml`, nightly            | The release build with the real clipboard, shortcut, storage and windows                                                 |
 
 Install renderer runtimes from `apps/desktop` with
 `bunx playwright install chromium webkit`. For focused runs, append a spec
@@ -76,8 +77,8 @@ thread and never shows UI. Registry search no longer creates a second native
 window; its renderer behavior and clipboard-only command permissions are tested
 at their respective boundaries.
 
-CI runs renderer tests and executes native tests on macOS. Windows currently
-compiles native tests only. Neither browser WebKit nor the native lifecycle
+CI runs renderer tests, and the native window lifecycle test on macOS, the only
+system it is written for. Neither browser WebKit nor the native lifecycle
 fixture proves OS-wide hotkeys, Finder paste, runtime IPC authorization, or
 live account-backed search; those require separate integration coverage.
 
