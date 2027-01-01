@@ -36,6 +36,7 @@ const tags = {
   organizeFiles: "@core-file-organize",
   scanToText: "@core-scan-to-text",
   editPdf: "@core-pdf-content-edit",
+  editInspectorPdf: "@core-pdf-inspector-edit",
   signPdf: "@core-pdf-sign",
   translateDocument: "@core-document-translate",
   playbookLibrary: "@core-playbook-library",
@@ -273,6 +274,21 @@ export const documentsArea = {
       "download",
     ],
     [tags.editPdf]: ["upload-version", "navigation", "versions", "download"],
+    // The edit, its undo and its redo each save a version; a reload reads the last.
+    [tags.editInspectorPdf]: [
+      "upload-version",
+      "versions",
+      "download",
+      "upload-version",
+      "versions",
+      "download",
+      "upload-version",
+      "versions",
+      "download",
+      "navigation",
+      "versions",
+      "download",
+    ],
     // The signature itself comes from the computer, not from the page.
     [tags.signPdf]: [
       "mark-document",
