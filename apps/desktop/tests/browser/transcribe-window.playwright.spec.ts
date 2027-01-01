@@ -583,8 +583,11 @@ for (const scheme of ["light", "dark"] as const) {
       page.getByRole("heading", { name: "Memo to file" }),
     ).toBeVisible();
     await expect(page.getByText("File it in the matter.")).toBeVisible();
+    // The editor keeps the Markdown markers in the element, hidden.
     await expect(
-      page.getByText("opposing counsel", { exact: true }),
+      cleanedEditor(page)
+        .getByRole("strong")
+        .filter({ hasText: "opposing counsel" }),
     ).toBeVisible();
     if (SCREENSHOTS) {
       await page.screenshot({ path: `${SCREENSHOTS}/cleaned-${scheme}.png` });
