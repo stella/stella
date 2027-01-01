@@ -80,8 +80,12 @@ const { registerOpenWorkQuestion } = await import("@/hooks/open-work");
 const { settleBeforeSessionChange } = await import("@/hooks/settle-open-work");
 const pageDocument = await import("@/lib/account/page-document");
 const pageFixtures = await import("@/lib/account/page-document.test-fixtures");
-const { expectSession, tellSessionEnded } =
-  await import("@/lib/errors/session-expired");
+const {
+  closeSessionExpiredNotice,
+  expectSession,
+  isSessionExpiredShown,
+  tellSessionEnded,
+} = await import("@/lib/errors/session-expired");
 const { hasUnsavedWork } = await import("@/hooks/unsaved-work-registry");
 const { detached } = await import("@/lib/detached");
 const { stellaToast } = await import("@stll/ui/toast");
@@ -1616,6 +1620,28 @@ describe("going on to another page from a document in the side panel", () => {
 
         expect(asked).toEqual([]);
         expect(outcome).toEqual({ type: "ran", result: "changed" });
+        expect(server.finalizedRequests).toHaveLength(0);
+      },
+    );
+
+    test.each([{ notice: "on screen" }, { notice: "not there yet" }] as const)(
+      "typed text holds the move to another page under the sign-in notice ($notice)",
+      async ({ notice }) => {
+        const { server } = await openOnRefusedPage("ended session", "typed");
+        if (notice === "not there yet") {
+          act(() => closeSessionExpiredNotice());
+        }
+        server.checkpointAnswers.push(
+          ...Array.from({ length: 6 }, () =>
+            Response.json({ message: "Sign in again." }, { status: 401 }),
+          ),
+        );
+        await goTo(server, LAW_PATH);
+
+        expect(history.location.pathname).toBe(MATTER_PATH);
+        expect(hasUnsavedWork()).toBe(true);
+        expect(isSessionExpiredShown()).toBe(true);
+        expect(server.autosaveStatuses.at(-1)).toBe("failed");
         expect(server.finalizedRequests).toHaveLength(0);
       },
     );
