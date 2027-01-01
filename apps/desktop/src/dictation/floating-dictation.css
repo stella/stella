@@ -124,6 +124,13 @@
   padding-inline-end: 8px;
 }
 
+/* The warning and the key share one row: the microphone's name gets the room. */
+[data-slot="dictation-capsule"]:has([data-slot="dictation-no-sound"]):has(
+    [data-slot="dictation-finish-key"]
+  ) {
+  gap: 6px;
+}
+
 [data-slot="dictation-wave"] {
   display: block;
   flex: none;
