@@ -542,9 +542,13 @@ export const useEditSession = ({
     unanswered.current = null;
     endDraft(sessionRef.current, "no_changes");
     sessionRef.current = null;
-    record.end();
-    showKeptCopies();
-    setState({ status: "idle" });
+    // Shown before the way out goes on: a change of the session reads whether
+    // anything here is still unsaved, and would ask about text that is kept.
+    flushSync(() => {
+      record.end();
+      setState({ status: "idle" });
+      showKeptCopies();
+    });
     onFinalized?.({ outcome: "no_changes" });
   };
 
@@ -1020,8 +1024,12 @@ export const useEditSession = ({
     }
     if (response.error) {
       const error = toAPIError(response.error);
-      const refusal = text === "stored" ? storedEditRefusal(error) : null;
-      if (refusal !== null) {
+      const refusal = storedEditRefusal(error);
+      if (
+        refusal !== null &&
+        // Asking again never ends an edit that is gone: its text needs a copy.
+        (text === "stored" || (error.status === 404 && hasDraft.current))
+      ) {
         if (refusal === "left to the server") {
           leftToServer.current = session.draft;
         }
@@ -1149,8 +1157,12 @@ export const useEditSession = ({
     confirmedCopy,
     /** Upload these bytes; `record` learns what that means for the document. */
     saveCheckpoint,
-    /** Finalize: flush checkpoint, create new version, release lock. */
-    finalize: async () => (await finalizeText("any")) === "finished",
+    /** Finalize: flush checkpoint, create new version, release lock. "ended"
+     *  when the edit is gone and no version has its stored text. */
+    finalize: async () => {
+      const outcome = await finalizeText("any");
+      return outcome === "ended" ? outcome : outcome === "finished";
+    },
     /** Whether the server has confirmed the very text on screen, and no version
      *  has it yet. */
     holdsStoredEdit: () =>
