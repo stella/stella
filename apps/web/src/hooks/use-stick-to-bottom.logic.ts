@@ -15,24 +15,42 @@ export type ScrollMetrics = {
   readonly scrollTop: number;
 };
 
+/** The first question in the chat that waits on the reader. */
+export type WaitingQuestion = {
+  readonly id: string;
+  /** Where in the content a view that shows its answers ends. */
+  readonly viewEnd: number;
+};
+
+export type ChatView = ScrollMetrics & {
+  readonly question: WaitingQuestion | null;
+};
+
 /** Follow state owned by one attached scroll element. */
 export type FollowState = {
-  /** The reader scrolled away from the end, so content growth is not
-   *  followed until they return to the bottom or press the button. */
+  /** The reader left what is followed, so content growth is not followed
+   *  until they return to it or press the button. The button shows exactly
+   *  then. */
   readonly userScrolledUp: boolean;
   /** The element's scroll offset at the previous scroll event. */
   readonly lastScrollTop: number;
+  /** The last question that waited here: the view moves up to one only as it
+   *  starts to wait. */
+  readonly question: string | null;
 };
 
-/** A transition's next state plus the visible "at bottom" flag, when the
- *  transition changes it (`undefined` leaves the current value). */
-export type FollowTransition = {
-  readonly isAtBottom: boolean | undefined;
-  readonly state: FollowState;
+/** The offset a reader who follows is at: the end, or the end of a question
+ *  that waits on them, whatever stands below it. */
+export const followTarget = ({
+  clientHeight,
+  question,
+  scrollHeight,
+}: Omit<ChatView, "scrollTop">): number => {
+  const end = Math.max(0, scrollHeight - clientHeight);
+  return question === null
+    ? end
+    : Math.min(end, Math.max(0, question.viewEnd - clientHeight));
 };
-
-const distanceFromBottom = (metrics: ScrollMetrics): number =>
-  metrics.scrollHeight - metrics.scrollTop - metrics.clientHeight;
 
 /**
  * State for a freshly attached scroll element. The escape state belongs to
@@ -42,39 +60,36 @@ const distanceFromBottom = (metrics: ScrollMetrics): number =>
  */
 export const attachFollowState = (scrollTop: number): FollowState => ({
   lastScrollTop: scrollTop,
+  question: null,
   userScrolledUp: false,
 });
 
 /**
  * A scroll event on the element. An upward move escapes the lock unless the
- * reader is selecting text; landing near the bottom re-arms it.
+ * reader is selecting text; landing near the target, or below it, re-arms it.
  *
- * The visible flag is always the escape state, including while the
- * scroll-to-bottom button's smooth scroll runs: that scroll only moves down,
- * so it never escapes, and a reader who interrupts it by touch, keyboard or
- * scrollbar (no wheel event) gets the button back at once.
+ * The button's own smooth scroll moves towards the target, so it never
+ * escapes, and a reader who interrupts it by touch, keyboard or scrollbar (no
+ * wheel event) gets the button back at once. Releasing the lock only near the
+ * target is what prevents the resize-observer yank-and-flicker, without a dead
+ * band.
  */
 export const followAfterScroll = (
   state: FollowState,
-  metrics: ScrollMetrics,
+  view: ChatView,
   isSelecting: () => boolean,
-): FollowTransition => {
-  const scrolledUp = metrics.scrollTop < state.lastScrollTop && !isSelecting();
-  const atEnd = distanceFromBottom(metrics) <= PINNED_BOTTOM_THRESHOLD_PX;
-  // An event that moved nothing is a hold's own (`followAfterHold`), not the
-  // reader's return to the end.
-  const moved = metrics.scrollTop !== state.lastScrollTop;
-  const userScrolledUp =
-    (state.userScrolledUp || scrolledUp) && !(atEnd && moved);
-
+): FollowState => {
+  const { scrollTop } = view;
+  const scrolledUp = scrollTop < state.lastScrollTop && !isSelecting();
+  const atTarget = followTarget(view) - scrollTop <= PINNED_BOTTOM_THRESHOLD_PX;
+  // An event that moved nothing is the app's own (`followAfterHold`,
+  // `followAfterOwnScroll`), not the reader's return to the end.
+  const moved = scrollTop !== state.lastScrollTop;
   return {
-    // Button visibility tracks the escape state exactly, so the two can
-    // never disagree: hidden only while pinned/following, shown the moment
-    // the user has scrolled away (which also pauses auto-scroll). Releasing
-    // the lock only near the bottom is what prevents the resize-observer
-    // yank-and-flicker, without a dead band.
-    isAtBottom: !userScrolledUp,
-    state: { lastScrollTop: metrics.scrollTop, userScrolledUp },
+    ...state,
+    lastScrollTop: scrollTop,
+    userScrolledUp:
+      (state.userScrolledUp || scrolledUp) && !(atTarget && moved),
   };
 };
 
@@ -82,51 +97,80 @@ export const followAfterScroll = (
  * Wheel-escape detection. The browser may cancel an ongoing programmatic
  * scroll when a wheel event fires, so an upward wheel escapes immediately
  * rather than waiting for the resulting scroll event. Content that fits the
- * viewport cannot scroll, so a wheel there changes nothing.
+ * viewport cannot scroll, so a wheel there changes nothing; nor does one from
+ * below a waiting question, until its scroll passes the question.
  */
 export const followAfterWheel = (
   state: FollowState,
   deltaY: number,
-  metrics: Pick<ScrollMetrics, "clientHeight" | "scrollHeight">,
-): FollowTransition => {
-  if (deltaY >= 0 || metrics.scrollHeight <= metrics.clientHeight) {
-    return { isAtBottom: undefined, state };
-  }
-  return { isAtBottom: false, state: { ...state, userScrolledUp: true } };
-};
+  view: ChatView,
+): FollowState =>
+  deltaY >= 0 ||
+  view.scrollHeight <= view.clientHeight ||
+  view.scrollTop - followTarget(view) > PINNED_BOTTOM_THRESHOLD_PX
+    ? state
+    : { ...state, userScrolledUp: true };
 
-/** The scroll-to-bottom action re-arms following; the view counts as at the
- *  bottom at once while its smooth scroll runs. */
-export const followAfterScrollToBottomRequest = (
+/** The reader asks for the newest, or wrote it: following goes on from the
+ *  target, which the view scrolls to. */
+export const followAfterRequest = (
   state: FollowState,
-): FollowState => ({ ...state, userScrolledUp: false });
+  { question }: Pick<ChatView, "question">,
+): FollowState => ({
+  ...state,
+  question: question?.id ?? state.question,
+  userScrolledUp: false,
+});
 
 /** The view was moved to something in the transcript, at its very end maybe:
  *  following pauses, so it stays there however the content grows, until the
  *  reader returns to the end. */
-export const followAfterHold = ({
-  scrollTop,
-}: Pick<ScrollMetrics, "scrollTop">): FollowTransition => ({
-  isAtBottom: false,
-  state: { lastScrollTop: scrollTop, userScrolledUp: true },
+export const followAfterHold = (
+  state: FollowState,
+  { scrollTop }: Pick<ScrollMetrics, "scrollTop">,
+): FollowState => ({
+  ...state,
+  lastScrollTop: scrollTop,
+  userScrolledUp: true,
 });
 
+/** The app scrolled the view itself. Its event comes later, maybe after the
+ *  reader turned up, and then finds the offset already read. */
+export const followAfterOwnScroll = (
+  state: FollowState,
+  { scrollTop }: Pick<ScrollMetrics, "scrollTop">,
+): FollowState => ({ ...state, lastScrollTop: scrollTop });
+
 export type ContentResizeDecision = {
-  readonly isScrollable: boolean;
-  /** Jump to the bottom and mark the view pinned. */
-  readonly scrollToBottom: boolean;
+  /** Where the view goes, if it moves. */
+  readonly scrollTo: number | null;
+  readonly state: FollowState;
 };
 
 /**
  * The content grew or shrank (streaming text, an image loading, a fold
- * opening). Following continues only while the reader has not escaped and is
- * not selecting text; the layout change itself is never read as an escape.
+ * opening). Following continues only while the reader has not escaped; the
+ * layout change itself is never read as an escape. Text they select holds the
+ * view, which pauses following once the target is out of it.
+ *
+ * Growth never moves the view up from below a waiting question, but for the
+ * moment that question starts to wait.
  */
 export const decideContentResize = (
   state: FollowState,
-  metrics: Pick<ScrollMetrics, "clientHeight" | "scrollHeight">,
+  view: ChatView,
   isSelecting: () => boolean,
-): ContentResizeDecision => ({
-  isScrollable: metrics.scrollHeight > metrics.clientHeight,
-  scrollToBottom: !state.userScrolledUp && !isSelecting(),
-});
+): ContentResizeDecision => {
+  const { question, scrollTop } = view;
+  const seen = { ...state, question: question?.id ?? state.question };
+  const ahead = followTarget(view) - scrollTop;
+  const staysBelow = question !== null && question.id === state.question;
+  if (state.userScrolledUp || ahead === 0 || (ahead < 0 && staysBelow)) {
+    return { scrollTo: null, state: seen };
+  }
+  if (isSelecting()) {
+    const userScrolledUp = Math.abs(ahead) > PINNED_BOTTOM_THRESHOLD_PX;
+    return { scrollTo: null, state: { ...seen, userScrolledUp } };
+  }
+  return { scrollTo: scrollTop + ahead, state: seen };
+};

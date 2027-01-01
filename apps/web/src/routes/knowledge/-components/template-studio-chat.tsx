@@ -70,6 +70,7 @@ import { reviewQueueBridge } from "@/components/ai-suggestions/review-queue-brid
 import { scrollEditorToPos } from "@/components/ai-suggestions/scroll-editor-to-pos";
 import { withBlockContentHashes } from "@/components/ai-suggestions/snapshot-blocks";
 import { useEditorReady } from "@/components/ai-suggestions/use-editor-ready";
+import { useThreadScroll } from "@/components/ai-suggestions/use-thread-scroll";
 import {
   CHAT_SEND_KEPT,
   useChatEditor,
@@ -1252,9 +1253,13 @@ const OpenTemplateStudioChat = ({
 
   // ---- render -------------------------------------------------------------------
 
-  const threadScrollRef = useRef<HTMLDivElement>(null);
   const hasThreadContent = hasSentOrQueuedMessages || error !== undefined;
   const lastMessageId = messages.at(-1)?.id ?? null;
+  const { scrollToEnd, setScrollBox } = useThreadScroll({
+    threadKey: getChatThreadKey(threadRef),
+    file: undefined,
+    lastMessageId,
+  });
   // Auto-open the thread panel as soon as the first message lands so users see
   // streaming without having to click the chevron. Adjust-state-during-render on
   // the hasThreadContent transition (not every render) so the user can still
@@ -1294,17 +1299,6 @@ const OpenTemplateStudioChat = ({
     setPanelOpen(false);
     onNewThread();
   };
-  useLayoutSyncEffect(() => {
-    const scrollElement = threadScrollRef.current;
-    if (!scrollElement) {
-      return;
-    }
-    scrollElement.scrollTo({
-      behavior: "instant",
-      top: scrollElement.scrollHeight,
-    });
-  }, [isGenerating, lastMessageId]);
-
   const pendingCount = orderedPending.length;
   const threadVisible = panelOpen && hasThreadContent;
 
@@ -1392,7 +1386,7 @@ const OpenTemplateStudioChat = ({
           <ChatThreadCard
             onCollapse={() => setPanelOpen(false)}
             persistedThread={data.threadExists ? threadRef : null}
-            scrollRef={threadScrollRef}
+            scrollRef={setScrollBox}
           >
             <ChatThreadMessages
               textDensity="compact"
@@ -1558,6 +1552,7 @@ const OpenTemplateStudioChat = ({
               data={data}
               models={null}
               onNewThread={hasSentOrQueuedMessages ? startNewThread : null}
+              scrollToEnd={scrollToEnd}
               status="ready"
               threadRef={threadRef}
             />

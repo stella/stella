@@ -1675,7 +1675,7 @@ const OpenFileChatOverlay = ({
     workAwaitedAtOpen,
   ]);
 
-  const { scrollBoxRef, setScrollBox } = useThreadScroll({
+  const { scrollBoxRef, scrollToEnd, setScrollBox } = useThreadScroll({
     threadKey: getChatThreadKey(threadRef),
     file: activeFile,
     lastMessageId,
@@ -2408,6 +2408,7 @@ const OpenFileChatOverlay = ({
               endExtras={
                 <DocxEditSafetyChip safety={docxEditSafety ?? "safe"} />
               }
+              scrollToEnd={scrollToEnd}
               status="ready"
               threadRef={threadRef}
             />

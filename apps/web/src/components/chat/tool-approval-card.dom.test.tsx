@@ -288,19 +288,11 @@ test("a browser card that asked before the ceiling was read answers itself once 
   queryClient.clear();
 });
 
-const spyOnReveals = () => {
-  const revealed: { element: Element; options: unknown }[] = [];
-  spyOn(Element.prototype, "scrollIntoView").mockImplementation(function (
-    this: Element,
-    options?: boolean | ScrollIntoViewOptions,
-  ) {
-    revealed.push({ element: this, options });
-  });
-  return revealed;
-};
+/** The card the chat keeps in view for a reader who follows. */
+const waitingCard = (view: ReturnType<typeof render>) =>
+  view.container.querySelector<HTMLElement>("[data-awaits-reader]");
 
-test("a card that waits on the member comes fully into view above the composer", async () => {
-  const revealed = spyOnReveals();
+test("a card that waits on the member is marked as what the chat shows", async () => {
   const { queryClient, view } = renderPendingCard(
     async () => await Promise.resolve(true),
     {
@@ -314,29 +306,24 @@ test("a card that waits on the member comes fully into view above the composer",
   const allow = view.getByRole("button", {
     name: messages.chat.approval.allowOnce,
   });
-  expect(revealed).toHaveLength(1);
-  const [reveal] = revealed;
-  expect(reveal?.element.contains(allow)).toBe(true);
-  expect(reveal?.options).toEqual({ behavior: "smooth", block: "nearest" });
-  // The reveal stops short of the floating composer's measured height.
-  expect(reveal?.element.className).toContain(
-    "scroll-mb-[calc(var(--composer-block-h,0px)+1.5rem)]",
-  );
+  const card = waitingCard(view);
+  expect(card?.contains(allow)).toBe(true);
+  expect(card?.dataset["awaitsReader"]).toBe("approval_pending-tool-call");
   queryClient.clear();
 });
 
-test("a card answered on its own never pulls the view to it", async () => {
-  const revealed = spyOnReveals();
-  const { approved, queryClient } = renderPendingCard(
+test("a card answered on its own is never what the chat shows", async () => {
+  const { approved, queryClient, view } = renderPendingCard(
     async () => await Promise.resolve(true),
   );
+  expect(waitingCard(view)).toBeNull();
 
   await act(async () => {
     await waitFor(() => {
       expect(approved).toEqual(["approval_pending-tool-call"]);
     });
   });
-  expect(revealed).toEqual([]);
+  expect(waitingCard(view)).toBeNull();
   queryClient.clear();
 });
 
@@ -921,7 +908,10 @@ test("a run's card offers the answers the run takes, and always a denial", async
         .getAllByRole("button")
         .map(({ textContent }) => textContent)
         .filter((name) => Object.values(ANSWER_NAMES).includes(name)),
-    ).toEqual(offered.map((answer) => ANSWER_NAMES[answer]));
+    ).toEqual(
+      // The denial stands first and the main answer last, as in every bar.
+      offered.toReversed().map((answer) => ANSWER_NAMES[answer]),
+    );
     await act(async () => {
       view.getByRole("button", { name: ANSWER_NAMES[offered[0]] }).click();
       await Promise.resolve();

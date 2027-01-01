@@ -1,5 +1,5 @@
-import { useRef, useState, useSyncExternalStore } from "react";
-import type { ReactNode, RefObject } from "react";
+import { useState, useSyncExternalStore } from "react";
+import type { ReactNode } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
@@ -64,6 +64,7 @@ import {
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { focusUnlessWriting } from "@stll/ui/editable-target";
 import { useMountEffect } from "@stll/ui/effects";
@@ -160,7 +161,7 @@ import type { ChatBrowserGate } from "@/features/chat/chat-runtime";
 import { DesktopFeatureUpdateNotice } from "@/features/chat/desktop-feature-update";
 import { recordShownCallInput } from "@/features/chat/shown-call-inputs";
 import { waitingCallInputOptions } from "@/features/chat/waiting-call-input";
-import { revealTranscriptElement } from "@/hooks/use-stick-to-bottom";
+import { awaitsReader, isInFollowedView } from "@/hooks/use-stick-to-bottom";
 import type { TranslationKey } from "@/i18n/types";
 import { SIGNED_OUT_QUERY_OWNER } from "@/lib/account/auth-query-owner";
 import { MEMORY_KIND_KEYS } from "@/lib/account/memory-kind-keys";
@@ -785,59 +786,29 @@ const AlwaysAllowSiteButton = ({
   );
 };
 
-/**
- * Mounted (keyed by the approval) once a card starts waiting on the member:
- * the card comes fully into view, above the composer, the moment the turn
- * stops for it. A card answered on its own never mounts this.
- */
-const RevealAwaitedApproval = ({
-  cardRef,
-}: {
-  cardRef: RefObject<HTMLDivElement | null>;
-}) => {
-  useMountEffect(() => {
-    const card = cardRef.current;
-    if (card !== null) {
-      revealTranscriptElement(card);
-    }
-  });
-
-  return null;
-};
-
-/**
- * The card's box. While it waits on the member (`revealKey`, the approval's
- * id), it comes fully into view the moment the turn stops for it, clear of a
- * pinned user header above and of a floating composer below.
- */
+/** The card's box. While it waits on the member (`awaits`, the approval's
+ * id), the chat keeps its answers in view for a reader who follows. */
 const ApprovalCardFrame = ({
   asksForDecision,
+  awaits,
   children,
-  revealKey,
 }: {
   asksForDecision: boolean;
+  awaits: string | null;
   children: ReactNode;
-  revealKey: string | null;
-}) => {
-  const cardRef = useRef<HTMLDivElement>(null);
-  return (
-    <div
-      className={cn(
-        "my-1 rounded-lg border text-sm",
-        "scroll-mt-20 scroll-mb-[calc(var(--composer-block-h,0px)+1.5rem)]",
-        asksForDecision
-          ? "border-border bg-muted-subtle"
-          : "bg-muted-subtle border-transparent",
-      )}
-      ref={cardRef}
-    >
-      {revealKey !== null && (
-        <RevealAwaitedApproval cardRef={cardRef} key={revealKey} />
-      )}
-      {children}
-    </div>
-  );
-};
+}) => (
+  <div
+    {...awaitsReader(awaits)}
+    className={cn(
+      "my-1 rounded-lg border text-sm",
+      asksForDecision
+        ? "border-border bg-muted-subtle"
+        : "bg-muted-subtle border-transparent",
+    )}
+  >
+    {children}
+  </div>
+);
 
 const AutomaticApprovalResponse = ({ respond }: { respond: () => void }) => {
   useMountEffect(() => {
@@ -1137,7 +1108,7 @@ export const ToolApprovalCard = ({
   return (
     <ApprovalCardFrame
       asksForDecision={asksForDecision}
-      revealKey={
+      awaits={
         isAwaitingDecision && !automaticResponse?.shouldRespond
           ? approvalId
           : null
@@ -1255,6 +1226,14 @@ const ToolApprovalStatus = ({
   );
 };
 
+/** The chat brings its card into view; the focus moves nothing, and it never
+ * goes to an answer the reader does not see. */
+const focusWhereFollowed = (control: HTMLElement | null) => {
+  if (control !== null && isInFollowedView(control)) {
+    focusUnlessWriting(control, { preventScroll: true });
+  }
+};
+
 /** The buttons of a card that asks: what it offers, and a denial. */
 const ApprovalAnswers = ({
   allowSite,
@@ -1285,70 +1264,84 @@ const ApprovalAnswers = ({
       ? null
       : t(NOT_SHOWN_REASON[waitingInput.type]);
   const blockReason = useApprovalBlockReason(name) ?? notShownReason;
+  const conversation = offered.conversation !== null && (
+    <Button
+      key="conversation"
+      disabled={blockReason !== null}
+      disabledReason={blockReason}
+      onClick={() => {
+        if (offered.conversation === "run") {
+          handleApproveForRun(approvalId);
+        } else {
+          handleAllowInConversation(approvalId, name);
+        }
+      }}
+      size="xs"
+      variant="outline"
+    >
+      {t("chat.approval.allowInConversation")}
+    </Button>
+  );
   return (
-    <div className="border-border-subtle flex flex-wrap items-center gap-2 border-t px-3 py-2">
-      {offered.once && (
-        <Button
-          disabled={blockReason !== null}
-          disabledReason={blockReason}
-          ref={focusUnlessWriting}
-          onClick={containedEventHandler(() => {
-            handleApprove(approvalId, name);
-          })}
-          size="xs"
-        >
-          {t("chat.approval.allowOnce")}
-        </Button>
-      )}
-      {offered.site !== null && (
-        <AlwaysAllowSiteButton
-          allow={allowSite}
-          approve={() => {
-            approveSite(approvalId, name);
-          }}
-          site={offered.site}
-        />
-      )}
-      {offered.conversation !== null && (
-        <Button
-          disabled={blockReason !== null}
-          disabledReason={blockReason}
-          onClick={() => {
-            if (offered.conversation === "run") {
-              handleApproveForRun(approvalId);
-            } else {
-              handleAllowInConversation(approvalId, name);
-            }
-          }}
-          size="xs"
-          variant="outline"
-        >
-          {t("chat.approval.allowInConversation")}
-        </Button>
-      )}
-      {offered.always && (
-        <Button
-          disabled={blockReason !== null}
-          disabledReason={blockReason}
-          onClick={() => {
-            handleAlwaysAllow(approvalId, name);
-          }}
-          size="xs"
-          variant="outline"
-        >
-          {t("chat.approval.alwaysAllow")}
-        </Button>
-      )}
-      <Button
-        className="ms-auto"
-        onClick={() => {
-          handleDeny(approvalId);
-        }}
-        size="xs"
-        variant="ghost"
-      >
-        {t("chat.approval.deny")}
-      </Button>
+    <div className="border-border-subtle border-t px-3 py-2">
+      <DecisionBar
+        footer
+        cancel={
+          <Button
+            onClick={() => {
+              handleDeny(approvalId);
+            }}
+            size="xs"
+            variant="ghost"
+          >
+            {t("chat.approval.deny")}
+          </Button>
+        }
+        main={
+          offered.once ? (
+            <Button
+              disabled={blockReason !== null}
+              disabledReason={blockReason}
+              ref={focusWhereFollowed}
+              onClick={containedEventHandler(() => {
+                handleApprove(approvalId, name);
+              })}
+              size="xs"
+            >
+              {t("chat.approval.allowOnce")}
+            </Button>
+          ) : (
+            conversation
+          )
+        }
+        others={[
+          offered.site !== null && (
+            <AlwaysAllowSiteButton
+              key="site"
+              allow={allowSite}
+              approve={() => {
+                approveSite(approvalId, name);
+              }}
+              site={offered.site}
+            />
+          ),
+          offered.once && conversation,
+          offered.always && (
+            <Button
+              key="always"
+              disabled={blockReason !== null}
+              disabledReason={blockReason}
+              onClick={() => {
+                handleAlwaysAllow(approvalId, name);
+              }}
+              size="xs"
+              variant="outline"
+            >
+              {t("chat.approval.alwaysAllow")}
+            </Button>
+          ),
+        ]}
+      />
     </div>
   );
 };
@@ -2663,7 +2656,7 @@ const webSearchCard = ({
       const scope =
         permission === null ? asked.scope : searchScopeForCard(asked);
       return (
-        <ApprovalCardFrame asksForDecision revealKey={approvalId}>
+        <ApprovalCardFrame asksForDecision awaits={approvalId}>
           <WebSearchApproval
             key={`web-search:${approvalId}`}
             id={approvalId}
