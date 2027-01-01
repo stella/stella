@@ -481,9 +481,22 @@ const LINE_KEPT = {
   SVK: "Riadok s číselným údajom zostal bez zmeny, údaj overte v úradnom znení.",
 } as const satisfies Record<AdmittedProvisionJurisdiction, string>;
 
-/** The numbers of an ISO day, each as a sentence writes it. */
-const dayNumbers = (day: string | null): string =>
-  day?.split("-").map(Number).join("/") ?? "";
+/** A text without an ISO day however a sentence writes it, or its year. */
+const withoutDay = (text: string, day: string | null): string => {
+  if (day === null) {
+    return text;
+  }
+  const [year, month, date] = day.split("-").map(Number);
+  const written = String.raw`0?${date}\.\p{Z}?(?:0?${month}\.|\p{L}+)\p{Z}?`;
+  return text.replaceAll(
+    // A bar keeps the numbers around it two.
+    new RegExp(
+      String.raw`(?<![\d.,])(?:${day}|(?:${written})?${year})(?!\d)`,
+      "gu",
+    ),
+    "|",
+  );
+};
 
 /** A line with a number the new wording does not clearly state stays as it was. */
 const keepDoubtfulLines = (
@@ -496,14 +509,14 @@ const keepDoubtfulLines = (
 ) => {
   // A power may stand in the wording that ended alone, and a line may tell
   // what it said.
-  const wordings = [now, `${now}\n${previously}`];
+  const wordings = [now, `${now}|${previously}`];
   const replacements = answer.replacements.map((next, position) => {
-    const line = sent.at(position) ?? next;
-    const previous = `${line}\n${dayNumbers(inForce)}`;
+    const previous = sent.at(position) ?? next;
+    const undated = withoutDay(next, inForce);
     return wordings.some((wording) =>
-      bringsDoubtfulNumber(wording, { next, previous }),
+      bringsDoubtfulNumber(wording, { next: undated, previous }),
     )
-      ? line
+      ? previous
       : next;
   });
   return Bun.deepEquals(replacements, answer.replacements)
@@ -524,9 +537,9 @@ const storesDoubtfulNumber = (
   lines: readonly string[],
   { inForce, now, previously, provision, transitional }: Evidence,
 ): boolean =>
-  bringsDoubtfulNumber([now, previously, transitional ?? ""].join("\n"), {
-    next: `${summary}\n${transitional ?? ""}`,
-    previous: [...lines, provision, dayNumbers(inForce)].join("\n"),
+  bringsDoubtfulNumber([now, previously, transitional ?? ""].join("|"), {
+    next: withoutDay(`${summary}|${transitional ?? ""}`, inForce),
+    previous: [...lines, provision].join("|"),
   });
 
 export const draftSkillLawProposal = async (

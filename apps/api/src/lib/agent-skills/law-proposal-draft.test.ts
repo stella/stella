@@ -273,15 +273,47 @@ describe("proposals prompted by a change in the law", () => {
     });
   });
 
-  test("the day a wording takes effect is no doubtful number in a line", async () => {
-    const next = `Od 1. 7. 2099 činí lhůta 30 dnů podle ${citation}`;
+  test.each(["3. 7. 2099", "03.07.2099", "3. července 2099", "2099-07-03"])(
+    "the day a wording takes effect is no doubtful number: %s",
+    async (day) => {
+      const next = `Od ${day} činí lhůta 30 dnů podle ${citation}`;
+      const draft = async (line: string, told: string) =>
+        await draftSkillLawProposal(
+          {
+            ...input,
+            evidence: {
+              ...input.evidence,
+              inForce: "2099-07-03",
+              now: "Lhůta 30 dnů, do 3 × 106 Bq.",
+            },
+          },
+          answer({ replacements: [line], summary: told }),
+        );
+      const dated = `Platí od ${day}.`;
+      expect((await draft(next, dated)).unwrap("valid proposal")).toMatchObject(
+        {
+          body: next,
+          summary: dated,
+        },
+      );
+      // The day excuses itself, never a factor that equals one of its numbers.
+      const factor = await draft(
+        `Nejvýše 3 Bq od ${day} podle ${citation}`,
+        summary,
+      );
+      expect(factor).toMatchObject({ error: { reason: "figure_unclear" } });
+    },
+  );
+
+  test("the two wordings are read apart", async () => {
+    const next = `Do 10 dnů podle ${citation}`;
     const result = await draftSkillLawProposal(
       {
         ...input,
         evidence: {
           ...input.evidence,
-          inForce: "2099-07-01",
-          now: "Lhůta 30 dnů, do 3 × 106 Bq.",
+          now: "Nejvýše 3 × 105 Bq, lhůta 10",
+          previously: "(1) Staré znění.",
         },
       },
       answer({ replacements: [next], summary }),
