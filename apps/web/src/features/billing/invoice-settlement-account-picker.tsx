@@ -27,7 +27,7 @@ import {
 } from "@/lib/organization/seller-profiles";
 import type { SettlementAccount } from "@/lib/organization/seller-profiles";
 import { toSafeId } from "@/lib/safe-id";
-import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
+import { resourceMutation } from "@/lib/workspace-realtime";
 
 const DEFAULT_VALUE = "__default__";
 
@@ -87,6 +87,31 @@ export const InvoiceSettlementAccountPicker = ({
     !query.isPending &&
     selectedAccount === undefined;
 
+  const mutateSettlementAccount = resourceMutation({
+    mutation: "updateInvoiceSettlementAccount",
+    queryClient,
+    mutationFn: async (variables: {
+      workspaceId: string;
+      settlementAccountId: ReturnType<
+        typeof toSafeId<"settlementAccount">
+      > | null;
+    }) =>
+      invokeCapability("invoices.update", async (request) =>
+        unwrapApiResponse(
+          await api
+            .invoices({
+              workspaceId: toSafeId<"workspace">(variables.workspaceId),
+            })({
+              invoiceId: toSafeId<"invoice">(invoiceId),
+            })
+            .patch(
+              { settlementAccountId: variables.settlementAccountId },
+              request,
+            ),
+        ),
+      ),
+  });
+
   const handleChange = async (nextValue: string | null) => {
     if (nextValue === null || saving) {
       return;
@@ -97,15 +122,10 @@ export const InvoiceSettlementAccountPicker = ({
         : toSafeId<"settlementAccount">(nextValue);
     setSaving(true);
     const result = await Result.tryPromise(async () =>
-      invokeCapability("invoices.update", async (request) =>
-        unwrapApiResponse(
-          await api
-            .invoices({ workspaceId: toSafeId<"workspace">(workspaceId) })({
-              invoiceId: toSafeId<"invoice">(invoiceId),
-            })
-            .patch({ settlementAccountId: nextAccountId }, request),
-        ),
-      ),
+      mutateSettlementAccount({
+        workspaceId,
+        settlementAccountId: nextAccountId,
+      }),
     );
     setSaving(false);
     if (result.isErr()) {
@@ -113,11 +133,7 @@ export const InvoiceSettlementAccountPicker = ({
         result.error,
         t("billing.settlementAccounts.invoicePicker"),
       );
-      return;
     }
-    await queryClient.invalidateQueries({
-      queryKey: invoicesKeys.all(workspaceId),
-    });
   };
 
   const defaultOptionLabel = defaultForCurrency

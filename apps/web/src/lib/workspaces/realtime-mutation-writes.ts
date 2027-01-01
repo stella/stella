@@ -379,6 +379,13 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/invoices/:workspaceId/:invoiceId",
     },
   ],
+  updateInvoiceSettlementAccount: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/invoices/:workspaceId/:invoiceId",
+    },
+  ],
   transitionInvoice: [
     {
       type: "handler-route",

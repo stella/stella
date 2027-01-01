@@ -132,6 +132,7 @@ import {
   scenarioMembershipViolations,
 } from "./scenario-membership";
 import { readScalingScenarios } from "./scenarios";
+import { settlementAccountScalingScenarios } from "./settlement-accounts";
 import {
   sharepointAccessPolicyScalingScenario,
   sharepointMatterReadersScalingScenario,
@@ -303,6 +304,7 @@ const measuredApiScenarios = [
   ...invoicePaymentScalingScenarios,
   sharepointCapabilitiesScalingScenario,
   ...invoiceSendScalingScenarios,
+  ...settlementAccountScalingScenarios,
   ...outboundActionScalingScenarios,
   ...legalHoldScalingScenarios,
   ...legislationMatterLinkScalingScenarios,

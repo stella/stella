@@ -222,6 +222,7 @@ type RowSeed = {
     column?: string;
     id: string;
     organizationId?: string;
+    role?: "stella";
     table: string;
   };
 };
@@ -3088,7 +3089,12 @@ const SEEDS = {
         );
       });
     },
-    writerLock: { id: ID, organizationId: "org", table: "seller_profiles" },
+    writerLock: {
+      id: ID,
+      organizationId: "org",
+      role: "stella",
+      table: "seller_profiles",
+    },
   },
   invoices_settlement_constraints: invoiceFkSeed(
     "invoices_settlement_account_id_settlement_accounts_id_fk",
@@ -3394,7 +3400,12 @@ const exercise = async (repair: (typeof ONLINE_MIGRATION_REPAIRS)[number]) => {
       "CREATE TABLE repair_writer_heartbeat (id integer PRIMARY KEY, touched_at timestamptz)",
     );
     await owner.unsafe("INSERT INTO repair_writer_heartbeat (id) VALUES (1)");
-    const { column = "id", organizationId } = seed.writerLock;
+    const { column = "id", organizationId, role } = seed.writerLock;
+    if (role !== undefined) {
+      await owner.unsafe(
+        `GRANT SELECT, UPDATE ON TABLE repair_writer_heartbeat TO ${quoteIdentifier(role)}`,
+      );
+    }
     const writerUpdate = {
       parameters: [seed.writerLock.id],
       statement: `WITH held AS MATERIALIZED (SELECT 1 FROM public."${seed.writerLock.table}" WHERE "${column}" = $1 FOR UPDATE), changed AS (UPDATE repair_writer_heartbeat SET touched_at = clock_timestamp() WHERE id = 1 AND EXISTS (SELECT FROM held) RETURNING 1) SELECT 1 / CASE count(*) WHEN 1 THEN 1 ELSE 0 END FROM changed`,
@@ -3417,13 +3428,17 @@ const exercise = async (repair: (typeof ONLINE_MIGRATION_REPAIRS)[number]) => {
         connection: openClient({
           connection: { lock_timeout: DEADLINE_MS },
         }).sql,
-        updates:
-          organizationId === undefined
-            ? [writerUpdate]
+        updates: [
+          ...(role === undefined
+            ? []
+            : [`SET LOCAL ROLE ${quoteIdentifier(role)}`]),
+          ...(organizationId === undefined
+            ? []
             : [
                 `SELECT set_config('app.organization_id', '${organizationId}', true)`,
-                writerUpdate,
-              ],
+              ]),
+          writerUpdate,
+        ],
         work: async () => {
           await seed.assertPending(owner, seed.writerLock.id);
           const workStartedAt = systemClock.now();

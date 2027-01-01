@@ -284,6 +284,9 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   deductInvoiceAdvances: {
     resources: [RESOURCE_TYPE.INVOICE],
   },
+  updateInvoiceSettlementAccount: {
+    resources: [RESOURCE_TYPE.INVOICE],
+  },
   transitionInvoice: {
     resources: [RESOURCE_TYPE.INVOICE],
   },
