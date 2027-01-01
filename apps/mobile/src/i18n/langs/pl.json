@@ -1479,6 +1479,8 @@
     "retentionShort": "{provider} przechowuje dźwięk i transkrypcję. Sprawdź jego warunki korzystania.",
     "server": "Serwer",
     "signOut": "Wyloguj się",
+    "signOutDictationsMessage": "Na serwerze nie ma kopii.",
+    "signOutDictationsTitle": "{count, plural, one {Wylogować się i usunąć # dyktowanie?} few {Wylogować się i usunąć # dyktowania?} many {Wylogować się i usunąć # dyktowań?} other {Wylogować się i usunąć # dyktowania?}}",
     "signOutFailed": "Nie udało się wylogować. Spróbuj ponownie.",
     "styleWording": "Zachowuje Twoje sformułowania.",
     "textRecipient": "Tekst otrzymuje dostawca AI Twojej organizacji.",

@@ -1479,6 +1479,8 @@
     "retentionShort": "{provider} keeps the audio and transcript. Check its terms of service.",
     "server": "Server",
     "signOut": "Sign out",
+    "signOutDictationsMessage": "There is no copy on the server.",
+    "signOutDictationsTitle": "{count, plural, one {Sign out and delete # dictation?} other {Sign out and delete # dictations?}}",
     "signOutFailed": "Sign-out could not be completed. Try again.",
     "styleWording": "Keeps your wording.",
     "textRecipient": "Text goes to your organization’s AI provider.",

@@ -1479,6 +1479,8 @@
     "retentionShort": "{provider} säilitab heli ja transkriptsiooni. Tutvuge teenusetingimustega.",
     "server": "Server",
     "signOut": "Logi välja",
+    "signOutDictationsMessage": "Serveris koopiat ei ole.",
+    "signOutDictationsTitle": "{count, plural, one {Kas logida välja ja kustutada # diktaat?} other {Kas logida välja ja kustutada # diktaati?}}",
     "signOutFailed": "Väljalogimist ei saanud lõpule viia. Proovige uuesti.",
     "styleWording": "Säilitab teie sõnastuse.",
     "textRecipient": "Tekst saadetakse teie organisatsiooni tehisintellektiteenuse pakkujale.",

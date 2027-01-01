@@ -1274,6 +1274,8 @@
   "settings.retentionShort": "{provider} keeps the audio and transcript. Check its terms of service.",
   "settings.server": "Server",
   "settings.signOut": "Sign out",
+  "settings.signOutDictationsMessage": "There is no copy on the server.",
+  "settings.signOutDictationsTitle": "{count, plural, one {Sign out and delete # dictation?} other {Sign out and delete # dictations?}}",
   "settings.signOutFailed": "Sign-out could not be completed. Try again.",
   "settings.styleWording": "Keeps your wording.",
   "settings.textRecipient": "Text goes to your organization’s AI provider.",

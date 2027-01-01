@@ -1479,6 +1479,8 @@
     "retentionShort": "{provider} guarda o áudio e a transcrição. Verifique os termos de serviço.",
     "server": "Servidor",
     "signOut": "Sair",
+    "signOutDictationsMessage": "Não há cópia no servidor.",
+    "signOutDictationsTitle": "{count, plural, one {Sair e excluir # ditado?} many {Sair e excluir # de ditados?} other {Sair e excluir # ditados?}}",
     "signOutFailed": "Não foi possível concluir a saída. Tente novamente.",
     "styleWording": "Mantém suas palavras.",
     "textRecipient": "O texto vai para o provedor de IA da sua organização.",

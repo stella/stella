@@ -1479,6 +1479,8 @@
     "retentionShort": "{provider} glabā audio un transkripciju. Pārbaudiet tā pakalpojumu noteikumus.",
     "server": "Serveris",
     "signOut": "Atslēgties",
+    "signOutDictationsMessage": "Serverī kopijas nav.",
+    "signOutDictationsTitle": "{count, plural, zero {Izrakstīties un dzēst # diktātu?} one {Izrakstīties un dzēst # diktātu?} other {Izrakstīties un dzēst # diktātus?}}",
     "signOutFailed": "Neizdevās pabeigt izrakstīšanos. Mēģiniet vēlreiz.",
     "styleWording": "Saglabā jūsu formulējumu.",
     "textRecipient": "Tekstu saņem jūsu organizācijas AI pakalpojumu sniedzējs.",

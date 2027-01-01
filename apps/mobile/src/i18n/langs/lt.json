@@ -1479,6 +1479,8 @@
     "retentionShort": "{provider} saugo garsą ir transkripciją. Patikrinkite paslaugų sąlygas.",
     "server": "Serveris",
     "signOut": "Atsijungti",
+    "signOutDictationsMessage": "Serveryje kopijos nėra.",
+    "signOutDictationsTitle": "{count, plural, one {Atsijungti ir ištrinti # diktavimą?} few {Atsijungti ir ištrinti # diktavimus?} many {Atsijungti ir ištrinti # diktavimo?} other {Atsijungti ir ištrinti # diktavimų?}}",
     "signOutFailed": "Nepavyko atsijungti. Bandykite dar kartą.",
     "styleWording": "Išlaiko jūsų formuluotes.",
     "textRecipient": "Tekstas siunčiamas jūsų organizacijos DI paslaugų teikėjui.",

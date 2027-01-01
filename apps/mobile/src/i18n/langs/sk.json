@@ -1479,6 +1479,8 @@
     "retentionShort": "{provider} ukladá zvuk aj prepis. Skontrolujte jeho obchodné podmienky.",
     "server": "Server",
     "signOut": "Odhlásiť sa",
+    "signOutDictationsMessage": "Kópia na serveri nie je.",
+    "signOutDictationsTitle": "{count, plural, one {Odhlásiť sa a zmazať # diktát?} few {Odhlásiť sa a zmazať # diktáty?} many {Odhlásiť sa a zmazať # diktátu?} other {Odhlásiť sa a zmazať # diktátov?}}",
     "signOutFailed": "Odhlásenie sa nepodarilo dokončiť. Skúste to znova.",
     "styleWording": "Zachová vaše formulácie.",
     "textRecipient": "Text dostane poskytovateľ AI vašej organizácie.",

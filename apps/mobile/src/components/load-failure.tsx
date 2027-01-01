@@ -1,5 +1,3 @@
-import { useState, useTransition } from "react";
-
 import * as WebBrowser from "expo-web-browser";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
@@ -9,6 +7,7 @@ import { Text } from "@stll/ui/text";
 
 import { EmptyCard } from "@/components/empty-state-screen";
 import { RetryButton } from "@/components/retry-button";
+import { useSignOut } from "@/components/use-sign-out";
 import { accountSecurityPageUrl } from "@/connection/account-page";
 import { useSession } from "@/connection/session-provider";
 import { needsConsent } from "@/state/api-request";
@@ -87,13 +86,12 @@ export const LoadFailedCard = ({
   const t = useTranslations("loads");
   const writes = useTranslations("writes");
   const settings = useTranslations("settings");
-  const { signOut, state } = useSession();
+  const { state } = useSession();
   const issuer =
     state.status === "signed-in"
       ? (state.source.session()?.issuer ?? null)
       : null;
-  const [leaving, startLeaving] = useTransition();
-  const [signOutFailed, setSignOutFailed] = useState(false);
+  const { failed: signOutFailed, leave, leaving } = useSignOut();
   const failure = loadFailure(error);
   const reason =
     failure.kind === "server" || failure.kind === "refused"
@@ -124,10 +122,7 @@ export const LoadFailedCard = ({
             disabled={leaving}
             loading={leaving}
             onPress={() => {
-              startLeaving(async () => {
-                const outcome = await signOut();
-                setSignOutFailed(outcome.isErr());
-              });
+              leave();
             }}
             variant="outline"
           >

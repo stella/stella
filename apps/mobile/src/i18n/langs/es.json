@@ -1479,6 +1479,8 @@
     "retentionShort": "{provider} guarda el audio y la transcripción. Revisa sus condiciones de servicio.",
     "server": "Servidor",
     "signOut": "Cerrar sesión",
+    "signOutDictationsMessage": "No hay ninguna copia en el servidor.",
+    "signOutDictationsTitle": "{count, plural, one {¿Cerrar sesión y eliminar # dictado?} many {¿Cerrar sesión y eliminar # de dictados?} other {¿Cerrar sesión y eliminar # dictados?}}",
     "signOutFailed": "No se pudo completar el cierre de sesión. Inténtalo de nuevo.",
     "styleWording": "Mantiene tus expresiones.",
     "textRecipient": "El texto se envía al proveedor de IA de tu organización.",

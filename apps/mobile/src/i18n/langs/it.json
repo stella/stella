@@ -1479,6 +1479,8 @@
     "retentionShort": "{provider} conserva l’audio e la trascrizione. Verifica i suoi termini di servizio.",
     "server": "Server",
     "signOut": "Esci",
+    "signOutDictationsMessage": "Sul server non c’è alcuna copia.",
+    "signOutDictationsTitle": "{count, plural, one {Uscire ed eliminare # dettatura?} many {Uscire ed eliminare # di dettature?} other {Uscire ed eliminare # dettature?}}",
     "signOutFailed": "Non è stato possibile completare l’uscita. Riprova.",
     "styleWording": "Mantiene le tue espressioni.",
     "textRecipient": "Il testo viene inviato al fornitore di AI della tua organizzazione.",

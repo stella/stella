@@ -1479,6 +1479,8 @@
     "retentionShort": "{provider} tárolja a hangot és az átiratot. Ellenőrizze a szolgáltatási feltételeit.",
     "server": "Szerver",
     "signOut": "Kijelentkezés",
+    "signOutDictationsMessage": "A szerveren nincs másolat.",
+    "signOutDictationsTitle": "{count, plural, one {Kijelentkezik, és töröl # diktálást?} other {Kijelentkezik, és töröl # diktálást?}}",
     "signOutFailed": "A kijelentkezést nem sikerült befejezni. Próbálja újra.",
     "styleWording": "Megőrzi az Ön megfogalmazását.",
     "textRecipient": "A szöveget a szervezete AI-szolgáltatója kapja meg.",
