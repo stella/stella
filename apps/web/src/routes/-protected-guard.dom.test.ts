@@ -523,7 +523,6 @@ describe("signed-in route guard", () => {
             pathname: "/workspaces",
             searchStr: "",
           },
-          preload: false,
         }),
       ]).then(() => "ended");
       const noticed = Promise.withResolvers<string>();

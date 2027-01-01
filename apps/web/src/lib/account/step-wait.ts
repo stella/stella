@@ -9,6 +9,9 @@ export const installStepWait = (next: HoldStep): void => {
 };
 
 /** The check of a step to another page, which may wait for its answer with the
- *  open page still there (`held-step.ts`). */
-export const waitForAnswer: HoldStep = async (check, signal) =>
-  await (hold ? hold(check, signal) : check());
+ *  open page still there (`held-step.ts`). Without the step's signal it does
+ *  not wait: a preload, or a step with no page to keep. */
+export const waitForAnswer = async <T>(
+  check: () => Promise<T>,
+  signal: AbortSignal | undefined,
+): Promise<T> => await (hold && signal ? hold(check, signal) : check());

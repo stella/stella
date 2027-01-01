@@ -45,22 +45,16 @@ type ProtectedRouteArgs = {
 
 type ProtectedStepArgs = ProtectedRouteArgs & {
   abortController: AbortController;
+  /** "stay" for a member who is inside already; a preload has its own. */
   cause: "enter" | "preload" | "stay";
-  preload: boolean;
 };
 
 /** A member who moves on inside keeps the open page until the checks answer. */
-export const guardProtectedStep = async ({
-  abortController,
-  cause,
-  preload,
-  ...args
-}: ProtectedStepArgs) => {
-  const check = async () => await loadProtectedContext(args);
-  return preload || cause !== "stay"
-    ? await check()
-    : await waitForAnswer(check, abortController.signal);
-};
+export const guardProtectedStep = async (args: ProtectedStepArgs) =>
+  await waitForAnswer(
+    async () => await loadProtectedContext(args),
+    args.cause === "stay" ? args.abortController.signal : undefined,
+  );
 
 /**
  * `_protected`'s `beforeLoad`: sends a visitor without a session to sign in,

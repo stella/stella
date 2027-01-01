@@ -1,6 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type {
-  AnyRouter,
   HistoryLocation,
   ParsedLocation,
   RouterHistory,
@@ -99,6 +98,9 @@ export const keepPageOnceSignedOut = (
   });
 };
 
+const pageOf = ({ pathname, searchStr }: ParsedLocation) =>
+  `${pathname}${searchStr}`;
+
 const inHistory = (location: ParsedLocation): HistoryLocation => ({
   hash: location.hash === "" ? "" : `#${location.hash}`,
   href: location.href,
@@ -107,16 +109,25 @@ const inHistory = (location: ParsedLocation): HistoryLocation => ({
   state: location.state,
 });
 
+/** What of the router tells where a step leads, and from where. */
+type StepRouter = {
+  history: Pick<RouterHistory, "_getBlockers">;
+  latestLocation: ParsedLocation;
+  state: { resolvedLocation?: ParsedLocation | undefined };
+};
+
 /** Lets a step that waited ask the page again before it takes it away: the
  *  router itself asks only as the step begins. */
 export const askAgainAfterWait = (
-  router: Pick<AnyRouter, "history" | "latestLocation" | "state">,
+  router: StepRouter,
   queryClient: QueryClient,
 ): void => {
   connectOpenPage({
+    // Also when only the search changes: an editor may live in a part of the
+    // page that the search opens. The editors' own guards then decide.
     isLeft: () =>
-      router.state.resolvedLocation?.pathname !==
-      router.latestLocation.pathname,
+      router.state.resolvedLocation === undefined ||
+      pageOf(router.state.resolvedLocation) !== pageOf(router.latestLocation),
     holdsWork: () => isWorkHeld(queryClient),
     askToLeave: async () => {
       const shown = router.state.resolvedLocation;

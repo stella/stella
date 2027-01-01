@@ -159,17 +159,17 @@ export const Route = createRootRouteWithContext<{
       return { presentationPrefs };
     }
     claimPageForSession(context.queryClient);
-    const checkVisitor = async () =>
-      await requireProfessionalUseForSignedInRoute({
-        queryClient: context.queryClient,
-        location,
-        entersSignedInFrame: matches.some((match) =>
-          runsSignedInGuard(match.routeId),
-        ),
-      });
-    await (preload
-      ? checkVisitor()
-      : waitForAnswer(checkVisitor, abortController.signal));
+    await waitForAnswer(
+      async () =>
+        await requireProfessionalUseForSignedInRoute({
+          queryClient: context.queryClient,
+          location,
+          entersSignedInFrame: matches.some((match) =>
+            runsSignedInGuard(match.routeId),
+          ),
+        }),
+      preload ? undefined : abortController.signal,
+    );
     return {
       presentationPrefs: await loadDocumentPresentation(context.queryClient),
     };

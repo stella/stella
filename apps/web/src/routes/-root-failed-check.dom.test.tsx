@@ -169,9 +169,9 @@ const openWithTypedText = async () => {
     expect(document.contains(note)).toBe(true);
     expect(note.value).toBe(TYPED);
   };
-  const openNextPage = async () => {
+  const openNextPage = async (href = "/next") => {
     await act(async () => {
-      detached(app.router.navigate({ href: "/next" }), "test.next-page");
+      detached(app.router.navigate({ href }), "test.next-page");
       await Promise.resolve();
     });
   };
@@ -297,43 +297,56 @@ test.each([
   },
 );
 
-test("what is typed while a step waits is asked about before the next page opens", async () => {
-  const { expectTypedText, openNextPage, router, server, signedIn } =
-    await openWithTypedText();
-  server.session = unavailable;
-  await openNextPage();
-  await screen.findByRole("button", { name: "Try again" });
-  let asked = 0;
-  let isKept = true;
-  const unblock = router.history.block({
-    blockerFn: () => {
-      asked += 1;
-      return isKept;
-    },
-  });
-  try {
-    act(() => {
-      screen
-        .getByRole("textbox", { name: "Note" })
-        .dispatchEvent(new Event("input", { bubbles: true }));
+test.each([
+  { leads: "to another page", href: "/next", opened: "The next page" },
+  {
+    leads: "to another part of the same page",
+    href: "/first?pane=review",
+    opened: "The first page",
+  },
+])(
+  "what is typed while a step $leads waits is asked about first",
+  async ({ href, opened }) => {
+    const { expectTypedText, openNextPage, router, server, signedIn } =
+      await openWithTypedText();
+    server.session = unavailable;
+    await openNextPage(href);
+    await screen.findByRole("button", { name: "Try again" });
+    let asked = 0;
+    let isKept = true;
+    const unblock = router.history.block({
+      blockerFn: () => {
+        asked += 1;
+        return isKept;
+      },
     });
-    server.session = signedIn;
-    await press("Try again");
+    try {
+      act(() => {
+        screen
+          .getByRole("textbox", { name: "Note" })
+          .dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      server.session = signedIn;
+      await press("Try again");
 
-    await press("Open");
-    await waitFor(() => expect(asked).toBe(1));
-    await screen.findByRole("button", { name: "Open" });
-    expect(isShown("The first page")).toBe(true);
-    expectTypedText();
+      await press("Open");
+      await waitFor(() => expect(asked).toBe(1));
+      await screen.findByRole("button", { name: "Open" });
+      expect(isShown("The first page")).toBe(true);
+      expectTypedText();
 
-    isKept = false;
-    await press("Open");
-    await screen.findByText("The next page");
-    expect(asked).toBe(2);
-  } finally {
-    unblock();
-  }
-});
+      isKept = false;
+      await press("Open");
+      await waitFor(() =>
+        expect(router.state.resolvedLocation?.href).toBe(href),
+      );
+      expect(isShown(opened)).toBe(true);
+      expect(asked).toBe(2);
+    } finally {
+      unblock();
+    }
+  },
+);
 
 test("the placeholder never takes the open page's place while the check hangs", async () => {
   const { expectTypedText, openNextPage, server } = await openWithTypedText();

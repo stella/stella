@@ -5,6 +5,7 @@ import {
   beforeEach,
   expect,
   jest,
+  mock,
   spyOn,
   test,
 } from "bun:test";
@@ -28,12 +29,16 @@ const failure = (status: number) =>
   new APIError({ message: "Not now", rawMessage: undefined, status });
 
 let leave: () => void;
+let random: ReturnType<typeof spyOn<Math, "random">>;
 beforeEach(() => {
   jest.useFakeTimers();
+  // The pauses differ by chance: here the first one is always 3 s.
+  random = spyOn(Math, "random").mockReturnValue(0.5);
   leave = offerNoticePlace();
 });
 afterEach(() => {
   leave();
+  mock.restore();
   restoreRealTimers();
   pageNotices.setState(pageNotices.getInitialState(), true);
 });
@@ -236,19 +241,15 @@ test.each([
   { person: "one", share: 0, pause: 1500 },
   { person: "another", share: 1, pause: 4500 },
 ])("$person asks again after $pause ms", async ({ share, pause }) => {
-  const random = spyOn(Math, "random").mockReturnValue(share);
-  try {
-    const { controller, outcome, asked } = openStep([refuse(503)]);
-    await settle();
-    jest.advanceTimersByTime(pause - 1);
-    await settle();
-    expect(asked()).toBe(1);
-    jest.advanceTimersByTime(1);
-    await settle();
-    expect(asked()).toBe(2);
-    controller.abort();
-    await outcome;
-  } finally {
-    random.mockRestore();
-  }
+  random.mockReturnValue(share);
+  const { controller, outcome, asked } = openStep([refuse(503)]);
+  await settle();
+  jest.advanceTimersByTime(pause - 1);
+  await settle();
+  expect(asked()).toBe(1);
+  jest.advanceTimersByTime(1);
+  await settle();
+  expect(asked()).toBe(2);
+  controller.abort();
+  await outcome;
 });
