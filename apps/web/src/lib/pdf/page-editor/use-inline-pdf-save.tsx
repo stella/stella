@@ -142,6 +142,24 @@ const usePdfReadback = (source: InlinePdfSource) => {
   });
 };
 
+type Recovery = {
+  credentials: Session;
+  kind: "interrupted" | "diverged";
+  file: File;
+};
+
+const matchesLocalCheckpoint = (
+  previous: ArrayBuffer,
+  candidates: (Uint8Array | null)[],
+) => {
+  const held = new Uint8Array(previous);
+  return candidates.some(
+    (candidate) =>
+      candidate?.length === held.length &&
+      candidate.every((value, index) => value === held[index]),
+  );
+};
+
 export const useInlinePdfSave = ({
   source: openingSource,
   currentVersionId,
@@ -162,11 +180,7 @@ export const useInlinePdfSave = ({
   const unanswered = useRef<Uint8Array | null>(null);
   const awaitingReadback = useRef<InlinePdfReceipt | null>(null);
   const session = useRef<Session | null>(null);
-  const [recovery, setRecovery] = useState<{
-    credentials: Session;
-    kind: "interrupted" | "diverged";
-    file: File;
-  } | null>(null);
+  const [recovery, setRecovery] = useState<Recovery | null>(null);
   const [live, setLive] = useState<Session | null>(null);
   const publishing = useRef(false);
   const uncertainFinish = useRef<Session | null>(null);
@@ -205,20 +219,42 @@ export const useInlinePdfSave = ({
     setLive(null);
     return true;
   };
+  const rememberPublication = ({ fieldId, versionId }: InlinePdfReceipt) => {
+    setOwnVersions((previous) => new Set([...previous, versionId]));
+    const receipt = { fieldId, versionId };
+    awaitingReadback.current = receipt;
+    return receipt;
+  };
   const [recoveryHidden, setRecoveryHidden] = useState(false);
+  const resolvingRecovery = useRef(false);
   const resolveRecovery = async () => {
-    if (!recovery) {
+    if (!recovery || resolvingRecovery.current) {
       return;
     }
-    const resolved = await Result.tryPromise(async () => {
-      await closeSession(
-        source,
-        recovery.credentials,
-        recovery.kind === "diverged" ? "discard" : "publish",
-      );
-      await refreshEntityVersions(client, source);
+    resolvingRecovery.current = true;
+    const resolved = await Result.tryPromise({
+      try: async () => {
+        const answer = await closeSession(
+          source,
+          recovery.credentials,
+          recovery.kind === "diverged" ? "discard" : "publish",
+        );
+        if (answer.outcome === "finalized") {
+          // This receipt belongs to the retained copy. Keep the local edit
+          // dirty until it has its own checkpoint against the recovered field.
+          await confirm(rememberPublication(answer));
+        } else {
+          await refreshEntityVersions(client, source);
+        }
+      },
+      catch: transformUnknownError,
     });
+    resolvingRecovery.current = false;
     if (Result.isError(resolved)) {
+      if (releaseExpired(resolved.error) || awaitingReadback.current) {
+        // Retry the readback or reopen with fresh credentials on the next save.
+        setRecovery(null);
+      }
       notifyUserError(
         resolved.error,
         recovery.kind === "diverged"
@@ -254,15 +290,13 @@ export const useInlinePdfSave = ({
           signal: AbortSignal.timeout(30_000),
           purpose: "download",
         });
-        const held = new Uint8Array(previous);
         const known =
           expiredId.current === opened.sessionId &&
           opened.newerVersionNumber === null &&
-          [stored.current, unanswered.current].some(
-            (candidate) =>
-              candidate?.length === held.length &&
-              candidate.every((value, index) => value === held[index]),
-          );
+          matchesLocalCheckpoint(previous, [
+            stored.current,
+            unanswered.current,
+          ]);
         if (!known) {
           setRecoveryHidden(false);
           setRecovery({
@@ -337,17 +371,17 @@ export const useInlinePdfSave = ({
     }
     stored.current = null;
     if (answer.outcome === "finalized") {
-      setOwnVersions((previous) => new Set([...previous, answer.versionId]));
-      awaitingReadback.current = {
-        fieldId: answer.fieldId,
-        versionId: answer.versionId,
-      };
+      rememberPublication(answer);
     }
   };
 
   const run = useLatestCallback(async () => {
     const publish = publishing.current;
     publishing.current = false;
+    // The recovery action owns its receipt until the readback settles.
+    if (resolvingRecovery.current) {
+      return;
+    }
     const result = await Result.tryPromise({
       try: async () => {
         while (isMounted()) {
@@ -425,7 +459,7 @@ export const useInlinePdfSave = ({
   };
 
   return {
-    live,
+    live: recovery?.credentials ?? live,
     commit,
     flush,
     savedFieldId,

@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { createContext, type ReactNode, use, useState } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
@@ -171,6 +171,41 @@ type SharepointSaveDialogProps = SharepointDocumentRef & {
   fileName: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+};
+
+type SharepointSaveTarget = SharepointDocumentRef & { fileName: string };
+
+const SharepointSaveDialogContext = createContext<
+  ((target: SharepointSaveTarget) => void) | null
+>(null);
+
+export const useOpenSharepointSaveDialog = () =>
+  use(SharepointSaveDialogContext) ??
+  panic("SharePoint save requires a dialog host");
+
+/** The Versions facet can remount when its current field is published. */
+export const SharepointSaveDialogHost = ({
+  children,
+}: {
+  children: ReactNode;
+}) => {
+  const [target, setTarget] = useState<SharepointSaveTarget | null>(null);
+  return (
+    <SharepointSaveDialogContext value={setTarget}>
+      {children}
+      {target !== null && (
+        <SharepointSaveDialog
+          {...target}
+          open
+          onOpenChange={(open) => {
+            if (!open) {
+              setTarget(null);
+            }
+          }}
+        />
+      )}
+    </SharepointSaveDialogContext>
+  );
 };
 
 export const SharepointSaveDialog = ({

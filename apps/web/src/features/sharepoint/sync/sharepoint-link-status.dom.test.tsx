@@ -41,6 +41,7 @@ const { roleOptions } = await import("@/lib/auth-queries");
 const { Menu, MenuTrigger, MenuPopup } = await import("@stll/ui/menu");
 const { SharepointSaveMenuItem } = await import("../sharepoint-menu-item");
 const { SharepointLinkStatus } = await import("./sharepoint-link-status");
+const { SharepointSaveDialogHost } = await import("./sharepoint-save-dialog");
 const { holdSharepointSave } = await import("./sharepoint-save-underway");
 const { usePdfPublication, usePendingPdf } =
   await import("@/lib/pdf/page-editor/publish-pending-pdf");
@@ -282,12 +283,14 @@ const mount = (
                 </MenuPopup>
               </Menu>
             ) : (
-              <SharepointLinkStatus
-                currentFileName={currentFileName}
-                currentVersionId={shownVersionId}
-                entityId={ENTITY_ID}
-                workspaceId={WORKSPACE_ID}
-              />
+              <SharepointSaveDialogHost>
+                <SharepointLinkStatus
+                  currentFileName={currentFileName}
+                  currentVersionId={shownVersionId}
+                  entityId={ENTITY_ID}
+                  workspaceId={WORKSPACE_ID}
+                />
+              </SharepointSaveDialogHost>
             )}
           </AuthenticatedUserProvider>
         </FormattingProvider>

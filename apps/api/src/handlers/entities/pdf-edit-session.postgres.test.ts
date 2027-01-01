@@ -312,16 +312,48 @@ describe.skipIf(!enabled)("browser PDF edit sessions", () => {
           },
           columns: { id: true },
         });
-        expect(
-          await fixture.open({
-            as: f.userId,
-            onExpiry: "finalize",
-            shownFieldId: currentFile?.id ?? panic("Missing current field"),
-          }),
-        ).toMatchObject({
+        const shownFieldId = currentFile?.id ?? panic("Missing current field");
+        for (const shown of [{ shownFieldId }, {}]) {
+          expect(
+            await fixture.requestOpen({
+              as: f.userId,
+              onExpiry: "finalize",
+              ...shown,
+            }),
+          ).toMatchObject({
+            code: 409,
+            response: { code: API_VERSION_CONFLICT_ERROR_CODE },
+          });
+        }
+        const updated = agreement("The retainer is payable in 60 days.");
+        await fixture.save(opened, updated, saved.rotatedSessionToken);
+        const live = await fixture.read();
+        expect(live.storedDraft).toEqual(updated);
+        setSystemTime(new Date(live.session.tokenExpiresAt.getTime() + 1));
+        const recovered = await fixture.open({
+          as: f.userId,
+          onExpiry: "finalize",
+          shownFieldId,
+        });
+        expect(recovered).toMatchObject({
           resumedFromCheckpoint: true,
           sessionId: opened.sessionId,
         });
+        expect((await fixture.read()).storedDraft).toEqual(updated);
+        expect(
+          await fixture.finish(recovered, recovered.sessionToken, "discard"),
+        ).toMatchObject({ outcome: "no_changes" });
+        const next = await fixture.open({
+          as: f.userId,
+          onExpiry: "finalize",
+          shownFieldId,
+        });
+        expect(next.resumedFromCheckpoint).toBe(false);
+        const latest = await fixture.save(next, agreement("Replacement"));
+        expect(
+          await fixture.finish(next, latest.rotatedSessionToken),
+        ).toMatchObject({ outcome: "finalized" });
+        expect((await fixture.read()).versions).toHaveLength(3);
       } finally {
         enqueue.mockRestore();
         await fixture.dispose();

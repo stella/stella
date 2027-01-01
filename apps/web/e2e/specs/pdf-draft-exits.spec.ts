@@ -5,13 +5,21 @@ import { readFile } from "node:fs/promises";
 import * as v from "valibot";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { toSafeId } from "@stll/api-contract/safe-id";
 
 import messages from "../../src/i18n/langs/en.json" with { type: "json" };
 import { apiDownloadFileField, apiPost, apiUploadDocx } from "../helpers/api";
 import { readDocumentHistory } from "../helpers/docx";
 import { closeNotice } from "../helpers/notice";
 import { readPdfPages, textPdf } from "../helpers/pdf";
-import { apiError, eventStream, respond } from "../helpers/route-mock";
+import {
+  apiError,
+  apiJson,
+  emptyReply,
+  eventStream,
+  respond,
+  staticBody,
+} from "../helpers/route-mock";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS } from "../helpers/wait-budgets";
 import {
@@ -204,13 +212,7 @@ test("recover a divergent PDF after reopening and continue on the current versio
 }) => {
   const matter = workspace ?? panic("Missing PDF matter");
   const { entityId, draft, history } = await typeDraft(page, request);
-  const checkpoint = page.waitForResponse(
-    (response) =>
-      checkpointRoute.test(new URL(response.url()).pathname) && response.ok(),
-    ready,
-  );
-  await draft.press("Enter");
-  await checkpoint;
+  await draft.press("Escape");
   const base = (await history()).versions.at(0) ?? panic("Missing PDF version");
   await apiPost(
     request,
@@ -229,6 +231,60 @@ test("recover a divergent PDF after reopening and continue on the current versio
     .locator("[data-text-layer] span", { hasText: original })
     .first()
     .click(ready);
+  // The PostgreSQL journey exercises both sides of the two-minute lease.
+  // Start this browser at the expired checkpoint and save the next edit live.
+  const sessionId = toSafeId<"desktopEditSession">(
+    "019a0000-0000-7000-8000-000000000205",
+  );
+  const sessionPath = `**/desktop-edit-sessions/${sessionId}`;
+  const retained = new URL("/retained.pdf", page.url()).href;
+  await page.route(
+    retained,
+    async (route) =>
+      await respond(
+        route,
+        staticBody({
+          contentType: PDF_MIME_TYPE,
+          body: textPdf([[changed]]),
+        }),
+      ),
+  );
+  await page.route(
+    `${sessionPath}/events`,
+    async (route) => await respond(route, emptyReply(204)),
+  );
+  await page.route(
+    "**/desktop-edit-sessions/open",
+    async (route) =>
+      await respond(
+        route,
+        apiJson("v1/entities/:workspaceId/desktop-edit-sessions/open", "post", {
+          sessionId,
+          sessionToken: "retained",
+          fileName: "Lease.pdf",
+          fileType: "pdf",
+          baseVersionNumber: 1,
+          newerVersionNumber: 2,
+          downloadUrl: retained,
+          lastCheckpointAt: "2026-01-01T10:00:00Z",
+          heldSuggestions: [],
+          resumedFromCheckpoint: true,
+          tookOverExistingSession: true,
+        }),
+      ),
+    { times: 1 },
+  );
+  await page.route(`${sessionPath}/finalize`, async (route) => {
+    expect(route.request().postDataJSON()).toMatchObject({
+      onConflict: "discard",
+    });
+    await respond(
+      route,
+      apiJson("v1/desktop-edit-sessions/:sessionId/finalize", "post", {
+        outcome: "no_changes",
+      }),
+    );
+  });
   await draft.fill("Rent 300");
   await draft.press("Enter");
   const dialog = page.getByRole("alertdialog", {
@@ -331,14 +387,40 @@ test("sending a PDF chat question publishes the typed line before sending", asyn
   page,
   request,
 }) => {
-  const { entityId, fieldId, history, expectSaved } = await typeDraft(
+  const { entityId, fieldId, draft, history, expectSaved } = await typeDraft(
     page,
     request,
   );
   const { sent, prompt, send } = await mockFileChat(page);
   await prompt.fill(QUESTION, ready);
   expect((await history()).versions).toHaveLength(1);
-  await send.click(ready);
+  const release = Promise.withResolvers<undefined>();
+  const finalizing = /\/desktop-edit-sessions\/[^/]+\/finalize$/u;
+  await page.route(finalizing, async (route) => {
+    await release.promise;
+    await route.fallback();
+  });
+  const started = page.waitForRequest(finalizing, ready);
+  try {
+    await send.click(ready);
+    await started;
+    const line = page
+      .locator("[data-text-layer] span", { hasText: changed })
+      .first();
+    await expect(line).toBeVisible(ready);
+    const bounds = (await line.boundingBox()) ?? panic("Missing edited line");
+    await page.mouse.click(
+      bounds.x + bounds.width / 2,
+      bounds.y + bounds.height / 2,
+    );
+    await expect(
+      page.locator("section[inert]").filter({ has: line }),
+    ).toHaveCount(1);
+    await expect(draft).toHaveCount(0);
+    expect(sent).toEqual([]);
+  } finally {
+    release.resolve(undefined);
+  }
   await expect.poll(() => sent.length, ready).toBe(1);
   await expectSaved();
   const saved = await history();

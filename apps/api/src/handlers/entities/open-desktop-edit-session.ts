@@ -451,18 +451,14 @@ const canResumeShownEdit = (
   now: Date,
 ) => {
   const { session, versions } = own;
-  // A PDF starts from the displayed bytes. A second tab may recover a
-  // retained copy, but must leave an active edit of this version alone.
-  if (
-    shown.type !== "notNamed" &&
-    session.fileType === "pdf" &&
-    session.checkpointUpdatedAt !== null
-  ) {
+  // A newer version prevents publication, but the live editor can still
+  // checkpoint. Only rotate its token once the lease has expired.
+  if (session.fileType === "pdf" && session.checkpointUpdatedAt !== null) {
     return (
-      shown.type === "version" &&
-      shown.versionId === versions?.currentVersionId &&
-      (shown.versionId !== session.baseVersionId ||
-        session.tokenExpiresAt <= now)
+      session.tokenExpiresAt <= now &&
+      (shown.type === "notNamed" ||
+        (shown.type === "version" &&
+          shown.versionId === versions?.currentVersionId))
     );
   }
   return startsFromShown(shown, versionsOfOwnEdit(own));

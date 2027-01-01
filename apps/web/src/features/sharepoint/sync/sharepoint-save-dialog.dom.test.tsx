@@ -35,7 +35,11 @@ const { TooltipProvider } = await import("@stll/ui/tooltip");
 const { stellaToast } = await import("@stll/ui/toast");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
-const { SharepointSaveDialog } = await import("./sharepoint-save-dialog");
+const {
+  SharepointSaveDialog,
+  SharepointSaveDialogHost,
+  useOpenSharepointSaveDialog,
+} = await import("./sharepoint-save-dialog");
 const { SHAREPOINT_LINK_READ, sharepointLinkOptions } =
   await import("../sharepoint-queries");
 
@@ -90,6 +94,20 @@ type WriteRunServer = ReturnType<typeof sharepointWriteRunServer>;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
+const HostedSaveEntry = ({ fileName }: { fileName: string }) => {
+  const open = useOpenSharepointSaveDialog();
+  return (
+    <button
+      type="button"
+      onClick={() =>
+        open({ workspaceId: WORKSPACE_ID, entityId: ENTITY_ID, fileName })
+      }
+    >
+      {messages.sharepoint.save.title}
+    </button>
+  );
+};
+
 const mount = ({
   fileName = FILE_NAME,
   grant = "readwrite",
@@ -97,6 +115,7 @@ const mount = ({
   refusal = null,
   answer = null,
   accessPolicy = SHAREPOINT_ACCESS_POLICY.off,
+  hosted = false,
 }: {
   fileName?: string;
   grant?: Grant;
@@ -104,7 +123,8 @@ const mount = ({
   writeAllowed?: boolean;
   refusal?: { status: number; code: string } | null;
   /** The save's answer, when it is not the usual one. */
-  answer?: ((server: WriteRunServer) => Response) | null;
+  answer?: ((server: WriteRunServer) => Response | Promise<Response>) | null;
+  hosted?: boolean;
   /** Whether the organization asks who will read files from SharePoint. */
   accessPolicy?: SharepointAccessPolicy;
 }) => {
@@ -198,7 +218,7 @@ const mount = ({
           );
         }
         if (answer !== null) {
-          return answer(writeRuns);
+          return await answer(writeRuns);
         }
         if (refusal !== null) {
           return writeRuns.start({ status: "refused", error: refusal });
@@ -231,7 +251,7 @@ const mount = ({
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
-  const { unmount } = render(
+  const tree = (fieldId: string) => (
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
@@ -248,21 +268,28 @@ const mount = ({
                 wordEditShortcut: null,
               }}
             >
-              <SharepointSaveDialog
-                entityId={ENTITY_ID}
-                fileName={fileName}
-                onOpenChange={(next) => {
-                  openChanges.push(next);
-                }}
-                open
-                workspaceId={WORKSPACE_ID}
-              />
+              {hosted ? (
+                <SharepointSaveDialogHost>
+                  <HostedSaveEntry key={fieldId} fileName={fileName} />
+                </SharepointSaveDialogHost>
+              ) : (
+                <SharepointSaveDialog
+                  entityId={ENTITY_ID}
+                  fileName={fileName}
+                  onOpenChange={(next) => {
+                    openChanges.push(next);
+                  }}
+                  open
+                  workspaceId={WORKSPACE_ID}
+                />
+              )}
             </AuthenticatedUserProvider>
           </TooltipProvider>
         </FormattingProvider>
       </IntlProvider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const view = render(tree("opening-field"));
   return {
     creates,
     keys,
@@ -270,7 +297,8 @@ const mount = ({
     openChanges,
     queryClient,
     runReads: () => runReads,
-    unmount,
+    unmount: view.unmount,
+    replaceField: () => view.rerender(tree("published-field")),
   };
 };
 
@@ -443,6 +471,53 @@ test("leaving while a save goes on stops asking about it and reports nothing", a
   } finally {
     toasts.mockRestore();
   }
+});
+
+test("a replacement Versions tab keeps the save's refusal and accepts a retry", async () => {
+  const pending = Promise.withResolvers<undefined>();
+  let first = true;
+  const server = mount({
+    hosted: true,
+    answer: async (runs) => {
+      if (first) {
+        first = false;
+        await pending.promise;
+        return runs.start({
+          status: "refused",
+          error: { status: 409, code: SHAREPOINT_REFUSAL_CODE.nameTaken },
+        });
+      }
+      return runs.start({
+        status: "completed",
+        outcome: "created",
+        link: null,
+      });
+    },
+  });
+  const launcher = screen.getByRole("button", { name: save.title });
+  fireEvent.click(launcher);
+  await choosePleadings();
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.common.save }),
+  );
+  await waitFor(() => expect(server.creates).toHaveLength(1));
+
+  server.replaceField();
+  expect(launcher.isConnected).toBe(false);
+  pending.resolve(undefined);
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    messages.errors.apiCodes.sharepointNameTaken,
+  );
+
+  fireEvent.change(screen.getByRole("textbox", { name: save.fileName }), {
+    target: { value: "Engagement letter (2)" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: messages.common.save }));
+  await waitFor(() => expect(screen.queryByRole("dialog") === null).toBe(true));
+  expect(server.creates.map(({ body }) => body)).toEqual([
+    expect.objectContaining({ fileName: FILE_NAME }),
+    expect.objectContaining({ fileName: "Engagement letter (2).docx" }),
+  ]);
 });
 
 test("a name the folder already holds stays on the field and keeps the dialog open", async () => {

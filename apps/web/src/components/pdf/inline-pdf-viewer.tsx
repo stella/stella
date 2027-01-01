@@ -173,7 +173,7 @@ const useInlineEditor = ({
   };
   const formatsText = tool === "text" || draft !== null;
   const switching = visible !== rendered;
-  const busy = pending || switching;
+  const busy = publication.held || pending || switching;
   const locked = busy || draft !== null;
   const apply = () => {
     if (!draft || busy) {
@@ -343,6 +343,7 @@ const useInlineEditor = ({
   });
   return {
     surface,
+    held: publication.held,
     label,
     dirty,
     session,
@@ -375,6 +376,7 @@ export const InlinePdfViewer = ({
   const t = useTranslations();
   const {
     surface,
+    held,
     label,
     dirty,
     session,
@@ -400,6 +402,7 @@ export const InlinePdfViewer = ({
   return (
     <section
       ref={surface}
+      inert={held}
       aria-label={label("edit")}
       className="flex h-full min-h-0 flex-col"
     >
