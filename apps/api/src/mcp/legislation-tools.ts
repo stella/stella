@@ -891,7 +891,7 @@ const readStatutePageContext = async ({
   context,
 }: ReadStatutePageContextOptions) => {
   if (cursor !== undefined) {
-    return {};
+    return { fields: {}, outline: [] };
   }
   const versionsPage = await (
     context.testDependencies?.listStatuteVersionsHandler ??
@@ -929,7 +929,7 @@ const readStatutePageContext = async ({
           ...outlineRead,
           outlineTruncated: outlineRead.outlineOmitted !== null,
         };
-  return {
+  const fields = {
     ...navigation,
     versions: versionsPage.items.map((version) => ({
       amendedBy: projectToolAmendmentPage(version.amendedBy),
@@ -942,6 +942,7 @@ const readStatutePageContext = async ({
       windowDispositionBasis: version.windowDispositionBasis,
     })),
   };
+  return { fields, outline: navigation.outline };
 };
 
 /** Whether the outline's titles hold a power: each is read on its own. */
@@ -1296,13 +1297,9 @@ const handleReadStatuteTool: TypedMcpToolHandler<
         ...statuteMetadataFields(
           document,
           asOf,
-          window.showsPower ||
-            powerInOutline(
-              document,
-              "outline" in pageContext ? pageContext.outline : [],
-            ),
+          window.showsPower || powerInOutline(document, pageContext.outline),
         ),
-        ...pageContext,
+        ...pageContext.fields,
         ...window.fields,
       },
     }),
@@ -1516,17 +1513,17 @@ const provisionFigureNote = (
   version: LegislationProvisionVersion,
   statute: Parameters<typeof readProvisionBlocks>[0],
   read: Extract<ProvisionRead, { type: "found" }>,
-) =>
-  inlineScriptWarning({
+) => {
+  const blocks = readProvisionBlocks(statute, read);
+  const titles = provisionHeadingChain(statute, read.reading.provisionAnchor);
+  return inlineScriptWarning({
     ...version,
     powerOnLine: powerOnLine({
       country: version.country,
-      provisions: [
-        readProvisionBlocks(statute, read),
-        provisionHeadingChain(statute, read.reading.provisionAnchor) ?? [],
-      ],
+      provisions: titles === null ? [blocks] : [blocks, titles],
     }),
   });
+};
 
 const provisionItemResult = ({
   item,

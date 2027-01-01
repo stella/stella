@@ -734,6 +734,15 @@ const writeStatuteWarnings = (writers: Writers, items: readonly unknown[]) => {
   }
 };
 
+/** A record's table fits its cells to the terminal, which would cut a warning. */
+const writeRecordWarnings = (writers: Writers, payload: unknown): void => {
+  for (const [key, value] of isRecord(payload) ? flattenRecord(payload) : []) {
+    if (key.endsWith("inlineScriptWarning") && typeof value === "string") {
+      writers.stderr(`${value}\n`);
+    }
+  }
+};
+
 /** A stopped page says so on stderr; `--all` states its last page's stop once. */
 const writeStop = (
   writers: Writers,
@@ -799,6 +808,7 @@ export const renderResult = ({
     } else if (format === "jsonl") {
       writers.stdout(jsonlLine(textUnavailableEnvelope(plan)));
     } else {
+      writeRecordWarnings(writers, plan.payload);
       writers.stdout(`${renderKeyValue(plan.payload, width)}\n`);
     }
     writers.stderr(`${textUnavailableMessage(plan.reason, plan.textPath)}\n`);
@@ -822,6 +832,7 @@ export const renderResult = ({
     } else if (format === "jsonl") {
       writers.stdout(jsonlLine(plan.payload));
     } else {
+      writeRecordWarnings(writers, plan.payload);
       writers.stdout(`${renderSingle(plan.payload, width)}\n`);
     }
     return;

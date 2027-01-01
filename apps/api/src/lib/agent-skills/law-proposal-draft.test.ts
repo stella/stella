@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { toSafeId } from "@/api/lib/branded-types";
+import { inlineScriptWarning } from "@/api/lib/legal-search/legislation-inline-script";
 import { LIMITS } from "@/api/lib/limits";
 import { runDispatchCheck } from "@/api/tests/helpers/dispatch-check";
 import { answeredInCloud } from "@/api/tests/helpers/law-suggestions";
@@ -72,6 +73,7 @@ describe("proposals prompted by a change in the law", () => {
             previously: input.evidence.previously,
             now: input.evidence.now,
             inForce: input.evidence.inForce,
+            ...inlineScriptWarning({ powerOnLine: false }),
             lines: [citation, original],
           }),
         );
@@ -87,6 +89,79 @@ describe("proposals prompted by a change in the law", () => {
         .join("\r\n"),
       summary,
       execution: answeredInCloud(null).value.execution,
+    });
+  });
+
+  test.each([
+    { at: "the new wording", now: "Nejvýše 3 × 106 Bq.", power: true },
+    { at: "the earlier wording", previously: "1 bar = 105 Pa", power: true },
+    { at: "neither wording", now: "Nejvýše 25 m2.", power: false },
+  ])(
+    "a power in $at: the prompt notes it",
+    async ({ now, power, previously }) => {
+      const prompts: string[] = [];
+      const result = await draftSkillLawProposal(
+        {
+          ...input,
+          evidence: {
+            ...input.evidence,
+            now: now ?? input.evidence.now,
+            previously: previously ?? input.evidence.previously,
+          },
+        },
+        async ({ prompt }) => {
+          prompts.push(prompt);
+          return await Promise.resolve(
+            answeredInCloud({ replacements: [revised], summary }),
+          );
+        },
+      );
+      expect(result.isOk()).toBe(true);
+      expect(prompts.map((prompt): unknown => JSON.parse(prompt))).toEqual([
+        expect.objectContaining(inlineScriptWarning({ powerOnLine: power })),
+      ]);
+    },
+  );
+
+  test.each(["3 × 106 Bq", "3 × 10⁶ Bq", "3 x 10^6 Bq", "106 Bq"])(
+    "an answer that writes the power as %s keeps that line and says so",
+    async (written) => {
+      const result = await draftSkillLawProposal(
+        {
+          ...input,
+          body: `${original}\n${original}`,
+          passages: [1, 2].map(
+            (line) => `L${line}:${original.indexOf("§") + 1}`,
+          ),
+          evidence: { ...input.evidence, now: "Lhůta 30 dnů, do 3 × 106 Bq." },
+        },
+        answer({
+          replacements: [`Nejvýše ${written} podle ${citation}`, revised],
+          summary,
+        }),
+      );
+      const draft = result.unwrap("valid proposal");
+      expect(draft.body).toBe(`${original}\n${revised}`);
+      expect(draft.summary).toStartWith(`${summary} Řádek`);
+      expect(draft.summary).toContain("ověřte v úředním znění");
+    },
+  );
+
+  test("a power the line already held does not hold its change back", async () => {
+    const held = `Do 3 × 106 Bq činí lhůta 15 dnů podle ${citation}`;
+    const changed = held.replace("15", "30");
+    const result = await draftSkillLawProposal(
+      {
+        ...input,
+        body: held,
+        passages: [`L1:${held.indexOf("§") + 1}`],
+        evidence: { ...input.evidence, now: "Lhůta 30 dnů, do 3 × 106 Bq." },
+      },
+      answer({ replacements: [changed], summary }),
+    );
+    expect(result.unwrap("valid proposal")).toMatchObject({
+      body: changed,
+      summary,
     });
   });
 

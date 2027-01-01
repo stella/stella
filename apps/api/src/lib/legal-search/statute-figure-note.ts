@@ -6,8 +6,11 @@
  *
  * The forms are heuristics, measured on passages of Czech and Slovak acts.
  */
+import { panic } from "better-result";
+
 import type { Block } from "@stll/legal-ast/document-ast";
 import { lawBlockText } from "@stll/legal-ast/text-gap";
+import { normalizeUnicode } from "@stll/text-normalize";
 
 import { corpusBlockTextProjection } from "@/api/lib/case-law/corpus-plain-text";
 
@@ -91,6 +94,25 @@ export const powerOnLine = ({
   provisions,
 }: PowerOnLineOptions): boolean =>
   POWER_COUNTRIES.has(country) && provisions.some(holdsPower);
+
+/** One spelling for `10⁶`, `10^6`, `10<sup>6</sup>` and the printed `106`. */
+const onTheLine = (text: string): string =>
+  normalizeUnicode(text, "NFKC")
+    .replaceAll(/<\/?sup>| ?\^ ?|[{}]/gu, "")
+    .replaceAll(/[–−]/gu, "-");
+
+/** Whether `next` writes a power of `text` that `previous` did not hold. */
+export const writesPowerOf = (
+  text: string,
+  { next, previous }: { next: string; previous: string },
+): boolean =>
+  Object.values(POWER_FORMS)
+    .flatMap((form) => [...text.matchAll(form)])
+    .some(([hit]) => {
+      const digits = /10-?\d+/u.exec(onTheLine(hit))?.at(0) ?? panic("No ten");
+      const number = new RegExp(String.raw`(?<!\d)${digits}(?!\d)`, "u");
+      return number.test(onTheLine(next)) && !number.test(onTheLine(previous));
+    });
 
 /** An act cut at its headings; words before the first are a unit too. */
 export const splitAtHeadings = (blocks: readonly Block[]): Block[][] => {

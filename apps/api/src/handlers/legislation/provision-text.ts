@@ -404,21 +404,24 @@ export const everyPrintedReading = (
 
 /**
  * The whole provision each wording of a read stands in: what is said about a
- * subdivision's text is decided on all of its provision.
+ * subdivision's text is decided on all of its provision. The act answers for a
+ * provision its anchor does not find again.
  */
 export const readProvisionBlocks = (
   statute: StatuteBlocks<Block>,
   read: ProvisionRead,
-): Block[] => {
+): readonly Block[] => {
   switch (read.type) {
     case "absent":
       return [];
     case "found":
-      return provisionBlocks(statute, read.reading.provisionAnchor) ?? [];
+      return (
+        provisionBlocks(statute, read.reading.provisionAnchor) ?? statute.blocks
+      );
     case "undetermined":
       return read.printed.flatMap(
         ({ reading }) =>
-          provisionBlocks(statute, reading.provisionAnchor) ?? [],
+          provisionBlocks(statute, reading.provisionAnchor) ?? statute.blocks,
       );
     default:
       read satisfies never;
