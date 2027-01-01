@@ -1,9 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
+import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
+
 import { seededCourtWeightEntries } from "@/api/handlers/case-law/court-weight-seed";
 import {
   courtDocketSizes,
   selectShelfCourts,
+  SHELF_TIER_LABEL_VALUES,
 } from "@/api/handlers/case-law/decisions/shelf-courts";
 import type { FacetBucket } from "@/api/lib/search/types";
 
@@ -45,6 +48,18 @@ describe("selectShelfCourts", () => {
       "Trybunał Konstytucyjny",
       "Naczelny Sąd Administracyjny",
     ]);
+  });
+
+  // The law home reads a shelf without a court as one that could not be read.
+  test("every country open to search has a court the shelf can show", () => {
+    expect(PUBLIC_CASE_LAW_COUNTRIES.length).toBeGreaterThan(0);
+    for (const country of PUBLIC_CASE_LAW_COUNTRIES) {
+      const labels = entriesFor(country).map((entry) => entry.tierLabel);
+      expect(
+        SHELF_TIER_LABEL_VALUES.some((label) => labels.includes(label)),
+        country,
+      ).toBe(true);
+    }
   });
 
   test("a jurisdiction without entries has no shelf", () => {

@@ -55,6 +55,31 @@ const { asTestRaw } = await import("@/api/tests/helpers/test-tool-set");
 const { createTestPglite, withPublicLawReaderRole } =
   await import("@/api/tests/pglite-test-db");
 
+// The web app's own rule for a page that may be kept. Imported by URL, as only
+// the runtime resolves its `@/` imports; its shape is checked where it loads.
+const webAnswer: unknown = await import(
+  new URL(
+    "../../../../../web/src/features/case-law/decision-answer.logic.ts",
+    import.meta.url,
+  ).href
+);
+const isFunction = (value: unknown): value is (input: unknown) => unknown =>
+  typeof value === "function";
+/** What the web page makes of a decision as it arrives over HTTP. */
+const webDocumentAnswer = async (
+  response: ReturnType<typeof projectDecisionReader>,
+) => {
+  if (
+    typeof webAnswer !== "object" ||
+    webAnswer === null ||
+    !("decisionDocumentAnswer" in webAnswer) ||
+    !isFunction(webAnswer.decisionDocumentAnswer)
+  ) {
+    return panic("The web app no longer exports decisionDocumentAnswer");
+  }
+  return webAnswer.decisionDocumentAnswer(await Response.json(response).json());
+};
+
 const sourceId = createSafeId<"caseLawSource">();
 const headnote = "Publisher 📖 headnote: § 1 applies.";
 const judgment = "The court gives its reasons in this judgment.";
@@ -171,6 +196,12 @@ const cases = [
   { shape: "top matter", ast: ast(false), text: "", reason: "emptyPayload" },
   { shape: "plaintext", ast: {}, text: judgment, reason: null },
   {
+    shape: "unreadable plaintext alone",
+    ast: {},
+    text: judgment,
+    reason: "readFailed",
+  },
+  {
     shape: "top matter and plaintext",
     ast: ast(false),
     text: judgment,
@@ -223,7 +254,10 @@ test.each(cases)(
         astS3Key: written.astKey,
         contentHash: written.contentHash,
       };
-      if (scenario.shape === "top matter with unreadable plaintext") {
+      if (
+        scenario.shape === "top matter with unreadable plaintext" ||
+        scenario.shape === "unreadable plaintext alone"
+      ) {
         pointers.textS3Key = `${id}/unreadable-text.zst`;
       }
     } else if (scenario.shape === "unreadable") {
@@ -262,8 +296,14 @@ test.each(cases)(
     // Pointer-based legacy presence is deliberately independent of rendered truth.
     expect(response.hasDocument).toBe(scenario.shape !== "neither");
     expect(response.documentUnavailable).toBe(false);
-    expect(response.documentPending).toBe(scenario.shape === "unreadable");
-    expect(response.documentReadFailed).toBe(scenario.shape === "unreadable");
+    const nothingRead =
+      scenario.shape === "unreadable" ||
+      scenario.shape === "unreadable plaintext alone";
+    expect(response.documentPending).toBe(nothingRead);
+    expect(response.documentReadFailed).toBe(nothingRead);
+    expect(await webDocumentAnswer(projectDecisionReader(response))).toBe(
+      scenario.reason === "readFailed" ? "degraded" : "complete",
+    );
     const mobile = await mobilePageOf(projectDecisionReader(response));
     expect(mobile.page.bodyUnavailableReason).toBe(scenario.reason);
     expect(JSON.stringify(mobile.page.blocks).includes(judgment)).toBe(
@@ -375,6 +415,7 @@ test.each(
   cases.filter(
     ({ shape }) =>
       shape !== "unreadable" &&
+      shape !== "unreadable plaintext alone" &&
       shape !== "top matter with unreadable plaintext",
   ),
 )("hydrated response and reader projection: $shape", async (scenario) => {

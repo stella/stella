@@ -319,12 +319,16 @@ type PublicPagePath = {
  *   throws or the route asks for one.
  * - `browser-read`: the server draws the page without waiting for a read, so
  *   its document holds no answer that could be degraded.
+ * - `unstated`: the server starts the read without waiting for it, so a failed
+ *   answer that arrives in time is in the document and nothing states it. Such
+ *   a page is never stored.
  */
-type DegradedAnswerSource = "loader-data" | "status" | "browser-read";
+type DegradedAnswerSource =
+  "loader-data" | "status" | "browser-read" | "unstated";
 
 export const PUBLIC_PAGE_ANSWER_SOURCES = {
   "/law/": "loader-data",
-  "/law/coverage": "browser-read",
+  "/law/coverage": "unstated",
   "/law/cases/": "status",
   "/law/$country/": "status",
   "/law/$country/courts/$": "status",
@@ -360,6 +364,8 @@ const publicPageAnswer = (
     case "status":
     case "browser-read":
       return DOCUMENT_ANSWER.complete;
+    case "unstated":
+      return DOCUMENT_ANSWER.degraded;
     default:
       source satisfies never;
       return panic(`Unhandled answer source: ${String(source)}`);

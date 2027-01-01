@@ -3,6 +3,7 @@ import { panic } from "better-result";
 import { describe, expect, spyOn, test } from "bun:test";
 
 import { DECISION_READ_RESOLUTION } from "@stll/api-contract/case-law-decision-resolution";
+import { createCaseLawDecisionRouteParams } from "@stll/api-contract/case-law-decision-route";
 import {
   CASE_LAW_BROWSER_COUNTRIES,
   publicCaseLawCountry,
@@ -304,27 +305,44 @@ describe("public case-law decision route readiness", () => {
   });
 });
 
+/** How a decision's page reads it: by its slug, or by its id without one. */
+const decisionPageSourceOf = ({ id, slug }: DecisionBySlug) =>
+  slug === null
+    ? { kind: "id", decisionId: id }
+    : { kind: "slug", key: { slug } };
+
 test("a decision whose text could not be read right now is stated as degraded and asked again", async () => {
   const key = { country: PUBLIC_COUNTRY, slug: "synthetic-decision" };
   const options = decisionPageOptions({ kind: "slug", key });
-  const load = async (decision: DecisionBySlug) => {
+  const loadAt = async (
+    decision: DecisionBySlug,
+    document: ReturnType<typeof decisionPageSourceOf>,
+  ) => {
     const queryClient = new QueryClient();
-    queryClient.setQueryData(options.queryKey, decision);
-    // The loader takes the seeded read whatever its freshness.
+    // The loader takes the read it is given whatever its freshness.
     const ensured = spyOn(queryClient, "query").mockResolvedValue(decision);
-    const { documentAnswer } = await loadPublicCaseLawDecisionRoute({
+    const loaded = await loadPublicCaseLawDecisionRoute({
       hash: "",
-      params: {
-        country: "cze",
-        court: "synthetic-court",
-        slug: "synthetic-decision",
-      },
+      params: createCaseLawDecisionRouteParams({
+        ...decision,
+        decisionId: decision.id,
+      }),
       queryClient,
       search: {},
       warmSecondaryReads: false,
     });
     expect(ensured).toHaveBeenCalled();
-    return documentAnswer;
+    expect(loaded.document).toMatchObject(document);
+    return loaded.documentAnswer;
+  };
+  /** The answer of the decision's page, the same at both of its addresses. */
+  const load = async (decision: DecisionBySlug) => {
+    const answer = await loadAt(decision, decisionPageSourceOf(decision));
+    const withoutSlug = { ...decision, slug: null };
+    expect(await loadAt(withoutSlug, decisionPageSourceOf(withoutSlug))).toBe(
+      answer,
+    );
+    return answer;
   };
   /** How many of the three decision reads ask again when `decision` is held. */
   const readsAskedAgain = async (decision: DecisionBySlug) => {
