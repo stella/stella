@@ -106,7 +106,6 @@
     "apps/web/src/features/style-sets/style-set-editor-dialog.tsx": 4,
     "apps/web/src/features/workspaces/team-avatars.tsx": 6,
     "apps/web/src/lib/organization/feature-access/capability-actions.dom.test.tsx": 1,
-    "apps/web/src/routes/-protected-app.tsx": 1,
     "apps/web/src/routes/_protected.chat/-components/chat-history.page.tsx": 7,
     "apps/web/src/routes/_protected.chat/-components/chat-turn-navigator.tsx": 1,
     "apps/web/src/routes/_protected.contacts/-components/add-contact-method-form.tsx": 1,
