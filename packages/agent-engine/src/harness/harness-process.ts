@@ -221,10 +221,13 @@ const drainStream = async (
   onChunk: (chunk: Uint8Array) => void,
   onEof?: () => void,
 ): Promise<void> => {
-  const control = { cancelled: false };
+  const control = { cancelled: false, finished: false };
   const reader = stream.getReader();
   try {
     cancels.push(async () => {
+      if (control.finished) {
+        return;
+      }
       control.cancelled = true;
       await reader.cancel();
     });
@@ -241,6 +244,7 @@ const drainStream = async (
   } finally {
     // Stops the producer on every early exit; a no-op after EOF.
     try {
+      control.finished = true;
       await reader.cancel();
     } finally {
       reader.releaseLock();
