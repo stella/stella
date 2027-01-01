@@ -377,7 +377,7 @@ export const useInlinePdfSave = ({
             continue;
           }
           const active = session.current;
-          if ((!publish && !uncertainFinish.current) || !active) {
+          if (!publish && !uncertainFinish.current) {
             return true;
           }
           await finish(active, bytes);
