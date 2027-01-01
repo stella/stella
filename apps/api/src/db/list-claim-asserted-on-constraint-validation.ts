@@ -18,6 +18,7 @@ export const LIST_CLAIM_ASSERTED_ON_CONSTRAINTS = [
 export const LIST_CLAIM_ASSERTED_ON_CONSTRAINT_VALIDATION = {
   introducedBy: "20261112134328_legal_list_claim_asserted_dates",
   name: CONSTRAINT_NAME,
+  needsIndexes: [],
   readCompletion: async (connection) =>
     await readConstraintCompletion({
       connection,

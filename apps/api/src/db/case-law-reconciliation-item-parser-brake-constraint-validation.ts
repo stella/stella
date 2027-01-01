@@ -16,6 +16,7 @@ export const CASE_LAW_RECONCILIATION_ITEM_PARSER_BRAKE_CONSTRAINT = {
 export const CASE_LAW_RECONCILIATION_ITEM_PARSER_BRAKE_CONSTRAINT_VALIDATION = {
   introducedBy: "20261231172300_case_law_reconciliation_parser_brake",
   name: CASE_LAW_RECONCILIATION_ITEM_PARSER_BRAKE_CONSTRAINT.constraintName,
+  needsIndexes: [],
   readCompletion: async (connection) =>
     await readConstraintCompletion({
       connection,

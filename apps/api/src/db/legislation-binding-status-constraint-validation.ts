@@ -18,6 +18,7 @@ export const LEGISLATION_BINDING_STATUS_CONSTRAINT = {
 export const LEGISLATION_BINDING_STATUS_CONSTRAINT_VALIDATION = {
   introducedBy: INTRODUCED_BY,
   name: LEGISLATION_BINDING_STATUS_CONSTRAINT.constraintName,
+  needsIndexes: [],
   readCompletion: async (connection) =>
     await readConstraintCompletion({
       connection,

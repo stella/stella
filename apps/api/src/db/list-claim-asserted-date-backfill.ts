@@ -49,7 +49,10 @@ export const createListClaimAssertedDateBackfill = ({
       pending: PENDING,
       reason: "claims written before asserted dates await their date",
       batchSize,
-      walk: { workspaceSized: true },
+      walk: {
+        workspaceSized: true,
+        needsIndexes: ["legal_list_claims_asserted_on_pending_idx"],
+      },
       batch: async ({ tx, size, cursor }) => {
         const after = cursor === null ? "" : "AND id > $2::uuid";
         const rows = (

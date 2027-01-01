@@ -316,6 +316,7 @@ export const createCitationRuleStateRepair = (
 ): MigrationOwnedOnlineRepair => ({
   introducedBy: "20261207140000_case_law_citation_rule_state",
   name: REPAIR_NAME,
+  needsIndexes: [],
   readCompletion,
   repair: async (connection, tables) => {
     if ((await presenceOf(connection)) === "valid") {

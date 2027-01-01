@@ -16,6 +16,7 @@ export const SEARCH_HISTORY_COUNTRY_CONSTRAINT_VALIDATION = {
     type: "code",
     owner: "src/db/search-history-country-constraint-validation.ts",
   },
+  needsIndexes: [],
   readCompletion: async (connection) =>
     await readConstraintCompletion({
       connection,

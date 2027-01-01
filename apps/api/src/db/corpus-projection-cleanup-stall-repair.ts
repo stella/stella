@@ -31,6 +31,7 @@ export const CORPUS_PROJECTION_CLEANUP_STALL_REPAIR: MigrationOwnedOnlineRepair 
   {
     introducedBy: "20261003123500_corpus_projection_cleanup_reissue",
     name: REPAIR_NAME,
+    needsIndexes: [],
     readCompletion: async (connection) => {
       for (const constraintName of CONSTRAINT_NAMES) {
         const completion = await readConstraintCompletion({

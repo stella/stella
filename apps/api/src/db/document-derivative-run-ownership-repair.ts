@@ -146,6 +146,7 @@ const createRunOwnershipRepair = (
 ): OnlineRepair => ({
   introducedBy: "20261120170500_document_derivative_entity_ownership",
   name: constraint.constraintName,
+  needsIndexes: [],
   readCompletion: async (connection) =>
     await readConstraintCompletion({
       connection,

@@ -19,6 +19,7 @@ export const CASE_LAW_MATTER_LINK_DECISION_CONSTRAINT = {
 export const CASE_LAW_MATTER_LINK_DECISION_CONSTRAINT_VALIDATION = {
   introducedBy: "20261210161031_case_law_matter_link_decision_restrict",
   name: CASE_LAW_MATTER_LINK_DECISION_CONSTRAINT.constraintName,
+  needsIndexes: [],
   readCompletion: async (connection) =>
     await readConstraintCompletion({
       connection,

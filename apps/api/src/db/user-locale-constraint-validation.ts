@@ -12,6 +12,7 @@ export const USER_LOCALE_CONSTRAINT = {
 export const USER_LOCALE_CONSTRAINT_VALIDATION = {
   introducedBy: "20261118090100_user_locale",
   name: USER_LOCALE_CONSTRAINT.constraintName,
+  needsIndexes: [],
   readCompletion: async (connection) =>
     await readConstraintCompletion({
       connection,

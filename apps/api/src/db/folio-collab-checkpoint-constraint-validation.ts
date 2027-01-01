@@ -19,6 +19,7 @@ export const FOLIO_COLLAB_CHECKPOINT_CONSTRAINTS = [
 export const FOLIO_COLLAB_CHECKPOINT_CONSTRAINT_VALIDATION = {
   introducedBy: "20261114103300_folio_collab_checkpoint_document_limit",
   name: CONSTRAINT_NAME,
+  needsIndexes: [],
   readCompletion: async (connection) =>
     await readConstraintCompletion({
       connection,

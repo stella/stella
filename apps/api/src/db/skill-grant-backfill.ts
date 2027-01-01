@@ -101,7 +101,7 @@ export const createSkillGrantBackfill = ({
       reason:
         "Team skills created before default grants need organization and eligible author access.",
       batchSize,
-      walk: { workspaceSized: true },
+      walk: { workspaceSized: true, needsIndexes: [] },
       batch: async ({ tx, size, owed, cursor }) => {
         const window = pendingRowPickSql({
           relation: "public.agent_skills",

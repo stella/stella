@@ -82,6 +82,7 @@ export const createCorpusProjectionDeleteReceiptRepair = (
 ): MigrationOwnedOnlineRepair => ({
   introducedBy: "20260908140000_corpus_projection_delete_task_instant",
   name: REPAIR_NAME,
+  needsIndexes: [],
   readCompletion: async (connection) =>
     await readConstraintCompletion({
       connection,

@@ -54,6 +54,7 @@ export const CITATION_POLARITY_EVIDENCE_CONSTRAINT_VALIDATIONS =
             ? "20261116140100_case_law_review_text_revision"
             : "20261116140000_case_law_polarity_kind_evidence",
         name: constraint.constraintName,
+        needsIndexes: [],
         readCompletion: async (connection) =>
           await readConstraintCompletion({
             connection,

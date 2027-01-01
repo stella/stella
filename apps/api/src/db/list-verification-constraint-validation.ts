@@ -13,6 +13,7 @@ export const LIST_VERIFICATION_CONSTRAINTS = [
 export const LIST_VERIFICATION_CONSTRAINT_VALIDATION = {
   introducedBy: "20261005120300_list_verification_access_revoked",
   name: CONSTRAINT_NAME,
+  needsIndexes: [],
   readCompletion: async (connection) =>
     await readConstraintCompletion({
       connection,

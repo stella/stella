@@ -29,6 +29,7 @@ export const AGENT_SKILL_BINDING_CONSTRAINT_VALIDATIONS =
       ({
         name: constraint.constraintName,
         introducedBy: constraint.introducedBy,
+        needsIndexes: [],
         readCompletion: async (connection) =>
           await readConstraintCompletion({
             connection,

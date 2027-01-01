@@ -35,6 +35,8 @@ const UNLINKED_OWNERS = `SELECT i.id FROM public.invoices i WHERE ${OWNER_PREDIC
 export const NUMBER_ALLOCATION_OWNER_BACKFILL = {
   introducedBy: "20261210184104_invoice_corrections",
   name: "number-allocation-owner",
+  // Each invoice looks up the allocation of its number through this index.
+  needsIndexes: ["number_series_allocations_org_number_idx"],
   ...pendingWhileAny(
     UNLINKED_OWNERS,
     "Allocated invoice numbers lack their invoice",

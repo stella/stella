@@ -361,9 +361,12 @@ drain_budget=$((budget - upgrade_seconds))
 if ((drain_budget <= 0)); then
   fail "The upgrade left none of its ${budget}s budget for the pending online drain."
 fi
+# A drain that only waits ends on its own before the budget kills it, so it
+# names every unit it waits for.
+drain_within=$((drain_budget > 60 ? drain_budget - 30 : (drain_budget + 1) / 2))
 log "Draining the pending online entries beside the rollout, as a deploy does once its rollout is accepted (remaining budget ${drain_budget}s)"
 drain_started="$(date +%s)"
-if ! (cd "$repo_root/apps/api" && timeout --foreground "$drain_budget" bun run src/scripts/drain-pending-online-units.ts); then
+if ! (cd "$repo_root/apps/api" && timeout --foreground "$drain_budget" bun run src/scripts/drain-pending-online-units.ts "--within-seconds=${drain_within}"); then
   drain_seconds=$(($(date +%s) - drain_started))
   assert_rollout_alive "during the pending online drain, so the workers the drain waits on stopped"
   if ((drain_seconds >= drain_budget)); then

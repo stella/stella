@@ -43,7 +43,7 @@ export const createListCommentMove = ({
       pending: "true",
       reason: "comments on list items await their move into comments",
       batchSize,
-      walk: { workspaceSized: true },
+      walk: { workspaceSized: true, needsIndexes: [] },
       // A moved row leaves the pending rows, so each batch takes the next
       // ones without a cursor.
       batch: async ({ tx, size, owed }) => {

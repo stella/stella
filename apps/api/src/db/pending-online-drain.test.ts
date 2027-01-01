@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import type { PendingOnlineUnitOwnerStopped } from "./admission-signal-owners";
 import { pendingOnlineUnitKey } from "./online-migrations";
@@ -14,30 +15,31 @@ import {
   PENDING_ONLINE_HELD_RETRY_MS,
   PENDING_ONLINE_RETRY_MS,
   PENDING_ONLINE_STOPPED_RETRY_MS,
+  PENDING_ONLINE_WAIT_LIMIT_MS,
   PENDING_ONLINE_YIELD_MS,
 } from "./pending-online-drain";
 import type { PendingOnlineBlockedUnit } from "./pending-online-drain";
+import { createPendingOnlineStops } from "./pending-online-stops";
 import type { PendingOnlineStops } from "./pending-online-stops";
 
 /** The stop counts of a database, which every run over it shares. */
 const stopCounts = () => {
   const counts = new Map<string, number>();
+  const cleared: string[] = [];
   const stops: PendingOnlineStops = {
+    counted: async () => await Promise.resolve([...counts.keys()]),
     record: async (unit) => {
       const count = (counts.get(pendingOnlineUnitKey(unit)) ?? 0) + 1;
       counts.set(pendingOnlineUnitKey(unit), count);
       return await Promise.resolve(count);
     },
-    clear: async (unit) => {
-      counts.delete(pendingOnlineUnitKey(unit));
-      await Promise.resolve();
-    },
-    clearAll: async () => {
-      counts.clear();
+    clear: async (key) => {
+      cleared.push(key);
+      counts.delete(key);
       await Promise.resolve();
     },
   };
-  return { counts, stops };
+  return { counts, cleared, stops };
 };
 
 const step = (name: string) =>
@@ -72,10 +74,15 @@ const drain = async (
   const sleeps: number[] = [];
   const skips: string[][] = [];
   const ownerReads: PendingOnlineUnitHeld[] = [];
+  const named: PendingOnlineBlockedUnit[] = [];
+  const { counts, stops } = stopCounts();
   let clock = 0;
   const { units, blocked } = await drainPendingOnlineUnits({
     now: () => clock,
-    stops: stopCounts().stops,
+    stops,
+    onSetAside: (unit) => {
+      named.push(unit);
+    },
     runUnit: async (skip) => {
       skips.push([...skip]);
       const next = queue.shift();
@@ -95,7 +102,9 @@ const drain = async (
       return await Promise.resolve(owners.shift());
     },
   });
-  return { units, blocked, sleeps, skips, ownerReads };
+  // Whatever a run reports at its end it said when it happened, once.
+  expect(named).toEqual([...blocked]);
+  return { units, blocked, sleeps, skips, ownerReads, counts };
 };
 
 /** The gate never let the unit start. */
@@ -114,23 +123,42 @@ const STOPPED = {
   retryAfterMs: 60_000,
 } as const;
 
+/** As `WAITED`, due again before the drain's own pause ends. */
+const WAITED_BRIEFLY = {
+  ...WAITED,
+  retryAfterMs: PENDING_ONLINE_YIELD_MS / 2,
+} as const;
+
+/** The unit's walk was stopped in the ANALYZE of a table. */
+const ANALYZE_STOPPED = {
+  type: "deferred",
+  step: "analyzed_index",
+  attempt: "statistics_stopped",
+  tableName: "analyzed",
+  retryAfterMs: 60_000,
+} as const;
+
 const HELD = { type: "held", reason: "under pressure", heldBy: [] } as const;
 
 type Attempt = typeof WAITED | typeof STOPPED | typeof HELD;
 type Script = {
   attempts: readonly Attempt[];
   /** What every start after the scripted ones does. */
-  last: typeof COMPLETE | typeof STOPPED;
+  last: typeof COMPLETE | typeof STOPPED | typeof WAITED_BRIEFLY;
+  /** The units that have to be built before this one starts. */
+  needs?: readonly string[];
 };
 
-const MAX_CALLS = 2000;
+const MAX_CALLS = 20_000;
 
 /**
- * A database of pending units, each answering its starts in order; a call
- * walks the first unit that is neither built nor skipped, as the runner does.
+ * A database of pending units, each answering its starts in order. A call
+ * takes the first unit that is neither built nor skipped, as the runner does:
+ * one that needs a skipped unit is answered as waiting, and one that needs an
+ * unbuilt unit has that one walked first.
  */
 const database = (scripts: Readonly<Record<string, Script>>) => {
-  const { counts, stops } = stopCounts();
+  const { counts, cleared, stops } = stopCounts();
   const built = new Set<string>();
   const attempts = new Map(
     Object.entries(scripts).map(([name, script]) => [
@@ -139,13 +167,62 @@ const database = (scripts: Readonly<Record<string, Script>>) => {
     ]),
   );
   /** One drain run; `dieAtCall` kills its process at that runner call. */
-  const run = async ({ dieAtCall }: { dieAtCall?: number } = {}) => {
+  const run = async ({
+    dieAtCall,
+    endBy,
+  }: { dieAtCall?: number; endBy?: number } = {}) => {
     const starts: { name: string; at: number; outcome: string }[] = [];
+    /** Each start and each unit set aside, in the order they happened. */
+    const events: string[] = [];
+    const named: PendingOnlineBlockedUnit[] = [];
     let clock = 0;
     let calls = 0;
+    /** What the runner does with an unbuilt unit that is not skipped. */
+    const walk = (
+      name: string,
+      skip: ReadonlySet<string>,
+      heldBack?: string,
+    ): PendingOnlineUnitOutcome => {
+      const script = scripts[name];
+      if (script === undefined) {
+        throw new TypeError(`No unit ${name}`);
+      }
+      const back = heldBack === undefined ? {} : { heldBack: step(heldBack) };
+      const missing = (script.needs ?? []).filter((need) => !built.has(need));
+      const skipped = missing.find((need) => skip.has(`repair:${need}`));
+      if (skipped !== undefined) {
+        return {
+          type: "waiting",
+          step: step(name),
+          needs: step(skipped),
+          ...back,
+          proven: [],
+        };
+      }
+      const first = missing.at(0);
+      if (first !== undefined) {
+        return walk(first, skip, name);
+      }
+      const outcome = attempts.get(name)?.shift() ?? script.last;
+      if (outcome.type === "complete") {
+        built.add(name);
+      }
+      starts.push({
+        name,
+        at: clock,
+        outcome: outcome.type === "deferred" ? outcome.attempt : outcome.type,
+      });
+      events.push(`start ${name}`);
+      return { ...ran(name, outcome), ...back };
+    };
     const result = await drainPendingOnlineUnits({
       now: () => clock,
+      endBy,
       stops,
+      onSetAside: (unit) => {
+        events.push(`set aside ${unit.step.name}`);
+        named.push(unit);
+      },
       sleep: async (milliseconds) => {
         clock += milliseconds;
         await Promise.resolve();
@@ -160,23 +237,12 @@ const database = (scripts: Readonly<Record<string, Script>>) => {
         if (calls > MAX_CALLS) {
           throw new TypeError("The drain does not end");
         }
-        const next = Object.entries(scripts).find(
-          ([name]) => !built.has(name) && !skip.has(`repair:${name}`),
+        const next = Object.keys(scripts).find(
+          (name) => !built.has(name) && !skip.has(`repair:${name}`),
         );
-        if (next === undefined) {
-          return await Promise.resolve(IDLE);
-        }
-        const [name, script] = next;
-        const outcome = attempts.get(name)?.shift() ?? script.last;
-        if (outcome.type === "complete") {
-          built.add(name);
-        }
-        starts.push({
-          name,
-          at: clock,
-          outcome: outcome.type === "deferred" ? outcome.attempt : outcome.type,
-        });
-        return await Promise.resolve(ran(name, outcome));
+        return await Promise.resolve(
+          next === undefined ? IDLE : walk(next, skip),
+        );
       },
     }).catch((error: unknown) => {
       if (calls === dieAtCall) {
@@ -184,10 +250,34 @@ const database = (scripts: Readonly<Record<string, Script>>) => {
       }
       throw error;
     });
-    return { starts, blocked: result?.blocked };
+    if (result !== undefined) {
+      // Whatever a run reports at its end it said when it happened, once.
+      expect(named).toEqual([...result.blocked]);
+    }
+    return { starts, events, blocked: result?.blocked, endedAt: clock };
   };
-  return { built, counts, run };
+  return { built, counts, cleared, run };
 };
+
+const waitsFor = (name: string, needs: string): PendingOnlineBlockedUnit => ({
+  step: step(name),
+  outcome: {
+    type: "waits_for_unit",
+    needs,
+    reason: `not started: it needs ${needs} first, which is set aside; resolve what that unit reports, then run the drain again`,
+  },
+});
+
+const stillWaiting = (
+  name: string,
+  reason: string,
+): PendingOnlineBlockedUnit => ({
+  step: step(name),
+  outcome: {
+    type: "still_waiting",
+    reason: `${reason}; the run ended before it could be tried again, and the next drain tries it`,
+  },
+});
 
 const spent = (name: string, starts: number): PendingOnlineBlockedUnit => ({
   step: step(name),
@@ -275,6 +365,187 @@ describe("pending online drain, units stopped after they started", () => {
     expect([...counts]).toEqual([["repair:a", 5]]);
   });
 
+  test("a unit that completes in a later run clears its own count and no other", async () => {
+    const { run, counts, cleared } = database({
+      a: {
+        attempts: Array.from({ length: ALLOWED_STARTS }, () => STOPPED),
+        last: COMPLETE,
+      },
+      b: ALWAYS_STOPPED,
+      c: BUILDS,
+    });
+    const first = await run();
+    expect(first.blocked).toEqual([spent("a", 5), spent("b", 5)]);
+    expect([...counts]).toEqual([
+      ["repair:a", 5],
+      ["repair:b", 5],
+    ]);
+    const second = await run();
+    expect(second.blocked).toEqual([spent("b", 6)]);
+    expect([...counts]).toEqual([["repair:b", 6]]);
+    // A unit that was never counted has no count to clear.
+    expect(cleared).toEqual(["repair:a"]);
+  });
+
+  test("names a unit at the moment it is set aside, before the units after it", async () => {
+    const { run, counts } = database({ a: ALWAYS_STOPPED, b: BUILDS });
+    counts.set("repair:a", ALLOWED_STARTS);
+    const { events } = await run();
+    expect(events).toEqual(["start a", "set aside a", "start b"]);
+  });
+
+  test("names a unit that needs one set aside, and ends", async () => {
+    const { run, built, counts } = database({
+      a: ALWAYS_STOPPED,
+      needs_a: { ...BUILDS, needs: ["a"] },
+      needs_both: { ...BUILDS, needs: ["needs_a"] },
+      b: BUILDS,
+    });
+    const { starts, blocked } = await run();
+    expect(blocked).toEqual([
+      spent("a", 5),
+      waitsFor("needs_a", "repair:a"),
+      waitsFor("needs_both", "repair:needs_a"),
+    ]);
+    expect(new Set(starts.map(({ name }) => name))).toEqual(
+      new Set(["a", "b"]),
+    );
+    expect([...built]).toEqual(["b"]);
+    expect([...counts]).toEqual([["repair:a", 5]]);
+  });
+
+  test("a unit set aside beside one that never starts still ends, naming both", async () => {
+    const { run } = database({
+      never: { attempts: [], last: WAITED_BRIEFLY },
+      a: ALWAYS_STOPPED,
+    });
+    const { starts, blocked, endedAt } = await run();
+    expect(starts.filter(({ name }) => name === "a")).toHaveLength(
+      ALLOWED_STARTS,
+    );
+    expect(blocked).toEqual([
+      spent("a", 5),
+      stillWaiting("never", "gate may not start yet"),
+    ]);
+    const spentAt = starts.findLast(({ name }) => name === "a")?.at ?? 0;
+    expect(endedAt - spentAt).toBeGreaterThan(
+      PENDING_ONLINE_WAIT_LIMIT_MS - 2 * PENDING_ONLINE_YIELD_MS,
+    );
+    // The last try within the limit is followed by the drain's own pause.
+    expect(endedAt - spentAt).toBeLessThanOrEqual(
+      PENDING_ONLINE_WAIT_LIMIT_MS + PENDING_ONLINE_YIELD_MS,
+    );
+  });
+
+  test("waits past that limit while nothing is set aside", async () => {
+    const waits = (2 * PENDING_ONLINE_WAIT_LIMIT_MS) / WAITED.retryAfterMs;
+    const { run, built } = database({
+      a: {
+        attempts: Array.from({ length: waits }, () => WAITED),
+        last: COMPLETE,
+      },
+    });
+    const { blocked, endedAt } = await run();
+    expect(blocked).toEqual([]);
+    expect([...built]).toEqual(["a"]);
+    expect(endedAt).toBeGreaterThan(PENDING_ONLINE_WAIT_LIMIT_MS);
+  });
+
+  // The upgrade rehearsal gives the drain what its migrate left of 900 s.
+  test("a run with an end names a unit stopped twice at once, not at its end", async () => {
+    const { run, counts } = database({ a: ALWAYS_STOPPED, b: BUILDS });
+    const { starts, blocked, endedAt } = await run({ endBy: 300_000 });
+    expect(
+      starts.filter(({ name }) => name === "a").map(({ at }) => at),
+    ).toEqual([0, 30_000]);
+    expect(blocked).toEqual([
+      stillWaiting("a", `started and stopped 2 times, last at ${STOPPED.step}`),
+    ]);
+    expect(endedAt).toBe(30_000 + PENDING_ONLINE_YIELD_MS);
+    expect([...counts]).toEqual([["repair:a", 2]]);
+  });
+
+  test("a stop in an ANALYZE counts for its table, not for the repair it preceded", async () => {
+    const result = await drain([
+      ran("a", ANALYZE_STOPPED),
+      ran("a", COMPLETE),
+      IDLE,
+    ]);
+    // The repair runs next, without that ANALYZE; nothing waits for its table.
+    expect(result.skips).toEqual([
+      [],
+      ["statistics:analyzed"],
+      ["statistics:analyzed"],
+    ]);
+    expect(result.sleeps).toEqual([
+      PENDING_ONLINE_YIELD_MS,
+      PENDING_ONLINE_YIELD_MS,
+    ]);
+    expect(result.blocked).toEqual([]);
+  });
+
+  test("names the ANALYZE stopped five times and the repair that needs it, which has no count", async () => {
+    const waiting = {
+      type: "waiting",
+      step: step("a"),
+      needs: { kind: "statistics", name: "analyzed" },
+      proven: [],
+    } as const;
+    const stop = ran("a", ANALYZE_STOPPED);
+    const result = await drain([
+      ...PENDING_ONLINE_STOPPED_RETRY_MS.flatMap(() => [stop, waiting, IDLE]),
+      stop,
+      waiting,
+      IDLE,
+    ]);
+    expect(result.blocked).toEqual([
+      {
+        step: { kind: "statistics", name: "analyzed" },
+        outcome: {
+          type: "starts_spent",
+          starts: 5,
+          stoppedAt: "analyzed_index",
+          reason:
+            "started and stopped 5 times, last at analyzed_index; the next drain starts it once more",
+        },
+      },
+      waitsFor("a", "statistics:analyzed"),
+    ]);
+    expect([...result.counts]).toEqual([["statistics:analyzed", 5]]);
+  });
+
+  test("a stop that cannot be counted ends the run with its own message", async () => {
+    const connection = {
+      query: async (statement: string) =>
+        statement.includes("INSERT")
+          ? await Promise.reject(new TypeError("connection lost"))
+          : await Promise.resolve([]),
+      execute: async () => {
+        await Promise.resolve();
+      },
+      release: () => undefined,
+    };
+    const outcomes: PendingOnlineUnitOutcome[] = [ran("a", STOPPED)];
+    const failure = await rejectionOf(
+      drainPendingOnlineUnits({
+        now: () => 0,
+        stops: createPendingOnlineStops({
+          pool: { reserve: async () => await Promise.resolve(connection) },
+        }),
+        sleep: async () => {
+          await Promise.resolve();
+        },
+        emit: () => undefined,
+        onSetAside: () => undefined,
+        ownerStopped: async () => await Promise.resolve(undefined),
+        runUnit: async () => await Promise.resolve(outcomes.shift() ?? IDLE),
+      }),
+    );
+    expect(String(failure)).toContain(
+      "The stop of repair:a could not be counted, so the run ends; run the drain again",
+    );
+  });
+
   test("clears the count of a unit a stopped start left built", async () => {
     const { counts, stops } = stopCounts();
     const outcomes: PendingOnlineUnitOutcome[] = [
@@ -291,6 +562,7 @@ describe("pending online drain, units stopped after they started", () => {
         await Promise.resolve();
       },
       emit: () => undefined,
+      onSetAside: () => undefined,
       ownerStopped: async () => await Promise.resolve(undefined),
       runUnit: async () => await Promise.resolve(outcomes.shift() ?? IDLE),
     });
@@ -302,11 +574,31 @@ describe("pending online drain, units stopped after they started", () => {
     const { run } = database({ a: ALWAYS_STOPPED, b: ALWAYS_STOPPED });
     const { starts, blocked } = await run();
     expect(blocked).toEqual([spent("a", 5), spent("b", 5)]);
-    for (const name of ["a", "b"]) {
-      expect(starts.filter((start) => start.name === name)).toHaveLength(
-        ALLOWED_STARTS,
-      );
-    }
+    // Each pause runs from the unit's own stop, whatever the other one does.
+    const pauses = [0, 30_000, 330_000, 1_230_000, 4_830_000];
+    expect(starts.map(({ name, at }) => ({ name, at }))).toEqual(
+      pauses.flatMap((at) => [
+        { name: "a", at },
+        { name: "b", at: at + PENDING_ONLINE_YIELD_MS },
+      ]),
+    );
+  });
+
+  test("the end of a short pause does not cut a longer one short", async () => {
+    const { run, counts } = database({ a: ALWAYS_STOPPED, b: ALWAYS_STOPPED });
+    counts.set("repair:a", 1);
+    const { starts } = await run();
+    expect(starts.map(({ name, at }) => ({ name, at }))).toEqual([
+      { name: "a", at: 0 },
+      { name: "b", at: 2000 },
+      { name: "b", at: 32_000 },
+      { name: "a", at: 300_000 },
+      { name: "b", at: 332_000 },
+      { name: "a", at: 1_200_000 },
+      { name: "b", at: 1_232_000 },
+      { name: "a", at: 4_800_000 },
+      { name: "b", at: 4_832_000 },
+    ]);
   });
 
   test("an index waiting for a stopped repair is paused and named with it", async () => {
@@ -328,49 +620,75 @@ describe("pending online drain, units stopped after they started", () => {
       {
         step: index,
         outcome: {
-          type: "waits_for_repair",
-          repair: "a",
+          type: "waits_for_unit",
+          needs: "repair:a",
           reason:
-            "not built: it needs the repair a first; resolve what that repair reports, then run the drain again",
+            "not started: it needs repair:a first, which is set aside; resolve what that unit reports, then run the drain again",
         },
       },
     ]);
   });
 
-  test("ends whatever order its units stop, wait, hold and build in", async () => {
+  test("ends whatever order its units stop, wait, hold and build in, and whatever they need", async () => {
     const script = fc.record({
       attempts: fc.array(fc.constantFrom(WAITED, STOPPED, HELD), {
         maxLength: 12,
       }),
       last: fc.constantFrom(COMPLETE, STOPPED),
+      // A unit may need those of a lower rank, before or after it in order.
+      rank: fc.nat(),
+      needs: fc.array(fc.boolean(), { minLength: 5, maxLength: 5 }),
     });
     await assertProperty(
-      "a pending drain ends with every unit built or named, whatever order its units stop, wait, hold and build in",
+      "a pending drain ends with every unit built or named once, whatever order its units stop, wait, hold and build in and whatever they need",
       fc.property(
-        fc.array(script, { minLength: 1, maxLength: 4 }),
+        fc.array(script, { minLength: 1, maxLength: 5 }),
         async (scripts) => {
           const units = scripts.map(
-            (value, index) => [`unit_${index}`, value] as const,
+            ({ attempts, last, rank, needs }, index) =>
+              [
+                `unit_${index}`,
+                {
+                  attempts,
+                  last,
+                  needs: scripts.flatMap((other, otherIndex) =>
+                    needs[otherIndex] === true && other.rank < rank
+                      ? [`unit_${otherIndex}`]
+                      : [],
+                  ),
+                },
+              ] as const,
           );
+          const scriptOf = new Map<string, Script>(units);
+          const isSpent = (name: string) => {
+            const own = scriptOf.get(name);
+            return (
+              own?.last.type === "deferred" ||
+              (own?.attempts.filter((attempt) => attempt === STOPPED).length ??
+                0) >= ALLOWED_STARTS
+            );
+          };
+          const isHeldBack = (name: string): boolean =>
+            (scriptOf.get(name)?.needs ?? []).some(
+              (need) => isSpent(need) || isHeldBack(need),
+            );
           const { run, built, counts } = database(Object.fromEntries(units));
           const { starts, blocked } = await run();
-          const spentUnits = units.filter(
-            ([, { attempts, last }]) =>
-              last.type === "deferred" ||
-              attempts.filter((attempt) => attempt === STOPPED).length >=
-                ALLOWED_STARTS,
+          expect(blocked?.map((unit) => unit.step.name).toSorted()).toEqual(
+            units
+              .map(([name]) => name)
+              .filter((name) => isSpent(name) || isHeldBack(name)),
           );
-          expect(new Set(blocked?.map((unit) => unit.step.name))).toEqual(
-            new Set(spentUnits.map(([name]) => name)),
-          );
-          expect(blocked).toHaveLength(spentUnits.length);
-          expect(built.size + spentUnits.length).toBe(units.length);
+          expect(built.size + (blocked?.length ?? 0)).toBe(units.length);
           for (const [name] of units) {
-            const stoppedStarts = starts.filter(
-              (start) => start.name === name && start.outcome === "stopped",
+            const own = starts.filter((start) => start.name === name);
+            expect(
+              own.filter(({ outcome }) => outcome === "stopped").length,
+            ).toBeLessThanOrEqual(ALLOWED_STARTS);
+            expect(own.length > 0).toBe(!isHeldBack(name));
+            expect(counts.has(`repair:${name}`)).toBe(
+              isSpent(name) && !isHeldBack(name),
             );
-            expect(stoppedStarts.length).toBeLessThanOrEqual(ALLOWED_STARTS);
-            expect(counts.has(`repair:${name}`)).toBe(!built.has(name));
           }
         },
       ),
@@ -421,6 +739,7 @@ describe("pending online drain", () => {
       sleeps: [],
       skips: [[]],
       ownerReads: [],
+      counts: new Map(),
     });
   });
 
@@ -586,10 +905,10 @@ describe("pending online drain", () => {
       {
         step: index,
         outcome: {
-          type: "waits_for_repair",
-          repair: "a",
+          type: "waits_for_unit",
+          needs: "repair:a",
           reason:
-            "not built: it needs the repair a first; resolve what that repair reports, then run the drain again",
+            "not started: it needs repair:a first, which is set aside; resolve what that unit reports, then run the drain again",
         },
       },
     ]);
@@ -598,7 +917,7 @@ describe("pending online drain", () => {
   const waiting = {
     type: "waiting",
     step: { ...index, name: "also_needs_a" },
-    repair: step("a"),
+    needs: step("a"),
     proven: [],
   } as const;
 
@@ -616,7 +935,7 @@ describe("pending online drain", () => {
     ]);
     expect(result.blocked.at(-1)).toMatchObject({
       step: waiting.step,
-      outcome: { type: "waits_for_repair", repair: "a" },
+      outcome: { type: "waits_for_unit", needs: "repair:a" },
     });
   });
 

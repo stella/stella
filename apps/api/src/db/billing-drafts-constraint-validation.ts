@@ -21,6 +21,7 @@ export const BILLING_DRAFTS_CONSTRAINT_VALIDATIONS =
       ({
         introducedBy: "20261101221234_activity_billing_drafts",
         name: constraint.constraintName,
+        needsIndexes: [],
         readCompletion: async (connection) =>
           await readConstraintCompletion({
             connection,

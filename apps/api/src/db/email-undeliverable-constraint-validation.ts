@@ -13,6 +13,7 @@ export const EMAIL_UNDELIVERABLE_CONSTRAINTS = [
 export const EMAIL_UNDELIVERABLE_CONSTRAINT_VALIDATION = {
   introducedBy: "20261026100000_account_email_undeliverable",
   name: CONSTRAINT_NAME,
+  needsIndexes: [],
   readCompletion: async (connection) =>
     await readConstraintCompletion({
       connection,

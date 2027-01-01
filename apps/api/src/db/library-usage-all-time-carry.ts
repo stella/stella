@@ -53,7 +53,7 @@ const createTemplateCounterCarry = ({
       reason:
         "templates' former lifetime use counters await their move into the all-time counts",
       batchSize,
-      walk: { workspaceSized: true },
+      walk: { workspaceSized: true, needsIndexes: [] },
       batch: async ({ tx, size, cursor, owed }) => {
         const after = cursor === null ? "" : "AND templates.id > $2::uuid";
         const ids = (
@@ -128,7 +128,11 @@ const createUncountedRecount = ({
       reason:
         "library usage rows recorded before uses counted all time await a recount",
       batchSize,
-      walk: { workspaceSized: true },
+      walk: {
+        workspaceSized: true,
+        // Each usage row looks up its uncounted uses through this index.
+        needsIndexes: ["library_usage_events_uncounted_idx"],
+      },
       // A marked row is due now and leaves the pending rows, so each batch
       // takes the next ones without a cursor.
       batch: async ({ tx, size, owed }) => {

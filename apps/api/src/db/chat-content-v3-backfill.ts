@@ -314,6 +314,10 @@ export const createChatContentV3Repair = (
 ): MigrationOwnedOnlineRepair => ({
   introducedBy: "20261015050000_agent_skill_invocation",
   name: "chat-content-v3",
+  needsIndexes: [
+    "chat_messages_content_v3_pending_idx",
+    "chat_message_revisions_content_v3_pending_idx",
+  ],
   readCompletion: readChatContentV3Completion,
   repair: async (connection, tables) => {
     for (const key of Object.keys(CHAT_CONTENT_V3_SOURCES)) {

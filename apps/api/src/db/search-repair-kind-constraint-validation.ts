@@ -21,6 +21,7 @@ export const SEARCH_REPAIR_KIND_CONSTRAINT_VALIDATIONS =
       ({
         name: constraint.constraintName,
         introducedBy: "20261224074653_search_repair_chat_threads",
+        needsIndexes: [],
         readCompletion: async (connection) =>
           await readConstraintCompletion({
             connection,

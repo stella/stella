@@ -190,6 +190,7 @@ export const createDecisionDateCeilingRepair = (
 ): MigrationOwnedOnlineRepair => ({
   introducedBy: "20260902100000_case_law_decision_date_ceiling",
   name: REPAIR_NAME,
+  needsIndexes: [],
   readCompletion: async (connection) =>
     await readConstraintCompletion({
       connection,

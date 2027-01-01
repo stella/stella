@@ -28,6 +28,7 @@ export const SHAREPOINT_PUSH_ATTEMPT_CREATE_CONSTRAINT_VALIDATIONS =
       ({
         introducedBy: INTRODUCED_BY,
         name: constraint.constraintName,
+        needsIndexes: [],
         readCompletion: async (connection) =>
           await readConstraintCompletion({
             connection,

@@ -18,6 +18,7 @@ export const LIST_VERIFICATION_SCOPE_CONSTRAINTS = [
 export const LIST_VERIFICATION_SCOPE_CONSTRAINT_VALIDATION = {
   introducedBy: "20261112080005_legal_list_verification_run_scope",
   name: CONSTRAINT_NAME,
+  needsIndexes: [],
   readCompletion: async (connection) =>
     await readConstraintCompletion({
       connection,

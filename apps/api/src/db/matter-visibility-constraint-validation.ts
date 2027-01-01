@@ -17,6 +17,7 @@ export const MATTER_VISIBILITY_CONSTRAINT = {
 export const MATTER_VISIBILITY_CONSTRAINT_VALIDATION = {
   name: MATTER_VISIBILITY_CONSTRAINT.constraintName,
   introducedBy: MATTER_VISIBILITY_CONSTRAINT.introducedBy,
+  needsIndexes: [],
   readCompletion: async (connection) =>
     await readConstraintCompletion({
       connection,

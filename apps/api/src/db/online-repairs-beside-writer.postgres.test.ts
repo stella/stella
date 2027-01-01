@@ -3675,6 +3675,7 @@ const withRepeatedRecord = async (
           const required: OnlineRepair = {
             name: "fixture-repeated-records",
             introducedBy: "20261003122600_fixture",
+            needsIndexes: [],
             readCompletion: async (connection) =>
               (
                 await connection.query(

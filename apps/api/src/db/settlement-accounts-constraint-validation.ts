@@ -29,6 +29,7 @@ export const INVOICE_SETTLEMENT_CONSTRAINTS = [
 export const INVOICE_SETTLEMENT_CONSTRAINTS_VALIDATION = {
   name: "invoices_settlement_constraints",
   introducedBy: SETTLEMENT_ACCOUNTS_MIGRATION,
+  needsIndexes: [],
   readCompletion: async (connection) => {
     for (const constraint of INVOICE_SETTLEMENT_CONSTRAINTS) {
       const status = await readConstraintCompletion({

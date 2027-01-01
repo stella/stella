@@ -16,6 +16,7 @@ export const CASE_LAW_RECONCILIATION_ITEM_STATUS_CONSTRAINT = {
 export const CASE_LAW_RECONCILIATION_ITEM_STATUS_CONSTRAINT_VALIDATION = {
   introducedBy: "20261216113420_case_law_reconciliation_owed_items",
   name: CASE_LAW_RECONCILIATION_ITEM_STATUS_CONSTRAINT.constraintName,
+  needsIndexes: [],
   readCompletion: async (connection) =>
     await readConstraintCompletion({
       connection,

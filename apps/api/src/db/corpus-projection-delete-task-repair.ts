@@ -244,6 +244,7 @@ export const createCorpusProjectionDeleteTaskRepair = (
 ): MigrationOwnedOnlineRepair => ({
   introducedBy: "20261118193000_corpus_projection_delete_tasks",
   name: REPAIR_NAME,
+  needsIndexes: [],
   readCompletion: async (connection) => {
     const checkpoint = (
       await connection.query(READ_CHECKPOINT_SQL, [REPAIR_NAME])

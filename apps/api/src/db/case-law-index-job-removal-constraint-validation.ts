@@ -25,6 +25,7 @@ const validation = (constraint: OnlineConstraintValidation) =>
   ({
     introducedBy: INTRODUCED_BY,
     name: constraint.constraintName,
+    needsIndexes: [],
     readCompletion: async (connection) =>
       await readConstraintCompletion({
         connection,

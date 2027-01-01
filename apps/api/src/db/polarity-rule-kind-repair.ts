@@ -149,6 +149,7 @@ const createPolarityRuleKindRepair = (
 ): OnlineRepair => ({
   introducedBy: "20261116140000_case_law_polarity_kind_evidence",
   name: POLARITY_RULE_KIND_REPAIR_NAME,
+  needsIndexes: [],
   readCompletion,
   repair: async (connection) => {
     // Fresh databases and repaired ones have no data work or metric source.

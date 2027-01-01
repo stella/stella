@@ -9,6 +9,12 @@ OR (chunk->>'type' = 'TEXT_MESSAGE_CHUNK' AND chunk ? 'role'))`;
 export const CHAT_RUN_TEXT_BOUNDARIES = {
   name: "chat-run-text-boundaries",
   introducedBy: "20261029140700_chat_run_text_boundaries",
+  needsIndexes: [
+    // The batch pages in this index's order.
+    "chat_run_log_entries_text_start_idx",
+    "chat_run_log_entries_text_open_idx",
+    "chat_run_log_entries_text_boundary_id_idx",
+  ],
   readCompletion: async (connection) => {
     const pending = await connection.query(
       `SELECT 1 ${PENDING_TEXT_BOUNDARIES} LIMIT 1`,

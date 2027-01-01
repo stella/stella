@@ -22,6 +22,7 @@ export const ORGANIZATION_AI_INSTRUCTIONS_CONSTRAINT_VALIDATIONS =
       ({
         name: constraintName,
         introducedBy,
+        needsIndexes: [],
         readCompletion: async (connection) =>
           await readConstraintCompletion({
             connection,

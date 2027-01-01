@@ -18,6 +18,7 @@ export const SELLER_PROFILE_INVOICE_LAYOUT_CONSTRAINTS = [
 export const SELLER_PROFILE_INVOICE_LAYOUT_CONSTRAINT_VALIDATION = {
   introducedBy: "20261207130000_seller_profile_invoice_layout",
   name: CONSTRAINT_NAME,
+  needsIndexes: [],
   readCompletion: async (connection) =>
     await readConstraintCompletion({
       connection,

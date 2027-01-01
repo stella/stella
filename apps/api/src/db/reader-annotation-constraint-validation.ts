@@ -51,6 +51,7 @@ export const READER_ANNOTATION_CONSTRAINT_VALIDATIONS =
       ({
         name: constraintName,
         introducedBy,
+        needsIndexes: [],
         readCompletion: async (connection) =>
           await readConstraintCompletion({
             connection,

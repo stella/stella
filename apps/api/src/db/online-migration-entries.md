@@ -123,14 +123,28 @@ held repairs.
 
 A unit the gate defers is set aside for a pause while the units after it
 build. One that never started waits the gate's delay, without limit. One that
-started and was stopped waits 30 seconds, then 5, 15 and 60 minutes; after the
-fifth stop it is set aside for the run with type `starts_spent`, and the drain
-names it and exits 1. The count is kept in `database_backfill_states` as
+started and was stopped waits at least 30 seconds, then 5, 15 and 60 minutes;
+after the fifth stop it is set aside for the run with type `starts_spent`. The
+drain writes its `online.pending_unit_blocked` line at that moment, once, and
+exits 1 at the end. The count is kept in `database_backfill_states` as
 `pending-online-unit:<kind>:<name>` with the definition it was counted for, so
 a restarted drain counts on and a changed definition starts again at one. The
-next drain starts a set-aside unit once; completing it clears the count.
+next drain starts a set-aside unit once; completing it clears its count and no
+other. A count that cannot be read or written ends the run.
 
-A repair that reads or installs on an index names it in `needsIndexes`, and the
-drain passes over the repair while that index is set aside. The pending-row
-backfills and the organization keys derive theirs; any other repair that
-depends on an index built by a pending entry has to state it.
+A stop in the ANALYZE of a table counts for that table
+(`pending-online-unit:statistics:<table>`), not for the unit it ran in: a built
+index is built, and a repair after it starts without that ANALYZE.
+
+Every repair states the indexes it reads or installs on in `needsIndexes`, an
+empty list for none. The corpus-wide pending-row backfills and the organization
+keys derive theirs; a `workspaceSized` walk and any other repair write them
+down. A repair, an index that requires a repair and the drop of a replaced
+index all wait for what they need through one check: while that is set aside,
+the unit is not started and is named with type `waits_for_unit` and the unit it
+needs. One that is already complete waits for nothing.
+
+With something set aside, the drain waits for the units that never started, or
+are held, for 60 minutes after its last progress, then names each with type
+`still_waiting` and ends. `--within-seconds=<seconds>` ends any drain that way
+as soon as nothing can start before then.

@@ -31,6 +31,7 @@ export const CORPUS_PROJECTION_OFFLINE_FAULT_CONSTRAINT_VALIDATIONS =
       ({
         name: constraint.constraintName,
         introducedBy: constraint.introducedBy,
+        needsIndexes: [],
         readCompletion: async (connection) =>
           await readConstraintCompletion({
             connection,

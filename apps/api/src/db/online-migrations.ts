@@ -257,6 +257,8 @@ type OnlineRepairMode = {
   indexGate: OnlineIndexGateOptions;
   reserveObserver: () => Promise<OnlineMigrationConnection>;
   timing: MigrationTiming;
+  /** Whether the walk analyzes a table, by name; every table without it. */
+  analyzes?: (tableName: string) => boolean;
 };
 
 /** Validation reads the catalog only; it never reads a repair's rows. */
@@ -444,22 +446,28 @@ export const reportOnlineMigrations = async (
   }
 };
 
+/**
+ * What the drain keeps an account of: a pending step, or the ANALYZE of a
+ * table whose expression indexes have no statistics yet, by the table's name.
+ */
+export type PendingOnlineUnit =
+  PendingOnlineMigrationStep | { kind: "statistics"; name: string };
+
 /** A pending unit as the runner and the drain name it: `kind:name`. */
 export const pendingOnlineUnitKey = ({
   kind,
   name,
-}: Pick<PendingOnlineMigrationStep, "kind" | "name">): string =>
-  `${kind}:${name}`;
+}: Pick<PendingOnlineUnit, "kind" | "name">): string => `${kind}:${name}`;
 
 /**
  * What a pending unit builds, as text that changes when its definition does.
- * A repair has no declared text, so its name and migration stand for it.
+ * A repair has no declared text, so its name and migration stand for it, and
+ * the ANALYZE of a table is the same for every set of its indexes.
  */
-export const pendingOnlineUnitDefinition = ({
-  kind,
-  name,
-  introducedBy,
-}: PendingOnlineMigrationStep): string => {
+export const pendingOnlineUnitDefinition = (
+  unit: PendingOnlineUnit,
+): string => {
+  const { kind, name } = unit;
   switch (kind) {
     case "index":
       return JSON.stringify(
@@ -479,7 +487,9 @@ export const pendingOnlineUnitDefinition = ({
         ) ?? panic(`Online replacement of ${name} is not registered`),
       );
     case "repair":
-      return JSON.stringify({ name, introducedBy });
+      return JSON.stringify({ name, introducedBy: unit.introducedBy });
+    case "statistics":
+      return JSON.stringify({ kind, name });
     default:
       kind satisfies never;
       return panic("Unknown pending online unit kind");
@@ -565,75 +575,74 @@ export type PendingOnlineUnitUnread = {
   code: string | null;
 };
 
-/** An index the drain leaves unbuilt because its repair was set aside. */
-export type PendingOnlineUnitWaiting = {
-  type: "waits_for_repair";
-  repair: string;
-  reason: string;
-};
-
-/** A legacy index stays while an index that replaces it is set aside. */
-const isReplacementSkipped = (
-  legacyName: string,
-  skip: ReadonlySet<string>,
-): boolean =>
-  ONLINE_INDEX_REPLACEMENTS.some(
-    (replacement) =>
-      replacement.legacyName === legacyName &&
-      replacement.replacementNames.some((name) =>
-        skip.has(pendingOnlineUnitKey({ kind: "index", name })),
-      ),
-  );
-
-/** A repair waits while an index it needs is set aside, unbuilt. */
-const needsSkippedIndex = (
-  { needsIndexes = [] }: OnlineRepair,
-  skip: ReadonlySet<string>,
-): boolean =>
-  needsIndexes.some(
-    (name) =>
-      skip.has(pendingOnlineUnitKey({ kind: "index", name })) ||
-      skip.has(pendingOnlineUnitKey({ kind: "cutover", name })),
-  );
+const repairStepOf = ({ name, introducedBy }: OnlineRepair) =>
+  ({ kind: "repair", name, introducedBy }) as const;
 
 /**
- * The repair an unbuilt index waits for, which is the unit to run until it
- * reads complete; without one, the registered repairs stay the candidates.
- * `waiting` answers for a repair the caller skips before anything is read, so
- * what set that repair aside stands.
+ * The units that leave an index usable: the step that builds it and the
+ * ANALYZE of its table. An index without such a step came with an ordinary
+ * migration, which is applied before any unit runs, so nothing waits for it.
  */
-const requirementOf = (
-  step: PendingOnlineMigrationStep | undefined,
+const unitsOfIndex = (name: string): readonly PendingOnlineUnit[] => {
+  const index = ONLINE_MIGRATION_INDEXES.find(
+    (candidate) => candidate.name === name,
+  );
+  if (index !== undefined) {
+    return [
+      { kind: "index", name, introducedBy: index.introducedBy },
+      { kind: "statistics", name: index.tableName },
+    ];
+  }
+  const cutover = ONLINE_MIGRATION_INDEX_CUTOVERS.find(
+    ({ final }) => final.name === name,
+  );
+  return cutover === undefined
+    ? []
+    : [
+        { kind: "cutover", name, introducedBy: cutover.introducedBy },
+        { kind: "statistics", name: cutover.final.tableName },
+      ];
+};
+
+/**
+ * Every unit `step` waits for, whatever its kind: an index for its required
+ * repair, a repair for the indexes it needs, and the drop of a replaced index
+ * for the indexes that replace it.
+ */
+const needsOf = (
+  step: PendingOnlineMigrationStep,
   {
     requiredRepairs,
     repairs,
-    skip,
   }: {
     requiredRepairs: ReadonlyMap<string, OnlineRepair>;
     repairs: readonly OnlineRepair[];
-    skip: ReadonlySet<string>;
   },
-) => {
-  const required =
-    step?.kind === "index" ? requiredRepairs.get(step.name) : undefined;
-  if (step === undefined || required === undefined) {
-    return {
-      required,
-      repairs: repairs.filter((repair) => !needsSkippedIndex(repair, skip)),
-      heldBack: {},
-      waiting: undefined,
-    };
+): readonly PendingOnlineUnit[] => {
+  switch (step.kind) {
+    case "index": {
+      const required = requiredRepairs.get(step.name);
+      return required === undefined ? [] : [repairStepOf(required)];
+    }
+    case "cutover":
+      return [];
+    case "replacement_drop":
+      return ONLINE_INDEX_REPLACEMENTS.filter(
+        ({ legacyName }) => legacyName === step.name,
+      )
+        .flatMap(({ replacementNames }) => replacementNames)
+        .flatMap((name) =>
+          unitsOfIndex(name).filter(({ kind }) => kind !== "statistics"),
+        );
+    case "repair":
+      return repairs
+        .filter(({ name }) => name === step.name)
+        .flatMap(({ needsIndexes }) => needsIndexes)
+        .flatMap(unitsOfIndex);
+    default:
+      step.kind satisfies never;
+      return panic("Unknown pending online step kind");
   }
-  const { name, introducedBy } = required;
-  const repair = { kind: "repair", name, introducedBy } as const;
-  return {
-    required,
-    repairs: [required],
-    heldBack: { heldBack: step },
-    waiting: skip.has(pendingOnlineUnitKey(repair))
-      ? ({ type: "waiting", step, repair, proven: [] } as const)
-      : undefined,
-  };
 };
 
 /** The operator-resolved stop `error` is, if it is one. */
@@ -683,11 +692,12 @@ export type PendingOnlineUnitOutcome =
       reason: string;
       proven: readonly string[];
     }
-  /** Nothing ran: the index `step` needs `repair`, which the caller skips. */
+  /** Nothing ran: `step` waits for `needs`, which the caller skips. */
   | {
       type: "waiting";
       step: PendingOnlineMigrationStep;
-      repair: PendingOnlineMigrationStep;
+      needs: PendingOnlineUnit;
+      heldBack?: PendingOnlineMigrationStep | undefined;
       proven: readonly string[];
     }
   /**
@@ -728,7 +738,10 @@ type PendingOnlineUnitOptions = Omit<
   OnlineRepairOptions,
   "scope" | "settlement"
 > & {
-  /** Units to pass over this call, such as repairs the drain set aside. */
+  /**
+   * Units to pass over this call, such as those the drain set aside. A unit
+   * that waits for one of them is answered as `waiting`, never passed over.
+   */
   skip?: ReadonlySet<string> | undefined;
 };
 
@@ -874,6 +887,128 @@ export const runSelectedOnlineMaintenance = async (
   return result.isOk() ? result.value : result.error;
 };
 
+type ChosenPendingUnit = {
+  type: "walk";
+  step: PendingOnlineMigrationStep;
+  /** The completion read that chose a repair; none for a catalog step. */
+  probe: Extract<RepairProbe, { type: "read" }> | undefined;
+  repairs: readonly OnlineRepair[];
+  heldBack: { heldBack?: PendingOnlineMigrationStep | undefined };
+  proven: readonly string[];
+};
+
+/**
+ * The unit a pending call walks: the catalog's first unfinished step, the
+ * repair that step requires, or else the first registered repair that reads
+ * incomplete. Any other answer is the call's own outcome.
+ */
+const chooseNextPendingUnit = async ({
+  connection,
+  catalogStep,
+  inScope,
+  gate,
+  log,
+  registered,
+  requiredRepairs,
+  skip,
+}: {
+  connection: OnlineMigrationConnection;
+  catalogStep: PendingOnlineMigrationStep | undefined;
+  inScope: OnlineStepFilter;
+  gate: OnlineIndexGateOptions;
+  log: NonNullable<OnlineMigrationOptions["log"]>;
+  registered: readonly OnlineRepair[];
+  requiredRepairs: ReadonlyMap<string, OnlineRepair>;
+  skip: ReadonlySet<string>;
+}): Promise<ChosenPendingUnit | PendingOnlineUnitOutcome> => {
+  const proven: string[] = [];
+  // The repair an unbuilt index waits for is the unit to run until it reads
+  // complete; without one, the registered repairs are candidates.
+  const required =
+    catalogStep?.kind === "index"
+      ? requiredRepairs.get(catalogStep.name)
+      : undefined;
+  const repairs = required === undefined ? registered : [required];
+  const heldBack = required === undefined ? {} : { heldBack: catalogStep };
+  const skippedNeedOf = (step: PendingOnlineMigrationStep) =>
+    needsOf(step, { requiredRepairs, repairs }).find((unit) =>
+      skip.has(pendingOnlineUnitKey(unit)),
+    );
+  if (catalogStep !== undefined) {
+    const needs = skippedNeedOf(catalogStep);
+    if (needs !== undefined) {
+      return { type: "waiting", step: catalogStep, needs, proven };
+    }
+    if (required === undefined) {
+      return {
+        type: "walk",
+        step: catalogStep,
+        probe: undefined,
+        repairs,
+        heldBack,
+        proven,
+      };
+    }
+  }
+  const read = await Result.tryPromise({
+    try: async () =>
+      await readFirstPendingRepair({
+        connection,
+        repairs,
+        inScope: required === undefined ? inScope : EVERY_STEP,
+        gate,
+        log,
+        proven,
+        skippedNeedOf,
+      }),
+    catch: (cause: unknown) => cause,
+  });
+  if (read.isErr()) {
+    // Only a pending repair, or one a pending index waits for, is read.
+    const unread = read.error;
+    if (!(unread instanceof OnlineCompletionReadError)) {
+      throw unread;
+    }
+    const repair =
+      repairs.find(({ name }) => name === unread.repair) ??
+      panic(`Online repair ${unread.repair} is not registered`);
+    return {
+      type: "ran",
+      step: repairStepOf(repair),
+      ...heldBack,
+      outcome: { type: "unread", reason: unread.message, code: unread.code },
+      proven,
+    };
+  }
+  const first = read.value;
+  if (first === undefined) {
+    // A required repair that reads complete leaves its index to build.
+    return catalogStep === undefined
+      ? { type: "idle", proven }
+      : {
+          type: "walk",
+          step: catalogStep,
+          probe: undefined,
+          repairs,
+          heldBack,
+          proven,
+        };
+  }
+  if (first.type === "waiting") {
+    return { ...first, ...heldBack, proven };
+  }
+  const { step, probe } = first;
+  return probe.type === "deferred"
+    ? {
+        type: "unread",
+        step,
+        ...heldBack,
+        reason: probe.reason ?? "the completion read was held",
+        proven,
+      }
+    : { type: "walk", step, probe, repairs, heldBack, proven };
+};
+
 /**
  * Builds the first unfinished unit of a pending entry, after a rollout that
  * left pending entries to be built later (`migrate --online=finalized`).
@@ -930,8 +1065,7 @@ export const runNextPendingOnlineUnit = async (
       const inScope: OnlineStepFilter = (kind, name) =>
         report.pending.length === 0 &&
         onlineStepLifecycle(kind, name) === ONLINE_LIFECYCLE.pending &&
-        !skip.has(pendingOnlineUnitKey({ kind, name })) &&
-        !(kind === "replacement_drop" && isReplacementSkipped(name, skip));
+        !skip.has(pendingOnlineUnitKey({ kind, name }));
       await validateOnlineCatalog(connection, {
         operation: "validate",
         inScope,
@@ -942,73 +1076,20 @@ export const runNextPendingOnlineUnit = async (
       await connection.execute(ONLINE_MIGRATION_LOCK_TIMEOUT_SQL);
       await connection.execute(WALK_STATEMENT_TIMEOUT_SQL);
       const log = options.log ?? writeOnlineRepairLog;
-      const proven: string[] = [];
-      const catalogStep = report.pending.at(0);
-      const { required, repairs, heldBack, waiting } = requirementOf(
-        catalogStep,
-        { requiredRepairs, repairs: options.repairs, skip },
-      );
-      if (waiting !== undefined) {
-        return waiting;
+      const chosen = await chooseNextPendingUnit({
+        connection,
+        catalogStep: report.pending.at(0),
+        inScope,
+        gate: indexGate,
+        log,
+        registered: options.repairs,
+        requiredRepairs,
+        skip,
+      });
+      if (chosen.type !== "walk") {
+        return chosen;
       }
-      const read =
-        catalogStep === undefined || required !== undefined
-          ? await Result.tryPromise({
-              try: async () =>
-                await readFirstPendingRepair({
-                  connection,
-                  repairs,
-                  inScope: required === undefined ? inScope : EVERY_STEP,
-                  gate: indexGate,
-                  log,
-                  proven,
-                }),
-              catch: (cause: unknown) => cause,
-            })
-          : Result.ok({ step: catalogStep, probe: undefined });
-      if (read.isErr()) {
-        // Only a pending repair, or one a pending index waits for, is read.
-        const unread = read.error;
-        if (!(unread instanceof OnlineCompletionReadError)) {
-          throw unread;
-        }
-        const repair =
-          repairs.find(({ name }) => name === unread.repair) ??
-          panic(`Online repair ${unread.repair} is not registered`);
-        return {
-          type: "ran",
-          step: {
-            kind: "repair",
-            name: repair.name,
-            introducedBy: repair.introducedBy,
-          },
-          ...heldBack,
-          outcome: {
-            type: "unread",
-            reason: unread.message,
-            code: unread.code,
-          },
-          proven,
-        };
-      }
-      const first =
-        read.value ??
-        (catalogStep === undefined
-          ? undefined
-          : { step: catalogStep, probe: undefined });
-      if (!first) {
-        return { type: "idle", proven };
-      }
-      const { step, probe } = first;
-      if (probe?.type === "deferred") {
-        return {
-          type: "unread",
-          step,
-          ...heldBack,
-          reason: probe.reason ?? "the completion read was held",
-          proven,
-        };
-      }
+      const { step, probe, repairs, heldBack, proven } = chosen;
       let held: PendingOnlineUnitHeld | undefined;
       const walked = await Result.tryPromise({
         try: async () =>
@@ -1020,6 +1101,8 @@ export const runNextPendingOnlineUnit = async (
               indexGate,
               reserveObserver,
               timing,
+              analyzes: (name) =>
+                !skip.has(pendingOnlineUnitKey({ kind: "statistics", name })),
             },
             options: {
               ...options,
@@ -1473,7 +1556,10 @@ const validateOnlineCatalog = async (
 /**
  * The first repair in scope whose completion does not hold, with the probe
  * that read it, in the phase's order. A probe the online gate defers stops the
- * search there. Each repair read complete on the way is added to `proven`.
+ * search there, and so does a repair that waits for a unit the caller skips:
+ * it is answered as `waiting` unless one read within the gate's budget finds
+ * it complete, because past that budget the read may need what is missing.
+ * Each repair read complete on the way is added to `proven`.
  */
 const readFirstPendingRepair = async ({
   connection,
@@ -1482,6 +1568,7 @@ const readFirstPendingRepair = async ({
   gate,
   log,
   proven,
+  skippedNeedOf,
   offset = 0,
 }: {
   connection: OnlineMigrationConnection;
@@ -1490,25 +1577,40 @@ const readFirstPendingRepair = async ({
   gate: OnlineIndexGateOptions;
   log: NonNullable<OnlineMigrationOptions["log"]>;
   proven: string[];
+  skippedNeedOf: (
+    step: PendingOnlineMigrationStep,
+  ) => PendingOnlineUnit | undefined;
   offset?: number;
 }): Promise<
-  { step: PendingOnlineMigrationStep; probe: RepairProbe } | undefined
+  | { type: "walk"; step: PendingOnlineMigrationStep; probe: RepairProbe }
+  | {
+      type: "waiting";
+      step: PendingOnlineMigrationStep;
+      needs: PendingOnlineUnit;
+    }
+  | undefined
 > => {
   const repair = repairs.at(offset);
   if (!repair) {
     return undefined;
   }
   if (inScope("repair", repair.name)) {
-    const probe = await probeRepair({ connection, repair, gate, log });
-    if (probe.type === "deferred" || probe.completion.type !== "complete") {
-      return {
-        step: {
-          kind: "repair",
-          name: repair.name,
-          introducedBy: repair.introducedBy,
-        },
-        probe,
-      };
+    const step = repairStepOf(repair);
+    const needs = skippedNeedOf(step);
+    if (needs === undefined) {
+      const probe = await probeRepair({ connection, repair, gate, log });
+      if (probe.type === "deferred" || probe.completion.type !== "complete") {
+        return { type: "walk", step, probe };
+      }
+    } else {
+      const completion = await readCompletionWithin(
+        connection,
+        repair,
+        loadGateHealthConfig().readTimeoutMs,
+      );
+      if (completion?.type !== "complete") {
+        return { type: "waiting", step, needs };
+      }
     }
     proven.push(pendingOnlineUnitKey({ kind: "repair", name: repair.name }));
   }
@@ -1519,6 +1621,7 @@ const readFirstPendingRepair = async ({
     gate,
     log,
     proven,
+    skippedNeedOf,
     offset: offset + 1,
   });
 };
@@ -2668,7 +2771,10 @@ export const analyzeExpressionIndexesWithoutStatistics = async ({
   tableName = null,
 }: {
   connection: OnlineMigrationConnection;
-  mode: Pick<OnlineRepairMode, "indexGate" | "reserveObserver" | "timing">;
+  mode: Pick<
+    OnlineRepairMode,
+    "indexGate" | "reserveObserver" | "timing" | "analyzes"
+  >;
   /** Tests lower the size floor and name their own table. */
   minIndexBytes?: number;
   tableName?: string | null;
@@ -2682,7 +2788,10 @@ export const analyzeExpressionIndexesWithoutStatistics = async ({
   const analyzed = new Set<string>();
   for (const index of missing) {
     // One ANALYZE gathers every expression index on its table.
-    if (analyzed.has(index.tableName)) {
+    if (
+      analyzed.has(index.tableName) ||
+      mode.analyzes?.(index.tableName) === false
+    ) {
       continue;
     }
     analyzed.add(index.tableName);
@@ -2708,11 +2817,24 @@ export const analyzeExpressionIndexesWithoutStatistics = async ({
       failure: { ...step, outcome: "failed" },
     });
     if (outcome.type === "deferred") {
-      return outcome;
+      return statisticsDeferralOf(outcome, index.tableName);
     }
   }
   return COMPLETE;
 };
+
+/** A stop that fell in a table's ANALYZE, charged to that ANALYZE alone. */
+const statisticsDeferralOf = (
+  deferral: Extract<OnlineMigrationOutcome, { type: "deferred" }>,
+  tableName: string,
+): OnlineMigrationOutcome =>
+  deferral.attempt === ONLINE_DEFERRED_ATTEMPT.stopped
+    ? {
+        ...deferral,
+        attempt: ONLINE_DEFERRED_ATTEMPT.statisticsStopped,
+        tableName,
+      }
+    : deferral;
 
 export const ensureOnlineIndexValid = async ({
   connection,
@@ -2733,6 +2855,7 @@ export const ensureOnlineIndexValid = async ({
   } else if (!declaresOnlineBuild(index)) {
     panic(`Required migration index ${index.name} is missing`);
   }
+  const build = { isDone: false };
   const outcome = await runGatedTableWork({
     connection,
     gate,
@@ -2753,6 +2876,7 @@ export const ensureOnlineIndexValid = async ({
         // only once the copy is valid, so enforcement never lapses; a
         // DROP before CREATE would let a duplicate commit in between.
         await session.run(reindexIndexConcurrently(index));
+        build.isDone = true;
         await analyzeExpressionIndexTable(session, index);
         return;
       }
@@ -2760,13 +2884,18 @@ export const ensureOnlineIndexValid = async ({
         panic(`Required migration index ${index.name} is missing`);
       }
       await session.run(createIndexConcurrently(index));
+      build.isDone = true;
       await analyzeExpressionIndexTable(session, index);
     },
   });
   if (outcome.type === "complete") {
     await assertIndexReady(connection, index);
+    return outcome;
   }
-  return outcome;
+  // What was stopped after the build was its table's ANALYZE.
+  return build.isDone
+    ? statisticsDeferralOf(outcome, index.tableName)
+    : outcome;
 };
 
 type CompleteIndexCutoverOptions = {

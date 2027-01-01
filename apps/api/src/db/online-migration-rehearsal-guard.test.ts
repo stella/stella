@@ -15,6 +15,7 @@ const repair = (name: string) =>
   ({
     name,
     introducedBy: "20260101000000_rehearsal_fixture",
+    needsIndexes: [],
     readCompletion: async () =>
       ({
         type: "complete",

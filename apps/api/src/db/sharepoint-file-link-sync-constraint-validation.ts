@@ -29,6 +29,7 @@ export const SHAREPOINT_FILE_LINK_SYNC_CONSTRAINT_VALIDATIONS =
       ({
         introducedBy: INTRODUCED_BY,
         name: constraint.constraintName,
+        needsIndexes: [],
         readCompletion: async (connection) =>
           await readConstraintCompletion({
             connection,

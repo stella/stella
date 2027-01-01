@@ -13,6 +13,7 @@ export const USAGE_ACTION_TYPE_CONSTRAINTS = [
 export const USAGE_ACTION_TYPE_CONSTRAINT_VALIDATION = {
   introducedBy: "20261031040957_transcription_usage_action",
   name: CONSTRAINT_NAME,
+  needsIndexes: [],
   readCompletion: async (connection) =>
     await readConstraintCompletion({
       connection,

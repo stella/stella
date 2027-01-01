@@ -50,6 +50,7 @@ const UNSETTLED_PAID_INVOICES = `SELECT i.id FROM public.invoices i WHERE ${UNSE
 export const INVOICE_SENT_AT_BACKFILL = {
   introducedBy: "20261029000100_invoice_payments",
   name: "invoice-sent-at",
+  needsIndexes: [],
   ...pendingWhileAny(
     UNMARKED_SENT_INVOICES,
     "Sent invoices lack their sent marker",
@@ -150,6 +151,7 @@ const legacyPaymentBatch = async (
 export const INVOICE_LEGACY_PAYMENT_BACKFILL = {
   introducedBy: "20261029000100_invoice_payments",
   name: "invoice-legacy-payments",
+  needsIndexes: [],
   ...pendingWhileAny(
     UNSETTLED_PAID_INVOICES,
     "Paid invoices lack their settling payment",

@@ -21,12 +21,17 @@ import {
 import type {
   OnlineMigrationConnection,
   OnlineMigrationParam,
+  OnlineRepair,
 } from "./online-migration-connection";
 import {
   analyzeExpressionIndexesWithoutStatistics,
   ensureOnlineIndexValid,
+  ONLINE_MIGRATION_INDEXES,
+  ONLINE_MIGRATION_REPAIRS,
+  pendingOnlineUnitKey,
   retireOnlineIndex,
 } from "./online-migrations";
+import { ONLINE_SCOPE, onlineStepLifecycle } from "./online-step-lifecycle";
 import { drainPendingOnlineUnits } from "./pending-online-drain";
 import { createPendingOnlineStops } from "./pending-online-stops";
 import { terminateReserved } from "./sql-close";
@@ -740,6 +745,7 @@ describe.skipIf(!enabled)("online index runner PostgreSQL 18 faults", () => {
               },
               stops: stops("first definition"),
               emit: () => undefined,
+              onSetAside: () => undefined,
               ownerStopped: async () => await Promise.resolve(undefined),
               runUnit: async (skip) => {
                 if (
@@ -798,6 +804,132 @@ describe.skipIf(!enabled)("online index runner PostgreSQL 18 faults", () => {
         expect(await stops("second definition").record(step)).toBe(1);
       } finally {
         await fixture.observer`DELETE FROM public.database_backfill_states WHERE name = ${countName}`;
+      }
+    });
+  });
+
+  test("an ANALYZE cancelled after the build leaves the index built and names its table", async () => {
+    await withFixture(async (fixture) => {
+      const index = {
+        ...fixture.index,
+        definitionBody: `ON public.${fixture.table} USING btree (abs(other))`,
+        createSql: `CREATE INDEX CONCURRENTLY ${fixture.name} ON public.${fixture.table} USING btree (abs(other))`,
+      };
+      let analyzing = false;
+      const outcome = await ensureOnlineIndexValid({
+        connection: {
+          ...fixture.connection,
+          execute: async (statement) => {
+            if (statement.startsWith("ANALYZE ")) {
+              await fixture.blocker`BEGIN`;
+              await fixture.blocker.unsafe(
+                `LOCK TABLE public.${fixture.table} IN SHARE UPDATE EXCLUSIVE MODE`,
+              );
+              analyzing = true;
+            }
+            await fixture.connection.execute(statement);
+          },
+        },
+        index,
+        reserveObserver: async () =>
+          await Promise.resolve({
+            ...fixture.observation,
+            release: () => undefined,
+          }),
+        gate: {
+          ...fixture.gate,
+          ebs: {
+            type: "reader",
+            read: async () =>
+              await Promise.resolve({
+                indicator: "ebs_balance",
+                kind: analyzing ? "stop" : "normal",
+                value: analyzing ? 1 : 100,
+                threshold: analyzing ? 40 : 70,
+                observedAt: new Date(fixture.gate.clock()).toISOString(),
+                reason: "injected reading",
+              }),
+          },
+          wait: async (_milliseconds, signal) => {
+            await waitForExternalState({
+              description: "the ANALYZE waits for the lock on its table",
+              intervalMs: 5,
+              read: async () =>
+                signal.aborted ||
+                (
+                  await fixture.observer<
+                    { waiting: boolean }[]
+                  >`SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid = ${fixture.pid} AND wait_event_type = 'Lock' AND query LIKE 'ANALYZE %') AS waiting`
+                ).at(0)?.waiting === true,
+            });
+          },
+        },
+      });
+      expect(outcome).toMatchObject({
+        type: "deferred",
+        attempt: "statistics_stopped",
+        tableName: fixture.table,
+      });
+      expect(await indexState(fixture)).toMatchObject({
+        valid: true,
+        ready: true,
+      });
+    });
+  });
+
+  test("a registered unit that completes clears its own stored count and leaves the others", async () => {
+    await withFixture(async (fixture) => {
+      const [first, second] = ONLINE_MIGRATION_INDEXES.filter(
+        ({ name }) =>
+          onlineStepLifecycle("index", name) === ONLINE_SCOPE.pending,
+      );
+      const [registered] = ONLINE_MIGRATION_REPAIRS;
+      if (!first || !second || !registered) {
+        throw new TypeError("Expected registered units");
+      }
+      const unitOf = (
+        kind: "index" | "repair",
+        { name, introducedBy }: Pick<OnlineRepair, "name" | "introducedBy">,
+      ) => ({ kind, name, introducedBy }) as const;
+      const built = unitOf("index", first);
+      const others = [
+        unitOf("index", second),
+        unitOf("repair", registered),
+        { kind: "statistics", name: first.tableName },
+      ] as const;
+      // A new instance for each step: a count lives in the database alone.
+      const stops = () =>
+        createPendingOnlineStops({
+          pool: {
+            reserve: async () =>
+              await Promise.resolve({
+                ...fixture.observation,
+                release: () => undefined,
+              }),
+          },
+        });
+      const units = [built, ...others];
+      try {
+        expect(await stops().counted()).toEqual([]);
+        for (const unit of units) {
+          expect(await stops().record(unit)).toBe(1);
+          expect(await stops().record(unit)).toBe(2);
+        }
+        expect(new Set(await stops().counted())).toEqual(
+          new Set(units.map(pendingOnlineUnitKey)),
+        );
+        await stops().clear(pendingOnlineUnitKey(built));
+        expect(new Set(await stops().counted())).toEqual(
+          new Set(others.map(pendingOnlineUnitKey)),
+        );
+        for (const unit of others) {
+          expect(await stops().record(unit)).toBe(3);
+        }
+        expect(await stops().record(built)).toBe(1);
+      } finally {
+        for (const unit of units) {
+          await stops().clear(pendingOnlineUnitKey(unit));
+        }
       }
     });
   });

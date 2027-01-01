@@ -18,6 +18,7 @@ export const CERTIFIED_EMAIL_CONSTRAINT = {
 export const CERTIFIED_EMAIL_CONSTRAINT_VALIDATION = {
   name: CERTIFIED_EMAIL_CONSTRAINT.constraintName,
   introducedBy: CERTIFIED_EMAIL_CONSTRAINT.introducedBy,
+  needsIndexes: [],
   readCompletion: async (connection) =>
     await readConstraintCompletion({
       connection,

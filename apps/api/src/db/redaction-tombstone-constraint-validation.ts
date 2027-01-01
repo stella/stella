@@ -79,6 +79,7 @@ export const REDACTION_TOMBSTONE_CONSTRAINT_VALIDATION: MigrationOwnedOnlineRepa
   {
     introducedBy: "20261209163024_legal_list_claim_review_reason_cutoff",
     name: REPAIR_NAME,
+    needsIndexes: [],
     readCompletion,
     repair: async (connection, tables) => {
       const backfill =

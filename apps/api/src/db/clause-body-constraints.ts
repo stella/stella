@@ -18,6 +18,7 @@ export const CLAUSE_BODY_CONSTRAINT_VALIDATIONS = CLAUSE_BODY_CONSTRAINTS.map(
     ({
       name: constraint.constraintName,
       introducedBy: constraint.introducedBy,
+      needsIndexes: [],
       readCompletion: async (connection) =>
         await readConstraintCompletion({
           connection,

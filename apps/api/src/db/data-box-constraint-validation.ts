@@ -43,6 +43,7 @@ export const DATA_BOX_CONSTRAINT_VALIDATIONS = DATA_BOX_CONSTRAINTS.map(
     ({
       name: constraint.constraintName,
       introducedBy: constraint.introducedBy,
+      needsIndexes: [],
       readCompletion: async (connection) =>
         await readConstraintCompletion({
           connection,

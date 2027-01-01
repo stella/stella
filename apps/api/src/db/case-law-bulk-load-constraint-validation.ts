@@ -43,6 +43,7 @@ const validationsOf = (
       ({
         introducedBy,
         name: constraint.constraintName,
+        needsIndexes: [],
         readCompletion: async (connection) =>
           await readConstraintCompletion({
             connection,

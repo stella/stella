@@ -30,6 +30,7 @@ export const INVOICE_TENANT_KEY = {
 export const CLIENT_INVOICE_TENANT_KEY = {
   introducedBy: "20261026220000_client_invoices",
   name: "client-invoice-tenant-key",
+  needsIndexes: [INVOICE_TENANT_KEY.index.name],
   readCompletion: async (connection) => {
     const state = await readTenantKeyState(connection, INVOICE_TENANT_KEY);
     switch (state.type) {
@@ -63,6 +64,7 @@ const PENDING_CLIENT_INVOICES = `SELECT i.id FROM public.invoices i JOIN public.
 export const CLIENT_INVOICE_BACKFILL = {
   introducedBy: "20261026220000_client_invoices",
   name: "client-invoice-clients",
+  needsIndexes: ["invoices_client_backfill_idx"],
   readCompletion: async (connection) => {
     const pending = await connection.query(
       `${PENDING_CLIENT_INVOICES} LIMIT 1`,
@@ -142,6 +144,7 @@ export const CLIENT_INVOICE_CONSTRAINT_VALIDATIONS =
           type: "code",
           owner: "src/db/client-invoice-backfill.ts",
         },
+        needsIndexes: [],
         readCompletion: async (connection) =>
           await readConstraintCompletion({
             connection,

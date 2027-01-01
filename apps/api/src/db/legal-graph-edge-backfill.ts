@@ -422,6 +422,7 @@ export const createLegalGraphEdgeBackfill = ({
   ({
     introducedBy: "20261112112228_legal_graph_edges",
     name: REPAIR_NAME,
+    needsIndexes: [],
     readCompletion: async (connection) => {
       const checkpoint = await readCheckpoint(connection);
       if (checkpoint === null) {
