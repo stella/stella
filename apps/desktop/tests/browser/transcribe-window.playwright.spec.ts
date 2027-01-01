@@ -2279,3 +2279,88 @@ test("an unsaved recording needs an explicit Delete to close", async ({
     .poll(async () => closeAnswers(page))
     .toEqual(["writing", "confirming", "close"]);
 });
+
+for (const arabic of [false, true]) {
+  test(`long transcript titles stay inside the sidebar across new, past, and session states (${arabic ? "ar" : "en"})`, async ({
+    page,
+  }) => {
+    const longFile =
+      "Weekly planning call with the whole project team, second part, morning session.m4a";
+    const history: KeptTranscript[] = [
+      {
+        id: "kept-long",
+        createdAt: KEPT_NOW - 60_000,
+        revision: 1,
+        expiresAt: KEPT_NOW + 30 * 24 * 60 * 60 * 1000,
+        fileName: longFile,
+        format: "m4a",
+        durationMs: 360_000,
+        model: "elevenlabs-direct/scribe-v3",
+        matter: null,
+        paragraphs: [{ startMs: 0, text: "Opening remarks." }],
+        cleaned: null,
+        savedToMatter: null,
+        outcome: "done",
+        failure: null,
+      },
+    ];
+    await open(page, "dark", { arabic, history });
+    const aside = page.locator("aside");
+    const longRow = aside.locator("bdi", { hasText: "Weekly planning call" });
+    await expect(longRow).toBeVisible();
+
+    const checkBounds = async (label: string) => {
+      const overflow = await aside.evaluate((node) => {
+        const bounds = node.getBoundingClientRect();
+        const outside: string[] = [];
+        for (const el of node.querySelectorAll<HTMLElement>("*")) {
+          const rect = el.getBoundingClientRect();
+          if (rect.width === 0 || rect.height === 0) {
+            continue;
+          }
+          if (
+            rect.left < bounds.left - 0.5 ||
+            rect.right > bounds.right + 0.5
+          ) {
+            outside.push(
+              `${el.tagName.toLowerCase()}[${Math.round(rect.left)}..${Math.round(rect.right)} vs ${Math.round(bounds.left)}..${Math.round(bounds.right)}]`,
+            );
+          }
+        }
+        return outside;
+      });
+      expect(overflow, label).toEqual([]);
+      const truncated = await longRow.evaluate((el) => ({
+        overflows: el.scrollWidth > el.clientWidth,
+        ellipsis: getComputedStyle(el).textOverflow === "ellipsis",
+      }));
+      expect(truncated, label).toEqual({ overflows: true, ellipsis: true });
+    };
+
+    // "new" state
+    await checkBounds("new");
+
+    // "past" state
+    await longRow.click();
+    await expect(page.getByText("Opening remarks.")).toBeVisible();
+    await checkBounds("past");
+
+    // "session" state
+    await aside
+      .getByRole("button", {
+        name: arabic ? ar.transcribe.history.new : en.transcribe.history.new,
+        exact: true,
+      })
+      .click();
+    await page
+      .getByRole("button", {
+        name: arabic ? ar.transcribe.drop.record : en.transcribe.drop.record,
+        exact: true,
+      })
+      .click();
+    await expect(page.getByRole("status")).toContainText(
+      arabic ? ar.dictation.preview.listening : en.dictation.preview.listening,
+    );
+    await checkBounds("session");
+  });
+}
