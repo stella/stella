@@ -7,6 +7,7 @@ import { settledWithin } from "@stll/test-kit";
 
 import { PROTOCOL_LOG_OFF, type ProtocolChannel } from "../protocol-log";
 import {
+  appendStderrTail,
   decodeStderrTail,
   type HarnessRequestProgress,
   startHarnessProcess,
@@ -23,8 +24,11 @@ const startShell = (
   script: string,
   handlers: {
     channel?: ProtocolChannel;
+    captureStderr?: boolean;
+    eofGraceMs?: number;
     message?: (value: unknown) => void;
     violation?: (message: string) => void;
+    exit?: () => void;
   } = {},
 ) => {
   const started = startHarnessProcess<number, Error>({
@@ -34,13 +38,18 @@ const startShell = (
     detached: createDetached((error) => {
       backgroundErrors.push(error);
     }),
-    deadlines: { requestMs: 30_000, terminateMs: 300 },
+    deadlines: {
+      requestMs: 30_000,
+      terminateMs: 300,
+      eofGraceMs: handlers.eofGraceMs,
+    },
     name: "fake-harness",
     protocol: { channel: handlers.channel ?? "codex", log: PROTOCOL_LOG_OFF },
     unanswered: (reason, message) => new Error(`${reason}: ${message}`),
+    captureStderr: handlers.captureStderr,
     message: handlers.message ?? (() => undefined),
     violation: handlers.violation ?? (() => undefined),
-    exit: () => undefined,
+    exit: handlers.exit ?? (() => undefined),
   });
   return Result.isOk(started)
     ? started.value
@@ -155,6 +164,63 @@ describe.skipIf(process.platform === "win32")("a harness process", () => {
     expect(harness.missedDeadline()).toBe(true);
     expect(await harness.exited).toEqual({ exitCode: null, signal: "SIGTERM" });
   });
+
+  test("exit settles once after the EOF grace when a detached child holds stdout and stderr open", async () => {
+    const messages: unknown[] = [];
+    const violations: string[] = [];
+    let exits = 0;
+    const detached: { pid: number | null } = { pid: null };
+    // Start a detached process in its own session that inherits stdout and
+    // stderr, so `tree.end()` cannot reach it and EOF never arrives on exit.
+    const holder = JSON.stringify(
+      'const child = Bun.spawn([process.execPath, "-e", "await Bun.sleep(10_000)"], { detached: true, stdout: "inherit", stderr: "inherit" }); console.log(JSON.stringify({ kind: "detached", pid: child.pid })); console.error("before-exit"); child.unref();',
+    );
+    const harness = startShell(
+      `exec ${JSON.stringify(process.execPath)} -e ${holder}`,
+      {
+        channel: "claude-code",
+        captureStderr: true,
+        eofGraceMs: 100,
+        message: (value) => {
+          messages.push(value);
+          if (
+            typeof value === "object" &&
+            value !== null &&
+            "pid" in value &&
+            typeof value.pid === "number"
+          ) {
+            detached.pid = value.pid;
+          }
+        },
+        violation: (message) => {
+          violations.push(message);
+        },
+        exit: () => {
+          exits += 1;
+        },
+      },
+    );
+    const pending = harness.request(1, "turn/start", { id: 1 });
+    try {
+      const exit = await settledWithin(harness.exited, {
+        description: "exited to settle after EOF grace despite inherited pipes",
+        timeoutMs: 3000,
+      });
+      expect(exit).toEqual({ exitCode: 0, signal: null });
+      expect(exits).toBe(1);
+      expect(Result.isError(await pending)).toBe(true);
+      expect(messages).toEqual([{ kind: "detached", pid: detached.pid }]);
+      expect(harness.stderrSince(0)).toContain("before-exit");
+      expect(violations).toEqual([]);
+    } finally {
+      const { pid } = detached;
+      if (pid !== null) {
+        Result.try(() => {
+          process.kill(pid, "SIGKILL");
+        });
+      }
+    }
+  });
 });
 
 describe("a harness's stderr tail as text", () => {
@@ -190,5 +256,17 @@ describe("a harness's stderr tail as text", () => {
   test("a mark older than the tail reads the whole tail", () => {
     const tail = bytes("kept");
     expect(stderrTailSince(tail, 100, 10)).toBe("kept");
+  });
+
+  test("appending chunks keeps only the newest bytes within the limit", () => {
+    let tail: Uint8Array = new Uint8Array(0);
+    tail = appendStderrTail(tail, bytes("abc"), 6);
+    expect(decodeStderrTail(tail)).toBe("abc");
+    tail = appendStderrTail(tail, new Uint8Array(0), 6);
+    expect(decodeStderrTail(tail)).toBe("abc");
+    tail = appendStderrTail(tail, bytes("defg"), 6);
+    expect(decodeStderrTail(tail)).toBe("bcdefg");
+    tail = appendStderrTail(tail, bytes("0123456789"), 6);
+    expect(decodeStderrTail(tail)).toBe("456789");
   });
 });
