@@ -138,13 +138,15 @@ export const askAgainAfterWait = (
       router.state.resolvedLocation === undefined ||
       pageOf(router.state.resolvedLocation) !== pageOf(router.latestLocation),
     holdsWork: () => isWorkHeld(queryClient),
-    askToLeave: async () => {
+    askToLeave: async (signal) => {
       const shown = router.state.resolvedLocation;
       if (shown === undefined) {
         return true;
       }
       const nextLocation = inHistory(router.latestLocation);
       for (const { blockerFn } of router.history._getBlockers()) {
+        // Replaced while the editor before this one decided.
+        signal.throwIfAborted();
         const isKept = await blockerFn({
           action: "PUSH",
           currentLocation: inHistory(shown),

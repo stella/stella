@@ -68,8 +68,8 @@ type OpenPage = {
   /** Whether the step that waits goes to another page at all. */
   isLeft: () => boolean;
   holdsWork: () => boolean;
-  /** False when the person wants to stay. */
-  askToLeave: () => Promise<boolean>;
+  /** False when the person wants to stay. Ends with the step's signal. */
+  askToLeave: (signal: AbortSignal) => Promise<boolean>;
 };
 let openPage: OpenPage | undefined;
 
@@ -145,6 +145,8 @@ const askUntilAnswered = async <T>(
 /** The person opens the page themselves. The click takes the focus, so a
  *  field that saves as it is left does. */
 const openedByPerson = async (signal: AbortSignal) => {
+  // Replaced since its answer: nothing would take this notice away again.
+  signal.throwIfAborted();
   const t = getCoreTranslator();
   const { promise, resolve } = Promise.withResolvers<undefined>();
   const go = () => resolve(undefined);
@@ -220,7 +222,7 @@ export const holdStepUntilAnswered = async <T>(
       }
       await openedByPerson(signal);
       step.hasTyped = false;
-      const mayLeave = (await openPage?.askToLeave()) ?? true;
+      const mayLeave = (await openPage?.askToLeave(signal)) ?? true;
       signal.throwIfAborted();
       if (mayLeave) {
         leftPages.add(signal);

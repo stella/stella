@@ -17,8 +17,10 @@ GlobalRegistrator.register({ url: "http://localhost:3000/first" });
 
 const { connectOpenPage, holdStepUntilAnswered } =
   await import("@/lib/account/held-step");
+const { QueryClient } = await import("@tanstack/react-query");
 const { offerNoticePlace, pageNotices } =
   await import("@/lib/account/page-notices");
+const { askAgainAfterWait } = await import("@/lib/account/page-leave-check");
 const { APIError } = await import("@/lib/errors/api");
 
 afterAll(async () => {
@@ -227,6 +229,93 @@ test("a step replaced before it began asks nothing and leaves no notice", async 
   jest.advanceTimersByTime(60_000);
   expect(asked).toBe(0);
   expect(pageNotices.getState().step).toBeNull();
+});
+
+test("a step replaced at any moment around its answer leaves no notice", async () => {
+  const left: number[] = [];
+  for (let moment = 0; moment < 20; moment += 1) {
+    const late = Promise.withResolvers<string>();
+    const { controller, outcome } = openStep([async () => await late.promise]);
+    document.body.dispatchEvent(new Event("input", { bubbles: true }));
+    jest.advanceTimersByTime(2000);
+    late.resolve("in");
+    for (let turn = 0; turn < moment; turn += 1) {
+      await Promise.resolve();
+    }
+    controller.abort();
+    await settle();
+    if (pageNotices.getState().step !== null) {
+      left.push(moment);
+      pageNotices.getState().step?.action?.onClick();
+    }
+    await outcome;
+  }
+  expect(left).toEqual([]);
+});
+
+const locationOf = (pathname: string) => ({
+  external: false,
+  hash: "",
+  href: pathname,
+  pathname,
+  publicHref: pathname,
+  search: {},
+  searchStr: "",
+  state: { __TSR_index: 0 },
+});
+
+test("a step replaced while one editor decides does not ask the next editor", async () => {
+  const first = Promise.withResolvers<boolean>();
+  const asked: string[] = [];
+  const queryClient = new QueryClient();
+  askAgainAfterWait(
+    {
+      history: {
+        _getBlockers: () => [
+          {
+            blockerFn: async () => {
+              asked.push("first");
+              return await first.promise;
+            },
+          },
+          {
+            blockerFn: () => {
+              asked.push("second");
+              return false;
+            },
+          },
+        ],
+      },
+      latestLocation: locationOf("/next"),
+      state: { resolvedLocation: locationOf("/first") },
+    },
+    queryClient,
+  );
+  try {
+    const { controller, outcome } = openStep([
+      refuse(503),
+      async () => await Promise.resolve("in"),
+    ]);
+    await settle();
+    document.body.dispatchEvent(new Event("input", { bubbles: true }));
+    jest.advanceTimersByTime(60_000);
+    await settle();
+    pageNotices.getState().step?.action?.onClick();
+    await settle();
+    expect(asked).toEqual(["first"]);
+
+    controller.abort();
+    first.resolve(false);
+    expect((await outcome).status).toBe("rejected");
+    expect(asked).toEqual(["first"]);
+  } finally {
+    connectOpenPage({
+      isLeft: () => true,
+      holdsWork: () => false,
+      askToLeave: async () => await Promise.resolve(true),
+    });
+    queryClient.clear();
+  }
 });
 
 test("where no page is on screen the failure goes to the error page", async () => {
