@@ -33,6 +33,7 @@ import { renderInvoiceWithTypst } from "@/api/lib/billing/invoice-pdf/typst/rend
 import { openTypstSession } from "@/api/lib/billing/invoice-pdf/typst/renderer-host";
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
 import { readSellerLogo } from "@/api/lib/billing/seller-logo/storage";
+import { readEffectiveInvoiceSettlement } from "@/api/lib/billing/settlement-accounts";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -72,7 +73,7 @@ export const loadInvoiceDocument = async (
   if (!invoice) {
     return null;
   }
-  const seller =
+  const sellerRow =
     invoice.sellerProfileId === null
       ? null
       : await tx.query.sellerProfiles.findFirst({
@@ -82,6 +83,21 @@ export const loadInvoiceDocument = async (
           },
           columns: INVOICE_SELLER_COLUMNS,
         });
+  const settlement = await readEffectiveInvoiceSettlement(tx, invoice);
+  const seller =
+    sellerRow === null || sellerRow === undefined
+      ? null
+      : {
+          ...sellerRow,
+          iban: settlement.settlementIban,
+          bic: settlement.settlementBic,
+          accountNumber: settlement.settlementAccountNumber,
+          settlementScheme: settlement.settlementScheme,
+          settlementSortCode: settlement.settlementSortCode,
+          settlementRoutingNumber: settlement.settlementRoutingNumber,
+          settlementAccountType: settlement.settlementAccountType,
+          settlementBankName: settlement.settlementBankName,
+        };
   const original =
     invoice.originalInvoiceId === null
       ? null

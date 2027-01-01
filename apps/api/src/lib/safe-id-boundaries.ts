@@ -73,6 +73,11 @@ export const brandPersistedSellerProfileId = (
   sellerProfileId: string,
 ): SafeId<"sellerProfile"> => toSafeId<"sellerProfile">(sellerProfileId);
 
+export const brandPersistedSettlementAccountId = (
+  settlementAccountId: string,
+): SafeId<"settlementAccount"> =>
+  toSafeId<"settlementAccount">(settlementAccountId);
+
 /** A send id read back from the invoice link lookup. */
 export const brandPersistedInvoiceSendId = (
   id: string,

@@ -1,0 +1,243 @@
+import { randomUUIDv7 } from "bun";
+import * as v from "valibot";
+
+import { normalizeIban } from "@stll/invoicing";
+
+import { setDedicatedStatementTimeout } from "@/api/db/dedicated-connection-timeouts";
+import type { OnlineRepair } from "@/api/db/online-migration-connection";
+import {
+  lockedBackfillBatch,
+  pendingWhileAny,
+  untilEmpty,
+} from "@/api/lib/billing/invoice-repair-batch";
+import {
+  READ_COMMITTED_BEGIN,
+  runRawTransaction,
+} from "@/api/lib/db/raw-transaction";
+import { abortTransaction } from "@/api/lib/db/transaction-abort";
+
+const SETTLEMENT_ACCOUNTS_MIGRATION = "20261231050000_settlement_accounts";
+
+/**
+ * Online backfills behind migration 20261231050000_settlement_accounts:
+ *
+ * 1. Create a default operating `settlement_accounts` row for every
+ *    `seller_profiles` row that carries an `iban` and has no settlement
+ *    account yet.
+ * 2. Backfill snapshotted settlement coordinates onto already-issued
+ *    `invoices` (`status <> 'draft' OR finalized_at IS NOT NULL`) that have
+ *    not yet recorded settlement coordinates, reading from their seller's
+ *    current `seller_profiles.{iban, bic, account_number}` (prior historical
+ *    edits to seller profiles cannot be recovered).
+ */
+
+const BATCH_SIZE = 500;
+const BATCH_STATEMENT_TIMEOUT_MS = 60_000;
+
+const UNBACKFILLED_SELLERS_QUERY = `
+  SELECT sp.id
+  FROM public.seller_profiles sp
+  WHERE sp.iban IS NOT NULL
+    AND btrim(sp.iban) <> ''
+    AND NOT EXISTS (
+      SELECT 1
+      FROM public.settlement_accounts sa
+      WHERE sa.seller_profile_id = sp.id
+    )
+`;
+
+const UNBACKFILLED_ISSUED_INVOICES_PREDICATE = `
+  (i.status <> 'draft' OR i.finalized_at IS NOT NULL)
+  AND i.settlement_scheme IS NULL
+  AND i.settlement_iban IS NULL
+  AND i.settlement_account_number IS NULL
+  AND EXISTS (
+    SELECT 1
+    FROM public.seller_profiles sp
+    WHERE sp.id = i.seller_profile_id
+      AND sp.organization_id = i.organization_id
+      AND (
+        (sp.iban IS NOT NULL AND btrim(sp.iban) <> '')
+        OR (sp.account_number IS NOT NULL AND btrim(sp.account_number) <> '')
+      )
+  )
+`;
+
+const UNBACKFILLED_ISSUED_INVOICES_QUERY = `
+  SELECT i.id
+  FROM public.invoices i
+  WHERE ${UNBACKFILLED_ISSUED_INVOICES_PREDICATE}
+`;
+
+const sellerRowSchema = v.object({
+  id: v.string(),
+  organization_id: v.string(),
+  default_currency: v.string(),
+  iban: v.string(),
+  bic: v.nullable(v.string()),
+  account_number: v.nullable(v.string()),
+});
+
+export const SELLER_SETTLEMENT_ACCOUNTS_BACKFILL = {
+  introducedBy: SETTLEMENT_ACCOUNTS_MIGRATION,
+  name: "seller-settlement-accounts-backfill",
+  ...pendingWhileAny(
+    UNBACKFILLED_SELLERS_QUERY,
+    "Seller profiles with an IBAN lack a default settlement account",
+  ),
+  repair: async (connection) => {
+    for (;;) {
+      const outcome = await runRawTransaction(
+        connection,
+        READ_COMMITTED_BEGIN,
+        async () => {
+          await setDedicatedStatementTimeout(
+            connection.execute,
+            BATCH_STATEMENT_TIMEOUT_MS,
+          );
+          const rawRows = await connection.query(
+            `
+              SELECT sp.id, sp.organization_id, sp.default_currency, sp.iban, sp.bic, sp.account_number
+              FROM public.seller_profiles sp
+              WHERE sp.iban IS NOT NULL
+                AND btrim(sp.iban) <> ''
+                AND NOT EXISTS (
+                  SELECT 1
+                  FROM public.settlement_accounts sa
+                  WHERE sa.seller_profile_id = sp.id
+                )
+              ORDER BY sp.id
+              LIMIT $1
+            `,
+            [BATCH_SIZE],
+          );
+          const rows = v.parse(v.array(sellerRowSchema), rawRows);
+          for (const row of rows) {
+            const normalizedIban = normalizeIban(row.iban);
+            if (normalizedIban === null) {
+              continue;
+            }
+            await connection.query(
+              `
+                INSERT INTO public.settlement_accounts (
+                  id,
+                  organization_id,
+                  seller_profile_id,
+                  label,
+                  currency,
+                  scheme,
+                  iban,
+                  bic,
+                  account_number,
+                  is_default
+                )
+                VALUES ($1, $2, $3, $4, $5, 'iban', $6, $7, $8, true)
+                ON CONFLICT DO NOTHING
+              `,
+              [
+                randomUUIDv7(),
+                row.organization_id,
+                row.id,
+                "Operating account",
+                row.default_currency,
+                normalizedIban,
+                row.bic ? row.bic.trim().toUpperCase() || null : null,
+                row.account_number ? row.account_number.trim() || null : null,
+              ],
+            );
+          }
+          return { end: "commit" as const, value: rows.length };
+        },
+      );
+      const count = outcome.isOk()
+        ? outcome.value
+        : abortTransaction(outcome.error);
+      if (count === 0) {
+        return { type: "complete" } as const;
+      }
+    }
+  },
+} satisfies OnlineRepair;
+
+const issuedInvoiceRowSchema = v.object({
+  id: v.string(),
+  iban: v.nullable(v.string()),
+  bic: v.nullable(v.string()),
+  account_number: v.nullable(v.string()),
+  settlement_account_id: v.nullable(v.string()),
+});
+
+export const ISSUED_INVOICE_SETTLEMENT_SNAPSHOT_BACKFILL = {
+  introducedBy: SETTLEMENT_ACCOUNTS_MIGRATION,
+  name: "issued-invoice-settlement-snapshot-backfill",
+  ...pendingWhileAny(
+    UNBACKFILLED_ISSUED_INVOICES_QUERY,
+    "Issued invoices lack snapshotted settlement coordinates",
+  ),
+  repair: async (connection) =>
+    await untilEmpty(
+      async () =>
+        await lockedBackfillBatch(connection, {
+          predicate: UNBACKFILLED_ISSUED_INVOICES_PREDICATE,
+          repair: async (lockedIds) => {
+            const rawRows = await connection.query(
+              `
+                SELECT
+                  i.id,
+                  sp.iban,
+                  sp.bic,
+                  sp.account_number,
+                  (
+                    SELECT sa.id
+                    FROM public.settlement_accounts sa
+                    WHERE sa.seller_profile_id = sp.id
+                      AND sa.currency = i.currency
+                      AND sa.is_default = true
+                      AND sa.archived_at IS NULL
+                    LIMIT 1
+                  ) AS settlement_account_id
+                FROM public.invoices i
+                JOIN public.seller_profiles sp
+                  ON sp.id = i.seller_profile_id
+                 AND sp.organization_id = i.organization_id
+                WHERE i.id = ANY(string_to_array($1, ',')::uuid[])
+                  AND i.settlement_scheme IS NULL
+                  AND i.settlement_iban IS NULL
+                  AND i.settlement_account_number IS NULL
+              `,
+              [lockedIds],
+            );
+            const rows = v.parse(v.array(issuedInvoiceRowSchema), rawRows);
+            for (const row of rows) {
+              const normalizedIban = row.iban ? normalizeIban(row.iban) : null;
+              const accountNumber = row.account_number?.trim() || null;
+              const bic = row.bic?.trim().toUpperCase() || null;
+              const scheme = normalizedIban !== null ? "iban" : null;
+              await connection.query(
+                `
+                  UPDATE public.invoices
+                  SET
+                    settlement_account_id = COALESCE(settlement_account_id, $2),
+                    settlement_scheme = $3,
+                    settlement_iban = $4,
+                    settlement_bic = $5,
+                    settlement_account_number = $6
+                  WHERE id = $1
+                    AND settlement_scheme IS NULL
+                    AND settlement_iban IS NULL
+                    AND settlement_account_number IS NULL
+                `,
+                [
+                  row.id,
+                  row.settlement_account_id,
+                  scheme,
+                  normalizedIban,
+                  bic,
+                  accountNumber,
+                ],
+              );
+            }
+          },
+        }),
+    ),
+} satisfies OnlineRepair;

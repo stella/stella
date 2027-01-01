@@ -5,6 +5,7 @@ import { NEUTRAL_COLORS } from "@stll/brand";
 import { isCountryCode } from "@stll/country-codes";
 import {
   formatExchangeRate,
+  formatUkSortCode,
   homeCurrencyVat,
   INVOICE_COUNTRY_PROFILES,
   INVOICE_PDF_LABELS,
@@ -431,11 +432,46 @@ const templatePayment = ({
       // A draft has no symbol until issuing assigns its number.
       const symbol = field(l.variableSymbol, variableSymbol);
       const accountNumber = field(l.accountNumber, seller.accountNumber);
+      const bic = field(l.bic, seller.bic);
+      if (seller.settlementScheme === "uk_domestic") {
+        const sortCode = field(
+          "Sort code",
+          seller.settlementSortCode === null ||
+            seller.settlementSortCode === undefined
+            ? null
+            : formatUkSortCode(seller.settlementSortCode),
+        );
+        return {
+          status: "due",
+          amountDue,
+          dueDate,
+          accountNumber,
+          details: [sortCode, accountNumber, bic, symbol].filter(
+            (detail) => detail !== null,
+          ),
+          qr: null,
+        };
+      }
+      if (seller.settlementScheme === "us_domestic") {
+        const routingNumber = field(
+          "Routing number",
+          seller.settlementRoutingNumber ?? null,
+        );
+        return {
+          status: "due",
+          amountDue,
+          dueDate,
+          accountNumber,
+          details: [routingNumber, accountNumber, bic, symbol].filter(
+            (detail) => detail !== null,
+          ),
+          qr: null,
+        };
+      }
       const iban = field(
         "IBAN",
         seller.iban === null ? null : printedIban(seller.iban),
       );
-      const bic = field(l.bic, seller.bic);
       return {
         status: "due",
         amountDue,

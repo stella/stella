@@ -6,7 +6,11 @@ import type {
   InvoiceLayout,
   InvoiceStatus,
 } from "@stll/api-contract";
-import type { InvoicePaymentInstruction } from "@stll/api-contract/billing";
+import type {
+  InvoicePaymentInstruction,
+  SettlementAccountScheme,
+  UsBankAccountType,
+} from "@stll/api-contract/billing";
 import type { SellerLogoFormat } from "@stll/api-contract/seller-logo";
 import {
   buildCzechQrPaymentPayload,
@@ -116,6 +120,11 @@ export type RenderInvoicePdfOptions = {
     iban: string | null;
     bic: string | null;
     accountNumber: string | null;
+    settlementScheme?: SettlementAccountScheme | null;
+    settlementSortCode?: string | null;
+    settlementRoutingNumber?: string | null;
+    settlementAccountType?: UsBankAccountType | null;
+    settlementBankName?: string | null;
     registerEntry: string | null;
     barRegistration: string | null;
     footerNotes: string | null;

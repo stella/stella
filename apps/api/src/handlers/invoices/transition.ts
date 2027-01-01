@@ -79,6 +79,10 @@ import {
   allocateNumber,
   findDefaultNumberSeries,
 } from "@/api/lib/billing/number-series";
+import {
+  resolveDraftSettlementAccount,
+  snapshotFromSettlementAccount,
+} from "@/api/lib/billing/settlement-accounts";
 import { guardRunningTimeEntries } from "@/api/lib/billing/time-entry-running";
 import {
   creditNoteIssuable,
@@ -837,6 +841,43 @@ const reviewInvoiceIssue = async (
   }
   return Result.ok(issue);
 };
+const snapshotInvoiceSettlement = async (
+  tx: Transaction,
+  {
+    organizationId,
+    sellerProfileId,
+    settlementAccountId,
+    currency,
+    set,
+  }: {
+    organizationId: SafeId<"organization">;
+    sellerProfileId: SafeId<"sellerProfile"> | null;
+    settlementAccountId: SafeId<"settlementAccount"> | null;
+    currency: string;
+    set: Partial<Omit<typeof invoices.$inferInsert, "id" | "status">>;
+  },
+) => {
+  const account = await resolveDraftSettlementAccount(tx, {
+    organizationId,
+    sellerProfileId,
+    settlementAccountId,
+    currency,
+  });
+  if (account === null) {
+    return;
+  }
+  const snap = snapshotFromSettlementAccount(account);
+  set.settlementAccountId = account.id;
+  set.settlementScheme = snap.settlementScheme;
+  set.settlementIban = snap.settlementIban;
+  set.settlementBic = snap.settlementBic;
+  set.settlementAccountNumber = snap.settlementAccountNumber;
+  set.settlementSortCode = snap.settlementSortCode;
+  set.settlementRoutingNumber = snap.settlementRoutingNumber;
+  set.settlementAccountType = snap.settlementAccountType;
+  set.settlementBankName = snap.settlementBankName;
+};
+
 const applyTransition = async (
   tx: Transaction,
   options: ApplyTransitionOptions,
@@ -925,6 +966,13 @@ const applyTransition = async (
       if (prepared.isErr()) {
         return Result.err(prepared.error);
       }
+      await snapshotInvoiceSettlement(tx, {
+        organizationId: options.organizationId,
+        sellerProfileId: existing.sellerProfileId,
+        settlementAccountId: existing.settlementAccountId,
+        currency: existing.currency,
+        set,
+      });
     }
     // The same predicate as the preflight: any VAT-bearing line, so buckets
     // whose VAT offsets to a zero total still need the rate. An issued

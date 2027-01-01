@@ -484,10 +484,11 @@ const exportLines = ({
 
 const exportSellerOf = (
   seller: NonNullable<ReturnType<LoadedExport["sellers"]["get"]>>,
+  invoice: LoadedExport["invoices"][number],
 ): InvoiceExportSeller => {
-  const iban = exportText(seller.iban);
-  const bic = exportText(seller.bic);
-  const accountNumber = exportText(seller.accountNumber);
+  const iban = exportText(invoice.settlementIban);
+  const bic = exportText(invoice.settlementBic);
+  const accountNumber = exportText(invoice.settlementAccountNumber);
   return {
     ...partyOf(seller.legalName, {
       registrationNumber: seller.registrationId,
@@ -641,7 +642,7 @@ export const invoiceAccountingRecords = (
                 loaded.matters.get(invoice.workspaceId) ??
                 panic("Invoice has no authorized matter metadata"),
             },
-      seller: exportSellerOf(seller),
+      seller: exportSellerOf(seller, invoice),
       buyer: partyOf(invoice.buyerName ?? "", {
         registrationNumber: invoice.buyerRegistrationId,
         taxId: invoice.buyerTaxId,

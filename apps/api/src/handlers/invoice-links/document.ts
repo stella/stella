@@ -119,6 +119,28 @@ const readLinkedOriginal = async (tx: Transaction, tokenHash: string) =>
       .from(sql`public.invoice_link_original(${tokenHash}) AS invoices`)
   ).map(parseInvoiceLinkOriginalRow);
 
+const readLinkedSeller = async (tx: Transaction, tokenHash: string) =>
+  (
+    await tx
+      .select({
+        ...Object.fromEntries(
+          Object.entries(INVOICE_SELLER_PROJECTION).map(
+            ([key, column]) => [key, functionColumn(column)] as const,
+          ),
+        ),
+        settlementScheme: functionColumn(invoices.settlementScheme),
+        settlementSortCode: functionColumn(invoices.settlementSortCode),
+        settlementRoutingNumber: functionColumn(
+          invoices.settlementRoutingNumber,
+        ),
+        settlementAccountType: functionColumn(invoices.settlementAccountType),
+        settlementBankName: functionColumn(invoices.settlementBankName),
+      })
+      .from(sql`public.invoice_link_seller(${tokenHash}) AS seller_profiles`)
+  )
+    .map(parseInvoiceLinkSellerRow)
+    .at(0);
+
 /** Each projection function rechecks the live hash and reads only its invoice's document fields. */
 export const loadLinkedInvoiceData = async (
   tx: Transaction,
@@ -132,18 +154,7 @@ export const loadLinkedInvoiceData = async (
   if (!send || !invoice) {
     return null;
   }
-  const sellerRows = await tx
-    .select(
-      Object.fromEntries(
-        Object.entries(INVOICE_SELLER_PROJECTION).map(
-          ([key, column]) => [key, functionColumn(column)] as const,
-        ),
-      ),
-    )
-    .from(
-      sql`public.invoice_link_seller(${caller.tokenHash}) AS seller_profiles`,
-    );
-  const seller = sellerRows.map(parseInvoiceLinkSellerRow).at(0);
+  const seller = await readLinkedSeller(tx, caller.tokenHash);
   const lineRead = await readBounded(
     tx
       .select({

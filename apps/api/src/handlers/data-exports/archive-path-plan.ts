@@ -63,6 +63,7 @@ export const planOrganizationPaths = ({
     );
   const records = {
     sellerProfiles: record("sellerProfiles"),
+    settlementAccounts: record("settlementAccounts"),
     clauseCategories: record("clauseCategories"),
     templateCategories: record("templateCategories"),
     contacts: record("contacts"),

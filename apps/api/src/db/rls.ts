@@ -3818,6 +3818,22 @@ export const sellerProfileOwnerReadPolicy = () =>
     using: sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.seller_profiles'::regclass)`,
   });
 
+const SETTLEMENT_ACCOUNTS_OWNER = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.settlement_accounts'::regclass)`;
+
+// Online backfill from seller_profiles runs as the table owner under FORCE RLS.
+export const settlementAccountOwnerBackfillPolicies = () => [
+  p.pgPolicy("settlement_accounts_owner_select", {
+    for: "select",
+    to: "public",
+    using: SETTLEMENT_ACCOUNTS_OWNER,
+  }),
+  p.pgPolicy("settlement_accounts_owner_backfill_insert", {
+    for: "insert",
+    to: "public",
+    withCheck: SETTLEMENT_ACCOUNTS_OWNER,
+  }),
+];
+
 // The deduction guard counts every deduction of an advance, and an invoice link
 // prints them; both run as the table owner. Only the owner gains SELECT.
 export const invoiceAdvanceDeductionOwnerReadPolicy = () =>

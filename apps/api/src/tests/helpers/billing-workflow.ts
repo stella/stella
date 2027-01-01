@@ -154,6 +154,11 @@ const workflow = (
           sellerProfileId: SafeId<"sellerProfile">;
           child?: "/logo" | "/default";
         }
+      | {
+          sellerProfileId: SafeId<"sellerProfile">;
+          settlementAccountId: SafeId<"settlementAccount">;
+          child?: "/default" | "/archive";
+        }
       | { numberSeriesId: SafeId<"numberSeries">; child?: "/default" }
       | { vatRateId: SafeId<"vatRate"> }
       | { rateTableId: SafeId<"rateTable"> }
@@ -179,6 +184,12 @@ const workflow = (
         };
       }
       if ("sellerProfileId" in suffix) {
+        if ("settlementAccountId" in suffix) {
+          return {
+            path: `/${suffix.sellerProfileId}/accounts/${suffix.settlementAccountId}${suffix.child ?? ""}`,
+            route: `/:sellerProfileId/accounts/:settlementAccountId${suffix.child ?? ""}`,
+          };
+        }
         return {
           path: `/${suffix.sellerProfileId}${suffix.child ?? ""}`,
           route: `/:sellerProfileId${suffix.child ?? ""}`,

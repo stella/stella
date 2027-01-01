@@ -699,6 +699,8 @@ export type StructuralApiRefusalCode =
   | "search_index_unavailable"
   | "seat_limit_reached"
   | "seller_profile_not_found"
+  | "settlement_account_not_found"
+  | "invalid_settlement_account"
   | "service_unavailable"
   | "signal_already_decided"
   | "signal_became_work"
