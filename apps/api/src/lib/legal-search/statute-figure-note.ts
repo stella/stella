@@ -76,11 +76,18 @@ const powersIn = (text: string): number[] =>
 /** A whole provision: its blocks, or its text where no blocks are at hand. */
 type ProvisionWords = string | readonly Block[];
 
-const holdsPower = (words: ProvisionWords): boolean =>
-  (typeof words === "string"
-    ? [words]
-    : words.map((block) => lawBlockText(block).text)
-  ).some((text) => powersIn(text).length > 0);
+/** Every form holds a ten, and few blocks of an act do. */
+const holdsTen = (text: string): boolean => text.includes("10");
+
+const holdsPower = (words: ProvisionWords): boolean => {
+  if (typeof words === "string") {
+    return holdsTen(words) && powersIn(words).length > 0;
+  }
+  const printed = corpusBlockTextProjection(words, "law");
+  return words
+    .filter((block) => holdsTen(printed(block)))
+    .some((block) => powersIn(lawBlockText(block).text).length > 0);
+};
 
 type PowerOnLineOptions = {
   country: string;
