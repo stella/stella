@@ -30,6 +30,8 @@ export const useRecordingPlayback = () => {
   const { playing } = useAudioPlayerStatus(player);
   const [id, setId] = useState<string>();
   const upcoming = useRef<readonly string[]>([]);
+  // The newest wish to play; stopping takes back one still on its way.
+  const wish = useRef(0);
 
   const playNext = () => {
     const [next, ...later] = upcoming.current;
@@ -57,6 +59,7 @@ export const useRecordingPlayback = () => {
   }, [player, onPieceEnd]);
 
   const stop = useCallback(() => {
+    wish.current += 1;
     upcoming.current = [];
     player.pause();
     setId(undefined);
@@ -86,11 +89,16 @@ export const useRecordingPlayback = () => {
         stopRecordingPlayback();
         sounding.stop = stop;
       }
+      wish.current += 1;
+      const wished = wish.current;
       // Heard with the ringer off too: the person asked for the sound.
       await setAudioModeAsync({
         allowsRecording: false,
         playsInSilentMode: true,
       });
+      if (wish.current !== wished) {
+        return;
+      }
       if (id === recording.id) {
         player.play();
         return;
