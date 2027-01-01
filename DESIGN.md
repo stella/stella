@@ -544,7 +544,8 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `RowsSkeleton` `control`: `button`, `link`, `select`, `toggle`, `value`
 - `RunStateMark` `size`: `badge`, `row`
 - `RunStateMark` `state`: `needs-you`, `working`
-- `ScrollArea` `axis`: `both`, `vertical`
+- `ScrollArea`, `ScrollAreaContent` `axis`: `both`, `vertical`
+- `ScrollArea` `direction`: `ltr`, `rtl`
 - `SearchFieldFace`, `TabsFace`, `TabsList` `size`: `default`, `sm`
 - `SelectRow` `presentation`: `menu`, `segmented`
 - `SelectTrigger` `align`: `center`, `start`
