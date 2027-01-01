@@ -164,7 +164,9 @@ const rulesFor = (scope: SkillPathScope, computer: SkillComputer): Rule[] => {
 /** Any run of separators and the quotes beside them as one `/`. */
 const withPlainSeparators = (text: string) =>
   text
-    .replaceAll(/["'\\/]+/gu, (run) => (/[\\/]/u.test(run) ? "/" : run))
+    .replaceAll(/[\\/]["'\\/]*/gu, "/")
+    // From the first quote of a run only, so a long one is read once.
+    .replaceAll(/(?<!["'])["']+\//gu, "/")
     .replaceAll(/(?:\/\.)+(?=\/)/gu, "");
 
 /**
@@ -172,7 +174,8 @@ const withPlainSeparators = (text: string) =>
  * JSON reads one before a space, a sign or a line break's letter. One text can
  * hold both, so a path is looked for in each. PowerShell escapes with a
  * backtick. `joined` reads quoted parts that code puts together
- * (`".claude" / "skills"`, `join("skills", "lease")`) as one path.
+ * (`".claude" / "skills"`, `join("skills", "lease")`) as one path; `null`
+ * where the text has none.
  */
 const readingsOf = (said: string) => {
   const text = composed(said).replaceAll(/`(?=[ ()&])/gu, "");
@@ -185,14 +188,13 @@ const readingsOf = (said: string) => {
       return next === "" || /[\p{L}\p{N}_./-]/u.test(next) ? run : next;
     },
   );
+  const joined = unescaped.replaceAll(
+    /["'](?:[\s)]*[,/+]\s*[a-z]{0,2}|[\s)]+(?:-ChildPath\s+)?)["']/giu,
+    "/",
+  );
   return {
-    written: [withPlainSeparators(text), withPlainSeparators(unescaped)],
-    joined: withPlainSeparators(
-      unescaped.replaceAll(
-        /["'](?:[\s)]*[,/+]\s*[a-z]{0,2}|[\s)]+(?:-ChildPath\s+)?)["']/giu,
-        "/",
-      ),
-    ),
+    written: [...new Set([text, unescaped])].map(withPlainSeparators),
+    joined: joined === unescaped ? null : withPlainSeparators(joined),
   };
 };
 
@@ -268,14 +270,14 @@ const wildcardTakes = (part: string, name: string) => {
     part.lastIndexOf("?"),
     part.lastIndexOf("]"),
   );
-  // Without `*` each wildcard stands for one letter.
-  const letters = part.replaceAll(/\[[^[\]]*\]/gu, "?").length;
   return (
     first !== -1 &&
     last >= first &&
-    (part.includes("*") || letters === name.length) &&
     name.startsWith(part.slice(0, first)) &&
-    name.endsWith(part.slice(last + 1))
+    name.endsWith(part.slice(last + 1)) &&
+    // Without `*` each wildcard stands for one letter.
+    (part.includes("*") ||
+      part.replaceAll(/\[[^[\]]*\]/gu, "?").length === name.length)
   );
 };
 
@@ -289,14 +291,22 @@ const holderByWildcard = (
   folders: readonly (readonly string[])[],
   inOneCase: (text: string) => string,
 ) => {
-  const places = folders.map((parts) =>
-    parts.map((part) => inOneCase(withPlainSeparators(part))),
-  );
-  const names = [
-    ...new Set(places.map((parts) => escapeForPattern(parts.at(-1) ?? ""))),
-  ];
+  /** What each name is in, outermost first; skills in one folder share it. */
+  const above = new Map<string, Map<string, string[]>>();
+  for (const folder of folders) {
+    const parts = folder.map((part) => inOneCase(withPlainSeparators(part)));
+    const name = parts.at(-1) ?? "";
+    const rest = parts.slice(0, -1);
+    above.set(
+      name,
+      (above.get(name) ?? new Map<string, string[]>()).set(
+        rest.join("/"),
+        rest,
+      ),
+    );
+  }
   const pattern = new RegExp(
-    `[*?\\]][^\\s/]{0,64}/(${names.join("|")})${NAME_ENDS}`,
+    `[*?\\]][^\\s/]{0,64}/(${[...above.keys()].map(escapeForPattern).join("|")})${NAME_ENDS}`,
     "gu",
   );
   return (text: string, from: "written" | "joined") => {
@@ -305,30 +315,44 @@ const holderByWildcard = (
     const acrossFolders = /\s-i?(?:path|wholename)\s/u.test(said)
       ? /^\*+$/u
       : /^\*{2,}$/u;
-    return [...said.matchAll(pattern)].some(({ index, 0: found, 1: name }) => {
-      // As far back as two names can reach.
-      const before = said.slice(Math.max(0, index - 512), index + found.length);
-      const written = before.split(/[\s"'=(:,;]/u).at(-1) ?? "";
-      const [holder = "", above = ""] = written
-        .split("/")
-        .toReversed()
-        .slice(1);
-      const anyAbove =
-        above === ""
+    for (const { index, 0: found, 1: name = "" } of said.matchAll(pattern)) {
+      const slash = index + found.length - name.length - 1;
+      const holder = nameBefore(said, slash);
+      const end = slash - holder.length - 1;
+      const parent = said[end] === "/" ? nameBefore(said, end) : "";
+      const anyParent =
+        parent === ""
           ? from === "written"
-          : above === "." || ABOVE_UNKNOWN.test(above);
-      return places.some((parts) => {
-        const rest = parts.slice(0, -1);
-        return (
-          parts.at(-1) === name &&
+          : parent === "." || ABOVE_UNKNOWN.test(parent);
+      for (const rest of above.get(name)?.values() ?? []) {
+        if (
           wildcardTakes(holder, rest.at(-1) ?? "") &&
-          (anyAbove ||
-            above === rest.at(-2) ||
-            (acrossFolders.test(holder) && rest.includes(above)))
-        );
-      });
-    });
+          (anyParent ||
+            parent === rest.at(-2) ||
+            (acrossFolders.test(holder) && rest.includes(parent)))
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
   };
+};
+
+/** The longest name a file system takes. */
+const NAME_MAX_LENGTH = 255;
+
+/** The part of a path that ends at `end`. */
+const nameBefore = (text: string, end: number) => {
+  let start = end;
+  while (
+    start > 0 &&
+    end - start < NAME_MAX_LENGTH &&
+    !/[\s"'=(:,;/]/u.test(text.charAt(start - 1))
+  ) {
+    start -= 1;
+  }
+  return text.slice(start, end);
 };
 
 /** One pattern for all `ends`, each followed by `after`. */
@@ -419,8 +443,8 @@ const placeNamedIn = (scope: SkillPathScope, computer: SkillComputer) => {
   return (text: string) => {
     const { written, joined } = readingsOf(text);
     return (
-      partsJoined.test(joined) ||
-      byWildcard(joined, "joined") ||
+      (joined !== null &&
+        (partsJoined.test(joined) || byWildcard(joined, "joined"))) ||
       written.some(
         (said) =>
           alone.test(said) ||
