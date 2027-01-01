@@ -8,7 +8,7 @@ const plugin = "no-text-encoder-byte-length";
 const rule = `${plugin}/${plugin}`;
 
 test("profile separates offered fixes, refused fixes, suppression churn and reviewer feedback", async () => {
-  const dir = mkdtempSync("apps/api/src/lint-quality-");
+  const dir = mkdtempSync("scripts/.lint-quality-");
   const file = path.join(dir, "sample.ts");
   const disable = `// oxlint-disable-next-line ${rule} -- fixture`;
   const head = [
@@ -93,7 +93,7 @@ test("deletion-only reports have no invented timing or density", async () => {
 });
 
 test("the CLI includes untracked lines and keeps literal pathspecs", () => {
-  const dir = mkdtempSync("apps/api/src/lint-quality-");
+  const dir = mkdtempSync("scripts/.lint-quality-");
   const file = path.join(dir, "sample[1].ts");
   try {
     const source = 'const size = new TextEncoder().encode("č").byteLength;\n';

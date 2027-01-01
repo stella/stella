@@ -174,6 +174,19 @@ export const coverageErrors = (
       `Custom rule coverage gap: ${problemKey(problem)} (${REMEDIATION[problem.category]})`,
   );
 
+const LOCAL_MODULE = /^\.oxlint-plugins\/[^/]+\.ts$/u;
+
+export const localPluginRules = async (file: string) => {
+  if (!LOCAL_MODULE.test(file)) {
+    return panic(`Expected a top-level lint plugin module, received ${file}`);
+  }
+  const plugin: unknown = (await import(path.join(repoRoot, file))).default;
+  if (plugin === undefined) {
+    return null;
+  }
+  return { ruleIds: exportedRuleIds(plugin), fixable: fixableRuleIds(plugin) };
+};
+
 export const repositoryRules = async () => {
   // Enumerate all tracked top-level modules, including plugins absent from config.
   const ruleIds: string[] = [];
@@ -183,19 +196,18 @@ export const repositoryRules = async () => {
     stringArray(config.jsPlugins).map((file) => path.resolve(repoRoot, file)),
   );
   for (const file of trackedRepoFiles().filter((candidate) =>
-    /^\.oxlint-plugins\/[^/]+\.ts$/u.test(candidate),
+    LOCAL_MODULE.test(candidate),
   )) {
-    const module = await import(path.join(repoRoot, file));
-    if (module.default === undefined) {
+    const plugin = await localPluginRules(file);
+    if (!plugin) {
       continue;
     }
-    const exported = exportedRuleIds(module.default);
-    pushEach(ruleIds, exported);
-    for (const ruleId of fixableRuleIds(module.default)) {
+    pushEach(ruleIds, plugin.ruleIds);
+    for (const ruleId of plugin.fixable) {
       fixable.add(ruleId);
     }
     if (registeredModules.has(path.join(repoRoot, file))) {
-      for (const ruleId of exported) {
+      for (const ruleId of plugin.ruleIds) {
         registeredRuleIds.add(ruleId);
       }
     }

@@ -16,7 +16,7 @@ import { isPathInside, repoRelativePath } from "@stll/portable-path";
 
 import config from "../oxlint.config.ts";
 import { repositoryGitEnv } from "../packages/scripts/src/git-tracked-paths";
-import { exportedRuleIds } from "./check-oxlint-rule-coverage";
+import { localPluginRules } from "./check-oxlint-rule-coverage";
 import { changedLineNumbers, comparisonBaseRef } from "./guard-rollouts";
 import { lintCommand } from "./lint-command";
 import { collectLintDirectives } from "./lint-suppressions";
@@ -54,7 +54,10 @@ export const measurePlugin = async (moduleName: string, files: string[]) => {
     return panic(`Unknown local plugin ${moduleName}`);
   }
   const original = path.resolve(repoRoot, specifier);
-  const ids = new Set(exportedRuleIds((await import(original)).default));
+  const pluginRules = await localPluginRules(specifier.slice(2));
+  const ids = new Set(
+    pluginRules?.ruleIds ?? panic(`Missing plugin export in ${specifier}`),
+  );
   if (!files.length) {
     return { ids, samples: [], diagnostics: [] };
   }
