@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 
-/// Run by hand from the repository root:
+/// Runs in mobile-fingerprint-check.yml. By hand, from the repository root:
 /// swiftc -parse-as-library -o /tmp/dots \
 ///   apps/mobile/modules/keyboard-dictation/ios/DotScopeSimulation.swift \
 ///   apps/mobile/tests/DotScopeSimulationTests.swift
@@ -65,6 +65,7 @@ struct DotScopeSimulationTests {
       precondition(bars.count == item.bars.count, item.name)
       precondition(zip(bars, item.bars).allSatisfy { abs($0 - $1) < 0.000001 }, item.name)
     }
+    print("Speech dots: \(cases.count) shared cases pass.")
   }
 
   static func shortPausesKeepBrightnessAndShape(size: CGSize) {
