@@ -54,18 +54,33 @@ export type LearnedFixOwner = {
 /** Concurrent writes a change waits out before it gives up. */
 const WRITE_ATTEMPTS = 5;
 
-/** What the encrypted column holds. */
-const storedSchema = v.strictObject({
+/**
+ * The preferences as stored. During a deploy, and after a rollback, the row
+ * may come from a newer release, so a field this one does not know is kept
+ * through every rewrite and left out of every answer.
+ */
+const storedPreferencesSchema = v.looseObject(
+  dictationPreferencesSchema.entries,
+);
+
+type StoredDictationPreferences = v.InferOutput<typeof storedPreferencesSchema>;
+
+/**
+ * What the encrypted column holds. It keeps a newer release's fields like the
+ * preferences do, except on a fix: fixes are sent as they are stored, and
+ * clients read them strictly.
+ */
+const storedSchema = v.looseObject({
   fixes: v.array(dictationLearnedFixSchema),
   /** Each device's highest change number applied in this generation. */
   devices: v.array(
-    v.strictObject({
+    v.looseObject({
       device: v.string(),
       seq: v.pipe(v.number(), v.safeInteger(), v.minValue(1)),
     }),
   ),
   /** Portable dictation preferences synced across the member's devices. */
-  preferences: v.optional(dictationPreferencesSchema),
+  preferences: v.optional(storedPreferencesSchema),
 });
 
 type Stored = v.InferOutput<typeof storedSchema>;
@@ -73,6 +88,27 @@ type Stored = v.InferOutput<typeof storedSchema>;
 type Row = { generation: number; revision: number; stored: Stored };
 
 const EMPTY: Stored = { fixes: [], devices: [] };
+
+/** The preferences as sent: the fields clients know, and no other. */
+const toExternalSyncedPreferences = ({
+  modelId,
+  cleanup,
+  style,
+  translateTo,
+  citations,
+  cleanupInstructions,
+  cleanupModel,
+  updatedAt,
+}: StoredDictationPreferences): SyncedDictationPreferences => ({
+  modelId,
+  cleanup,
+  style,
+  translateTo,
+  citations,
+  cleanupInstructions,
+  cleanupModel,
+  updatedAt,
+});
 
 /** The member's row: the primary key, so at most one. */
 const ownedBy = (owner: LearnedFixOwner) =>
@@ -223,16 +259,14 @@ export const changeLearnedFixes = async (
     if (generation !== (read?.generation ?? 0)) {
       return null;
     }
-    const next = withDeviceChanges(read?.stored ?? EMPTY, device, changes);
+    const base = read?.stored ?? EMPTY;
+    const next = withDeviceChanges(base, device, changes);
     if (next === null) {
       return null;
     }
     return {
       generation,
-      next:
-        read?.stored.preferences !== undefined
-          ? { ...next, preferences: read.stored.preferences }
-          : next,
+      next: { ...base, ...next },
     };
   });
 
@@ -240,7 +274,8 @@ export const changeLearnedFixes = async (
  * Deletes everything stella learned for the member, on every device, when
  * `generation` is still the current one. A repeat of a deletion already made,
  * or one another device's deletion overtook, changes nothing, so it cannot
- * take what was learned after it.
+ * take what was learned after it. Only the preferences stay: a field this
+ * release does not know may hold something learned, so it goes too.
  */
 export const clearLearnedFixes = async (
   tx: Transaction,
@@ -265,7 +300,9 @@ export const readSyncedDictationPreferences = async (
   owner: LearnedFixOwner,
 ): Promise<SyncedDictationPreferences> => {
   const row = await readRow(tx, owner);
-  return row?.stored.preferences ?? DEFAULT_SYNCED_DICTATION_PREFERENCES;
+  return row?.stored.preferences !== undefined
+    ? toExternalSyncedPreferences(row.stored.preferences)
+    : DEFAULT_SYNCED_DICTATION_PREFERENCES;
 };
 
 const MAX_PREFERENCES_CLOCK_SKEW_MS = 60_000;
@@ -294,10 +331,12 @@ export const writeSyncedDictationPreferences = async (
     const base = read?.stored ?? EMPTY;
     return {
       generation: read?.generation ?? 0,
-      next: { ...base, preferences: bounded },
+      next: { ...base, preferences: { ...existing, ...bounded } },
     };
   });
-  return stored.preferences ?? DEFAULT_SYNCED_DICTATION_PREFERENCES;
+  return stored.preferences !== undefined
+    ? toExternalSyncedPreferences(stored.preferences)
+    : DEFAULT_SYNCED_DICTATION_PREFERENCES;
 };
 
 /** A member's row as their account export holds it: the fixes, readable. */

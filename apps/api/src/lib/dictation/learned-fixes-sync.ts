@@ -55,8 +55,8 @@ export const withDeviceChanges = (
   device: string,
   changes: readonly DictationLearnedFixChange[],
 ): LearnedFixesState | null => {
-  const applied =
-    current.devices.find((entry) => entry.device === device)?.seq ?? 0;
+  const known = current.devices.find((entry) => entry.device === device);
+  const applied = known?.seq ?? 0;
   const fresh = unappliedChanges(changes, applied);
   const last = fresh.at(-1);
   if (last === undefined) {
@@ -66,7 +66,7 @@ export const withDeviceChanges = (
     fixes: applyLearnedFixChanges(current.fixes, fresh),
     devices: [
       ...current.devices.filter((entry) => entry.device !== device),
-      { device, seq: last.seq },
+      { ...known, device, seq: last.seq },
     ].slice(-REMEMBERED_DEVICES),
   };
 };
