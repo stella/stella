@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { StrictMode, useState } from "react";
 import type { ReactNode } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -27,6 +27,8 @@ const { act, cleanup, fireEvent, render, waitFor, within } =
 const { Button } = await import("./button");
 const { DestructiveConfirm, DestructiveConfirmDialog } =
   await import("./destructive-confirm-dialog");
+const { Dialog, DialogPopup, DialogTitle, DialogTrigger } =
+  await import("./dialog");
 const { DialogProvider } = await import("./dialog-context");
 const { Input } = await import("./input");
 const { Menu, MenuItem, MenuPopup, MenuTrigger } = await import("./menu");
@@ -47,9 +49,12 @@ const page = () => within(document.body);
 const button = (name: string) => page().getByRole("button", { name });
 const focused = () => {
   const { activeElement, body } = document;
-  return activeElement === body
-    ? "nothing"
-    : (activeElement?.getAttribute("aria-label") ?? activeElement?.textContent);
+  if (activeElement === body) {
+    return "nothing";
+  }
+  const name =
+    activeElement?.getAttribute("aria-label") ?? activeElement?.textContent;
+  return activeElement?.matches("li") === true ? `row: ${name}` : name;
 };
 
 type Confirm = () => Promise<DestructiveConfirmOutcome>;
@@ -177,9 +182,9 @@ const List = ({ Ask, initial, leaves, onRemove, owner }: ListProps) => {
 };
 
 const POSITIONS = [
-  { initial: ["a", "b", "c"], item: "a", lands: "Delete b" },
-  { initial: ["a", "b", "c"], item: "b", lands: "Delete c" },
-  { initial: ["a", "b", "c"], item: "c", lands: "Delete b" },
+  { initial: ["a", "b", "c"], item: "a", lands: "row: Delete b" },
+  { initial: ["a", "b", "c"], item: "b", lands: "row: Delete c" },
+  { initial: ["a", "b", "c"], item: "c", lands: "row: Delete b" },
   { initial: ["a"], item: "a", lands: "Expenses" },
 ] as const;
 const KINDS = [
@@ -378,24 +383,323 @@ describe("a focus someone moved stays", () => {
   });
 });
 
-test("nothing is watched any more once the focus has moved on", async () => {
-  const observed = spyOn(MutationObserver.prototype, "observe");
-  const released = spyOn(MutationObserver.prototype, "disconnect");
-  render(<Single onConfirm={done} />);
-  await ask("Delete");
-  await confirm();
-  await dialogGone();
-  // The test library watches the document too, and is done with it by now.
-  const watching = () =>
-    observed.mock.contexts.filter(
-      (observer, index) =>
-        observed.mock.calls[index]?.[0] === document &&
-        !released.mock.contexts.includes(observer),
-    ).length;
-  expect(watching()).toBe(1);
-  await act(async () => button("Elsewhere").focus());
-  expect(watching()).toBe(0);
+describe("the page is watched", () => {
+  /** What watches the page now; what the test library used is released. */
+  const follow = () => {
+    const observed = spyOn(MutationObserver.prototype, "observe");
+    const released = spyOn(MutationObserver.prototype, "disconnect");
+    return () =>
+      observed.mock.calls.filter(([target], index) => {
+        const observer = observed.mock.contexts[index];
+        const lastRelease = released.mock.contexts.lastIndexOf(observer);
+        return (
+          target === document &&
+          (lastRelease === -1 ||
+            (released.mock.invocationCallOrder[lastRelease] ?? 0) <
+              (observed.mock.invocationCallOrder[index] ?? 0))
+        );
+      });
+  };
+
+  test("only above the opener, until the focus moves on", async () => {
+    const watching = follow();
+    render(<Single onConfirm={done} />);
+    await ask("Delete");
+    await confirm();
+    await dialogGone();
+    expect(watching()).toEqual([[document, { childList: true }]]);
+    await act(async () => button("Elsewhere").focus());
+    expect(watching()).toEqual([]);
+  });
+
+  test("until a press", async () => {
+    const watching = follow();
+    render(<Single onConfirm={done} />);
+    await ask("Delete");
+    await confirm();
+    await dialogGone();
+    fireEvent.pointerDown(document.body);
+    expect(watching()).toEqual([]);
+  });
+
+  test("until the opener went, and a later loss of the focus is left alone", async () => {
+    const watching = follow();
+    const { rerender } = render(<Single onConfirm={done} />);
+    await ask("Delete");
+    await confirm();
+    await dialogGone();
+    await act(async () => rerender(<Single gone onConfirm={done} />));
+    expect(focused()).toBe("Profile");
+    expect(watching()).toEqual([]);
+    await act(async () =>
+      rerender(
+        <main>
+          <h1 key="next">Next page</h1>
+        </main>,
+      ),
+    );
+    expect(focused()).toBe("nothing");
+  });
+
+  test("not at all once the item went before its dialog", async () => {
+    const watching = follow();
+    render(
+      <List
+        Ask={AskOnce}
+        initial={["a", "b"]}
+        leaves="before"
+        onRemove={() => undefined}
+        owner="page"
+      />,
+    );
+    await ask("Delete a");
+    await confirm();
+    await dialogGone();
+    expect(watching()).toEqual([]);
+  });
+
+  test("not at all after Cancel", async () => {
+    const watching = follow();
+    render(<Single onConfirm={done} />);
+    await ask("Delete");
+    fireEvent.click(button("Cancel"));
+    await dialogGone();
+    expect(watching()).toEqual([]);
+  });
 });
+
+/** Closing popups stay on the page until `end`, as while they fade out. */
+const fading = () => {
+  const faded = Promise.withResolvers<"faded">();
+  const before = Object.getOwnPropertyDescriptor(
+    Element.prototype,
+    "getAnimations",
+  );
+  Object.defineProperty(Element.prototype, "getAnimations", {
+    configurable: true,
+    value(this: Element) {
+      return this.matches("[data-ending-style]")
+        ? [{ finished: faded.promise, pending: false, playState: "running" }]
+        : [];
+    },
+  });
+  return {
+    end: () => faded.resolve("faded"),
+    restore: () => {
+      if (before === undefined) {
+        Reflect.deleteProperty(Element.prototype, "getAnimations");
+      } else {
+        Object.defineProperty(Element.prototype, "getAnimations", before);
+      }
+    },
+  };
+};
+
+test.each([
+  // A key that answered for the first item says nothing about this one.
+  {
+    answer: "Cancel",
+    leaves: "later",
+    lands: "Delete c",
+    how: { preventScroll: true },
+  },
+  {
+    answer: "Really delete",
+    leaves: "before",
+    lands: "row: Delete d",
+    how: { focusVisible: true, preventScroll: true },
+  },
+] as const)(
+  "a dialog asked for another item while it fades out belongs to that item: $answer",
+  async ({ answer, how, lands, leaves }) => {
+    const fade = fading();
+    try {
+      render(
+        <DialogProvider labels={labels}>
+          <List
+            Ask={AskOnce}
+            initial={["a", "b", "c", "d"]}
+            leaves={leaves}
+            onRemove={() => undefined}
+            owner="page"
+          />
+        </DialogProvider>,
+      );
+      await ask("Delete a");
+      const popup = page().getByRole("alertdialog");
+      // The first answer came by key.
+      const answered = button("Really delete");
+      const matches = answered.matches.bind(answered);
+      answered.matches = (selector) =>
+        selector === ":focus-visible" || matches(selector);
+      answered.focus();
+      await confirm();
+      answered.matches = matches;
+      await waitFor(() =>
+        expect(popup.matches("[data-ending-style]")).toBe(true),
+      );
+      // The closing dialog still hides the page from assistive technology.
+      const other = page().getByRole("button", {
+        hidden: true,
+        name: "Delete c",
+      });
+      fireEvent.pointerDown(other);
+      other.focus();
+      fireEvent.click(other);
+      await asked();
+      expect(page().getByRole("alertdialog") === popup).toBe(true);
+      const focus = spyOn(HTMLElement.prototype, "focus");
+      await act(async () => button(answer).click());
+      await act(async () => fade.end());
+      await dialogGone();
+      expect(focused()).toBe(lands);
+      const landing = focus.mock.contexts.lastIndexOf(document.activeElement);
+      expect(focus.mock.calls[landing]?.[0]).toEqual(how);
+    } finally {
+      fade.restore();
+    }
+  },
+);
+
+test.each(LEAVES)(
+  "strict mode changes nothing: the item leaves %s",
+  async (leaves) => {
+    let remove: () => void = () => undefined;
+    render(
+      <StrictMode>
+        <DialogProvider labels={labels}>
+          <List
+            Ask={AskOnce}
+            initial={["a", "b"]}
+            leaves={leaves}
+            onRemove={(next) => {
+              remove = next;
+            }}
+            owner="item"
+          />
+        </DialogProvider>
+      </StrictMode>,
+    );
+    await ask("Delete a");
+    await confirm();
+    await dialogGone();
+    await act(async () => remove());
+    expect(focused()).toBe("row: Delete b");
+  },
+);
+
+/** Who renders the question asked from a dialog: its content, or the page. */
+const ASKED_BY = ["dialog", "page"] as const;
+const OPENED_FROM = ["button", "menu"] as const;
+
+/** A dialog about one item, closed together with the question about it. */
+const Nested = ({
+  askedBy,
+  closes,
+  from,
+}: {
+  askedBy: (typeof ASKED_BY)[number];
+  closes: boolean;
+  from: (typeof OPENED_FROM)[number];
+}) => {
+  const [isOpen, setIsOpen] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [hasCode, setHasCode] = useState(true);
+  const question = (
+    <AskOnce
+      onConfirm={async () => {
+        setHasCode(false);
+        if (closes) {
+          setIsOpen(false);
+        }
+        return await Promise.resolve("done");
+      }}
+      onOpenChange={setAsking}
+      open={asking}
+    />
+  );
+  return (
+    <main>
+      <h1>Page</h1>
+      <Dialog onOpenChange={setIsOpen} open={isOpen}>
+        <DialogTrigger render={<Button>Codes</Button>} />
+        <DialogPopup>
+          <DialogTitle>Billing codes</DialogTitle>
+          {hasCode && from === "button" ? (
+            <Button onClick={() => setAsking(true)}>Delete code</Button>
+          ) : null}
+          {hasCode && from === "menu" ? (
+            <Menu>
+              <MenuTrigger render={<Button>Actions</Button>} />
+              <MenuPopup>
+                <MenuItem onClick={() => setAsking(true)}>Delete code</MenuItem>
+              </MenuPopup>
+            </Menu>
+          ) : null}
+          {askedBy === "dialog" ? question : null}
+        </DialogPopup>
+      </Dialog>
+      {askedBy === "page" ? question : null}
+    </main>
+  );
+};
+
+const NESTED = ASKED_BY.flatMap((askedBy) =>
+  OPENED_FROM.flatMap((from) =>
+    [
+      { answer: "Cancel", closes: false },
+      { answer: "Really delete", closes: false },
+      { answer: "Really delete", closes: true },
+    ].flatMap((end) =>
+      [true, false].map((fades) => ({ ...end, askedBy, fades, from })),
+    ),
+  ),
+);
+
+test.each(NESTED)(
+  "a question in a dialog: by the $askedBy, from a $from, $answer, closes the dialog too: $closes, fades: $fades",
+  async ({ answer, askedBy, closes, fades, from }) => {
+    const fade = fades ? fading() : null;
+    try {
+      render(
+        <DialogProvider labels={labels}>
+          <Nested askedBy={askedBy} closes={closes} from={from} />
+        </DialogProvider>,
+      );
+      button("Codes").focus();
+      fireEvent.click(button("Codes"));
+      await page().findByRole("dialog");
+      if (from === "menu") {
+        button("Actions").focus();
+        fireEvent.click(button("Actions"));
+        const item = await page().findByRole("menuitem");
+        item.focus();
+        fireEvent.click(item);
+      } else {
+        button("Delete code").focus();
+        fireEvent.click(button("Delete code"));
+      }
+      await asked();
+      await act(async () => button(answer).click());
+      await act(async () => fade?.end());
+      await dialogGone();
+      if (closes) {
+        await waitFor(() =>
+          expect(page().queryByRole("dialog") === null).toBe(true),
+        );
+        expect(focused()).toBe("Codes");
+        return;
+      }
+      if (answer === "Cancel") {
+        expect(focused()).toBe(from === "menu" ? "Actions" : "Delete code");
+        return;
+      }
+      expect(focused()).toBe("Billing codes");
+    } finally {
+      fade?.restore();
+    }
+  },
+);
 
 const WithMenu = () => {
   const [items, setItems] = useState(["a", "b"]);
@@ -502,63 +806,184 @@ test.each(["Cancel", "Really delete"])(
   },
 );
 
-test("the other button of a row takes the focus of the one that went", async () => {
-  const Logo = () => {
-    const [hasLogo, setHasLogo] = useState(true);
+test("dialogs the page opened over each other lead back to the page's button", async () => {
+  const Stack = () => {
+    const [depth, setDepth] = useState(0);
     return (
       <main>
         <h1>Page</h1>
-        <div>
-          {hasLogo ? (
-            <DestructiveConfirm
-              {...words}
-              onConfirm={async () => {
-                setHasLogo(false);
-                return await Promise.resolve("done");
-              }}
-              title="Delete it?"
-              trigger={<Button>Remove logo</Button>}
-            />
-          ) : null}
-          <Button>Upload logo</Button>
-        </div>
+        <Button onClick={() => setDepth(1)}>Tables</Button>
+        <Dialog onOpenChange={() => setDepth(0)} open={depth > 0}>
+          <DialogPopup>
+            <DialogTitle>Rate tables</DialogTitle>
+            <Button onClick={() => setDepth(2)}>Rates</Button>
+          </DialogPopup>
+        </Dialog>
+        <Dialog onOpenChange={() => setDepth(1)} open={depth > 1}>
+          <DialogPopup>
+            <DialogTitle>Rates</DialogTitle>
+            <Button onClick={() => setDepth(3)}>Delete table</Button>
+          </DialogPopup>
+        </Dialog>
+        <AskOnce
+          onConfirm={async () => {
+            setDepth(0);
+            return await Promise.resolve("done");
+          }}
+          onOpenChange={() => setDepth((current) => (current === 3 ? 2 : 0))}
+          open={depth === 3}
+        />
       </main>
     );
   };
-  render(<Logo />);
-  await ask("Remove logo");
+  render(
+    <DialogProvider labels={labels}>
+      <Stack />
+    </DialogProvider>,
+  );
+  for (const name of ["Tables", "Rates", "Delete table"]) {
+    const opener = await page().findByRole("button", { name });
+    opener.focus();
+    fireEvent.click(opener);
+  }
+  await asked();
   await confirm();
   await dialogGone();
-  expect(focused()).toBe("Upload logo");
+  await waitFor(() => expect(page().queryByRole("dialog") === null).toBe(true));
+  expect(focused()).toBe("Tables");
 });
 
-test("a control that changes something at once comes last in a neighbour", async () => {
-  const Codes = () => {
-    const [codes, setCodes] = useState(["a", "b"]);
-    return (
-      <ul>
-        {codes.map((code) => (
-          <li key={code}>
-            <input aria-label={`Active ${code}`} type="checkbox" />
-            <DestructiveConfirm
-              {...words}
-              onConfirm={async () => {
-                setCodes((current) => current.filter((each) => each !== code));
-                return await Promise.resolve("done");
-              }}
-              title="Delete it?"
-              trigger={<Button>{`Delete ${code}`}</Button>}
-            />
-          </li>
-        ))}
-      </ul>
-    );
-  };
-  render(<Codes />);
-  await ask("Delete a");
-  await confirm();
-  await dialogGone();
-  expect(focused()).toBe("Delete b");
+/** What stands in an item, or beside the button that went. */
+const CONTROLS = [
+  { what: "a link", control: <a href="#b">Open b</a>, lands: "Open b" },
+  {
+    what: "a button that opens something",
+    control: (
+      <button aria-haspopup="menu" type="button">
+        Actions b
+      </button>
+    ),
+    lands: "Actions b",
+  },
+  {
+    what: "a button that shows something",
+    control: (
+      <button aria-expanded="false" type="button">
+        Notes b
+      </button>
+    ),
+    lands: "Notes b",
+  },
+  { what: "a plain button", control: <Button>Remove b</Button> },
+  { what: "a checkbox", control: <input type="checkbox" /> },
+  { what: "a radio", control: <input type="radio" /> },
+  { what: "a select", control: <select /> },
+  {
+    what: "a switch",
+    control: <button aria-checked="false" role="switch" type="button" />,
+  },
+  {
+    what: "a select's button",
+    control: (
+      <button
+        aria-controls="choices"
+        aria-expanded="false"
+        aria-haspopup="listbox"
+        role="combobox"
+        type="button"
+      />
+    ),
+  },
+];
+
+/** `a` and `b`; `a` goes, and `b` holds nothing but `control`. */
+const Pair = ({
+  as: Item,
+  control,
+}: {
+  as: "button-row" | "li";
+  control: ReactNode;
+}) => {
+  const [isThere, setIsThere] = useState(true);
+  const first = isThere ? (
+    <DestructiveConfirm
+      {...words}
+      onConfirm={async () => {
+        setIsThere(false);
+        return await Promise.resolve("done");
+      }}
+      title="Delete it?"
+      trigger={<Button>Delete a</Button>}
+    />
+  ) : null;
+  return (
+    <main>
+      <h1>Page</h1>
+      {Item === "li" ? (
+        <ul>
+          {isThere ? <li>{first}</li> : null}
+          <li aria-label="b">{control}</li>
+        </ul>
+      ) : (
+        <p>
+          {first}
+          {control}
+        </p>
+      )}
+    </main>
+  );
+};
+
+describe("the next Enter or Space changes nothing", () => {
+  test.each(CONTROLS)("the next item holds $what", async (row) => {
+    render(<Pair as="li" control={row.control} />);
+    await ask("Delete a");
+    await confirm();
+    await dialogGone();
+    expect(focused()).toBe(row.lands ?? "row: b");
+  });
+
+  test.each(CONTROLS)("beside it stands $what", async (row) => {
+    render(<Pair as="button-row" control={row.control} />);
+    await ask("Delete a");
+    await confirm();
+    await dialogGone();
+    expect(focused()).toBe(row.lands ?? "Page");
+  });
+
+  test("the next item answers to keys itself", async () => {
+    const Rows = () => {
+      const [isThere, setIsThere] = useState(true);
+      return (
+        <main>
+          <h1>Page</h1>
+          <div aria-label="Codes" role="listbox">
+            {isThere ? (
+              <div aria-selected={false} role="option" tabIndex={-1}>
+                <DestructiveConfirm
+                  {...words}
+                  onConfirm={async () => {
+                    setIsThere(false);
+                    return await Promise.resolve("done");
+                  }}
+                  title="Delete it?"
+                  trigger={<Button>Delete a</Button>}
+                />
+              </div>
+            ) : null}
+            <div aria-selected={false} role="option" tabIndex={0}>
+              b
+            </div>
+          </div>
+        </main>
+      );
+    };
+    render(<Rows />);
+    await ask("Delete a");
+    await confirm();
+    await dialogGone();
+    expect(focused()).toBe("Page");
+  });
 });
 
 /** An item's view that gives way to another view, as after its deletion. */
@@ -606,7 +1031,12 @@ test.each([
     ),
     lands: "Expenses",
   },
-  { what: "its control", next: <Button>Upload</Button>, lands: "Upload" },
+  { what: "its link", next: <a href="#all">All</a>, lands: "All" },
+  {
+    what: "the heading above, never a button that may act at once",
+    next: <Button>Upload</Button>,
+    lands: "Page",
+  },
   {
     what: "the heading above, never a text field",
     next: <Input aria-label="Name" />,

@@ -8,6 +8,7 @@ import {
   useIsMounted,
   useKeyedState,
   useLatest,
+  useLayoutSyncEffect,
   useMountEffect,
 } from "../effects/effects";
 import {
@@ -89,9 +90,16 @@ const useConfirmRun = ({
   const opening = useLatest(setPhase);
   const running = React.useRef<typeof setPhase | null>(null);
   const isMounted = useIsMounted();
-  const [{ finalFocus, remember, setPopup, setTrigger }] = React.useState(
+  const [{ finalFocus, open, remember, setPopup, setTrigger }] = React.useState(
     createFocusAfterDialog,
   );
+  // Not as the popup appears: one that fades out is opened again for another
+  // item.
+  useLayoutSyncEffect(() => {
+    if (isOpen) {
+      open();
+    }
+  }, [isOpen, open]);
 
   // The part of the page holding this dialog can go while the question is
   // open. The caller's state outlives it, so the caller hears that it closed;

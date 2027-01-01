@@ -533,7 +533,7 @@ test.describe("the focus after an item is deleted", () => {
         await expect(opener).toBeFocused();
         await expect(opener).toBeHidden();
         await expect(
-          page.getByRole("button", { name: "Delete Second" }),
+          page.getByRole("button", { name: "More Second" }),
         ).toBeFocused();
         expect(await scrolled(page)).toBe(before);
       });
@@ -545,8 +545,8 @@ test.describe("the focus after an item is deleted", () => {
   }) => {
     await page.goto(`${path}?items`);
     for (const [item, lands] of [
-      ["Third", "Delete Second"],
-      ["Second", "Delete First"],
+      ["Third", "More Second"],
+      ["Second", "More First"],
       ["First", "Items"],
     ] as const) {
       const more = page.getByRole("button", { name: `More ${item}` });

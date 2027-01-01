@@ -1,4 +1,4 @@
-import { lastPlace } from "./last-place";
+import { lastPlace, placeBefore } from "./last-place";
 import { isEditableContextMenuTarget } from "./native-context-menu";
 
 /** An element on the way from the opener up to the page, as it stood. */
@@ -11,17 +11,28 @@ type Step = {
   isOpener: boolean;
 };
 
-const CONTROL = ["a[href]", "button", "input", "select", "summary"]
-  .concat("[tabindex]")
-  .map((control) => `${control}:not([tabindex^="-"], :disabled)`)
-  .join(", ");
 const BUTTON = "a[href], button, summary";
-/** A press on one of these changes something at once. */
-const CHOICE =
-  'input, select, [role="checkbox"], [role="radio"], [role="switch"]';
+const FOCUSABLE = `${BUTTON}, input, select, textarea, [contenteditable], [tabindex]`;
+/**
+ * The controls the focus may be put on: a link, and a button that says it opens
+ * or shows something. The next Enter or Space may come at once, and any other
+ * button, checkbox or select might change an item nobody asked about.
+ */
+const OPENS = `:is(a[href], summary, button[aria-haspopup], button[aria-expanded]):not(${[
+  '[role="checkbox"]',
+  '[role="combobox"]',
+  '[role="radio"]',
+  '[role="switch"]',
+  '[aria-disabled="true"]',
+  '[tabindex^="-"]',
+  ":disabled",
+].join(", ")})`;
+/** Answers to keys that come from anything in it. */
+const WIDGET =
+  '[role="button"], [role="menuitem"], [role="option"], [role="tab"], [role="treeitem"]';
 const HEADING = 'h1, h2, h3, h4, h5, h6, [role="heading"]';
 const LABELLED =
-  ":is([role], ul, ol, table, section, nav, main, aside, form, fieldset):is([aria-label], [aria-labelledby])";
+  ':is(:is(ul, ol, table, section, nav, main, aside, form, fieldset):not([role]), [role="group"], [role="list"], [role="region"], [role="tabpanel"], [role="dialog"]):is([aria-label], [aria-labelledby])';
 const LIST_ITEM =
   'li, tr, [role="listitem"], [role="row"], [role="option"], [role="treeitem"]';
 
@@ -46,7 +57,7 @@ const stepsFrom = (place: Element): Step[] => {
     seen.add(element);
     steps.push(stepAt(element, isOpener));
     const before: Element | null = element.matches("[data-base-ui-portal]")
-      ? lastPlace(element)
+      ? placeBefore(element)
       : null;
     isOpener = before !== null;
     element = before === null ? element.parentElement : pressedControl(before);
@@ -79,20 +90,24 @@ const isAlike = (element: Element, other: Element) =>
       slotOf(element) !== undefined ||
       element.className === other.className));
 
-/** What can be used in `element`, what changes something at once last. */
-const controlsIn = (element: Element) => {
-  const controls = [element, ...element.querySelectorAll(CONTROL)].filter(
-    (control) =>
-      control.matches(CONTROL) &&
-      control.closest('[aria-hidden="true"], [aria-disabled="true"]') === null,
-  );
-  return [
-    ...controls.filter((control) => !control.matches(CHOICE)),
-    ...controls.filter((control) => control.matches(CHOICE)),
-  ];
-};
+const isShown = (element: Element) =>
+  element.closest('[aria-hidden="true"]') === null;
 
-const headingsIn = (element: Element) => [...element.querySelectorAll(HEADING)];
+const opensIn = (element: Element) =>
+  [element, ...element.querySelectorAll(OPENS)].filter(
+    (control) => control.matches(OPENS) && isShown(control),
+  );
+
+const headingsIn = (element: Element) =>
+  [...element.querySelectorAll(HEADING)].filter(
+    (heading) => heading.closest(WIDGET) === null,
+  );
+
+/** The item itself, unless it answers to keys. */
+const isPlainItem = (element: Element) =>
+  !element.matches(`${BUTTON}, [tabindex]`) &&
+  element.closest(WIDGET) === null &&
+  isShown(element);
 
 type Surroundings = {
   /** What came in its place, such as the view shown without the item. */
@@ -126,22 +141,6 @@ const surroundingsOf = ({ element, parent, siblings }: Step): Surroundings => {
   };
 };
 
-/** Where the focus may go while the opener, or its popup's opener, stands. */
-function* placesAt(steps: readonly Step[]): Generator<Element> {
-  for (const { element, isOpener } of steps) {
-    if (isOpener && element.matches(`${CONTROL}, [tabindex]`)) {
-      yield element;
-      continue;
-    }
-    // It takes no focus: a disabled button, or a row someone right-clicked.
-    const controls = controlsIn(element);
-    if (controls.length > 0) {
-      yield* controls;
-      return;
-    }
-  }
-}
-
 /** Where the focus may go around an item that went. */
 function* placesAround({
   neighbours,
@@ -152,10 +151,13 @@ function* placesAround({
       yield replacement;
     }
     yield* headingsIn(replacement);
-    yield* controlsIn(replacement);
+    yield* opensIn(replacement);
   }
   for (const neighbour of neighbours) {
-    yield* controlsIn(neighbour);
+    yield* opensIn(neighbour);
+    if (isPlainItem(neighbour)) {
+      yield neighbour;
+    }
   }
 }
 
@@ -182,22 +184,25 @@ function* placesAbove(
   }
 }
 
+/** Where the nearest step that is still there stands among `steps`. */
+const standingIn = (steps: readonly Step[]) =>
+  steps.findIndex(
+    ({ element }) =>
+      // A popup that fades out is on the page a little longer than it is there.
+      element.isConnected && element.closest("[data-closed]") === null,
+  );
+
 /**
  * Where the focus may go, the best place first. Lazily, since the first one
  * that takes the focus ends the search.
  */
 function* placesNear(steps: readonly Step[]): Generator<Element> {
-  // A popup that fades out is on the page a little longer than it is there.
-  const standing = steps.findIndex(
-    ({ element }) =>
-      element.isConnected && element.closest("[data-closed]") === null,
-  );
+  const standing = standingIn(steps);
   const nearest = steps[standing];
   // The topmost element that went is the item, whatever its caller calls it.
   const item = steps[standing - 1];
   if (nearest?.isOpener === true) {
-    yield* placesAt(steps.slice(standing));
-    yield* placesAbove(steps.slice(standing + 1), nearest, undefined);
+    yield* placesAbove(steps.slice(standing), nearest, undefined);
   } else if (nearest !== undefined && item !== undefined) {
     const surroundings = surroundingsOf(item);
     yield* placesAround(surroundings);
@@ -220,8 +225,7 @@ const takesFocus = (element: Element, focusVisible: boolean): boolean => {
   if (!(element instanceof HTMLElement)) {
     return false;
   }
-  const isMadeFocusable =
-    !element.matches(CONTROL) && !element.hasAttribute("tabindex");
+  const isMadeFocusable = !element.matches(FOCUSABLE);
   if (isMadeFocusable) {
     element.setAttribute("tabindex", "-1");
   }
@@ -256,67 +260,57 @@ const land = (steps: readonly Step[], focusVisible: boolean) => {
     const isField =
       !isOpenerIn(steps, place) && isEditableContextMenuTarget(place);
     if (!isField && takesFocus(place, focusVisible)) {
-      return place;
+      return;
     }
   }
-  return null;
 };
 
 /**
  * A list often drops the item only after its dialog has gone: on a refetch, or
- * once it has faded out. The focus stands on that item then, so its going is
- * what this waits for. It ends as soon as the focus is anywhere else, or the
- * person presses something.
+ * once it has faded out. The focus stands on the opener then, and this waits
+ * for it to go, once. It needs no time limit: the first press or move of the
+ * focus ends it, and until then only changes right above the opener wake it.
  */
-const keepFocusNear = (
+const moveOnceOpenerGoes = (
   steps: readonly Step[],
-  landed: Element,
+  opener: Element,
   focusVisible: boolean,
 ) => {
-  let place = landed;
+  let place = opener;
   const ended = new AbortController();
   const check = () => {
-    if (ended.signal.aborted || document.activeElement === place) {
+    const active = document.activeElement;
+    if (ended.signal.aborted || active === place) {
       return;
     }
-    const active = document.activeElement;
     // A menu that closes late gives the focus back to its button itself.
     if (active !== null && isOpenerIn(steps, active)) {
       place = active;
-      return;
-    }
-    if (!isFocusLost()) {
-      ended.abort();
+      watch();
       return;
     }
     // A control that is on its way out can lose the focus before it goes.
-    if (place.isConnected) {
+    if (isFocusLost() && place.isConnected) {
       return;
     }
-    const next = land(steps, focusVisible);
-    if (next === null) {
-      ended.abort();
-      return;
+    ended.abort();
+    if (isFocusLost()) {
+      land(steps, focusVisible);
     }
-    place = next;
   };
   const observer = new MutationObserver(check);
-  observer.observe(document, { childList: true, subtree: true });
+  const watch = () => {
+    observer.disconnect();
+    for (let node = place.parentNode; node !== null; node = node.parentNode) {
+      observer.observe(node, { childList: true });
+    }
+  };
+  watch();
   ended.signal.addEventListener("abort", () => observer.disconnect());
 
   const options = { capture: true, signal: ended.signal };
   document.addEventListener("focusin", () => queueMicrotask(check), options);
   document.addEventListener("pointerdown", () => ended.abort(), options);
-  document.addEventListener(
-    "keydown",
-    () => {
-      // Back at the opener, the item may still go.
-      if (!place.isConnected || !isOpenerIn(steps, place)) {
-        ended.abort();
-      }
-    },
-    options,
-  );
 };
 
 /**
@@ -339,17 +333,19 @@ export const createFocusAfterDialog = () => {
       // On its way out with the item, it still says where that stood.
       trigger = element ?? trigger;
     },
+    /** Call it each time the dialog opens, while its opener still stands. */
+    open: () => {
+      hasActed = false;
+      focusVisible = false;
+      const opener = trigger ?? lastPlace(popup);
+      steps = opener === null ? [] : stepsFrom(opener);
+    },
     /** `ref` of the popup: it is there exactly as long as the dialog is. */
     setPopup: (element: HTMLElement | null) => {
       if (element === null) {
         return undefined;
       }
-      if (element !== popup) {
-        popup = element;
-        hasActed = false;
-        const opener = trigger ?? lastPlace();
-        steps = opener === null ? [] : stepsFrom(opener);
-      }
+      popup = element;
       return () => {
         // The commit that takes the dialog away may take the item too.
         queueMicrotask(() => {
@@ -357,15 +353,15 @@ export const createFocusAfterDialog = () => {
             return;
           }
           popup = null;
-          const active = document.activeElement;
+          const left = steps;
+          steps = [];
           // A press that was faster than the dialog never left the opener.
-          const opener = isOpenerIn(steps, active) ? active : null;
-          if (steps.length === 0 || (opener === null && !isFocusLost())) {
-            return;
+          if (left.length > 0 && isFocusLost()) {
+            land(left, focusVisible);
           }
-          const place = opener ?? land(steps, focusVisible);
-          if (hasActed && place !== null) {
-            keepFocusNear(steps, place, focusVisible);
+          const active = document.activeElement;
+          if (hasActed && active !== null && isOpenerIn(left, active)) {
+            moveOnceOpenerGoes(left, active, focusVisible);
           }
         });
       };

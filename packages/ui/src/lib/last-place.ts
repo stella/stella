@@ -38,19 +38,31 @@ export const followLastPlace = () => {
   return () => controller.abort();
 };
 
-/** The last place still on the page; with `popup`, the last one outside it. */
-export const lastPlace = (popup?: Element): Element | null => {
-  const place = visits
+const lastOutside = (popup: Element | null, among: readonly Visit[]) =>
+  among
     .map((visit) => visit.place.deref())
     .findLast(
-      (visited) =>
-        visited?.isConnected === true && popup?.contains(visited) !== true,
+      (place) => place?.isConnected === true && popup?.contains(place) !== true,
     );
-  if (place !== undefined) {
-    return place;
-  }
+
+/** The last place still on the page, outside `popup`. */
+export const lastPlace = (popup: Element | null): Element | null => {
   const { activeElement, body } = document;
-  return activeElement === body || popup?.contains(activeElement) === true
-    ? null
-    : activeElement;
+  return (
+    lastOutside(popup, visits) ??
+    (activeElement === body || popup?.contains(activeElement) === true
+      ? null
+      : activeElement)
+  );
+};
+
+/**
+ * Where the person was before they came to the popup in `portal`: on what
+ * opened it. A popup opened from this one is a later place, never that.
+ */
+export const placeBefore = (portal: Element): Element | null => {
+  const index = visits.findIndex((visit) => visit.portal?.deref() === portal);
+  return (
+    lastOutside(portal, index === -1 ? visits : visits.slice(0, index)) ?? null
+  );
 };
