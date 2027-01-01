@@ -44,9 +44,13 @@ test("the room kept stays until the unfolded matter is measured", () => {
       matterRows: "pRr",
     }),
   );
-  expect(kept).toEqual({ matterRows: "pRr" });
+  expect(kept).toEqual({ matterRows: "pRr", sideRail: false });
   act(() => result.current(132));
-  expect(kept).toEqual({ matterRows: "pRr", matterRoom: 132 });
+  expect(kept).toEqual({
+    matterRows: "pRr",
+    matterRoom: 132,
+    sideRail: false,
+  });
 });
 
 test("the rail keeps its rows and leaves the room as it was", () => {
@@ -58,7 +62,7 @@ test("the rail keeps its rows and leaves the room as it was", () => {
     }),
   );
   act(() => result.current(0));
-  expect(kept).toEqual({ matterRows: "pprr" });
+  expect(kept).toEqual({ matterRows: "pprr", sideRail: true });
 });
 
 test.each([

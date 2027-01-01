@@ -59,8 +59,9 @@ export const createFrameHintsKeeper = ({
       matterRows,
       paneOpen,
       paneStrip,
+      sideRail,
     }: FrameHints) =>
-      JSON.stringify([paneOpen, paneStrip, matterRows, matterRoom]);
+      JSON.stringify([paneOpen, paneStrip, sideRail, matterRows, matterRoom]);
     if (shape({ ...kept, ...hints }) !== shape(kept)) {
       await write(hints);
     }

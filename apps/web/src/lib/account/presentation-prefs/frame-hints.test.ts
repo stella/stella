@@ -17,6 +17,7 @@ const HINTS = {
   paneStrip: "gttgt",
   matterRows: "pprRrrr",
   matterRoom: 128,
+  sideRail: true,
 };
 
 test("the frame's hints come back from the cookie as they were kept", () => {

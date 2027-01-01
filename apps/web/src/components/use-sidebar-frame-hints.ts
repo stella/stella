@@ -25,9 +25,9 @@ export const useSidebarFrameHints = ({
   useExternalSyncEffect(() => {
     // The phone's sheet is no first paint.
     if (matterRows !== undefined && !isMobile) {
-      rememberFrameHints({ matterRows });
+      rememberFrameHints({ matterRows, sideRail: isCollapsed });
     }
-  }, [isMobile, matterRows]);
+  }, [isCollapsed, isMobile, matterRows]);
   useExternalSyncEffect(() => {
     // The rail has no room under its unfolded matter.
     if (matterRoom !== null && !isCollapsed && !isMobile) {

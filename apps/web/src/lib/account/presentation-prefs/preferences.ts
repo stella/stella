@@ -61,6 +61,9 @@ const frameHintsEntries = {
   /** The rows of the inspector's strip, top to bottom: `g` heads a group of
    *  tabs, `t` is a tab. */
   paneStrip: v.fallback(v.pipe(v.string(), v.regex(/^[gt]{0,24}$/u)), ""),
+  /** Whether the sidebar stood as its rail: a narrow window folds it beside an
+   *  open pane, whatever the member chose. */
+  sideRail: v.fallback(v.boolean(), false),
   /** The sidebar's matters, top to bottom: `p` is pinned, `r` recent, and the
    *  unfolded one is a capital. Three while this browser has not told. */
   matterRows: v.fallback(v.pipe(v.string(), v.regex(/^[pr]{0,48}$/iu)), "rrr"),

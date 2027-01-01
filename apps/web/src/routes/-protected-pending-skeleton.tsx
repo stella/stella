@@ -333,13 +333,17 @@ function ProtectedPendingSkeletonContent({
     (inspectorScope === undefined
       ? prefs.paneOpen
       : isPersistedInspectorPaneOpen(inspectorScope, countStoredInspectorTabs));
+  // A window too narrow for both folds the sidebar beside an open pane; until
+  // its width is known, the cookie says whether it last did.
   const sidebarOpen =
     prefs.sidebarOpen &&
-    !shouldForceSidebarCollapsed({
-      expandedSidebarWidth: SIDEBAR_WIDTH_PX,
-      inspectorPaneOpen: paneRequested,
-      viewportWidth,
-    });
+    !(viewportWidth > 0
+      ? shouldForceSidebarCollapsed({
+          expandedSidebarWidth: SIDEBAR_WIDTH_PX,
+          inspectorPaneOpen: paneRequested,
+          viewportWidth,
+        })
+      : prefs.sideRail);
   const { groups, hasBell } = primaryNavLayout(navItems);
   const BellIcon = SIDEBAR_BELL.icon;
   const paneSize = {

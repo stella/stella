@@ -35,12 +35,14 @@ const FRAME = {
   paneStrip: "gtt",
   matterRows: "Prrrr",
   matterRoom: 132,
+  sideRail: true,
 };
 const NO_FRAME = {
   paneOpen: false,
   paneStrip: "",
   matterRows: "rrr",
   matterRoom: 0,
+  sideRail: false,
 };
 
 // The next document's first paint is drawn from the cookie before its session

@@ -367,6 +367,8 @@ test("the server's paint of the frame stands as the cookie says it last stood", 
       strip: frame.querySelectorAll("[data-strip-row]").length,
       matters: frame.querySelectorAll('[data-pending-place="matter"]').length,
       unfolded: frame.innerHTML.includes("margin-bottom:132px"),
+      sidebar: frame.querySelector<HTMLElement>('[data-slot="pending-sidebar"]')
+        ?.dataset["state"],
     };
   };
   expect(serverFrame({})).toEqual({
@@ -375,20 +377,28 @@ test("the server's paint of the frame stands as the cookie says it last stood", 
     strip: 0,
     matters: 3,
     unfolded: false,
+    sidebar: "expanded",
   });
-  expect(
-    serverFrame({
-      paneOpen: true,
-      paneStrip: "gtt",
-      matterRows: "pPrrrr",
-      matterRoom: 132,
-    }),
-  ).toEqual({
+  const kept = {
+    paneOpen: true,
+    paneStrip: "gtt",
+    matterRows: "pPrrrr",
+    matterRoom: 132,
+  };
+  const stands = {
     hasPaneWidth: true,
     coversPhone: true,
     strip: 3,
     matters: 6,
     unfolded: true,
+    sidebar: "expanded",
+  };
+  expect(serverFrame(kept)).toEqual(stands);
+  // Folded for want of room beside the pane, whatever the member chose.
+  expect(serverFrame({ ...kept, sideRail: true })).toEqual({
+    ...stands,
+    unfolded: false,
+    sidebar: "collapsed",
   });
 });
 
