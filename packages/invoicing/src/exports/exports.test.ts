@@ -26,6 +26,7 @@ import { buildMoneyS3Xml } from "./money-s3";
 import { buildPeppolSkFiles } from "./peppol-sk";
 import { buildPohodaXml } from "./pohoda";
 import {
+  amountText,
   type InvoiceExportRecord,
   invoiceXmlExportConflicts,
   quantityText,
@@ -1451,7 +1452,7 @@ describe("final invoices after paid advances", () => {
               .map((band) => ({
                 ...band,
                 advanceNumber: index === 0 ? "001" : "002",
-                advanceIssueDate: "2023-10-12",
+                advanceIssueDate: index === 0 ? "2023-10-12" : "2023-10-24",
               })),
           );
           const record = exportRecord({
@@ -1464,7 +1465,7 @@ describe("final invoices after paid advances", () => {
           expect(lines).toHaveLength(record.lines.length);
           expect(row?.at(19)).toEqual({
             type: "text",
-            value: "001 (2023-10-12), 002 (2023-10-12)",
+            value: "001 (2023-10-12), 002 (2023-10-24)",
           });
           const amount = (cell: InvoiceTableCell | undefined) => {
             if (cell?.type !== "amount") {
@@ -1472,6 +1473,30 @@ describe("final invoices after paid advances", () => {
             }
             return cell.amountMinor;
           };
+          const [file] = buildUblFiles([record]).unwrap();
+          const xml = file?.content ?? "";
+          expect(between(xml, "cbc:Amount")).toEqual(
+            advanceDeductions.map((part) =>
+              amountText(part.netAmountMinor, record.currency),
+            ),
+          );
+          expect(between(xml, "cbc:AllowanceTotalAmount")).toEqual([
+            amountText(amount(row?.at(20)), record.currency),
+          ]);
+          expect(between(xml, "cbc:PrepaidAmount")).toEqual([]);
+          // Several VAT bands may belong to one preceding invoice.
+          const references = xml.match(
+            /<cac:InvoiceDocumentReference>.*?<\/cac:InvoiceDocumentReference>/gsu,
+          );
+          expect(
+            references?.map((reference) => [
+              ...between(reference, "cbc:ID"),
+              ...between(reference, "cbc:IssueDate"),
+            ]),
+          ).toEqual([
+            ["001", "2023-10-12"],
+            ["002", "2023-10-24"],
+          ]);
           for (const index of [0, 1, 2]) {
             expect(
               amount(row?.at(13 + index)) + amount(row?.at(20 + index)),

@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
 
+import { advanceDeductionTotals } from "../advance-deduction";
 import { invalidInput, type InvoicingResult } from "../errors";
 import { normalizeIban } from "../iban";
 import { invoiceTransferScheme } from "../transfer-scheme";
@@ -314,9 +315,8 @@ const document = (
       deduction.advanceIssueDate,
     ]),
   );
-  const allowanceTotal = record.advanceDeductions.reduce(
-    (sum, deduction) => sum + deduction.netAmountMinor,
-    0,
+  const { netAmountMinor: allowanceTotal } = advanceDeductionTotals(
+    record.advanceDeductions,
   );
   const lineExtension = record.lines.reduce(
     (sum, item) => sum + item.netAmountMinor,
