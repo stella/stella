@@ -4249,6 +4249,7 @@ const config = {
         "packages/legal-ast/src/decision-docket-list.ts",
         "packages/legal-ast/src/decision-identifier.ts",
         "packages/ui/src/calendar/day-calendar.logic.ts",
+        "packages/ui/src/lib/focus-after-dialog.ts",
       ],
       rules: {
         "unicorn/no-array-sort": "off",

@@ -154,7 +154,7 @@ const surroundingsOf = ({ element, parent, siblings }: Step): Surroundings => {
   const index = siblings.indexOf(element);
   const remains = (sibling: Element) => sibling.parentElement === parent;
   const next = siblings.slice(index + 1).filter(remains);
-  const previous = siblings.slice(0, index).filter(remains).toReversed();
+  const previous = siblings.slice(0, index).filter(remains).reverse();
   const known = new Set(siblings);
   const before = previous.at(0);
   const after = next.at(0);
@@ -212,7 +212,7 @@ function* placesAbove(
     if (isOpener || element.matches(LABELLED)) {
       yield element;
     }
-    yield* headingsIn(element).filter(isAbove).toReversed();
+    yield* headingsIn(element).filter(isAbove).reverse();
   }
 }
 
