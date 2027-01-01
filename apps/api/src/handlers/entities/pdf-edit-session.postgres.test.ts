@@ -163,18 +163,19 @@ describe.skipIf(!enabled)("browser PDF edit sessions", () => {
               propertyId: { eq: published.session.propertyId },
             },
           });
-          if (file?.content.type !== "file") {
-            return panic("The published PDF version has no file");
-          }
-          expect(file.content).toMatchObject({
+          const content =
+            file?.content.type === "file"
+              ? file.content
+              : panic("The published PDF version has no file");
+          expect(content).toMatchObject({
             mimeType: PDF_MIME_TYPE,
             sha256Hex: sha256Hex(lastEdit),
           });
           const publishedKey = createFileKey({
             organizationId: f.organizationId,
             workspaceId: f.workspaceId,
-            mimeType: file.content.mimeType,
-            fileId: file.content.id,
+            mimeType: content.mimeType,
+            fileId: content.id,
           });
           expect(
             store.objects.get(`${envBase.S3_BUCKET}/${publishedKey}`)?.bytes,
@@ -245,9 +246,10 @@ describe.skipIf(!enabled)("browser PDF edit sessions", () => {
             },
           }),
         );
-        if (!("versionId" in restored)) {
-          return panic("The competing PDF version was not restored");
-        }
+        const currentVersionId =
+          "versionId" in restored
+            ? restored.versionId
+            : panic("The competing PDF version was not restored");
         expect(
           await fixture.finish(opened, saved.rotatedSessionToken),
         ).toMatchObject({
@@ -258,16 +260,27 @@ describe.skipIf(!enabled)("browser PDF edit sessions", () => {
         expect(state.session.status).toBe("open");
         expect(state.storedDraft).toEqual(edit);
         expect(state.versions.map(({ id }) => id).toSorted()).toEqual(
-          [document.entityVersionId, restored.versionId].toSorted(),
+          [document.entityVersionId, currentVersionId].toSorted(),
         );
         expect(
           await rootDb.query.entities.findFirst({
             columns: { currentVersionId: true },
             where: { id: { eq: document.entityId } },
           }),
-        ).toEqual({ currentVersionId: restored.versionId });
+        ).toEqual({ currentVersionId });
+        const currentFile = await rootDb.query.fields.findFirst({
+          where: {
+            entityVersionId: { eq: currentVersionId },
+            propertyId: { eq: state.session.propertyId },
+          },
+          columns: { id: true },
+        });
         expect(
-          await fixture.open({ as: f.userId, onExpiry: "finalize" }),
+          await fixture.open({
+            as: f.userId,
+            onExpiry: "finalize",
+            shownFieldId: currentFile?.id ?? panic("Missing current field"),
+          }),
         ).toMatchObject({
           resumedFromCheckpoint: true,
           sessionId: opened.sessionId,
