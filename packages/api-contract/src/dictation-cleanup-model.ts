@@ -524,6 +524,195 @@ const tally = (values: Iterable<string>): Map<string, number> => {
   return counts;
 };
 
+/** The word that alone answers "no", by language. Narrower than the
+ *  contract's `negations`: a comma after "never" or "nicht" is often only
+ *  style. "Nein", "nē" and the Italian "no" answer without being in it. */
+const SHORT_ANSWERS: Readonly<Record<string, string>> = {
+  ar: "لا",
+  cs: "ne",
+  de: "nein",
+  en: "no",
+  es: "no",
+  et: "ei",
+  fr: "non",
+  hu: "nem",
+  it: "no",
+  lt: "ne",
+  lv: "nē",
+  pl: "nie",
+  pt: "não",
+  sk: "nie",
+};
+/** Languages where "no" is another word ("well", "in the", "from"). Beside
+ *  one of them, "no" is an answer only in a sentence that reads as English. */
+const OTHER_NO_LANGUAGES: ReadonlySet<string> = new Set([
+  "cs",
+  "et",
+  "hu",
+  "lv",
+  "pl",
+  "pt",
+  "sk",
+]);
+const ENGLISH_WORDS: ReadonlySet<string> = new Set(
+  "the is are was were will would should must can have has it its you they this that these our your of for and with not".split(
+    " ",
+  ),
+);
+/** What reads the same without the mark: "No, thanks", the Czech "ne, že by". */
+const COMMA_OPTIONAL_BEFORE: ReadonlySet<string> = new Set(
+  [
+    "thanks thank danke gracias merci grazie obrigado obrigada děkuji děkuju díky ďakujem dziękuję dzięki köszönöm aitäh tänan ačiū paldies شكرا",
+    "že aby żeby że žeby",
+  ].flatMap((words) => words.split(" ")),
+);
+/** A comparison inside a sentence ("in writing, no, uh, later than 30 June")
+ *  reads the same without the mark too, but only with its "than": "No, more
+ *  payments are due" does not, nor does a sentence "No" opens: "No, more than
+ *  500 euros is due". */
+const COMPARISONS: ReadonlySet<string> = new Set(
+  [
+    "later earlier sooner longer fewer less more později dříve déle méně více víc neskôr skôr dlhšie menej viac później wcześniej dłużej mniej więcej",
+    "más menos antes después mais depois később korábban tovább kevesebb több hiljem varem kauem vähem rohkem vėliau anksčiau ilgiau mažiau daugiau أكثر أقل",
+  ].flatMap((words) => words.split(" ")),
+);
+/** The second word of "más tarde" and "mais cedo". */
+const SPLIT_COMPARISONS: ReadonlySet<string> = new Set([
+  "tarde",
+  "temprano",
+  "cedo",
+]);
+const THAN: ReadonlySet<string> = new Set(
+  "than než nežli ako niż que de do mint kui nei kaip من".split(" "),
+);
+const HESITATION = /^(?:[uüöäõēy]+h*m*|e+[uh]*r?m*|a+h+m*|m+(?:h+m+)?|h+m+)$/u;
+const WRITTEN_WORD =
+  /[\p{Alphabetic}\p{N}](?:[^\p{White_Space}]*[\p{Alphabetic}\p{N}])?/gu;
+const SEPARATING_MARK = /[,.;:!?…،؛؟–—-]/u;
+const SENTENCE_END = /[.!?…؟]/u;
+/** Punctuation, quotes and brackets included, or the answer's line break, but
+ *  no sign that belongs to the next word ("§ 5", "$500"). */
+const ANY_MARK = /(?![§¶#%@&*/])\p{P}|\n/u;
+
+/** Each short answer of a text with the word after it, hesitations between
+ *  them skipped: what stands between the two, whether the answer opens the
+ *  text or follows a mark, and whether what comes after it reads as English. */
+const shortAnswers = (text: string, answers: ReadonlySet<string>) => {
+  const words: { word: string; gap: string; sentence: number }[] = [];
+  const englishSentences = new Set<number>();
+  let sentence = 0;
+  let end = 0;
+  for (const match of text.matchAll(WRITTEN_WORD)) {
+    const word = match[0].toLowerCase().replaceAll(NON_CONTENT_CHARACTERS, "");
+    const gap = text.slice(end, match.index);
+    sentence += SENTENCE_END.test(gap) ? 1 : 0;
+    if (ENGLISH_WORDS.has(word)) {
+      englishSentences.add(sentence);
+    }
+    words.push({ word, gap, sentence });
+    end = match.index + match[0].length;
+  }
+  return words.flatMap(({ word }, at) => {
+    if (!answers.has(word)) {
+      return [];
+    }
+    let first = at;
+    while (
+      first > 0 &&
+      !SEPARATING_MARK.test(words[first]?.gap ?? "") &&
+      HESITATION.test(words[first - 1]?.word ?? "")
+    ) {
+      first -= 1;
+    }
+    let next = at + 1;
+    let between = words[next]?.gap ?? "";
+    while (HESITATION.test(words[next]?.word ?? "")) {
+      next += 1;
+      between += words[next]?.gap ?? "";
+    }
+    const following = words[next];
+    if (following === undefined) {
+      return [];
+    }
+    return [
+      {
+        word,
+        following: following.word,
+        comparison:
+          first > 0 &&
+          !SENTENCE_END.test(words[first]?.gap ?? "") &&
+          COMPARISONS.has(following.word) &&
+          THAN.has(
+            words[
+              SPLIT_COMPARISONS.has(words[next + 1]?.word ?? "")
+                ? next + 2
+                : next + 1
+            ]?.word ?? "",
+          ),
+        between,
+        opens: first === 0 || SEPARATING_MARK.test(words[first]?.gap ?? ""),
+        english: englishSentences.has(following.sentence),
+      },
+    ];
+  });
+};
+
+/**
+ * Whether a short answer the transcript sets off ("No, payment is due")
+ * runs into the next word in the answer ("No payment is due"), which reads
+ * as the opposite. A mark the transcript lacks may be added, never the
+ * reverse.
+ */
+const joinsShortAnswer = (
+  transcript: string,
+  answer: string,
+  languages: readonly string[],
+): boolean => {
+  const spoken = languages.map((tag) => tag.toLowerCase().split("-")[0] ?? "");
+  const answers = new Set(
+    Object.entries(SHORT_ANSWERS).flatMap(([language, word]) =>
+      spoken.length === 0 || spoken.includes(language) ? [word] : [],
+    ),
+  );
+  const ambiguousNo =
+    spoken.length === 0 ||
+    spoken.some((language) => OTHER_NO_LANGUAGES.has(language));
+  const setOff = new Set<string>();
+  const joined: string[] = [];
+  for (const said of shortAnswers(transcript, answers)) {
+    const { word, following, comparison, between, opens, english } = said;
+    const pair = `${word} ${following}`;
+    // "No. 5" abbreviates "number".
+    const numbered =
+      between.startsWith(".") && digitValue(following[0]) !== null;
+    if (
+      opens &&
+      SEPARATING_MARK.test(between) &&
+      !numbered &&
+      !NEGATION_WORDS.has(following) &&
+      !COMMA_OPTIONAL_BEFORE.has(following) &&
+      !comparison &&
+      (word !== "no" || !ambiguousNo || english)
+    ) {
+      setOff.add(pair);
+    } else {
+      joined.push(pair);
+    }
+  }
+  if (setOff.size === 0) {
+    return false;
+  }
+  const allowed = tally(joined);
+  const typed = tally(
+    shortAnswers(answer, answers).flatMap(({ word, following, between }) =>
+      ANY_MARK.test(between) ? [] : [`${word} ${following}`],
+    ),
+  );
+  return [...setOff].some(
+    (pair) => (typed.get(pair) ?? 0) > (allowed.get(pair) ?? 0),
+  );
+};
+
 /**
  * Whether the answer kept what the dictation meant: every number the
  * transcript holds outside an explicit correction survives as the same
@@ -605,7 +794,7 @@ const changedMeaning = (
  *  to be written. */
 export type DictationCleanupAsked = Pick<
   DesktopDictationCleanupRequest,
-  "transcript" | "style" | "translateTo"
+  "transcript" | "style" | "translateTo" | "languages"
 >;
 
 /**
@@ -652,6 +841,13 @@ const implausibility = (
   );
   if (changed !== null) {
     return changed;
+  }
+  // Every style keeps what was meant; only a translation words it anew.
+  if (
+    asked.translateTo === undefined &&
+    joinsShortAnswer(transcript, answer, asked.languages ?? [])
+  ) {
+    return "lost-negation";
   }
   const breaks = segments.length - texts.length;
   const allowedBreaks = Math.max(

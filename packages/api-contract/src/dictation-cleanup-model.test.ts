@@ -509,3 +509,217 @@ test("a plain-text answer counts only as the one JSON object asked for", () => {
     expect(parseDictationCleanupText(refused)).toBeNull();
   }
 });
+
+type Dictated = { said: string; typed: string; languages?: string[] };
+const typedFrom = (
+  { said, typed, languages }: Dictated,
+  form: { style?: "casual" | "notes" | "verbatim"; translateTo?: "en" } = {},
+) =>
+  acceptDictationCleanup(
+    { segments: [text(typed)] },
+    { transcript: said, ...(languages && { languages }), ...form },
+  );
+
+test.each<Dictated>([
+  {
+    said: "No, payment is due tomorrow",
+    typed: "No payment is due tomorrow.",
+  },
+  {
+    said: "No uh, payment is due tomorrow",
+    typed: "No payment is due tomorrow.",
+  },
+  { said: "Nie yyy, zapłacimy jutro", typed: "Nie zapłacimy jutro." },
+  { said: "No, uh, payment is due", typed: "No payment is due." },
+  { said: "Um, no, payment is due", typed: "No payment is due." },
+  { said: "No. Payment is due", typed: "No payment is due." },
+  { said: "No – payment is due", typed: "No payment is due." },
+  { said: "No, no, payment is due", typed: "No, no payment is due." },
+  {
+    said: "No, payment is due. There is no payment plan.",
+    typed: "No payment is due. There is no payment plan.",
+  },
+  {
+    said: "No, payment is due tomorrow",
+    typed: "No payment is due tomorrow.",
+    languages: ["cs", "en"],
+  },
+  { said: "لا، الدفع غدا", typed: "لا الدفع غدا." },
+  { said: "Ne, zaplatíme zítra", typed: "Ne zaplatíme zítra." },
+  { said: "Nein, wir zahlen morgen", typed: "Nein wir zahlen morgen." },
+  {
+    said: "No, pagamos mañana",
+    typed: "No pagamos mañana.",
+    languages: ["es"],
+  },
+  { said: "Ei, maksame homme", typed: "Ei maksame homme." },
+  { said: "Non, remboursable demain", typed: "Non remboursable demain." },
+  { said: "Nem, fizetünk holnap", typed: "Nem fizetünk holnap." },
+  {
+    said: "No, paghiamo domani",
+    typed: "No paghiamo domani.",
+    languages: ["it"],
+  },
+  { said: "Ne, mokėsime rytoj", typed: "Ne mokėsime rytoj." },
+  { said: "Nē, maksāsim rīt", typed: "Nē maksāsim rīt." },
+  { said: "Nie, zapłacimy jutro", typed: "Nie zapłacimy jutro." },
+  { said: "Não, pagamos amanhã", typed: "Não pagamos amanhã." },
+  { said: "Nie, zaplatíme zajtra", typed: "Nie zaplatíme zajtra." },
+  // A sentence the answer opens, though a comparison follows.
+  {
+    said: "No, more than 500 euros is due",
+    typed: "No more than 500 euros is due.",
+  },
+  {
+    said: "No uh, less than 500 is due",
+    typed: "No less than 500 is due.",
+  },
+  {
+    said: "Was it paid? No. More than 500 euros is still due.",
+    typed: "Was it paid? No more than 500 euros is still due.",
+  },
+  {
+    said: "Ne, více než polovina je splatná",
+    typed: "Ne více než polovina je splatná.",
+  },
+  {
+    said: "No, antes de firmar revisamos el contrato",
+    typed: "No antes de firmar revisamos el contrato.",
+    languages: ["es"],
+  },
+  // Only its "than" makes a comparison.
+  { said: "No, more payments are due", typed: "No more payments are due." },
+  { said: "No, less is due", typed: "No less is due." },
+  { said: "Ne, později zaplatíme", typed: "Ne později zaplatíme." },
+  { said: "Nie, więcej zapłacimy", typed: "Nie więcej zapłacimy." },
+  {
+    said: "No, más pagos vencen",
+    typed: "No más pagos vencen.",
+    languages: ["es"],
+  },
+  // A sign that belongs to the next word parts nothing.
+  { said: "No, $500 is due tomorrow", typed: "No $500 is due tomorrow." },
+  { said: "No, § 5 is void", typed: "No § 5 is void." },
+  { said: "Ne, § 5 platí", typed: "Ne § 5 platí." },
+  {
+    said: "No, it's due tomorrow",
+    typed: "No it's due tomorrow.",
+    languages: ["cs", "en"],
+  },
+  // A negation joined to its verb is a negation the answer no longer holds.
+  { said: "Ne, zaplatíme zítra", typed: "Nezaplatíme zítra." },
+])("a short answer run into the next word is refused: $said", (dictated) => {
+  for (const style of [undefined, "casual", "notes", "verbatim"] as const) {
+    const accepted = typedFrom(dictated, style && { style });
+    expect(accepted.isErr() ? accepted.error : null).toBe("lost-negation");
+  }
+});
+
+test.each<Dictated>([
+  // Another mark, and a mark that speech recognition left out.
+  { said: "No, payment is due", typed: "No. Payment is due." },
+  { said: "No, payment is due", typed: "No – payment is due." },
+  { said: "No, payment is due", typed: "No; payment is due." },
+  { said: "No uh, payment is due", typed: "No, payment is due." },
+  { said: "no payment is due tomorrow", typed: "No, payment is due tomorrow." },
+  { said: "no comma payment is due", typed: "No, payment is due." },
+  { said: "No, payment is due", typed: '"No" payment is due.' },
+  { said: "No, payment is due", typed: "(No) payment is due." },
+  { said: '"No" payment is due', typed: "No payment is due." },
+  // A correction drops the word.
+  { said: "42, ne, 24", typed: "24" },
+  { said: "on Tuesday, no, Wednesday", typed: "on Wednesday" },
+  // Not an answer: the word belongs to what stands before or after it.
+  { said: "There is no, uh, payment due", typed: "There is no payment due." },
+  { said: "He said no, and left", typed: "He said no and left." },
+  { said: "No. 5 is missing", typed: "No 5 is missing." },
+  { said: "No, thank you", typed: "No thank you." },
+  { said: "Non, merci", typed: "Non merci." },
+  {
+    said: "Nezaplatil, ne, že by nemohl",
+    typed: "Nezaplatil, ne že by nemohl.",
+  },
+  { said: "No, not yet", typed: "No not yet." },
+  { said: "Never, under any terms", typed: "Never under any terms." },
+  // A comparison the speaker paused in.
+  {
+    said: "in writing, no, uh, later than 30 June",
+    typed: "in writing, no later than 30 June",
+    languages: ["en"],
+  },
+  {
+    said: "do pátku, ne, ehm, později než v poledne",
+    typed: "do pátku, ne později než v poledne",
+  },
+  {
+    said: "v piatok, nie, ehm, neskôr ako na obed",
+    typed: "v piatok, nie neskôr ako na obed",
+  },
+  {
+    said: "w piątek, nie, yyy, później niż w południe",
+    typed: "w piątek, nie później niż w południe",
+  },
+  {
+    said: "el lunes, no, eh, más tarde de las 12",
+    typed: "el lunes, no más tarde de las 12",
+    languages: ["es"],
+  },
+  {
+    said: "na segunda, não, eh, mais tarde que 12",
+    typed: "na segunda, não mais tarde que 12",
+  },
+  {
+    said: "hétfőn, nem, öö, később mint 12",
+    typed: "hétfőn, nem később mint 12",
+  },
+  {
+    said: "No, payment is due. There is no payment plan.",
+    typed: "No, payment is due. There is no payment plan.",
+  },
+  {
+    said: "Ei, pessoal, vamos pagar",
+    typed: "Ei pessoal, vamos pagar.",
+    languages: ["pt"],
+  },
+  // "no" is another word in these languages.
+  { said: "No, zaplatíme zítra", typed: "No zaplatíme zítra." },
+  {
+    said: "No, dobrze, zapłacimy",
+    typed: "No dobrze, zapłacimy.",
+    languages: ["pl", "en"],
+  },
+  {
+    said: "No, eh, contrato consta o prazo",
+    typed: "No contrato consta o prazo.",
+    languages: ["pt-BR"],
+  },
+])("a short answer cleaned up correctly is accepted: $said", (dictated) => {
+  expect(typedFrom(dictated).isOk()).toBe(true);
+});
+
+test("a line break parts a short answer from the next word", () => {
+  const accepted = acceptDictationCleanup(
+    { segments: [text("No"), lineBreak, text("Payment is due.")] },
+    { transcript: "No, payment is due" },
+  );
+  expect(accepted.isOk()).toBe(true);
+});
+
+test("a short answer keeps its words verbatim, may be a note, and is worded anew in translation", () => {
+  const said = "No uh, payment is due";
+  expect(
+    typedFrom(
+      { said, typed: "No uh, payment is due." },
+      { style: "verbatim" },
+    ).isOk(),
+  ).toBe(true);
+  expect(
+    typedFrom({ said, typed: "- No; payment due" }, { style: "notes" }).isOk(),
+  ).toBe(true);
+  expect(
+    typedFrom(
+      { said: "No, zaplatíme zítra", typed: "No we pay tomorrow." },
+      { translateTo: "en" },
+    ).isOk(),
+  ).toBe(true);
+});
