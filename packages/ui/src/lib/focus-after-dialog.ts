@@ -1,4 +1,4 @@
-import { lastPlace, placeBefore } from "./last-place";
+import { lastPlaces } from "./last-place";
 import { isEditableContextMenuTarget } from "./native-context-menu";
 
 /** An element on the way from the opener up to the page, as it stood. */
@@ -35,6 +35,39 @@ const LABELLED =
   ':is(:is(ul, ol, table, section, nav, main, aside, form, fieldset):not([role]), [role="group"], [role="list"], [role="region"], [role="tabpanel"], [role="dialog"]):is([aria-label], [aria-labelledby])';
 const LIST_ITEM =
   'li, tr, [role="listitem"], [role="row"], [role="option"], [role="treeitem"]';
+
+const lastOutside = (
+  popup: Element | null,
+  places: readonly WeakRef<Element>[],
+) =>
+  places
+    .map((place) => place.deref())
+    .findLast(
+      (place) => place?.isConnected === true && popup?.contains(place) !== true,
+    );
+
+/** The last place still on the page, outside `popup`. */
+const lastPlace = (popup: Element | null): Element | null => {
+  const { activeElement, body } = document;
+  return (
+    lastOutside(popup, [...lastPlaces.values()]) ??
+    (activeElement === body || popup?.contains(activeElement) === true
+      ? null
+      : activeElement)
+  );
+};
+
+/**
+ * Where the person was before they came to the popup in `portal`: on what
+ * opened it. A popup opened from this one is a later place, never that.
+ */
+const placeBefore = (portal: Element): Element | null => {
+  const index = [...lastPlaces.keys()].indexOf(portal);
+  const places = [...lastPlaces.values()];
+  return (
+    lastOutside(portal, index === -1 ? places : places.slice(0, index)) ?? null
+  );
+};
 
 /** A press lands on the icon of a button as often as on the button. */
 const pressedControl = (place: Element) =>
@@ -311,6 +344,8 @@ const moveOnceOpenerGoes = (
   const options = { capture: true, signal: ended.signal };
   document.addEventListener("focusin", () => queueMicrotask(check), options);
   document.addEventListener("pointerdown", () => ended.abort(), options);
+  // Back and Forward leave the page without a press on it.
+  window.addEventListener("popstate", () => ended.abort(), options);
 };
 
 /**

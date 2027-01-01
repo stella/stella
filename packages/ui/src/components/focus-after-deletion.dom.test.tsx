@@ -441,6 +441,28 @@ describe("the page is watched", () => {
     expect(focused()).toBe("nothing");
   });
 
+  test("until Back, and the page it leads to keeps its own focus", async () => {
+    const watching = follow();
+    const { rerender } = render(<Single onConfirm={done} />);
+    await ask("Delete");
+    const answer = button("Really delete");
+    answer.focus();
+    fireEvent.keyDown(answer, { key: "Enter" });
+    await confirm();
+    await dialogGone();
+    expect(focused()).toBe("Delete");
+    fireEvent.popState(window);
+    await act(async () =>
+      rerender(
+        <main>
+          <h1 key="other">Other page</h1>
+        </main>,
+      ),
+    );
+    expect(focused()).toBe("nothing");
+    expect(watching()).toEqual([]);
+  });
+
   test("not at all once the item went before its dialog", async () => {
     const watching = follow();
     render(

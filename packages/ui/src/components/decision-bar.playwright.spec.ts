@@ -540,6 +540,31 @@ test.describe("the focus after an item is deleted", () => {
     });
   }
 
+  test("@webkit finds the item where a press focuses no button", async ({
+    page,
+  }) => {
+    // As in Safari on a Mac, whose engine elsewhere may focus what is pressed.
+    await page.addInitScript(() =>
+      document.addEventListener("mousedown", (event) => {
+        if (event.target instanceof Element && event.target.closest("button")) {
+          event.preventDefault();
+        }
+      }),
+    );
+    await page.goto(`${path}?items`);
+    const opener = page.getByRole("button", { name: "Delete First" });
+    await opener.hover();
+    await page.mouse.down();
+    await expect(opener).not.toBeFocused();
+    await page.mouse.up();
+    await page.getByRole("button", { name: "Delete item" }).click();
+    await expect(opener).toBeFocused();
+    await expect(opener).toBeHidden();
+    await expect(
+      page.getByRole("button", { name: "More Second" }),
+    ).toBeFocused();
+  });
+
   test("@webkit follows an item deleted from its menu by key, down to the heading", async ({
     page,
   }) => {
