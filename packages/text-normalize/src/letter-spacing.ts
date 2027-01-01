@@ -649,6 +649,15 @@ const wordEvidence = (
 };
 
 /**
+ * Whether two or three letters can be one word (`má`, `že`): a word has a
+ * vowel, and the first points of a list (`a b`, `a b c`) spell none.
+ */
+const spellsShortWord = (word: string): boolean =>
+  VOWEL.test(normalizeUnicode(word, "NFD")) &&
+  word !== "ab" &&
+  !isRisingPoints(word);
+
+/**
  * Most words a short run may sit from a long spaced word, every gap between
  * them wide: `s e   mu   v r a c í` is one spaced phrase.
  */
@@ -825,7 +834,7 @@ const spacedRunsOf = (
       }
     } else if (
       tokens[run.end]?.gap === LETTER_GAP &&
-      !/^(?:se|sa|nie|je|sú|že)$/u.test(lettersOf(tokens, run).join(""))
+      !spellsShortWord(lettersOf(tokens, run).join(""))
     ) {
       // A neighbouring spaced word cannot supply the missing boundary
       // between an arbitrary short run and the prose that follows.
@@ -848,11 +857,11 @@ const spacedRunsOf = (
           tokens[run.start]?.gap === LETTER_GAP &&
           strongTokens.has(run.start - 2) &&
           isShortRunOfSpacedText(tokens, run)) ||
-        // Reflexive particles can precede their spaced verb by a clause.
-        (strongRuns.size > 0 &&
-          !run.marked &&
-          isWideGap(tokens[run.start]?.gap) &&
-          /^s[ae]$/u.test(lettersOf(tokens, run).join(""))) ||
+        // A text that spaces one word can space a short one any number of
+        // words away (`m á  voči žalovanému  n á r o k`).
+        (strongRuns.size + retained.length > 0 &&
+          isShortRunOfSpacedText(tokens, run) &&
+          spellsShortWord(lettersOf(tokens, run).join(""))) ||
         (options.setApart === true && isSetApartRun(tokens, run))),
   );
   const selected = includeNeighbours({

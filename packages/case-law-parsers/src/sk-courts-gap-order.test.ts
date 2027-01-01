@@ -163,7 +163,7 @@ describe("letter spacing across layout boundaries", () => {
         { x: 72, y: 686, size: 10 },
       );
     });
-    expect(projectedTexts.at(0)).toContain("uznáva sa z a v i n n é h o , ž e");
+    expect(projectedTexts.at(0)).toContain("uznáva sa z a v i n n é h o , že");
   });
 
   test("preserves the word gap beside a digraph through projection", async () => {
