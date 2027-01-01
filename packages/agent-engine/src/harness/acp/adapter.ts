@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync } from "node:fs";
 import path from "node:path";
 import * as v from "valibot";
 
@@ -131,6 +131,8 @@ export type AcpHarnessAdapterOptions = {
   stdioMcpBridge?: readonly string[] | null;
   /** Asks where a source link leads; the global fetch by default. */
   sourceLinkFetch?: Fetcher;
+  /** Removes an ended agent's folders; tests stand in for the disk. */
+  removeFolder?: typeof removeFolder;
   platform: NodeJS.Platform;
 };
 
@@ -193,19 +195,19 @@ type ConnectFailure = {
   message: string;
 };
 
+/** A later `sweepTempDirs` tries one that stays again. */
 const TEMP_DIR_CONTEXT = "acp-agent.temp";
+const PROBE_DIR_CONTEXT = "acp-agent.probe";
 
-/**
- * Removes a temporary directory whose process has ended. One that stays is
- * reported, and a later `sweepTempDirs` tries it again.
- */
-const removeTempDir = async (
+/** Removes a folder whose process has ended, and reports one that stays. */
+const removeEndedFolder = async (
+  options: AcpHarnessAdapterOptions,
   dir: string,
-  report: DetachedRejectionSink,
+  context: typeof TEMP_DIR_CONTEXT | typeof PROBE_DIR_CONTEXT,
 ): Promise<void> => {
-  const removed = await removeFolder(dir);
+  const removed = await (options.removeFolder ?? removeFolder)(dir);
   if (Result.isError(removed)) {
-    report(removed.error, TEMP_DIR_CONTEXT);
+    options.onBackgroundError(removed.error, context);
   }
 };
 
@@ -246,7 +248,7 @@ const connect = async ({
   if (Result.isError(started)) {
     if (tempDir !== null) {
       detached(
-        removeTempDir(tempDir, options.onBackgroundError),
+        removeEndedFolder(options, tempDir, TEMP_DIR_CONTEXT),
         TEMP_DIR_CONTEXT,
       );
     }
@@ -261,7 +263,7 @@ const connect = async ({
     // under the running process.
     await client.kill();
     detached(
-      removeTempDir(tempDir, options.onBackgroundError),
+      removeEndedFolder(options, tempDir, TEMP_DIR_CONTEXT),
       TEMP_DIR_CONTEXT,
     );
     return Result.err({
@@ -273,7 +275,7 @@ const connect = async ({
     detached(
       (async () => {
         await client.exited;
-        await removeTempDir(tempDir, options.onBackgroundError);
+        await removeEndedFolder(options, tempDir, TEMP_DIR_CONTEXT);
       })(),
       TEMP_DIR_CONTEXT,
     );
@@ -564,12 +566,13 @@ const probeFolder = (configDir: string) =>
     return mkdtempSync(path.join(configDir, "probe-"));
   });
 
-const removeProbeFolder = (dir: string) =>
-  Result.isOk(
-    Result.try(() => {
-      rmSync(dir, { recursive: true, force: true });
-    }),
+/** Beside the probe, whose answer does not wait for a folder still held. */
+const removeProbeFolder = (options: AcpHarnessAdapterOptions, dir: string) => {
+  createDetached(options.onBackgroundError)(
+    removeEndedFolder(options, dir, PROBE_DIR_CONTEXT),
+    PROBE_DIR_CONTEXT,
   );
+};
 
 const probeAgent = async (
   options: AcpHarnessAdapterOptions,
@@ -603,7 +606,7 @@ const probeAgent = async (
     },
   });
   if (Result.isError(connected)) {
-    removeProbeFolder(cwd);
+    removeProbeFolder(options, cwd);
     return Result.err(new HarnessProbeError(connected.error));
   }
   const { client, agent } = connected.value;
@@ -690,8 +693,8 @@ const probeAgent = async (
     } satisfies HarnessProbe);
   })();
   await close(client, options.gracePeriodMs);
-  removeProbeFolder(cwd);
   if (probeSession.id !== null) {
+    // While the folder is there: a session is told by its folder's real path.
     options.definition.discardSession?.({
       configDir: options.configDir,
       sessionId: probeSession.id,
@@ -699,6 +702,7 @@ const probeAgent = async (
       cwd,
     });
   }
+  removeProbeFolder(options, cwd);
   return result;
 };
 
