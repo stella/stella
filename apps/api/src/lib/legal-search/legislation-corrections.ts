@@ -480,7 +480,6 @@ export const replaceLegislationCorrections = async ({
         }),
       );
     for (let start = 0; start < rows.length; start += INSERT_ROWS) {
-      // db-await-in-loop: one act's list, in statements of bounded size
       // audit: skip - background corpus import of public publisher data
       await tx
         .insert(legislationCorrectionPlaces)
