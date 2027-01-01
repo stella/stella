@@ -319,9 +319,8 @@ export const selectStatuteProvisions = ({
       here: gapsHere,
       elsewhere: blocks.flatMap(blockGaps).length - gapsHere,
     },
-    // A marked provision counts even unnamed: its words stand in the marks.
     shownBlocks: groups.flatMap(({ blocks: whole }, index) =>
-      selected.has(index) || marked.has(index) ? [whole] : [],
+      selected.has(index) ? [whole] : [],
     ),
     partial:
       omittedProvisionCount > 0 ||

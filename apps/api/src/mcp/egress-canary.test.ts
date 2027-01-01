@@ -345,6 +345,7 @@ const buildContext = ({
       resolveAnnotationTarget: async () =>
         await Promise.resolve({
           status: "available" as const,
+          statute: null,
           readBlocks: async () =>
             await Promise.resolve({ type: "no-blocks" as const }),
           readTextPieces: async () =>

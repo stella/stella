@@ -19,14 +19,14 @@ import { corpusBlockTextProjection } from "@/api/lib/case-law/corpus-plain-text"
 const POWER_COUNTRIES: ReadonlySet<string> = new Set(["CZE", "SVK"]);
 
 const RANGE_DASH = "[-–−]";
-const SPACE = String.raw`[ \u00a0]?`;
+const SPACE = String.raw`[ \u00a0\u2009\u202f]?`;
 // `10` and one or two more digits. `100` and `1000` are factors of their own,
 // as is a number that goes on: a decimal, a thousands group.
 const TEN_AND_DIGITS = String.raw`10(?!00?(?!\d))\d{1,2}(?!\d|[.,˙]\d|[ \u00a0]\d{3}(?!\d))`;
 const TEN_TO_MINUS = String.raw`10${RANGE_DASH}\d{1,2}(?!\d|[.,˙]\d)`;
-// The sign of a product. `·`, `•` and `∙` also open a list item and `*` a
+// The sign of a product. `·`, `•`, `∙` and `⋅` also open a list item and `*` a
 // note, so they need something before them. A full stop has its own form below.
-const TIMES = String.raw`×|(?<=[^\s]${SPACE})[·•∙]|(?<=[\d)][ \u00a0])\*|(?<!\S)x(?=[ \u00a0])|(?<=\d)x(?=\d)`;
+const TIMES = String.raw`×|(?<=[^\s]${SPACE})[·•∙⋅]|(?<=[\d)][ \u00a0])\*|(?<!\S)x(?=[ \u00a0])|(?<=\d)x(?=\d)`;
 // A full stop also groups thousands (`12.240`), numbers items and dates, so a
 // product needs a sign of its own beside it: `1,2.10` has a comma before the
 // stop, and the others a minus or a unit behind.
@@ -62,7 +62,7 @@ export const POWER_FORMS = {
   ),
   // Units whose laws count in powers; `106 W` is a person at work.
   beforeUnit: new RegExp(
-    String.raw`(?<![\p{L}\d,]|\d[ \u00a0]|(?<!\d)0\.)${TEN_AND_DIGITS}${SPACE}(?:Pa|Hz|Bq)(?![\p{L}\p{N}])`,
+    String.raw`(?<![\p{L}\d,]|\d[ \u00a0]|(?<!\d)0\.)${TEN_AND_DIGITS}${SPACE}(?:Pa|Hz|Bq|Gy|KTJ|CFU)(?![\p{L}\p{N}])`,
     "gu",
   ),
 } as const satisfies Record<PowerForm, RegExp>;
@@ -93,16 +93,37 @@ export const powerOnLine = ({
 }: PowerOnLineOptions): boolean =>
   POWER_COUNTRIES.has(country) && provisions.some(holdsPower);
 
-/** Each number in one spelling: `10^6` as `106`, `3 000` and `3.000` as `3000`. */
+const INVISIBLE = /\p{Cf}|<[!/]?[a-z-][^<>]*>/giu;
+// Spaces, brackets, quotation marks and the signs of markup. A full stop, a
+// comma, a bar or a word between two numbers keeps them two.
+const TEN_IN_PARTS =
+  /(?<!\d)10([\p{Z}\p{C}\p{M}\p{Ps}\p{Pe}\p{Pi}\p{Pf}\p{Sk}\p{Pd}−+\\*_~$'"]*)(\d{1,2})(?!\d|[.,]\d)/gu;
+
+/**
+ * Each number in one spelling: `3 000` and `3.000` as `3000`, and a ten beside
+ * one or two digits as `106` or `10-3`, whatever parts them (`10^{6}`, `10 6`).
+ */
 const numbersIn = (text: string): Set<string> =>
   new Set(
     normalizeUnicode(text, "NFKC")
-      .replaceAll(/<\/?sup>| ?\^ ?|\*\*|[{}]/gu, "")
-      .replaceAll(/[–−]/gu, "-")
-      .replaceAll(/(?<=\d)[ .](?=\d{3}(?!\d))/gu, "")
-      .toLowerCase()
+      .replaceAll(INVISIBLE, "")
+      // `3.106` may be a product, so it is no thousands group.
+      .replaceAll(/(?<=\d)(?: |\.(?!10[1-9]))(?=\d{3}(?!\d))/gu, "")
+      .replaceAll(
+        TEN_IN_PARTS,
+        (_hit, between: string, digits: string) =>
+          `10${/[\p{Pd}−]/u.test(between) ? "-" : ""}${digits}`,
+      )
+      .replaceAll(/(?<=\d) ?e ?(?=[+-]?\d)/giu, "e")
       .match(/10-\d+|\d+(?:[.,]\d+)?(?:e[+-]?\d+)?/gu),
   );
+
+/** `106`, `10-3`, `3.106`: what a power on the line looks like. */
+const TEN_AND_MORE = /(?:^|[.,])10(?:-\d+|(?!00?$)\d{1,2})$/u;
+
+/** Digits of another script, and a character written as its code. */
+const unreadIn = (text: string): Set<string> =>
+  new Set(normalizeUnicode(text, "NFKC").match(/[^\P{N}0-9]|&#?\w+;/gu));
 
 /** A text without its powers on the line and the factors before them. */
 const withoutPowers = (text: string): string => {
@@ -111,7 +132,7 @@ const withoutPowers = (text: string): string => {
   for (const form of Object.values(POWER_FORMS)) {
     for (const { 0: hit, index } of text.matchAll(form)) {
       let start = index;
-      while (/[\d., \u00a0]/u.test(text.charAt(start - 1))) {
+      while (/[\d., \u00a0\u2009\u202f]/u.test(text.charAt(start - 1))) {
         start -= 1;
       }
       kept.fill("|", start, index + hit.length);
@@ -123,15 +144,26 @@ const withoutPowers = (text: string): string => {
 /**
  * Whether `next` brings in a number that neither `previous` held nor `text`
  * states outside its powers: one read off a power, or calculated from it.
+ * Beside a power the forms know may stand one they do not (`5 × 105 až 106`),
+ * so a ten and its digits are never clearly stated there. What cannot be read
+ * as a number counts as one.
  */
 export const bringsDoubtfulNumber = (
   text: string,
   { next, previous }: { next: string; previous: string },
 ): boolean => {
-  const stated = withoutPowers(text);
+  const outsidePowers = withoutPowers(text);
+  if (outsidePowers === text) {
+    return false;
+  }
+  const stated = new Set(
+    [...numbersIn(outsidePowers)].filter(
+      (number) => !TEN_AND_MORE.test(number),
+    ),
+  );
   return (
-    stated !== text &&
-    !numbersIn(next).isSubsetOf(numbersIn(previous).union(numbersIn(stated)))
+    !numbersIn(next).isSubsetOf(numbersIn(previous).union(stated)) ||
+    !unreadIn(next).isSubsetOf(unreadIn(previous))
   );
 };
 
@@ -250,3 +282,36 @@ export const powerInSnippet = (country: string, snippet: string): boolean =>
       .split(SNIPPET_CUT)
       .map((piece) => `× ${piece.trimStart()}`),
   });
+
+/** A passage a reader marked, and the block it stands in now, if any. */
+export type MarkedPassage = { anchorId: string | null; quote: string };
+
+type PowerInMarksOptions = {
+  country: string;
+  blocks: readonly Block[];
+  marks: readonly MarkedPassage[];
+};
+
+/**
+ * The same for the marks on an act: each answers for the whole provision it
+ * stands in, and one without a place for its own words.
+ */
+export const powerInMarks = ({
+  blocks,
+  country,
+  marks,
+}: PowerInMarksOptions): boolean => {
+  const held = new Set<string>(blocks.map(({ anchorId }) => anchorId));
+  const isPlaced = (anchorId: string | null): anchorId is string =>
+    anchorId !== null && held.has(anchorId);
+  const marked = new Set(
+    marks.map(({ anchorId }) => anchorId).filter(isPlaced),
+  );
+  return (
+    powerOnLine({ country, provisions: provisionsHolding(blocks, marked) }) ||
+    marks.some(
+      ({ anchorId, quote }) =>
+        !isPlaced(anchorId) && powerInSnippet(country, quote),
+    )
+  );
+};

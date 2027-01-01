@@ -1,13 +1,17 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
+import * as fc from "fast-check";
 
 import type { Block, Inline } from "@stll/legal-ast/document-ast";
+import { assertProperty } from "@stll/property-testing";
 
 import PASSAGES from "@/api/lib/legal-search/fixtures/statute-power-passages.json";
 import { INLINE_SCRIPT_VERSION } from "@/api/lib/legal-search/legislation-ingestion-types";
 import { inlineScriptWarning } from "@/api/lib/legal-search/legislation-inline-script";
 import {
+  bringsDoubtfulNumber,
   POWER_FORMS,
+  powerInMarks,
   powerInSnippet,
   powerInWindow,
   powerOnLine,
@@ -50,6 +54,11 @@ const PRINTED: readonly (readonly [PowerForm, string])[] = [
   ["beforeUnit", "1 bar = 105Pa"],
   ["beforeUnit", "od 3.1011 Hz do 1014 Hz"],
   ["beforeUnit", "frekvenci do 1,7. 1015 Hz. (2)"],
+  ["product", "obsahuje 6 ⋅ 1023 častic"],
+  ["product", "nejvýše 3 ×\u2009106 kusů"],
+  ["beforeUnit", "nejvýše 104–106 KTJ/g"],
+  ["beforeUnit", "nejvýše 106 CFU/g"],
+  ["beforeUnit", "dávka 106 Gy"],
 ];
 
 /** Figures that stand on the line because they belong there, or read right. */
@@ -174,6 +183,124 @@ describe("powers printed on the line", () => {
     expect(reads([marked])).toBe(false);
     expect(reads([marked, paragraph("par_1-odst_2", "3 × 106 Bq")])).toBe(true);
     expect(reads("25 m2", "3 × 106 Bq")).toBe(true);
+  });
+});
+
+describe("a number a wording with a power does not clearly state", () => {
+  const previous = "Podle § 10 odst. 6 písm. 3 do 15 dnů.";
+
+  test.each([
+    { now: "Nejvýše 5 × 105 až 106 KTJ/ml.", next: "Nejvýše 106 KTJ/ml." },
+    { now: "Od 3 × 105 do 107 buněk.", next: "Do 107 buněk." },
+    { now: "Do 2 x 106, resp. 108 CFU/g.", next: "Do 108 CFU/g." },
+    { now: "Od 3 × 105 do 3.107 buněk.", next: "Do 3.107 buněk." },
+    { now: "Od 5 × 10-13 do 10-12 m.", next: "Do 10-12 m." },
+  ])("$now does not state what $next says", ({ next, now }) => {
+    expect(bringsDoubtfulNumber(now, { next, previous })).toBe(true);
+    // What the line already said may stay in it.
+    expect(
+      bringsDoubtfulNumber(now, { next: `${next} A dost.`, previous: next }),
+    ).toBe(false);
+  });
+
+  test("its other numbers are clear, and a wording without a power is", () => {
+    const now = "Do 30 dnů nejvýše 3 000 Kč, 100 kusů a 3 × 106 Bq.";
+    for (const next of ["Do 30 dnů.", "3000 Kč", "3.000 Kč", "100 kusů"]) {
+      expect(bringsDoubtfulNumber(now, { next, previous })).toBe(false);
+    }
+    expect(
+      bringsDoubtfulNumber("Nejvýše 106 Kč.", { next: "106 Kč", previous }),
+    ).toBe(false);
+  });
+
+  /** Each way a reader still takes a ten and a six for one figure. */
+  const between = fc.oneof(
+    fc
+      .array(
+        fc.constantFrom(
+          ...[" ", "\u00a0", "\u2009", "\u202f", "\t"],
+          ...["\u200b", "\u200c", "\u2060", "\ufeff", "\u00ad"],
+          ...["^", "**", "*", "_", "`", "~", "\\", "$", "'"],
+          ...["(", ")", "[", "]", "{", "}", "„", "“"],
+          ...["<sup>", "</sup>", '<sup class="x">', "<SUP>", "<!-- -->"],
+        ),
+        { maxLength: 6 },
+      )
+      .map((parts) => parts.join("")),
+    fc.constantFrom("&nbsp;", "&#8288;", "^&#8203;"),
+  );
+  const sign = fc.constantFrom("", "-", "–", "−", "‑");
+  const digits = fc.constantFrom(
+    ...Array.from({ length: 99 }, (_unused, index) => String(index + 1)),
+  );
+
+  test("a ten is one figure with its digits, whatever parts them", async () => {
+    await assertProperty(
+      "a ten is one figure with its digits, whatever parts them",
+      fc.property(
+        between,
+        sign,
+        between,
+        digits,
+        (left, minus, right, power) => {
+          const now = `Nejvýše 3 × 106 Bq podle § 10 a ${power} dnů.`;
+          // The ten and the digits each stood in the line, but not together.
+          expect(
+            bringsDoubtfulNumber(now, {
+              next: `Do 10${left}${minus}${right}${power} Bq.`,
+              previous: `Podle § 10 a ${power} dnů.`,
+            }),
+          ).toBe(true);
+        },
+      ),
+      {},
+    );
+  });
+
+  test("a digit of another script is not read past", async () => {
+    await assertProperty(
+      "a digit of another script is not read past",
+      fc.property(
+        fc.constantFrom(0x06_60, 0x06_f0, 0x09_66, 0x0e_50),
+        fc.nat({ max: 9_999_999 }),
+        (zero, value) => {
+          const written = String(value).replaceAll(/\d/gu, (digit) =>
+            String.fromCodePoint(zero + Number(digit)),
+          );
+          const now = "Nejvýše 3 × 106 Bq.";
+          const next = `Nejvýše ${written} Bq.`;
+          expect(bringsDoubtfulNumber(now, { next, previous })).toBe(true);
+          expect(
+            bringsDoubtfulNumber(now, { next: written, previous: written }),
+          ).toBe(false);
+        },
+      ),
+      {},
+    );
+  });
+});
+
+describe("marks on an act", () => {
+  const blocks = [
+    heading("par_1", "§ 1"),
+    paragraph("par_1-odst_1", "Nic zvláštního."),
+    heading("par_2", "§ 2"),
+    paragraph("par_2-odst_1", "Začátek."),
+    paragraph("par_2-odst_2", "Hodnota 3 × 106 Bq."),
+  ];
+
+  test.each([
+    { anchorId: "par_1-odst_1", quote: "Nic", power: false },
+    // The figure stands in the next paragraph of the provision.
+    { anchorId: "par_2-odst_1", quote: "Začátek", power: true },
+    // A block these do not hold, as in a text without structure.
+    { anchorId: "par_9", quote: "nejvýše 3 × 106 Bq", power: true },
+    { anchorId: null, quote: "nejvýše 3 × 106 Bq", power: true },
+    { anchorId: null, quote: "106 Bq", power: true },
+    { anchorId: null, quote: "do 30 dnů", power: false },
+  ])("$quote at $anchorId", ({ power, ...mark }) => {
+    expect(powerInMarks({ blocks, country: "CZE", marks: [mark] })).toBe(power);
+    expect(powerInMarks({ blocks, country: "AUT", marks: [mark] })).toBe(false);
   });
 });
 

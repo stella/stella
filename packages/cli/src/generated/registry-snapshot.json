@@ -14510,6 +14510,9 @@
             ]
           }
         },
+        "inlineScriptWarning": {
+          "type": "string"
+        },
         "nextCursor": {
           "type": ["string", "null"]
         }
@@ -14633,6 +14636,9 @@
           "type": "object",
           "properties": {
             "annotationId": {
+              "type": "string"
+            },
+            "inlineScriptWarning": {
               "type": "string"
             },
             "passages": {

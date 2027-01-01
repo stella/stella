@@ -748,6 +748,14 @@ const writeRecordWarnings = (writers: Writers, payload: unknown): void => {
   }
 };
 
+/** A page's own note stands beside its items, which are all a table or a line shows. */
+export const writePageWarning = (writers: Writers, payload: unknown): void => {
+  const warning = asString(fieldOf(payload, "inlineScriptWarning"));
+  if (warning !== null) {
+    writers.stderr(`${warning}\n`);
+  }
+};
+
 /** A stopped page says so on stderr; `--all` states its last page's stop once. */
 const writeStop = (
   writers: Writers,
@@ -861,10 +869,12 @@ export const renderResult = ({
     writers.stdout(`${JSON.stringify(plan.payload, null, 2)}\n`);
   } else if (format === "jsonl") {
     // One item per line, so a page streams the same shape --all does (spec §3).
+    writePageWarning(writers, plan.payload);
     for (const item of plan.items) {
       writers.stdout(jsonlLine(item));
     }
   } else {
+    writePageWarning(writers, plan.payload);
     writeStatuteWarnings(writers, plan.items);
     writers.stdout(
       `${renderTable({ items: plan.items, columns: plan.columns, end: plan.end, width })}\n`,

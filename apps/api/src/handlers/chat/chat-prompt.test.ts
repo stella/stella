@@ -566,6 +566,7 @@ describe("active statute prompt", () => {
     documentType: "zákon",
     eli: "/eli/cz/sb/2012/89",
     language: "cs",
+    powerInMarks: null,
     sourceUrl: "https://www.e-sbirka.cz/sb/2012/89",
     status: "consolidated",
     title: "89/2012 Sb., občanský zákoník",
@@ -658,6 +659,57 @@ describe("active statute prompt", () => {
       expect(prompt.includes("powers and indices may be missing")).toBe(!power);
       // The person is told by the rule below, not by the act's own section.
       expect(prompt).not.toContain("STATUTE FIGURES");
+    },
+  );
+
+  test.each([
+    { shown: "the act whole", maxChars: 5000, power: true },
+    { shown: "its marked provision cut short", maxChars: 300, power: true },
+    { shown: "its start alone", maxChars: 300, marked: [], power: false },
+  ])("$shown: the note answers for each provision named", (given) => {
+    const { marked = ["par_2"], maxChars, power } = given;
+    const figure = {
+      anchorId: "par_2-odst_2",
+      id: "p-figure",
+      inlines: [{ text: "Nejvýše 3 × 106 Bq.", type: "text" as const }],
+      plainText: "Nejvýše 3 × 106 Bq.",
+      type: "paragraph" as const,
+    };
+    const prompt = buildActiveStatutePrompt({
+      ...ACT,
+      country: "CZE",
+      fulltext: "",
+      selection: selectStatuteProvisions({
+        annotatedAnchorIds: marked,
+        blocks: [...provision("par_1", 40), ...provision("par_2", 400), figure],
+        maxChars,
+      }),
+    });
+    expect(prompt.includes("3 × 106 Bq")).toBe(maxChars === 5000);
+    expect(prompt.includes("never state or calculate")).toBe(power);
+  });
+
+  test.each([
+    { act: "no wording", fulltext: "", powerInMarks: true },
+    { act: "no wording", fulltext: "", powerInMarks: false },
+    { act: "plain wording", fulltext: "Nájemce platí.", powerInMarks: true },
+  ])(
+    "an act with $act whose marks show a power ($powerInMarks): one note",
+    ({ fulltext, powerInMarks }) => {
+      const prompt = buildActiveStatutePrompt({
+        ...ACT,
+        country: "CZE",
+        fulltext,
+        powerInMarks,
+        selection: selectStatuteProvisions({
+          annotatedAnchorIds: [],
+          blocks: [],
+          maxChars: 5000,
+        }),
+      });
+      expect(prompt.split("Official text: ")).toHaveLength(2);
+      expect(prompt.includes("never state or calculate")).toBe(powerInMarks);
+      expect(prompt.includes("powers and indices may be")).toBe(!powerInMarks);
     },
   );
 

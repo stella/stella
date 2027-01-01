@@ -418,36 +418,41 @@ const statuteTexts = (fulltexts: readonly string[]): string[] =>
           OPTIONAL_DATES.flatMap((versionValidTo) =>
             OPTIONAL_DATES.flatMap((claimCutoff) =>
               fulltexts.flatMap((fulltext) =>
-                [0, 9999].map((omittedProvisionCount) =>
-                  buildActiveStatutePrompt({
-                    country: longestIn(legislationDocuments.country),
-                    documentId: createSafeId<"legislationDocument">(),
-                    documentType: longestIn(legislationDocuments.documentType),
-                    eli: longestIn(legislationDocuments.eli),
-                    expressionKind,
-                    fulltext,
-                    language: longestIn(legislationDocuments.language),
-                    maxTextChars: NO_ROOM,
-                    selection: {
-                      omittedProvisionCount,
-                      partial: omittedProvisionCount > 0,
-                      provisions: [],
-                      shownBlocks: [],
-                      text: "",
-                      textGaps: {
-                        here: omittedProvisionCount,
-                        elsewhere: omittedProvisionCount,
+                [0, 9999].flatMap((omittedProvisionCount) =>
+                  [null, false, true].map((powerInMarks) =>
+                    buildActiveStatutePrompt({
+                      powerInMarks,
+                      country: longestIn(legislationDocuments.country),
+                      documentId: createSafeId<"legislationDocument">(),
+                      documentType: longestIn(
+                        legislationDocuments.documentType,
+                      ),
+                      eli: longestIn(legislationDocuments.eli),
+                      expressionKind,
+                      fulltext,
+                      language: longestIn(legislationDocuments.language),
+                      maxTextChars: NO_ROOM,
+                      selection: {
+                        omittedProvisionCount,
+                        partial: omittedProvisionCount > 0,
+                        provisions: [],
+                        shownBlocks: [],
+                        text: "",
+                        textGaps: {
+                          here: omittedProvisionCount,
+                          elsewhere: omittedProvisionCount,
+                        },
                       },
-                    },
-                    sourceUrl: longestIn(legislationDocuments.sourceUrl),
-                    status: longestIn(legislationDocuments.status),
-                    title: LONGEST_NAME,
-                    versionValidFrom,
-                    versionValidTo,
-                    claimCutoff,
-                    windowDisposition,
-                    windowDispositionBasis,
-                  }),
+                      sourceUrl: longestIn(legislationDocuments.sourceUrl),
+                      status: longestIn(legislationDocuments.status),
+                      title: LONGEST_NAME,
+                      versionValidFrom,
+                      versionValidTo,
+                      claimCutoff,
+                      windowDisposition,
+                      windowDispositionBasis,
+                    }),
+                  ),
                 ),
               ),
             ),

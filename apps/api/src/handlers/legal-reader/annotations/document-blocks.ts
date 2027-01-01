@@ -53,6 +53,7 @@ import {
   type VersionStructure,
 } from "@/api/lib/legal-search/legislation-version-blocks";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
+import type { LegislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import {
   brandPersistedCaseLawDecisionId,
   brandPersistedLegislationDocumentId,
@@ -90,11 +91,16 @@ export const READER_TARGET_PROJECTION = {
   statute: "law",
 } as const satisfies Record<ReaderDocumentTargetType, PassageProjection>;
 
+/** The act a marked statute version belongs to, for the note on its figures. */
+export type AnnotatedStatute = { country: string; sourceUrl: string | null };
+
 type AnnotationTargetAccess =
   | { status: "not_found" }
   | { status: "withheld" }
   | {
       status: "available";
+      /** Null for a decision. */
+      statute: AnnotatedStatute | null;
       readBlocks: () => Promise<VersionStructure>;
       readTextPieces: () => Promise<AnnotationTextRead>;
       resolveHeldAnchors: (
@@ -218,6 +224,7 @@ const resolveDecision = async (
   };
   return {
     status: "available",
+    statute: null,
     readBlocks: async () => {
       // No usable AST is a decision the reader shows as flat text: no blocks.
       // A mark lands only on text the reader shows, never on a hidden block.
@@ -296,12 +303,15 @@ const resolveMovedDecisionAnchors = async ({
 
 const resolveStatute = async (
   documentId: string,
+  legislationDb: LegislationPublicReadDb,
 ): Promise<AnnotationTargetAccess> => {
-  const [version] = await legislationPublicReadDb(
+  const [version] = await legislationDb(
     async (tx) =>
       await tx
         .select({
+          country: legislationDocuments.country,
           descriptor: legislationSources.descriptor,
+          sourceUrl: legislationDocuments.sourceUrl,
           ...versionAstColumns(),
         })
         .from(legislationDocuments)
@@ -330,12 +340,13 @@ const resolveStatute = async (
     await readVersionBlocks({
       surface: "search",
       row: version,
-      legislationDb: legislationPublicReadDb,
+      legislationDb,
       step: "readerAnnotations.statuteBlocks",
       purpose: "derived-ai",
     });
   return {
     status: "available",
+    statute: { country: version.country, sourceUrl: version.sourceUrl },
     readBlocks: readStatuteBlocks,
     // The statute reader draws marks in its blocks' anchored text alone, so a
     // version without blocks holds no passage; an unreadable one is unknown.
@@ -364,14 +375,20 @@ const resolveStatute = async (
 
 export const resolveAnnotationTarget = async (
   { targetId, targetType }: AnnotationTarget,
-  /** The public case-law reader; tests pass their own. */
-  { caseLawDb = caseLawPublicReadDb }: { caseLawDb?: CaseLawPublicReadDb } = {},
+  /** The public readers of both corpora; tests pass their own. */
+  {
+    caseLawDb = caseLawPublicReadDb,
+    legislationDb = legislationPublicReadDb,
+  }: {
+    caseLawDb?: CaseLawPublicReadDb;
+    legislationDb?: LegislationPublicReadDb;
+  } = {},
 ): Promise<AnnotationTargetAccess> => {
   switch (targetType) {
     case "decision":
       return await resolveDecision(targetId, caseLawDb);
     case "statute":
-      return await resolveStatute(targetId);
+      return await resolveStatute(targetId, legislationDb);
     default:
       targetType satisfies never;
       return panic(`Unhandled annotation target type: ${String(targetType)}`);

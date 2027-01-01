@@ -320,6 +320,7 @@ const HARMLESS: Readonly<
   list_reader_annotations: {
     [MOMENT]: ["annotations[].createdAt", "annotations[].updatedAt"],
     [OPAQUE]: ["annotations[].passages[].anchor", "nextCursor"],
+    [PUBLIC_LAW]: ["inlineScriptWarning"],
   },
   read_site_notes: {
     "the origin of the address the caller sent": ["origin"],

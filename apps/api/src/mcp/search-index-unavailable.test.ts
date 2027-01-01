@@ -745,6 +745,7 @@ describe("public corpus statement budgets", () => {
           ...context.testDependencies,
           resolveAnnotationTarget: async () => ({
             status: "available",
+            statute: null,
             readBlocks: async () => ({ type: "no-blocks" }),
             readTextPieces: async () => ({
               type: "pieces",

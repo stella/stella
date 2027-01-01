@@ -374,6 +374,7 @@ const buildContext = (tx: ScriptedReads): AuthorizedMcpRequestContext => {
         resolveAnnotationTarget: async () =>
           await Promise.resolve({
             status: "available" as const,
+            statute: null,
             readBlocks: async () =>
               await Promise.resolve({
                 type: "blocks" as const,

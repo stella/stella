@@ -162,22 +162,56 @@ describe("proposals prompted by a change in the law", () => {
   );
 
   test("a number the new wording also states outside its power passes", async () => {
-    const next = `Lhůta činí 30 dnů od úhrady 106 Kč podle ${citation}`;
+    const next = `Lhůta činí 30 dnů od úhrady 250 Kč podle ${citation}`;
+    const told = "Od 1. 1. 2099 je lhůta podle § 204 místo 15 dnů 30 dnů.";
     const result = await draftSkillLawProposal(
       {
         ...input,
         evidence: {
           ...input.evidence,
-          now: "Lhůta je 30 dnů od úhrady 106 Kč, do 3 × 106 Bq.",
+          now: "Lhůta je 30 dnů od úhrady 250 Kč, do 3 × 106 Bq.",
         },
       },
-      answer({ replacements: [next], summary }),
+      answer({ replacements: [next], summary: told }),
     );
     expect(result.unwrap("valid proposal")).toMatchObject({
       body: next,
-      summary,
+      summary: told,
     });
   });
+
+  test.each([
+    { now: "Nejvýše 5 × 105 až 106 KTJ/ml.", line: "Nejvýše 106 KTJ/ml" },
+    { now: "Od 3 × 105 do 107 buněk.", line: "Do 107 buněk" },
+  ])("a second power in $now is not taken for a number", async (given) => {
+    const result = await draftSkillLawProposal(
+      { ...input, evidence: { ...input.evidence, now: given.now } },
+      answer({ replacements: [`${given.line} podle ${citation}`], summary }),
+    );
+    expect(result).toMatchObject({ error: { reason: "figure_unclear" } });
+  });
+
+  test.each([
+    { stored: "summary", told: "Limit je nově 106 Bq.", transitional: null },
+    { stored: "summary", told: "Limit je 3 000 000 Bq.", transitional: null },
+    { stored: "transitional text", transitional: "Dosud 2 × 106 Bq." },
+  ])(
+    "a $stored with a figure to look at is not stored",
+    async ({ told = summary, transitional }) => {
+      const result = await draftSkillLawProposal(
+        {
+          ...input,
+          evidence: {
+            ...input.evidence,
+            now: "Lhůta 30 dnů, do 3 × 106 Bq.",
+            transitional,
+          },
+        },
+        answer({ replacements: [revised], summary: told }),
+      );
+      expect(result).toMatchObject({ error: { reason: "figure_unclear" } });
+    },
+  );
 
   test.each([
     { case: "kept by the check", line: `Do 3 000 000 Bq podle ${citation}` },
