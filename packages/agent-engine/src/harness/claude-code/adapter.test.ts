@@ -3412,7 +3412,9 @@ describe("Claude Code full auto reads", () => {
   test("the turn's skill plugin stays readable, so its skills' links resolve", async () => {
     const layout = desktopLayout();
     const { harness } = layout;
-    const skillRoot = mkdtempSync(path.join(tmpdir(), "stella-claude-skill-"));
+    const skillRoot = realpathSync(
+      mkdtempSync(path.join(tmpdir(), "stella-claude-skill-")),
+    );
     cleanups.push(() => rmSync(skillRoot, { recursive: true, force: true }));
     const skill = path.join(skillRoot, "fixture-skill");
     mkdirSync(skill);
@@ -3512,7 +3514,9 @@ describe("Claude Code managed tools", () => {
 describe("Claude Code skill folders", () => {
   /** A real skill folder, outside the harness's own directories. */
   const skillFolder = (name: string) => {
-    const root = mkdtempSync(path.join(tmpdir(), "stella-skill-folder-"));
+    const root = realpathSync(
+      mkdtempSync(path.join(tmpdir(), "stella-skill-folder-")),
+    );
     cleanups.push(() => rmSync(root, { recursive: true, force: true }));
     const folder = path.join(root, name);
     mkdirSync(path.join(folder, "scripts"), { recursive: true });
