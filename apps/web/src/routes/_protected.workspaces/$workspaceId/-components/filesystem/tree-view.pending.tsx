@@ -137,10 +137,13 @@ const FilesystemRowPending = ({
  * columns stand at their defaults and settle when the tree mounts.
  */
 export const FilesystemViewPending = ({
+  atEntitiesLimit,
   columnWidths = NO_WIDTHS,
   properties,
   view,
 }: {
+  /** A full matter has nothing to add, so its toolbar is left out. */
+  atEntitiesLimit: boolean;
   columnWidths?: Readonly<Record<string, number>> | undefined;
   properties: readonly WorkspaceProperty[];
   view: WorkspaceView<"filesystem">;
@@ -207,21 +210,23 @@ export const FilesystemViewPending = ({
           </div>
         </div>
       </div>
-      <div className={FILESYSTEM_FOOTER_CLASS}>
-        {/* Only the toolbar's first action: the imports after it depend on
+      {!atEntitiesLimit && (
+        <div className={FILESYSTEM_FOOTER_CLASS}>
+          {/* Only the toolbar's first action: the imports after it depend on
             what the organization offers, and Add stands behind them. */}
-        {properties.some(({ content }) => content.type === "file") ? (
-          <ButtonFace size="xs" variant="outline">
-            <UploadIcon />
-            <PendingText barClassName="w-16" id="common.uploadFiles" />
-          </ButtonFace>
-        ) : (
-          <ButtonFace size="xs" variant="ghost">
-            <PlusIcon />
-            <PendingText barClassName="w-8" id="common.add" />
-          </ButtonFace>
-        )}
-      </div>
+          {properties.some(({ content }) => content.type === "file") ? (
+            <ButtonFace size="xs" variant="outline">
+              <UploadIcon />
+              <PendingText barClassName="w-16" id="common.uploadFiles" />
+            </ButtonFace>
+          ) : (
+            <ButtonFace size="xs" variant="ghost">
+              <PlusIcon />
+              <PendingText barClassName="w-8" id="common.add" />
+            </ButtonFace>
+          )}
+        </div>
+      )}
     </div>
   );
 };

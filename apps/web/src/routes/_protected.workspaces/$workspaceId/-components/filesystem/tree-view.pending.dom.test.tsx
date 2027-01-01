@@ -92,6 +92,7 @@ const renderAt = async (pathname: string, Page: RouteComponent) => {
 
 const Face = () => (
   <FilesystemViewPending
+    atEntitiesLimit={false}
     properties={properties}
     view={view}
     workspaceId={WORKSPACE_ID}
@@ -178,6 +179,7 @@ describe("a filesystem view before its entities load", () => {
       `/workspaces/${WORKSPACE_ID}/view-files`,
       () => (
         <FilesystemViewPending
+          atEntitiesLimit={false}
           columnWidths={{ [columns.NAME_COL_ID]: 300, notes: 200 }}
           properties={properties}
           view={view}
@@ -197,6 +199,7 @@ describe("a filesystem view before its entities load", () => {
         `/workspaces/${WORKSPACE_ID}/view-files`,
         () => (
           <FilesystemViewPending
+            atEntitiesLimit={false}
             properties={given}
             view={view}
             workspaceId={WORKSPACE_ID}
@@ -215,6 +218,22 @@ describe("a filesystem view before its entities load", () => {
     );
     expect(withoutFiles.querySelectorAll(".lucide-upload").length).toBe(0);
     expect(withoutFiles.querySelectorAll(".lucide-plus").length).toBe(1);
+  });
+
+  test("leaves the toolbar out of a full matter", async () => {
+    const container = await renderAt(
+      `/workspaces/${WORKSPACE_ID}/view-files`,
+      () => (
+        <FilesystemViewPending
+          atEntitiesLimit
+          properties={properties}
+          view={view}
+          workspaceId={WORKSPACE_ID}
+        />
+      ),
+    );
+    expect(container.querySelector('[data-slot="button-face"]')).toBeNull();
+    expect(container.querySelector(`.${TOOLBAR_ROW_HEIGHT}`)).toBeNull();
   });
 
   test("keeps the breadcrumb line only inside a folder", async () => {

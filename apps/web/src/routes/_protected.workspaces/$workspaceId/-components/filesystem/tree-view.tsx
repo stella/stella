@@ -60,6 +60,7 @@ import {
   getFirstFile,
   getInternalPropertyId,
 } from "@/components/workspaces/entity-utils";
+import { useEntitiesCountLimit } from "@/components/workspaces/hooks/use-limits";
 import type { TableTreeNode } from "@/components/workspaces/table/types";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
@@ -90,6 +91,7 @@ import {
   FileNameEditor,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/entry-name-editor";
 import { EntryName } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/entry-name";
+import type { EntryNameFit } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/entry-name";
 import { calculateFolderStatistics } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/folder-statistics.logic";
 import type { FolderStatistics } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/folder-statistics.logic";
 import {
@@ -588,6 +590,9 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
 
   useMountEffect(() => clearFilesystemSelectedIds);
 
+  // A full matter offers nothing to add, so it has no toolbar either.
+  const isEntitiesLimitReached = useEntitiesCountLimit(workspaceId);
+
   const columnsMenu = useFilesColumnsMenu({ properties, view, workspaceId });
 
   if (
@@ -870,20 +875,22 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
             </div>
           </div>
         </div>
-        <div className={FILESYSTEM_FOOTER_CLASS}>
-          <HorizontalScroller
-            nextLabel={t("common.next")}
-            previousLabel={t("common.previous")}
-          >
-            <AddEntityMenu
-              onFolderCreated={setEditingEntityId}
-              parentId={currentFolderId}
-              showTaskOption={false}
-              toolbarMode="files-bar"
-              workspaceId={workspaceId}
-            />
-          </HorizontalScroller>
-        </div>
+        {!isEntitiesLimitReached && (
+          <div className={FILESYSTEM_FOOTER_CLASS}>
+            <HorizontalScroller
+              nextLabel={t("common.next")}
+              previousLabel={t("common.previous")}
+            >
+              <AddEntityMenu
+                onFolderCreated={setEditingEntityId}
+                parentId={currentFolderId}
+                showTaskOption={false}
+                toolbarMode="files-bar"
+                workspaceId={workspaceId}
+              />
+            </HorizontalScroller>
+          </div>
+        )}
         {/* Background right-click context menu (same items as "+") */}
         <AddEntityMenu
           anchor={bgContextAnchor}
@@ -1081,13 +1088,17 @@ const fileRowLayout = ({
 }) => {
   const summary = compact && kind !== "folder";
   const active = isSelected || isFolderDropTarget || isExternalDropTarget;
+  const details = summary && isSelected && !isBulkSelected && !isEditing;
+  const openedFit = details ? "full" : "wrapped";
+  const nameFit: EntryNameFit = compact ? openedFit : "line";
 
   return {
     height: filesystemRowHeight({ compact, kind }),
     background: active && "before:bg-accent",
     depth: Math.min(depth, compact ? 3 : 6),
     summary: summary && (!isSelected || isBulkSelected),
-    details: summary && isSelected && !isBulkSelected && !isEditing,
+    details,
+    nameFit,
   };
 };
 
@@ -1358,7 +1369,7 @@ export const FilesystemRow = ({
         ) : (
           <span className="flex min-w-0 items-center gap-1.5">
             <span className="flex min-w-0 flex-col gap-0.5">
-              <EntryName kind={node.kind} name={name} />
+              <EntryName fit={layout.nameFit} kind={node.kind} name={name} />
               {layout.summary && (
                 <FileSummary columns={extraColumns} node={node} />
               )}
@@ -1549,7 +1560,8 @@ export const FilesystemRow = ({
             className={gridCls}
             style={{
               gridTemplateColumns: gridTemplate,
-              height: layout.height,
+              // An opened row grows with a name of more than two lines.
+              [layout.details ? "minHeight" : "height"]: layout.height,
             }}
           >
             {contentControl}

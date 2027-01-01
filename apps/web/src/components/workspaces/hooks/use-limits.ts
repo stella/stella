@@ -1,10 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 
-import {
-  ENTITIES_PER_WORKSPACE_MAX,
-  PROPERTIES_PER_WORKSPACE_MAX,
-} from "@stll/api-contract";
+import { PROPERTIES_PER_WORKSPACE_MAX } from "@stll/api-contract";
 
+import { isEntitiesCountAtLimit } from "@/components/workspaces/hooks/use-limits.logic";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { entitySummariesCountOptions } from "@/lib/workspaces/queries/entities";
@@ -59,5 +57,5 @@ export const useEntitiesCountLimit = (workspaceId: string) => {
   if (entitiesCount === undefined) {
     return false;
   }
-  return entitiesCount >= ENTITIES_PER_WORKSPACE_MAX;
+  return isEntitiesCountAtLimit(entitiesCount);
 };
