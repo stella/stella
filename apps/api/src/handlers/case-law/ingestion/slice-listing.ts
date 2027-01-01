@@ -48,8 +48,9 @@ export type ListedSlice = {
   unidentifiable: number;
   duplicate: number;
   /**
-   * An identity came again on a later page. The list moved between its pages,
-   * or its order is not unique: an entry may then lie on neither page.
+   * An identity came again on a later page, in either pass. The publisher may
+   * list it twice, or the list moved between its pages or has no unique order:
+   * an entry may then lie on neither page.
    */
   repeatedAcrossPages: boolean;
   /** Absent when the listing exposes only enumeration, rather than a count. */
@@ -440,7 +441,14 @@ export const listReconciliationSlice = async (
     return verification;
   }
   if (sameIdentities(first.value, verification.value)) {
-    return options.useVerifiedPayload === true ? verification : first;
+    const listing =
+      options.useVerifiedPayload === true ? verification.value : first.value;
+    return Result.ok({
+      ...listing,
+      repeatedAcrossPages:
+        first.value.repeatedAcrossPages ||
+        verification.value.repeatedAcrossPages,
+    });
   }
   return Result.err(
     new AdapterFetchError({

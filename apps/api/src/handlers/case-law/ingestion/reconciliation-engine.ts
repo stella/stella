@@ -1687,13 +1687,14 @@ type SelectSweepSliceOptions = {
 };
 
 /**
- * The newest slice below the tip window that was never surveyed.
+ * The sweep's frontier: the newest slice below the tip window that was never
+ * surveyed.
  *
  * The sweep fills downward, so that is the slice below the oldest row as long
  * as every slice above it has one. A crawl records a slice it could not read
  * wherever it lies, which can be far below everything the sweep has reached;
  * the slices above such a row are still to be surveyed. The rows are read
- * only when their number says that one is missing.
+ * only when their number is not that of the walk.
  */
 const selectSweepSlice = async (
   scopedDb: ScopedDb,
@@ -3171,8 +3172,9 @@ const settleListedSlice = async ({
   // Only a complete identity listing can prove withdrawal. A stand-in or
   // short enumeration can reach settlement, but leaves ownership intact.
   // Publisher counts may include repeats, so compare them with the raw list. A
-  // repeat on a later page is no such entry: it can stand in the raw count for
-  // one the pages skipped, so only the distinct identities prove that list.
+  // repeat on a later page may be one of those too, or stand in the raw count
+  // for an entry the pages skipped. Nothing tells the two apart, so only the
+  // distinct identities prove such a list.
   // When absence is proved, prune in bounded batches before storing coverage.
   let pruned = 0;
   const canProveAbsence =
