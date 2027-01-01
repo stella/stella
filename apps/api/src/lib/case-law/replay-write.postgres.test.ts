@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { EMPTY_AST } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -280,7 +280,12 @@ if (!databaseUrl || !enabled) {
           await db
             .update(corpusIndexGenerations)
             .set({ status: "retired" })
-            .where(eq(corpusIndexGenerations.generation, "case_law_v5"));
+            .where(
+              and(
+                eq(corpusIndexGenerations.family, "case_law"),
+                eq(corpusIndexGenerations.generation, "case_law_v5"),
+              ),
+            );
         }
         await db
           .delete(corpusIndexProjectionStates)
@@ -291,7 +296,12 @@ if (!databaseUrl || !enabled) {
         if (insertedGeneration) {
           await db
             .delete(corpusIndexGenerations)
-            .where(eq(corpusIndexGenerations.generation, "case_law_v5"));
+            .where(
+              and(
+                eq(corpusIndexGenerations.family, "case_law"),
+                eq(corpusIndexGenerations.generation, "case_law_v5"),
+              ),
+            );
         }
       }
     });
