@@ -518,7 +518,7 @@ test("replay dry run logs each edition post without text and emits a per-run cou
       expect(run.report.visited).toBe(2);
     }
     expect(
-      warnSpy.mock.calls.filter(
+      infoSpy.mock.calls.filter(
         ([event]) => event === CZ_NS_SBIRKA_MAIN_READING_KEPT_EVENT,
       ),
     ).toEqual([
@@ -531,6 +531,9 @@ test("replay dry run logs each edition post without text and emits a per-run cou
         },
       ],
     ]);
+    expect(warnSpy.mock.calls.map(([event]) => event)).not.toContain(
+      CZ_NS_SBIRKA_MAIN_READING_KEPT_EVENT,
+    );
     expect(
       infoSpy.mock.calls.filter(
         ([event]) => event === CZ_NS_SBIRKA_MAIN_READING_RUN_COUNT_EVENT,

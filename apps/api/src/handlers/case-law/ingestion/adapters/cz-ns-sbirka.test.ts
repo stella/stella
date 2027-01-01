@@ -1290,8 +1290,11 @@ describe("the stored collection entry", () => {
     try {
       const page = await czNsSbirkaFetchPage(null);
       expect(Result.isOk(page) && page.value.decisions).toHaveLength(3);
-      const keptCalls = warnSpy.mock.calls.filter(
+      const keptCalls = infoSpy.mock.calls.filter(
         ([event]) => event === CZ_NS_SBIRKA_MAIN_READING_KEPT_EVENT,
+      );
+      expect(warnSpy.mock.calls.map(([event]) => event)).not.toContain(
+        CZ_NS_SBIRKA_MAIN_READING_KEPT_EVENT,
       );
       expect(keptCalls).toEqual([
         [

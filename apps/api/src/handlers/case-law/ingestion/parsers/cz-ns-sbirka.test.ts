@@ -1407,15 +1407,16 @@ describe("the collection's text", () => {
   });
 
   test("keeping main's reading logs source, postId and reason with no text", () => {
-    const warnings: {
+    const events: {
       message: string;
       attributes: Record<string, unknown> | undefined;
     }[] = [];
     const previous = getParserLogger();
     setParserLogger({
-      warn: (message, attributes) => {
-        warnings.push({ message, attributes });
+      info: (message, attributes) => {
+        events.push({ message, attributes });
       },
+      warn: () => undefined,
       error: () => undefined,
     });
     try {
@@ -1462,7 +1463,7 @@ describe("the collection's text", () => {
         ),
       ).toBe(true);
 
-      expect(warnings).toEqual([
+      expect(events).toEqual([
         {
           message: CZ_NS_SBIRKA_MAIN_READING_KEPT_EVENT,
           attributes: {

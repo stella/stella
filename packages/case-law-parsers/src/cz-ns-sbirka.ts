@@ -640,7 +640,7 @@ export const parseCzNsSbirkaText = (
   }
   const mainEdition = detectMainReportEdition(textHtml);
   if (mainEdition !== undefined) {
-    getParserLogger()?.warn(CZ_NS_SBIRKA_MAIN_READING_KEPT_EVENT, {
+    getParserLogger()?.info(CZ_NS_SBIRKA_MAIN_READING_KEPT_EVENT, {
       source: "cz-ns-sbirka",
       postId: identity.postId,
       reason:
