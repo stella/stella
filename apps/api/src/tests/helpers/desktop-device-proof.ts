@@ -7,7 +7,7 @@ import {
   SignJWT,
 } from "jose";
 
-import type { DesktopLinkKeyAlgorithm } from "@stll/api-contract/desktop-registry";
+import type { DesktopLinkKeyAlgorithm } from "@stll/api-contract/desktop-link-key";
 import { sha256Base64Url } from "@stll/sha256/bun";
 
 import { desktopDeviceProofReplays } from "@/api/db/schema/desktop-device-proof-replay";

@@ -282,6 +282,7 @@
     "./mobile-updates": "./src/mobile-updates.ts",
     "./pin-sync": "./src/pin-sync.ts",
     "./desktop-account-link": "./src/desktop-account-link.ts",
+    "./desktop-link-key": "./src/desktop-link-key.ts",
     "./desktop-registry": "./src/desktop-registry.ts",
     "./desktop-billing-drafts": "./src/desktop-billing-drafts.ts",
     "./desktop-time-entries": "./src/desktop-time-entries.ts",

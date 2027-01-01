@@ -3,7 +3,7 @@ import { Result } from "better-result";
 import type {
   DesktopLinkKeyAlgorithm,
   DesktopLinkOptions,
-} from "@stll/api-contract/desktop-registry";
+} from "@stll/api-contract/desktop-link-key";
 
 import { env } from "@/api/env";
 import { NO_CACHE } from "@/api/http/cache";

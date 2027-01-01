@@ -21,26 +21,13 @@ export const DESKTOP_ACCOUNT_POLICY = desktopAccountPolicy;
  * speaks `current`; `minimum` keeps installed desktops that are older linking
  * while the release that speaks `current` is not yet published. Protocol 7
  * names why a link failed; protocol 8 asks the server which device key a new
- * link takes (`DESKTOP_LINK_KEY_ALGORITHMS`). Once a desktop release with protocol 8 is published, `minimum` rises to 8 and the
+ * link takes (`./desktop-link-key`). Once a desktop release with protocol 8 is published, `minimum` rises to 8 and the
  * protocol 6 handling below goes with it.
  */
 export const DESKTOP_ACCOUNT_LINK_PROTOCOL = {
   current: desktopAccountPolicy.linkProtocol,
   minimum: 6,
 } as const;
-
-/**
- * The device keys a link may hold, by JOSE name; the API verifies proofs of
- * each. The server names the one a new link takes, which is the first unless
- * its operator set `DESKTOP_LINK_KEY_ALGORITHM`.
- */
-export const DESKTOP_LINK_KEY_ALGORITHMS = ["ML-DSA-65", "ES256"] as const;
-
-export type DesktopLinkKeyAlgorithm =
-  (typeof DESKTOP_LINK_KEY_ALGORITHMS)[number];
-
-/** What the desktop reads before it makes the key of a new link. */
-export type DesktopLinkOptions = { keyAlgorithm: DesktopLinkKeyAlgorithm };
 
 /**
  * The first link protocol that signs why a link failed (`failed:<reason>`).

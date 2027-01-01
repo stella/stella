@@ -5209,9 +5209,10 @@ mod tests {
     let source =
       include_str!("../../../../packages/api-contract/src/desktop-registry.ts");
     assert!(source.contains(&format!("\"{ACCOUNT_PROTOCOL_HEADER}\"")));
+    let keys =
+      include_str!("../../../../packages/api-contract/src/desktop-link-key.ts");
     assert!(
-      source
-        .contains(r#"DESKTOP_LINK_KEY_ALGORITHMS = ["ML-DSA-65", "ES256"] as const"#)
+      keys.contains(r#"DESKTOP_LINK_KEY_ALGORITHMS = ["ML-DSA-65", "ES256"] as const"#)
     );
   }
 }

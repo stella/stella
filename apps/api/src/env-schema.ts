@@ -3,7 +3,7 @@ import * as v from "valibot";
 
 import { apiDateTimeSchema } from "@stll/api-contract/api-date";
 import { DESKTOP_HANDOFF_LIFETIME_SECONDS } from "@stll/api-contract/desktop-handoff";
-import { DESKTOP_LINK_KEY_ALGORITHMS } from "@stll/api-contract/desktop-registry";
+import { DESKTOP_LINK_KEY_ALGORITHMS } from "@stll/api-contract/desktop-link-key";
 import { destinationPortSchema } from "@stll/api-contract/destination-port";
 import { ORIGIN_VERIFY_HEADER } from "@stll/api-contract/edge-headers";
 import { NOTIFICATION_EMAIL_DELAY_SECONDS } from "@stll/api-contract/notifications";
