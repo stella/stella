@@ -60,6 +60,7 @@ import {
   primaryNavLayout,
   SIDEBAR_GROUPS_CLASS,
 } from "@/components/workspace-primary-nav";
+import { PageNoticeSlot } from "@/features/session/page-notice-slot";
 import { useClientAuthStatus } from "@/hooks/use-client-auth-status";
 import { useFormatHotkey } from "@/hooks/use-hydration-safe-hotkey-platform";
 import { usePublicShellInboxEntryEnabled } from "@/hooks/use-inbox-preview";
@@ -190,6 +191,7 @@ export const PublicWorkspaceShell = ({
                   topBar={() => (
                     <>
                       {topBar}
+                      <PageNoticeSlot />
                       <div ref={setTarget} />
                     </>
                   )}

@@ -110,6 +110,24 @@ const FRAME_HAS_MAIN = {
 } as const satisfies Record<AppFrame, boolean>;
 
 /**
+ * Who draws the page's notice. A workspace frame does, under its top bar: its
+ * sidebar and side panel are fixed to the window and would cover a line above
+ * it. A `shell` is such a frame too, drawn by its own layout. Anywhere else
+ * the notice stands above the page.
+ */
+const NOTICE_DRAWN_BY = {
+  auth: "frame",
+  checking: "host",
+  member: "frame",
+  neutral: "host",
+  none: "host",
+  public: "frame",
+  published: "frame",
+  shell: "frame",
+  unresolved: "host",
+} as const satisfies Record<AppFrame, "frame" | "host">;
+
+/**
  * Renders the frame the matched routes call for around them. The frame lives
  * here, above the routes, so moving between signed-in pages keeps it mounted:
  * every member frame renders at this one position, keyed by organization and
@@ -304,7 +322,7 @@ export const AppFrameHost = ({ children, frames }: AppFrameHostProps) => {
 
   const page = (
     <FrameHasMainContext.Provider value={FRAME_HAS_MAIN[frame]}>
-      {frame !== "member" && frame !== "auth" && <PageNoticeSlot />}
+      {NOTICE_DRAWN_BY[frame] === "host" && <PageNoticeSlot />}
       {children}
     </FrameHasMainContext.Provider>
   );
