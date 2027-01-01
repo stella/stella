@@ -352,6 +352,7 @@ export const INVOICE_COLUMNS = {
   settlementRoutingNumber: "export",
   settlementAccountType: "export",
   settlementBankName: "export",
+  settlementSnapshottedAt: "export",
   issuedSellerVatPayer: "export",
   paymentInstruction: "export",
   numberDuplicate: "omit",

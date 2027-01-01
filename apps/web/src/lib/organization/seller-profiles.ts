@@ -7,6 +7,7 @@ import {
 } from "@stll/api-contract";
 import type { SellerLogoUploadMimeType } from "@stll/api-contract/seller-logo";
 import { fetchWithTimeout } from "@stll/fetch";
+import type { SettlementAccountCoordinates } from "@stll/invoicing";
 import { sha256Hex } from "@stll/sha256/browser";
 
 import { api } from "@/lib/api";
@@ -183,13 +184,14 @@ export const sendSellerLogoCommand = async (command: SellerLogoCommand) => {
 
 const listSettlementAccounts = async (
   sellerProfileId: string,
+  cursor: string | undefined,
   signal: AbortSignal,
 ) =>
   unwrapApiResponse(
     await api["seller-profiles"]({
       sellerProfileId: toSafeId<"sellerProfile">(sellerProfileId),
     }).accounts.get({
-      query: {},
+      query: { ...(cursor === undefined ? {} : { cursor }) },
       fetch: { signal },
     }),
   );
@@ -202,14 +204,16 @@ export const settlementAccountsOptions = ({
   sellerProfileId: string;
 }) =>
   resourceQueryOptions(
-    queryOptions({
+    infiniteQueryOptions({
       queryKey: [
         ...sellerProfilesKeys.all(organizationId),
         "accounts",
         sellerProfileId,
       ],
-      queryFn: async ({ signal }) =>
-        listSettlementAccounts(sellerProfileId, signal),
+      initialPageParam: stringCursorSeed(),
+      queryFn: async ({ pageParam, signal }) =>
+        listSettlementAccounts(sellerProfileId, pageParam, signal),
+      getNextPageParam: (page) => page.nextCursor ?? undefined,
     }),
     {
       resources: [
@@ -223,6 +227,38 @@ export const settlementAccountsOptions = ({
 export type SettlementAccount = Awaited<
   ReturnType<typeof listSettlementAccounts>
 >["items"][number];
+
+export const settlementAccountCoordinatesOf = (
+  account: SettlementAccount,
+): SettlementAccountCoordinates => {
+  switch (account.scheme) {
+    case "iban":
+      return {
+        scheme: "iban",
+        iban: account.iban ?? "",
+        bic: account.bic,
+        accountNumber: account.accountNumber,
+      };
+    case "uk_domestic":
+      return {
+        scheme: "uk_domestic",
+        sortCode: account.sortCode ?? "",
+        accountNumber: account.accountNumber ?? "",
+        bic: account.bic,
+      };
+    case "us_domestic":
+      return {
+        scheme: "us_domestic",
+        routingNumber: account.routingNumber ?? "",
+        accountNumber: account.accountNumber ?? "",
+        accountType: account.accountType ?? "checking",
+        bic: account.bic,
+      };
+    default:
+      account.scheme satisfies never;
+      return panic("Unknown settlement account scheme");
+  }
+};
 
 export type SettlementAccountCreateInput = Parameters<
   ReturnType<(typeof api)["seller-profiles"]>["accounts"]["post"]

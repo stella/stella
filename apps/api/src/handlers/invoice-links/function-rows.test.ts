@@ -45,6 +45,7 @@ const invoiceRow = {
   settlementRoutingNumber: null,
   settlementAccountType: null,
   settlementBankName: null,
+  settlementSnapshottedAt: null,
   originalInvoiceId: null,
   status: INVOICE_STATUS.PAID,
   documentType: "invoice",

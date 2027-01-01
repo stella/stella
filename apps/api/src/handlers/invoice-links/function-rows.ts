@@ -111,6 +111,7 @@ const invoiceFunctionRowSchema = v.pick(invoicesRowSchema, [
   "settlementRoutingNumber",
   "settlementAccountType",
   "settlementBankName",
+  "settlementSnapshottedAt",
   "originalInvoiceId",
   "status",
   "documentType",

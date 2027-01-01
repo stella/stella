@@ -3,7 +3,7 @@ import { and, eq, isNull } from "drizzle-orm";
 
 import { normalizeIban } from "@stll/invoicing";
 
-import { sellerProfiles } from "@/api/db/schema";
+import { sellerProfiles, settlementAccounts } from "@/api/db/schema";
 import { sellerProfileRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import {
   SELLER_PROFILE_EDITABLE_FIELDS,
@@ -85,9 +85,10 @@ export default createSafeRootHandler(
         if (changedFields.length === 0) {
           return { id: existing.id };
         }
+        const now = new Date();
         const updatedRows = await tx
           .update(sellerProfiles)
-          .set({ ...updates, updatedAt: new Date() })
+          .set({ ...updates, updatedAt: now })
           .where(
             and(
               eq(sellerProfiles.id, existing.id),
@@ -95,9 +96,114 @@ export default createSafeRootHandler(
               isNull(sellerProfiles.archivedAt),
             ),
           )
-          .returning({ id: sellerProfiles.id });
+          .returning({
+            id: sellerProfiles.id,
+            defaultCurrency: sellerProfiles.defaultCurrency,
+            iban: sellerProfiles.iban,
+            bic: sellerProfiles.bic,
+            accountNumber: sellerProfiles.accountNumber,
+          });
         const updated = updatedRows.at(0);
         if (updated) {
+          // Keep the seller's default IBAN settlement account in sync when
+          // legacy bank fields are written via the seller-profiles API.
+          const legacyBankTouched =
+            updates.iban !== undefined ||
+            updates.bic !== undefined ||
+            updates.accountNumber !== undefined;
+          if (legacyBankTouched && updated.iban !== null) {
+            const [defaultIbanAccount] = await tx
+              .select({ id: settlementAccounts.id })
+              .from(settlementAccounts)
+              .where(
+                and(
+                  eq(
+                    settlementAccounts.organizationId,
+                    session.activeOrganizationId,
+                  ),
+                  eq(settlementAccounts.sellerProfileId, existing.id),
+                  eq(settlementAccounts.currency, updated.defaultCurrency),
+                  eq(settlementAccounts.scheme, "iban"),
+                  eq(settlementAccounts.isDefault, true),
+                  isNull(settlementAccounts.archivedAt),
+                ),
+              )
+              .limit(1);
+            if (defaultIbanAccount) {
+              const [updatedAccount] = await tx
+                .update(settlementAccounts)
+                .set({
+                  iban: updated.iban,
+                  bic: updated.bic,
+                  accountNumber: updated.accountNumber,
+                  updatedAt: now,
+                })
+                .where(eq(settlementAccounts.id, defaultIbanAccount.id))
+                .returning({ id: settlementAccounts.id });
+              if (updatedAccount) {
+                await recordAuditEvent(tx, {
+                  action: AUDIT_ACTION.UPDATE,
+                  resourceType: AUDIT_RESOURCE_TYPE.SETTLEMENT_ACCOUNT,
+                  resourceId: updatedAccount.id,
+                  workspaceId: null,
+                  metadata: {
+                    sellerProfileId: existing.id,
+                    changedFields: changedFields.filter(
+                      (f) =>
+                        f === "iban" || f === "bic" || f === "accountNumber",
+                    ),
+                  },
+                });
+              }
+            } else {
+              const [existingCurrencyDefault] = await tx
+                .select({ id: settlementAccounts.id })
+                .from(settlementAccounts)
+                .where(
+                  and(
+                    eq(
+                      settlementAccounts.organizationId,
+                      session.activeOrganizationId,
+                    ),
+                    eq(settlementAccounts.sellerProfileId, existing.id),
+                    eq(settlementAccounts.currency, updated.defaultCurrency),
+                    eq(settlementAccounts.isDefault, true),
+                    isNull(settlementAccounts.archivedAt),
+                  ),
+                )
+                .limit(1);
+              if (!existingCurrencyDefault) {
+                const [createdAccount] = await tx
+                  .insert(settlementAccounts)
+                  .values({
+                    organizationId: session.activeOrganizationId,
+                    sellerProfileId: existing.id,
+                    label: "Operating account",
+                    currency: updated.defaultCurrency,
+                    scheme: "iban",
+                    iban: updated.iban,
+                    bic: updated.bic,
+                    accountNumber: updated.accountNumber,
+                    isDefault: true,
+                  })
+                  .returning({ id: settlementAccounts.id });
+                if (createdAccount) {
+                  await recordAuditEvent(tx, {
+                    action: AUDIT_ACTION.CREATE,
+                    resourceType: AUDIT_RESOURCE_TYPE.SETTLEMENT_ACCOUNT,
+                    resourceId: createdAccount.id,
+                    workspaceId: null,
+                    metadata: {
+                      sellerProfileId: existing.id,
+                      currency: updated.defaultCurrency,
+                      scheme: "iban",
+                      isDefault: true,
+                    },
+                  });
+                }
+              }
+            }
+          }
           await recordAuditEvent(tx, {
             action: AUDIT_ACTION.UPDATE,
             resourceType: AUDIT_RESOURCE_TYPE.SELLER_PROFILE,
@@ -106,7 +212,7 @@ export default createSafeRootHandler(
             metadata: { changedFields },
           });
         }
-        return updated ?? null;
+        return updated ? { id: updated.id } : null;
       }),
     );
     if (result === "vat-payer-without-vat-id") {

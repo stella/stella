@@ -1274,6 +1274,11 @@ export const invoices = p.pgTable(
       enum: US_BANK_ACCOUNT_TYPES,
     }),
     settlementBankName: p.varchar("settlement_bank_name", { length: 256 }),
+    // Timestamp of when settlement coordinates were snapshotted (at first
+    // finalize or by the online backfill). NULL distinguishes pre-backfill
+    // legacy issued invoices from post-cutover invoices finalized without an
+    // account.
+    settlementSnapshottedAt: timestamptz("settlement_snapshotted_at"),
     // Whether the seller was a VAT payer over the invoice's issues, read from
     // its seller profile by each finalize: true once any issue was a VAT
     // payer's, NULL once any issue's status is unknown (an invoice issued

@@ -10,7 +10,11 @@ const RF_PREFIX = "RF";
 const RF_MAX_BODY_LENGTH = 21;
 const RF_BODY_PATTERN = /^[A-Z0-9]{1,21}$/u;
 const RF_FULL_PATTERN = /^RF\d{2}[A-Z0-9]{1,21}$/u;
+const RF_SOURCE_PATTERN = /^[A-Za-z0-9\s\-/.:_]*$/u;
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+const digitValue = (value: string, index: number): number =>
+  (value.codePointAt(index) ?? 48) - 48;
 
 const mod97 = (value: string): number => {
   let remainder = 0;
@@ -19,7 +23,7 @@ const mod97 = (value: string): number => {
       ? character
       : String(ALPHABET.indexOf(character) + 10);
     for (const digit of digits) {
-      remainder = (remainder * 10 + Number(digit)) % 97;
+      remainder = (remainder * 10 + digitValue(digit, 0)) % 97;
     }
   }
   return remainder;
@@ -51,6 +55,11 @@ export const parseRfReference = (value: string): InvoicingResult<string> => {
     return invalidInput(
       "RF reference must start with RF followed by 2 check digits and 1 to 21 alphanumeric characters",
     );
+  }
+  const checkDigits =
+    digitValue(normalized, 2) * 10 + digitValue(normalized, 3);
+  if (checkDigits < 2 || checkDigits > 98) {
+    return invalidInput("RF reference check digits must be between 02 and 98");
   }
   const rearranged = `${normalized.slice(4)}${normalized.slice(0, 4)}`;
   if (mod97(rearranged) !== 1) {
@@ -84,19 +93,27 @@ export type RfReferenceFromInvoiceInput = {
 
 /**
  * Derives an ISO 11649 `RF` creditor reference from an invoice number by
- * stripping punctuation (`-`, `/`, `.`, spaces) and uppercasing. Refuses
- * values that contain no alphanumeric characters or exceed the 21-character
- * ISO 11649 body limit rather than silently truncating.
+ * stripping ASCII separator punctuation (`-`, `/`, `.`, `_`, `:`, whitespace)
+ * and uppercasing. Refuses non-ASCII characters, unsupported symbols, empty
+ * bodies, or bodies exceeding the 21-character ISO 11649 limit rather than
+ * silently dropping or truncating characters.
  */
 export const rfReferenceFromInvoiceNumber = ({
   invoiceNumber,
   sellerPrefix,
 }: RfReferenceFromInvoiceInput): InvoicingResult<string> => {
-  const cleanPrefix = (sellerPrefix ?? "")
-    .replaceAll(/[^A-Za-z0-9]/gu, "")
-    .toUpperCase();
+  const prefix = sellerPrefix ?? "";
+  if (
+    !RF_SOURCE_PATTERN.test(prefix) ||
+    !RF_SOURCE_PATTERN.test(invoiceNumber)
+  ) {
+    return invalidInput(
+      "RF reference source must contain only ASCII letters, digits, and standard separators (-, /, ., _, :)",
+    );
+  }
+  const cleanPrefix = prefix.replaceAll(/[\s\-/.:_]/gu, "").toUpperCase();
   const cleanNumber = invoiceNumber
-    .replaceAll(/[^A-Za-z0-9]/gu, "")
+    .replaceAll(/[\s\-/.:_]/gu, "")
     .toUpperCase();
   if (cleanNumber.length === 0) {
     return invalidInput(

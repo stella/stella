@@ -1,10 +1,10 @@
 import { useState } from "react";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { formatUkSortCode } from "@stll/invoicing";
+import { formatSettlementAccountSummary } from "@stll/invoicing";
 import { Field, FieldLabel } from "@stll/ui/field";
 import {
   Select,
@@ -21,28 +21,18 @@ import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
-import { settlementAccountsOptions } from "@/lib/organization/seller-profiles";
+import {
+  settlementAccountCoordinatesOf,
+  settlementAccountsOptions,
+} from "@/lib/organization/seller-profiles";
 import type { SettlementAccount } from "@/lib/organization/seller-profiles";
 import { toSafeId } from "@/lib/safe-id";
 import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
 
 const DEFAULT_VALUE = "__default__";
 
-const formatAccountOption = (account: SettlementAccount): string => {
-  let detail: string;
-  switch (account.scheme) {
-    case "iban":
-      detail = (account.iban ?? "").replace(/(.{4})(?=.)/gu, "$1 ");
-      break;
-    case "uk_domestic":
-      detail = `${formatUkSortCode(account.sortCode ?? "")} / ${account.accountNumber ?? ""}`;
-      break;
-    case "us_domestic":
-      detail = `${account.routingNumber ?? ""} / ${account.accountNumber ?? ""}`;
-      break;
-  }
-  return `${account.label} (${account.currency} · ${detail})`;
-};
+const formatAccountOption = (account: SettlementAccount): string =>
+  `${account.label} (${account.currency} · ${formatSettlementAccountSummary(settlementAccountCoordinatesOf(account))})`;
 
 type InvoiceSettlementAccountPickerProps = {
   workspaceId: string;
@@ -61,32 +51,33 @@ export const InvoiceSettlementAccountPicker = ({
 }: InvoiceSettlementAccountPickerProps) => {
   const t = useTranslations();
   const user = useAuthenticatedUser();
-  const canReadAccounts = usePermissions({
-    organizationSettings: ["update"],
-  });
   const canUpdateInvoice = usePermissions({ invoice: ["update"] });
   const queryClient = useQueryClient();
   const [saving, setSaving] = useState(false);
 
-  const query = useQuery({
+  const query = useInfiniteQuery({
     ...settlementAccountsOptions({
       organizationId: user.activeOrganizationId,
       sellerProfileId,
     }),
-    enabled: canReadAccounts && canUpdateInvoice,
+    enabled: canUpdateInvoice,
   });
 
-  if (!canReadAccounts || !canUpdateInvoice || query.isError) {
+  if (!canUpdateInvoice || query.isError) {
     return null;
   }
-  const accounts = query.data?.items ?? [];
+  const allAccounts =
+    query.data === undefined
+      ? []
+      : query.data.pages.flatMap((page) => page.items);
+  const accounts = allAccounts.filter(
+    (account) => account.currency === currency,
+  );
   if (accounts.length === 0) {
     return null;
   }
 
-  const defaultForCurrency = accounts.find(
-    (account) => account.currency === currency && account.isDefault,
-  );
+  const defaultForCurrency = accounts.find((account) => account.isDefault);
   const selectedValue = settlementAccountId ?? DEFAULT_VALUE;
   const selectedAccount = accounts.find(
     (account) => account.id === settlementAccountId,
@@ -114,7 +105,10 @@ export const InvoiceSettlementAccountPicker = ({
     );
     setSaving(false);
     if (result.isErr()) {
-      notifyUserError(result.error, t("common.somethingWentWrong"));
+      notifyUserError(
+        result.error,
+        t("billing.settlementAccounts.invoicePicker"),
+      );
       return;
     }
     await queryClient.invalidateQueries({

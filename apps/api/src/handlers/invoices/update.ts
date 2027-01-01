@@ -458,6 +458,7 @@ type SettlementAccountChangeOptions = {
     settlementAccountId: SafeId<"settlementAccount"> | null;
   };
   nextSellerProfileId: SafeId<"sellerProfile"> | null;
+  nextCurrency: string;
   requestedAccountId: SafeId<"settlementAccount"> | null | undefined;
   organizationId: SafeId<"organization">;
 };
@@ -467,6 +468,7 @@ const settlementAccountChangeRefusal = async (
   {
     existing,
     nextSellerProfileId,
+    nextCurrency,
     requestedAccountId,
     organizationId,
   }: SettlementAccountChangeOptions,
@@ -495,7 +497,10 @@ const settlementAccountChangeRefusal = async (
     });
   }
   const [account] = await tx
-    .select({ id: settlementAccounts.id })
+    .select({
+      id: settlementAccounts.id,
+      currency: settlementAccounts.currency,
+    })
     .from(settlementAccounts)
     .where(
       and(
@@ -515,7 +520,84 @@ const settlementAccountChangeRefusal = async (
       hint: "List active accounts with seller-profiles.accounts.list and pass an active settlementAccountId.",
     });
   }
+  if (account.currency !== nextCurrency) {
+    return new HandlerError({
+      status: 400,
+      code: "settlement_account_currency_mismatch",
+      message: `Settlement account currency (${account.currency}) does not match invoice currency (${nextCurrency})`,
+      hint: "Select a settlement account in the invoice currency or clear the selection.",
+    });
+  }
   return null;
+};
+
+const clearsSettlementAccount = ({
+  existing,
+  nextSellerProfileId,
+  nextCurrency,
+  requestedAccountId,
+}: {
+  existing: {
+    sellerProfileId: SafeId<"sellerProfile"> | null;
+    currency: string;
+    settlementAccountId: SafeId<"settlementAccount"> | null;
+  };
+  nextSellerProfileId: SafeId<"sellerProfile"> | null;
+  nextCurrency: string;
+  requestedAccountId: SafeId<"settlementAccount"> | null | undefined;
+}) =>
+  (nextSellerProfileId !== existing.sellerProfileId ||
+    nextCurrency !== existing.currency) &&
+  requestedAccountId === undefined &&
+  existing.settlementAccountId !== null;
+
+const applyDraftRowAndDeductions = async (
+  tx: Transaction,
+  {
+    scope,
+    documentType,
+    finalSet,
+    signChanged,
+    deductionChange,
+    now,
+    recordAuditEvent,
+  }: {
+    scope: { invoiceId: SafeId<"invoice">; workspaceId: SafeId<"workspace"> };
+    documentType: InvoiceDocumentType;
+    finalSet: Partial<typeof invoices.$inferInsert>;
+    signChanged: boolean;
+    deductionChange: Awaited<
+      ReturnType<typeof planAdvanceDeductionChange>
+    > extends Result<infer T, HandlerError>
+      ? T
+      : never;
+    now: Date;
+    recordAuditEvent: Parameters<typeof recalculateInvoiceTotals>[2];
+  },
+): Promise<Result<{ id: SafeId<"invoice"> } | null, HandlerError>> => {
+  if (signChanged) {
+    await negateLineAmounts(tx, scope.invoiceId, now);
+  }
+  const updated = await updateDraftRow(tx, {
+    ...scope,
+    documentType,
+    set: finalSet,
+  });
+  const written = await applyAdvanceDeductionChange(tx, deductionChange, {
+    ...scope,
+    now,
+    recordAuditEvent,
+  });
+  if (written.isErr()) {
+    return Result.err(written.error);
+  }
+  if (signChanged || deductionChange.type === "replace") {
+    const totals = await recalculateInvoiceTotals(tx, scope, recordAuditEvent);
+    if (totals.isErr()) {
+      return Result.err(totals.error);
+    }
+  }
+  return Result.ok(updated.at(0) ?? null);
 };
 
 const CHANGED_INVOICE_FIELDS = [
@@ -675,21 +757,25 @@ const updateInvoice = createSafeHandler(
             return Result.err(seller);
           }
 
+          const nextCurrency = changedFields.currency ?? existing.currency;
           const accountRefusal = await settlementAccountChangeRefusal(tx, {
             existing,
             nextSellerProfileId: next.sellerProfileId,
+            nextCurrency,
             requestedAccountId: changedFields.settlementAccountId,
             organizationId: session.activeOrganizationId,
           });
           if (accountRefusal !== null) {
             return Result.err(accountRefusal);
           }
-          const finalSet =
-            next.sellerProfileId !== existing.sellerProfileId &&
-            changedFields.settlementAccountId === undefined &&
-            existing.settlementAccountId !== null
-              ? { ...set, settlementAccountId: null }
-              : set;
+          const finalSet = clearsSettlementAccount({
+            existing,
+            nextSellerProfileId: next.sellerProfileId,
+            nextCurrency,
+            requestedAccountId: changedFields.settlementAccountId,
+          })
+            ? { ...set, settlementAccountId: null }
+            : set;
 
           if (
             changedFields.currency !== undefined &&
@@ -716,35 +802,19 @@ const updateInvoice = createSafeHandler(
           const signChanged =
             (documentType === "credit_note") !==
             (existing.documentType === "credit_note");
-          if (signChanged) {
-            await negateLineAmounts(tx, params.invoiceId, now);
-          }
-
-          const scope = { invoiceId: params.invoiceId, workspaceId };
-          const updated = await updateDraftRow(tx, {
-            ...scope,
+          const applied = await applyDraftRowAndDeductions(tx, {
+            scope: { invoiceId: params.invoiceId, workspaceId },
             documentType,
-            set: finalSet,
+            finalSet,
+            signChanged,
+            deductionChange: deductionChange.value,
+            now,
+            recordAuditEvent,
           });
-          const written = await applyAdvanceDeductionChange(
-            tx,
-            deductionChange.value,
-            { ...scope, now, recordAuditEvent },
-          );
-          if (written.isErr()) {
-            return Result.err(written.error);
+          if (applied.isErr()) {
+            return Result.err(applied.error);
           }
-          if (signChanged || deductionChange.value.type === "replace") {
-            const totals = await recalculateInvoiceTotals(
-              tx,
-              scope,
-              recordAuditEvent,
-            );
-            if (totals.isErr()) {
-              return Result.err(totals.error);
-            }
-          }
-          const row = updated.at(0);
+          const row = applied.value;
           if (!row) {
             return Result.ok({ status: "not-updated" });
           }

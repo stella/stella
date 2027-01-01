@@ -700,6 +700,7 @@ export type StructuralApiRefusalCode =
   | "seat_limit_reached"
   | "seller_profile_not_found"
   | "settlement_account_not_found"
+  | "settlement_account_currency_mismatch"
   | "invalid_settlement_account"
   | "service_unavailable"
   | "signal_already_decided"

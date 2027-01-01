@@ -83,7 +83,11 @@ export const loadInvoiceDocument = async (
           },
           columns: INVOICE_SELLER_COLUMNS,
         });
-  const settlement = await readEffectiveInvoiceSettlement(tx, invoice);
+  const settlement = await readEffectiveInvoiceSettlement(
+    tx,
+    invoice,
+    sellerRow ?? null,
+  );
   const seller =
     sellerRow === null || sellerRow === undefined
       ? null

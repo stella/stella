@@ -85,6 +85,49 @@ describe("ISO 11649 RF creditor reference", () => {
 
     const noAlnum = rfReferenceFromInvoiceNumber({ invoiceNumber: "---///" });
     expect(noAlnum.isErr()).toBe(true);
+
+    // Refuses non-ASCII characters and unsupported symbols rather than dropping them
+    expect(
+      rfReferenceFromInvoiceNumber({ invoiceNumber: "FAKTURA-Č1" }).isErr(),
+    ).toBe(true);
+    expect(
+      rfReferenceFromInvoiceNumber({
+        invoiceNumber: "2026-001",
+        sellerPrefix: "ČR",
+      }).isErr(),
+    ).toBe(true);
+    expect(
+      rfReferenceFromInvoiceNumber({
+        invoiceNumber: "Legal & Advisory",
+      }).isErr(),
+    ).toBe(true);
+  });
+
+  test("rejects check digits outside the ISO 11649 range 02..98", () => {
+    // 00, 01, and 99 are outside the ISO 7064 Mod 97-10 check-digit range (02..98),
+    // even when mod97(rearranged) === 1 (e.g. RF98 vs RF01 differ by 97).
+    const rf98 = generateRfReference("A").unwrap();
+    expect(rf98.startsWith("RF")).toBe(true);
+    // Construct strings with check digits 00, 01, 99 whose mod97 might otherwise be 1.
+    for (const check of ["00", "01", "99"] as const) {
+      for (const body of [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7",
+        "8",
+        "9",
+        "A",
+        "B",
+        "10",
+        "539007547034",
+      ]) {
+        expect(parseRfReference(`RF${check}${body}`).isErr()).toBe(true);
+      }
+    }
   });
 
   test("coexists cleanly with domestic variable symbols and SEPA EPC references", () => {

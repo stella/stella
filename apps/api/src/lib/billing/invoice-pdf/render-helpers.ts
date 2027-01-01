@@ -16,9 +16,10 @@ import {
   buildCzechQrPaymentPayload,
   buildEpcQrPaymentPayload,
   buildPolishQrPaymentPayload,
-  invoiceTransferScheme,
   parseIban,
   parseNip,
+  resolvePaymentReference,
+  settlementAccountTransferScheme,
   variableSymbolOf,
 } from "@stll/invoicing";
 import type {
@@ -38,6 +39,8 @@ import type {
 } from "@stll/invoicing/payment-amounts";
 import { formatMoneyCents } from "@stll/money";
 import { parsePlainDate } from "@stll/time";
+
+import { coordinatesFromSettlementSnapshot } from "@/api/lib/billing/settlement-accounts";
 
 /**
  * What a line bills: the firm's fee (time or a flat fee) or an expense passed
@@ -176,6 +179,33 @@ export const invoiceVariableSymbol = (
         reference: invoice.reference,
       });
 
+const resolveSellerTransferScheme = ({
+  seller,
+  normalizedIban,
+  currency,
+}: {
+  seller: NonNullable<RenderInvoicePdfOptions["seller"]>;
+  normalizedIban: string;
+  currency: string;
+}) => {
+  const coordinates = coordinatesFromSettlementSnapshot({
+    settlementScheme: seller.settlementScheme ?? "iban",
+    settlementIban: normalizedIban,
+    settlementBic: seller.bic,
+    settlementAccountNumber: seller.accountNumber,
+    settlementSortCode: seller.settlementSortCode ?? null,
+    settlementRoutingNumber: seller.settlementRoutingNumber ?? null,
+    settlementAccountType: seller.settlementAccountType ?? null,
+    settlementBankName: seller.settlementBankName ?? null,
+  }) ?? {
+    scheme: "iban" as const,
+    iban: normalizedIban,
+    bic: seller.bic,
+    accountNumber: seller.accountNumber,
+  };
+  return settlementAccountTransferScheme({ coordinates, currency });
+};
+
 export const buildInvoicePaymentPayload = ({
   invoice,
   seller,
@@ -222,8 +252,9 @@ export const buildInvoicePaymentPayload = ({
   if (account.isErr()) {
     return Result.err(account.error);
   }
-  const scheme = invoiceTransferScheme({
-    iban: account.value,
+  const scheme = resolveSellerTransferScheme({
+    seller,
+    normalizedIban: account.value,
     currency: invoice.currency,
   });
   if (scheme === "pay_by_square") {
@@ -271,6 +302,12 @@ export const buildInvoicePaymentPayload = ({
   if (scheme === null) {
     return null;
   }
+  const resolvedRef = resolvePaymentReference({
+    invoiceNumber:
+      invoice.status === "draft" ? "" : (invoice.invoiceNumber ?? ""),
+    reference: invoice.reference,
+    transferScheme: "epc",
+  });
   return buildEpcQrPaymentPayload({
     documentType: payment.documentType,
     iban: payment.iban,
@@ -278,7 +315,9 @@ export const buildInvoicePaymentPayload = ({
     amountMinor: payment.amountMinor,
     currency: payment.currency,
     beneficiaryName: seller.legalName,
-    remittance: payment.message ?? null,
+    ...(resolvedRef.kind === "rf_reference"
+      ? { structuredReference: resolvedRef.value, remittance: null }
+      : { remittance: payment.message ?? null }),
   }).map((result) => ({
     ...result,
     errorCorrection: "M" as const,

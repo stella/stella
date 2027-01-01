@@ -65,7 +65,7 @@ const config = {
   contract: "patch",
   description:
     "List active operating settlement accounts for an issuer profile, newest first, with cursor pagination.",
-  permissions: { organizationSettings: ["update"] },
+  permissions: { invoice: ["update"] },
   accountAccess: ACCOUNT_ACCESS.standard,
   featureAccess: { featureId: "time-billing", type: "required" },
   mcp: {

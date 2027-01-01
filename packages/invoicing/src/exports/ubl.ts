@@ -3,6 +3,7 @@ import { panic, Result } from "better-result";
 import { advanceDeductionTotals } from "../advance-deduction";
 import { invalidInput, type InvoicingResult } from "../errors";
 import { normalizeIban } from "../iban";
+import { resolvePaymentReference } from "../rf-reference";
 import { invoiceTransferScheme } from "../transfer-scheme";
 import type { InvoiceParty } from "../types";
 import {
@@ -200,7 +201,11 @@ const line = ({
   ]);
 };
 
-/** ZBP titles and EPC remittance text carry the issued number, including punctuation. */
+/**
+ * Resolves the payment reference (`cbc:PaymentID`) for UBL: ZBP uses the
+ * invoice number, EPC uses ISO 11649 `RF` creditor references when derivable
+ * (via `resolvePaymentReference`), and domestic CZ/SK keep variable symbols.
+ */
 const paymentIdOf = (
   record: InvoiceExportRecord,
   options: UblSerializationOptions,
@@ -208,36 +213,55 @@ const paymentIdOf = (
   const iban = record.seller.iban && normalizeIban(record.seller.iban);
   if (iban && options.customizationId === CUSTOMIZATION_ID) {
     const scheme = invoiceTransferScheme({ iban, currency: record.currency });
-    if (scheme === "zbp" || scheme === "epc") {
+    if (scheme === "zbp") {
       return record.number;
+    }
+    if (scheme === "epc") {
+      const resolved = resolvePaymentReference({
+        invoiceNumber: record.number,
+        reference: record.reference,
+        transferScheme: "epc",
+      });
+      return resolved.kind === "rf_reference" ? resolved.value : record.number;
     }
   }
   return variableSymbolOf(record);
 };
 
+const financialInstitutionBranchId = (seller: InvoiceExportRecord["seller"]) =>
+  seller.iban
+    ? seller.bic
+    : (seller.sortCode ?? seller.routingNumber ?? seller.bic);
+
 const transferPayment = (
   record: InvoiceExportRecord,
   options: UblSerializationOptions,
-) =>
-  record.documentType === "credit_note" ||
-  (!record.seller.iban && (options.requireIban || !record.seller.accountNumber))
-    ? ""
-    : el("cac:PaymentMeans", [
-        text("cbc:PaymentMeansCode", options.paymentMeansCode ?? "30"),
-        options.omitPaymentDueDate
-          ? ""
-          : text("cbc:PaymentDueDate", record.dueDate),
-        text("cbc:PaymentID", paymentIdOf(record, options)),
-        el("cac:PayeeFinancialAccount", [
-          text("cbc:ID", record.seller.iban ?? record.seller.accountNumber),
-          record.seller.bic
-            ? el(
-                "cac:FinancialInstitutionBranch",
-                text("cbc:ID", record.seller.bic),
-              )
-            : "",
-        ]),
-      ]);
+) => {
+  if (
+    record.documentType === "credit_note" ||
+    (!record.seller.iban &&
+      (options.requireIban || !record.seller.accountNumber))
+  ) {
+    return "";
+  }
+  const branchId = financialInstitutionBranchId(record.seller);
+  return el("cac:PaymentMeans", [
+    text("cbc:PaymentMeansCode", options.paymentMeansCode ?? "30"),
+    options.omitPaymentDueDate
+      ? ""
+      : text("cbc:PaymentDueDate", record.dueDate),
+    text("cbc:PaymentID", paymentIdOf(record, options)),
+    el("cac:PayeeFinancialAccount", [
+      text("cbc:ID", record.seller.iban ?? record.seller.accountNumber),
+      !options.requireIban && record.seller.bankName
+        ? text("cbc:Name", record.seller.bankName)
+        : "",
+      branchId
+        ? el("cac:FinancialInstitutionBranch", text("cbc:ID", branchId))
+        : "",
+    ]),
+  ]);
+};
 
 const document = (
   record: InvoiceExportRecord,

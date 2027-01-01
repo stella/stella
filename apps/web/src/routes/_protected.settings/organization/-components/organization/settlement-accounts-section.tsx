@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -12,7 +12,7 @@ import type {
   SettlementAccountScheme,
   UsBankAccountType,
 } from "@stll/api-contract/billing";
-import { formatUkSortCode } from "@stll/invoicing";
+import { formatSettlementAccountSummary } from "@stll/invoicing";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { DialogFormState } from "@stll/ui/dialog";
@@ -31,6 +31,7 @@ import {
   ListItemDescription,
   ListItemTitle,
 } from "@stll/ui/list";
+import { ListItemSkeleton } from "@stll/ui/list-shell";
 import {
   Select,
   SelectItem,
@@ -43,12 +44,14 @@ import type { TranslationKey } from "@/i18n/types";
 import { detached } from "@/lib/detached";
 import {
   sendSettlementAccountCommand,
+  settlementAccountCoordinatesOf,
   settlementAccountsOptions,
 } from "@/lib/organization/seller-profiles";
 import type {
   SettlementAccount,
   SettlementAccountCommand,
   SettlementAccountCreateInput,
+  SettlementAccountPatch,
 } from "@/lib/organization/seller-profiles";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { SellerProfileRefusal } from "@/routes/_protected.settings/organization/-components/organization/seller-profile-refusal";
@@ -64,119 +67,326 @@ const US_ACCOUNT_TYPE_LABELS = {
   savings: "billing.settlementAccounts.usAccountTypes.savings",
 } as const satisfies Record<UsBankAccountType, TranslationKey>;
 
-const accountSummary = (account: SettlementAccount): string => {
-  switch (account.scheme) {
+type AccountFormDraft = {
+  scheme: SettlementAccountScheme;
+  label: string;
+  currency: string;
+  bankName: string;
+  iban: string;
+  bic: string;
+  accountNumber: string;
+  sortCode: string;
+  routingNumber: string;
+  accountType: UsBankAccountType;
+};
+
+const initialDraft = (mode: SettlementAccountFormMode): AccountFormDraft => {
+  if (mode.type === "edit") {
+    const { account } = mode;
+    return {
+      scheme: account.scheme,
+      label: account.label,
+      currency: account.currency,
+      bankName: account.bankName ?? "",
+      iban: account.iban ?? "",
+      bic: account.bic ?? "",
+      accountNumber: account.accountNumber ?? "",
+      sortCode: account.sortCode ?? "",
+      routingNumber: account.routingNumber ?? "",
+      accountType: account.accountType ?? "checking",
+    };
+  }
+  return {
+    scheme: "iban",
+    label: "",
+    currency: mode.defaultCurrency,
+    bankName: "",
+    iban: "",
+    bic: "",
+    accountNumber: "",
+    sortCode: "",
+    routingNumber: "",
+    accountType: "checking",
+  };
+};
+
+const isDraftDirty = (
+  draft: AccountFormDraft,
+  baseline: AccountFormDraft,
+): boolean =>
+  draft.label.trim() !== baseline.label.trim() ||
+  draft.bankName.trim() !== baseline.bankName.trim() ||
+  draft.iban.trim() !== baseline.iban.trim() ||
+  draft.bic.trim() !== baseline.bic.trim() ||
+  draft.accountNumber.trim() !== baseline.accountNumber.trim() ||
+  draft.sortCode.trim() !== baseline.sortCode.trim() ||
+  draft.routingNumber.trim() !== baseline.routingNumber.trim() ||
+  draft.accountType !== baseline.accountType;
+
+const buildCreateAccountInput = (
+  draft: AccountFormDraft,
+): SettlementAccountCreateInput => {
+  const label = draft.label.trim();
+  const currency = draft.currency.trim().toUpperCase();
+  const bankName = draft.bankName.trim();
+  const bic = draft.bic.trim();
+  const optional = {
+    ...(bic ? { bic } : {}),
+    ...(bankName ? { bankName } : {}),
+  };
+  switch (draft.scheme) {
     case "iban":
-      return (account.iban ?? "").replace(/(.{4})(?=.)/gu, "$1 ");
+      return {
+        scheme: "iban",
+        label,
+        currency,
+        iban: draft.iban.trim(),
+        ...optional,
+        ...(draft.accountNumber.trim()
+          ? { accountNumber: draft.accountNumber.trim() }
+          : {}),
+      };
     case "uk_domestic":
-      return `${formatUkSortCode(account.sortCode ?? "")} / ${account.accountNumber ?? ""}`;
+      return {
+        scheme: "uk_domestic",
+        label,
+        currency,
+        sortCode: draft.sortCode.trim(),
+        accountNumber: draft.accountNumber.trim(),
+        ...optional,
+      };
     case "us_domestic":
-      return `${account.routingNumber ?? ""} / ${account.accountNumber ?? ""}`;
-    default:
-      account.scheme satisfies never;
+      return {
+        scheme: "us_domestic",
+        label,
+        currency,
+        routingNumber: draft.routingNumber.trim(),
+        accountNumber: draft.accountNumber.trim(),
+        accountType: draft.accountType,
+        ...optional,
+      };
+    default: {
+      draft.scheme satisfies never;
       return panic("Unknown settlement account scheme");
+    }
   }
 };
 
-type AddSettlementAccountFormProps = {
-  defaultCurrency: string;
-  busy: boolean;
-  onCancel: () => void;
-  onSubmit: (values: SettlementAccountCreateInput) => void;
+const buildUpdateAccountPatch = (
+  draft: AccountFormDraft,
+): SettlementAccountPatch => {
+  const shared = {
+    label: draft.label.trim(),
+    bankName: draft.bankName.trim() || null,
+    bic: draft.bic.trim() || null,
+  };
+  switch (draft.scheme) {
+    case "iban":
+      return {
+        ...shared,
+        iban: draft.iban.trim(),
+        accountNumber: draft.accountNumber.trim() || null,
+      };
+    case "uk_domestic":
+      return {
+        ...shared,
+        sortCode: draft.sortCode.trim(),
+        accountNumber: draft.accountNumber.trim(),
+      };
+    case "us_domestic":
+      return {
+        ...shared,
+        routingNumber: draft.routingNumber.trim(),
+        accountNumber: draft.accountNumber.trim(),
+        accountType: draft.accountType,
+      };
+    default: {
+      draft.scheme satisfies never;
+      return panic("Unknown settlement account scheme");
+    }
+  }
 };
 
-const AddSettlementAccountForm = ({
-  defaultCurrency,
+const SchemeCoordinateFields = ({
+  draft,
+  busy,
+  onChange,
+}: {
+  draft: AccountFormDraft;
+  busy: boolean;
+  onChange: (patch: Partial<AccountFormDraft>) => void;
+}) => {
+  const t = useTranslations();
+  if (draft.scheme === "iban") {
+    return (
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <Field>
+          <FieldLabel>{t("common.anonymizationLabels.iban")}</FieldLabel>
+          <Input
+            dir="ltr"
+            disabled={busy}
+            onChange={(e) => onChange({ iban: e.target.value })}
+            value={draft.iban}
+          />
+        </Field>
+        <Field>
+          <FieldLabel>{t("billing.sellerProfiles.bic")}</FieldLabel>
+          <Input
+            dir="ltr"
+            disabled={busy}
+            onChange={(e) => onChange({ bic: e.target.value })}
+            value={draft.bic}
+          />
+        </Field>
+        <Field className="sm:col-span-2">
+          <FieldLabel>
+            {t("common.anonymizationLabels.bankAccountNumber")}
+          </FieldLabel>
+          <Input
+            dir="ltr"
+            disabled={busy}
+            onChange={(e) => onChange({ accountNumber: e.target.value })}
+            value={draft.accountNumber}
+          />
+        </Field>
+      </div>
+    );
+  }
+  if (draft.scheme === "uk_domestic") {
+    return (
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <Field>
+          <FieldLabel>{t("billing.settlementAccounts.sortCode")}</FieldLabel>
+          <Input
+            dir="ltr"
+            disabled={busy}
+            onChange={(e) => onChange({ sortCode: e.target.value })}
+            value={draft.sortCode}
+          />
+        </Field>
+        <Field>
+          <FieldLabel>
+            {t("common.anonymizationLabels.bankAccountNumber")}
+          </FieldLabel>
+          <Input
+            dir="ltr"
+            disabled={busy}
+            onChange={(e) => onChange({ accountNumber: e.target.value })}
+            value={draft.accountNumber}
+          />
+        </Field>
+      </div>
+    );
+  }
+  return (
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <Field>
+        <FieldLabel>{t("billing.settlementAccounts.routingNumber")}</FieldLabel>
+        <Input
+          dir="ltr"
+          disabled={busy}
+          onChange={(e) => onChange({ routingNumber: e.target.value })}
+          value={draft.routingNumber}
+        />
+      </Field>
+      <Field>
+        <FieldLabel>
+          {t("common.anonymizationLabels.bankAccountNumber")}
+        </FieldLabel>
+        <Input
+          dir="ltr"
+          disabled={busy}
+          onChange={(e) => onChange({ accountNumber: e.target.value })}
+          value={draft.accountNumber}
+        />
+      </Field>
+      <Field>
+        <FieldLabel>{t("billing.settlementAccounts.accountType")}</FieldLabel>
+        <Select
+          disabled={busy}
+          onValueChange={(value) => {
+            if (value !== null) {
+              onChange({ accountType: value });
+            }
+          }}
+          value={draft.accountType}
+        >
+          <SelectTrigger>
+            <SelectValue>
+              {t(US_ACCOUNT_TYPE_LABELS[draft.accountType])}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectPopup>
+            {US_BANK_ACCOUNT_TYPES.map((option) => (
+              <SelectItem key={option} value={option}>
+                {t(US_ACCOUNT_TYPE_LABELS[option])}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      </Field>
+    </div>
+  );
+};
+
+type SettlementAccountFormMode =
+  | {
+      type: "create";
+      defaultCurrency: string;
+      onSubmit: (values: SettlementAccountCreateInput) => void;
+    }
+  | {
+      type: "edit";
+      account: SettlementAccount;
+      onSubmit: (values: SettlementAccountPatch) => void;
+    };
+
+type SettlementAccountFormProps = {
+  mode: SettlementAccountFormMode;
+  busy: boolean;
+  onCancel: () => void;
+};
+
+const SettlementAccountForm = ({
+  mode,
   busy,
   onCancel,
-  onSubmit,
-}: AddSettlementAccountFormProps) => {
+}: SettlementAccountFormProps) => {
   const t = useTranslations();
-  const [scheme, setScheme] = useState<SettlementAccountScheme>("iban");
-  const [label, setLabel] = useState("");
-  const [currency, setCurrency] = useState(defaultCurrency);
-  const [bankName, setBankName] = useState("");
-  const [iban, setIban] = useState("");
-  const [bic, setBic] = useState("");
-  const [accountNumber, setAccountNumber] = useState("");
-  const [sortCode, setSortCode] = useState("");
-  const [routingNumber, setRoutingNumber] = useState("");
-  const [accountType, setAccountType] = useState<UsBankAccountType>("checking");
+  const [baseline] = useState(() => initialDraft(mode));
+  const [draft, setDraft] = useState(baseline);
+  const updateDraft = (patch: Partial<AccountFormDraft>) =>
+    setDraft((prev) => ({ ...prev, ...patch }));
+  const isEdit = mode.type === "edit";
 
-  const dirty =
-    label.trim() !== "" ||
-    bankName.trim() !== "" ||
-    iban.trim() !== "" ||
-    bic.trim() !== "" ||
-    accountNumber.trim() !== "" ||
-    sortCode.trim() !== "" ||
-    routingNumber.trim() !== "";
-
-  const handleCreate = () => {
-    const trimmedLabel = label.trim();
-    const normalizedCurrency = currency.trim().toUpperCase();
-    const trimmedBankName = bankName.trim();
-    const trimmedBic = bic.trim();
-    let values: SettlementAccountCreateInput;
-    switch (scheme) {
-      case "iban":
-        values = {
-          scheme: "iban",
-          label: trimmedLabel,
-          currency: normalizedCurrency,
-          iban: iban.trim(),
-          ...(trimmedBic ? { bic: trimmedBic } : {}),
-          ...(accountNumber.trim()
-            ? { accountNumber: accountNumber.trim() }
-            : {}),
-          ...(trimmedBankName ? { bankName: trimmedBankName } : {}),
-        };
-        break;
-      case "uk_domestic":
-        values = {
-          scheme: "uk_domestic",
-          label: trimmedLabel,
-          currency: normalizedCurrency,
-          sortCode: sortCode.trim(),
-          accountNumber: accountNumber.trim(),
-          ...(trimmedBic ? { bic: trimmedBic } : {}),
-          ...(trimmedBankName ? { bankName: trimmedBankName } : {}),
-        };
-        break;
-      case "us_domestic":
-        values = {
-          scheme: "us_domestic",
-          label: trimmedLabel,
-          currency: normalizedCurrency,
-          routingNumber: routingNumber.trim(),
-          accountNumber: accountNumber.trim(),
-          accountType,
-          ...(trimmedBic ? { bic: trimmedBic } : {}),
-          ...(trimmedBankName ? { bankName: trimmedBankName } : {}),
-        };
-        break;
+  const handleSave = () => {
+    if (mode.type === "edit") {
+      mode.onSubmit(buildUpdateAccountPatch(draft));
+      return;
     }
-    onSubmit(values);
+    mode.onSubmit(buildCreateAccountInput(draft));
   };
 
   return (
     <div className="border-border flex flex-col gap-3 rounded-lg border p-3">
-      <DialogFormState dirty={dirty} />
+      <DialogFormState dirty={isDraftDirty(draft, baseline)} />
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field>
           <FieldLabel>{t("billing.settlementAccounts.label")}</FieldLabel>
           <Input
             disabled={busy}
-            onChange={(e) => setLabel(e.target.value)}
-            value={label}
+            onChange={(e) => updateDraft({ label: e.target.value })}
+            value={draft.label}
           />
         </Field>
         <Field>
           <FieldLabel>{t("common.currency")}</FieldLabel>
           <Input
-            disabled={busy}
-            onChange={(e) => setCurrency(e.target.value.toUpperCase())}
-            value={currency}
+            disabled={busy || isEdit}
+            onChange={(e) =>
+              updateDraft({ currency: e.target.value.toUpperCase() })
+            }
+            value={draft.currency}
           />
         </Field>
       </div>
@@ -185,16 +395,16 @@ const AddSettlementAccountForm = ({
         <Field>
           <FieldLabel>{t("billing.settlementAccounts.scheme")}</FieldLabel>
           <Select
-            disabled={busy}
+            disabled={busy || isEdit}
             onValueChange={(value) => {
               if (value !== null) {
-                setScheme(value);
+                updateDraft({ scheme: value });
               }
             }}
-            value={scheme}
+            value={draft.scheme}
           >
             <SelectTrigger>
-              <SelectValue>{t(SCHEME_LABELS[scheme])}</SelectValue>
+              <SelectValue>{t(SCHEME_LABELS[draft.scheme])}</SelectValue>
             </SelectTrigger>
             <SelectPopup>
               {SETTLEMENT_ACCOUNT_SCHEMES.map((option) => (
@@ -209,124 +419,17 @@ const AddSettlementAccountForm = ({
           <FieldLabel>{t("contacts.fields.bankAccountBankName")}</FieldLabel>
           <Input
             disabled={busy}
-            onChange={(e) => setBankName(e.target.value)}
-            value={bankName}
+            onChange={(e) => updateDraft({ bankName: e.target.value })}
+            value={draft.bankName}
           />
         </Field>
       </div>
 
-      {scheme === "iban" && (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field>
-            <FieldLabel>{t("common.anonymizationLabels.iban")}</FieldLabel>
-            <Input
-              dir="ltr"
-              disabled={busy}
-              onChange={(e) => setIban(e.target.value)}
-              value={iban}
-            />
-          </Field>
-          <Field>
-            <FieldLabel>{t("billing.sellerProfiles.bic")}</FieldLabel>
-            <Input
-              dir="ltr"
-              disabled={busy}
-              onChange={(e) => setBic(e.target.value)}
-              value={bic}
-            />
-          </Field>
-          <Field className="sm:col-span-2">
-            <FieldLabel>
-              {t("common.anonymizationLabels.bankAccountNumber")}
-            </FieldLabel>
-            <Input
-              dir="ltr"
-              disabled={busy}
-              onChange={(e) => setAccountNumber(e.target.value)}
-              value={accountNumber}
-            />
-          </Field>
-        </div>
-      )}
-
-      {scheme === "uk_domestic" && (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field>
-            <FieldLabel>{t("billing.settlementAccounts.sortCode")}</FieldLabel>
-            <Input
-              dir="ltr"
-              disabled={busy}
-              onChange={(e) => setSortCode(e.target.value)}
-              value={sortCode}
-            />
-          </Field>
-          <Field>
-            <FieldLabel>
-              {t("common.anonymizationLabels.bankAccountNumber")}
-            </FieldLabel>
-            <Input
-              dir="ltr"
-              disabled={busy}
-              onChange={(e) => setAccountNumber(e.target.value)}
-              value={accountNumber}
-            />
-          </Field>
-        </div>
-      )}
-
-      {scheme === "us_domestic" && (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <Field>
-            <FieldLabel>
-              {t("billing.settlementAccounts.routingNumber")}
-            </FieldLabel>
-            <Input
-              dir="ltr"
-              disabled={busy}
-              onChange={(e) => setRoutingNumber(e.target.value)}
-              value={routingNumber}
-            />
-          </Field>
-          <Field>
-            <FieldLabel>
-              {t("common.anonymizationLabels.bankAccountNumber")}
-            </FieldLabel>
-            <Input
-              dir="ltr"
-              disabled={busy}
-              onChange={(e) => setAccountNumber(e.target.value)}
-              value={accountNumber}
-            />
-          </Field>
-          <Field>
-            <FieldLabel>
-              {t("billing.settlementAccounts.accountType")}
-            </FieldLabel>
-            <Select
-              disabled={busy}
-              onValueChange={(value) => {
-                if (value !== null) {
-                  setAccountType(value);
-                }
-              }}
-              value={accountType}
-            >
-              <SelectTrigger>
-                <SelectValue>
-                  {t(US_ACCOUNT_TYPE_LABELS[accountType])}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectPopup>
-                {US_BANK_ACCOUNT_TYPES.map((option) => (
-                  <SelectItem key={option} value={option}>
-                    {t(US_ACCOUNT_TYPE_LABELS[option])}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-          </Field>
-        </div>
-      )}
+      <SchemeCoordinateFields
+        busy={busy}
+        draft={draft}
+        onChange={updateDraft}
+      />
 
       <div className="flex justify-end gap-2">
         <Button
@@ -340,9 +443,9 @@ const AddSettlementAccountForm = ({
           {t("common.cancel")}
         </Button>
         <Button
-          disabled={busy || label.trim() === ""}
+          disabled={busy || draft.label.trim() === ""}
           disabledReason={busy ? t("common.saving") : undefined}
-          onClick={handleCreate}
+          onClick={handleSave}
           size="sm"
           type="button"
         >
@@ -359,6 +462,11 @@ type SettlementAccountsSectionProps = {
   defaultCurrency: string;
 };
 
+type AccountFormState =
+  | { type: "closed" }
+  | { type: "create" }
+  | { type: "edit"; account: SettlementAccount };
+
 export const SettlementAccountsSection = ({
   organizationId,
   sellerProfileId,
@@ -366,10 +474,12 @@ export const SettlementAccountsSection = ({
 }: SettlementAccountsSectionProps) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
-  const query = useQuery(
+  const query = useInfiniteQuery(
     settlementAccountsOptions({ organizationId, sellerProfileId }),
   );
-  const [adding, setAdding] = useState(false);
+  const [formState, setFormState] = useState<AccountFormState>({
+    type: "closed",
+  });
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
 
@@ -392,12 +502,15 @@ export const SettlementAccountsSection = ({
       setError(result.error);
       return;
     }
-    if (command.type === "create") {
-      setAdding(false);
+    if (command.type === "create" || command.type === "update") {
+      setFormState({ type: "closed" });
     }
   };
 
-  const accounts = query.data?.items ?? [];
+  const accounts =
+    query.data === undefined
+      ? []
+      : query.data.pages.flatMap((page) => page.items);
 
   return (
     <div className="flex flex-col gap-3">
@@ -405,13 +518,13 @@ export const SettlementAccountsSection = ({
         <Heading level={4} variant="label">
           {t("contacts.fields.bankAccounts")}
         </Heading>
-        {!adding && (
+        {formState.type === "closed" && (
           <Button
             disabled={busy}
             disabledReason={t("common.saving")}
             onClick={() => {
               setError(null);
-              setAdding(true);
+              setFormState({ type: "create" });
             }}
             size="sm"
             type="button"
@@ -426,13 +539,24 @@ export const SettlementAccountsSection = ({
       {query.isError && <SellerProfileRefusal error={query.error} />}
       {error !== null && <SellerProfileRefusal error={error} />}
 
-      {accounts.length === 0 && !adding ? (
+      {query.isPending && <ListItemSkeleton index={0} />}
+
+      {query.isSuccess &&
+      accounts.length === 0 &&
+      formState.type === "closed" ? (
         <ListEmpty>{t("billing.settlementAccounts.empty")}</ListEmpty>
       ) : (
         accounts.length > 0 && (
           <List>
             {accounts.map((account) => {
               const actions: readonly EntityAction[] = [
+                {
+                  label: t("common.edit"),
+                  onClick: () => {
+                    setError(null);
+                    setFormState({ type: "edit", account });
+                  },
+                },
                 ...(account.isDefault
                   ? []
                   : [
@@ -477,7 +601,11 @@ export const SettlementAccountsSection = ({
                     <ListItemDescription>
                       <BidiText>{account.currency}</BidiText>
                       {" · "}
-                      <BidiText>{accountSummary(account)}</BidiText>
+                      <BidiText>
+                        {formatSettlementAccountSummary(
+                          settlementAccountCoordinatesOf(account),
+                        )}
+                      </BidiText>
                       {account.isDefault && (
                         <> · {t("styleSets.defaultBadge")}</>
                       )}
@@ -493,20 +621,65 @@ export const SettlementAccountsSection = ({
         )
       )}
 
-      {adding && (
-        <AddSettlementAccountForm
+      {query.hasNextPage && (
+        <div>
+          <Button
+            disabled={query.isFetchingNextPage}
+            disabledReason={t("common.loading")}
+            onClick={() =>
+              detached(query.fetchNextPage(), "settlement-accounts.load-more")
+            }
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            {t("common.loadMore")}
+          </Button>
+        </div>
+      )}
+
+      {formState.type === "create" && (
+        <SettlementAccountForm
           busy={busy}
-          defaultCurrency={defaultCurrency}
+          key="create"
+          mode={{
+            type: "create",
+            defaultCurrency,
+            onSubmit: (values) =>
+              detached(
+                runCommand({ type: "create", sellerProfileId, values }),
+                "settlement-accounts.create",
+              ),
+          }}
           onCancel={() => {
-            setAdding(false);
+            setFormState({ type: "closed" });
             setError(null);
           }}
-          onSubmit={(values) =>
-            detached(
-              runCommand({ type: "create", sellerProfileId, values }),
-              "settlement-accounts.create",
-            )
-          }
+        />
+      )}
+
+      {formState.type === "edit" && (
+        <SettlementAccountForm
+          busy={busy}
+          key={formState.account.id}
+          mode={{
+            type: "edit",
+            account: formState.account,
+            onSubmit: (values) =>
+              detached(
+                runCommand({
+                  type: "update",
+                  sellerProfileId,
+                  id: formState.account.id,
+                  values,
+                }),
+                "settlement-accounts.update",
+              ),
+          }}
+          onCancel={() => {
+            setFormState({ type: "closed" });
+            setError(null);
+          }}
         />
       )}
     </div>

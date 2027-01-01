@@ -91,17 +91,34 @@ export default createSafeRootHandler(
           });
         const row = rows.at(0) ?? panic("Failed to create seller profile");
         if (iban !== null) {
-          await tx.insert(settlementAccounts).values({
-            organizationId: session.activeOrganizationId,
-            sellerProfileId: row.id,
-            label: "Operating account",
-            currency: body.defaultCurrency,
-            scheme: "iban",
-            iban,
-            bic: body.bic?.toUpperCase() ?? null,
-            accountNumber: body.accountNumber ?? null,
-            isDefault: true,
-          });
+          const [account] = await tx
+            .insert(settlementAccounts)
+            .values({
+              organizationId: session.activeOrganizationId,
+              sellerProfileId: row.id,
+              label: "Operating account",
+              currency: body.defaultCurrency,
+              scheme: "iban",
+              iban,
+              bic: body.bic?.toUpperCase() ?? null,
+              accountNumber: body.accountNumber ?? null,
+              isDefault: true,
+            })
+            .returning({ id: settlementAccounts.id });
+          if (account) {
+            await recordAuditEvent(tx, {
+              action: AUDIT_ACTION.CREATE,
+              resourceType: AUDIT_RESOURCE_TYPE.SETTLEMENT_ACCOUNT,
+              resourceId: account.id,
+              workspaceId: null,
+              metadata: {
+                sellerProfileId: row.id,
+                currency: body.defaultCurrency,
+                scheme: "iban",
+                isDefault: true,
+              },
+            });
+          }
         }
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.CREATE,

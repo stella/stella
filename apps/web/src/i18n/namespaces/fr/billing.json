@@ -719,11 +719,11 @@
       "routingNumber": "Numéro d’acheminement (ABA)",
       "scheme": "Format bancaire",
       "schemes": {
-        "ukDomestic": "Code guichet et compte (UK)",
+        "ukDomestic": "Sort code et compte (UK)",
         "usDomestic": "Acheminement et compte (US)"
       },
       "setDefault": "Définir par défaut",
-      "sortCode": "Code guichet (UK)",
+      "sortCode": "Sort code (UK)",
       "usAccountTypes": {
         "checking": "Compte courant",
         "savings": "Compte d’épargne"

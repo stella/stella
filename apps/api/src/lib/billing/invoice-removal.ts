@@ -898,6 +898,7 @@ const createReplacement = async (
       billingMode: true,
       flatFeeAmount: true,
       paymentInstruction: true,
+      settlementAccountId: true,
       reference: true,
       notes: true,
       buyerName: true,

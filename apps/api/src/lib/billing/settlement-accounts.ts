@@ -1,10 +1,11 @@
 import { panic } from "better-result";
 import { and, eq, isNull } from "drizzle-orm";
 
-import type {
-  SettlementAccountCoordinates,
-  SettlementAccountScheme,
-  UsBankAccountType,
+import {
+  normalizeIban,
+  type SettlementAccountCoordinates,
+  type SettlementAccountScheme,
+  type UsBankAccountType,
 } from "@stll/invoicing";
 
 import { settlementAccounts } from "@/api/db/schema";
@@ -169,8 +170,9 @@ export const columnsFromCoordinates = (
 
 /**
  * Resolves the operating settlement account for a draft invoice: explicit
- * selection first (must belong to the invoice's seller profile), otherwise the
- * active default account for `(sellerProfileId, currency)`.
+ * selection first (must be active, belong to the invoice's seller profile, and
+ * match the invoice currency), otherwise the active default account for
+ * `(sellerProfileId, currency)`.
  */
 export const resolveDraftSettlementAccount = async (
   tx: Transaction,
@@ -198,6 +200,8 @@ export const resolveDraftSettlementAccount = async (
           eq(settlementAccounts.id, settlementAccountId),
           eq(settlementAccounts.organizationId, organizationId),
           eq(settlementAccounts.sellerProfileId, sellerProfileId),
+          eq(settlementAccounts.currency, currency),
+          isNull(settlementAccounts.archivedAt),
         ),
       )
       .limit(1);
@@ -219,11 +223,45 @@ export const resolveDraftSettlementAccount = async (
   return fallbackDefault.at(0) ?? null;
 };
 
+type LegacySellerBankDetails = {
+  iban: string | null;
+  bic: string | null;
+  accountNumber: string | null;
+};
+
+const snapshotFromLegacySeller = (
+  seller: LegacySellerBankDetails | null | undefined,
+): SettlementSnapshot => {
+  if (!seller) {
+    return EMPTY_SETTLEMENT_SNAPSHOT;
+  }
+  const iban = seller.iban?.trim() || null;
+  const bic = seller.bic?.trim() || null;
+  const accountNumber = seller.accountNumber?.trim() || null;
+  const scheme =
+    iban !== null && normalizeIban(iban) !== null ? ("iban" as const) : null;
+  return {
+    settlementScheme: scheme,
+    settlementIban: iban,
+    settlementBic: bic,
+    settlementAccountNumber: accountNumber,
+    settlementSortCode: null,
+    settlementRoutingNumber: null,
+    settlementAccountType: null,
+    settlementBankName: null,
+  };
+};
+
 /**
- * Resolves the settlement snapshot for an invoice: issued (or previously
- * finalized) invoices always read their snapshotted `settlement_*` columns;
- * unissued drafts resolve from their selected or default `settlement_accounts`
- * row. Never falls back to live `seller_profiles` columns.
+ * Resolves the settlement snapshot for an invoice:
+ * - Issued (or previously finalized) invoices with `settlementSnapshottedAt`
+ *   always read their snapshotted `settlement_*` columns (never falling back
+ *   to live `seller_profiles`).
+ * - Pre-backfill legacy issued invoices (`settlementSnapshottedAt === null`)
+ *   temporarily read from `legacySeller` until the online backfill stamps them.
+ * - Unissued drafts resolve from their selected or default `settlement_accounts`
+ *   row, falling back to `legacySeller` only when the seller has no active
+ *   settlement accounts yet.
  */
 export const readEffectiveInvoiceSettlement = async (
   tx: Transaction,
@@ -231,25 +269,33 @@ export const readEffectiveInvoiceSettlement = async (
     organizationId: SafeId<"organization">;
     sellerProfileId: SafeId<"sellerProfile"> | null;
     settlementAccountId: SafeId<"settlementAccount"> | null;
+    settlementSnapshottedAt?: Date | null;
     currency: string;
     status: string;
     finalizedAt?: Date | null;
   },
+  legacySeller?: LegacySellerBankDetails | null,
 ): Promise<SettlementSnapshot> => {
   if (
     invoice.status !== "draft" ||
     (invoice.finalizedAt !== null && invoice.finalizedAt !== undefined)
   ) {
-    return {
-      settlementScheme: invoice.settlementScheme,
-      settlementIban: invoice.settlementIban,
-      settlementBic: invoice.settlementBic,
-      settlementAccountNumber: invoice.settlementAccountNumber,
-      settlementSortCode: invoice.settlementSortCode,
-      settlementRoutingNumber: invoice.settlementRoutingNumber,
-      settlementAccountType: invoice.settlementAccountType,
-      settlementBankName: invoice.settlementBankName,
-    };
+    if (
+      invoice.settlementSnapshottedAt !== null &&
+      invoice.settlementSnapshottedAt !== undefined
+    ) {
+      return {
+        settlementScheme: invoice.settlementScheme,
+        settlementIban: invoice.settlementIban,
+        settlementBic: invoice.settlementBic,
+        settlementAccountNumber: invoice.settlementAccountNumber,
+        settlementSortCode: invoice.settlementSortCode,
+        settlementRoutingNumber: invoice.settlementRoutingNumber,
+        settlementAccountType: invoice.settlementAccountType,
+        settlementBankName: invoice.settlementBankName,
+      };
+    }
+    return snapshotFromLegacySeller(legacySeller);
   }
   const account = await resolveDraftSettlementAccount(tx, {
     organizationId: invoice.organizationId,
@@ -257,7 +303,24 @@ export const readEffectiveInvoiceSettlement = async (
     settlementAccountId: invoice.settlementAccountId,
     currency: invoice.currency,
   });
-  return account === null
-    ? EMPTY_SETTLEMENT_SNAPSHOT
-    : snapshotFromSettlementAccount(account);
+  if (account !== null) {
+    return snapshotFromSettlementAccount(account);
+  }
+  if (invoice.sellerProfileId !== null && legacySeller) {
+    const [anyActive] = await tx
+      .select({ id: settlementAccounts.id })
+      .from(settlementAccounts)
+      .where(
+        and(
+          eq(settlementAccounts.organizationId, invoice.organizationId),
+          eq(settlementAccounts.sellerProfileId, invoice.sellerProfileId),
+          isNull(settlementAccounts.archivedAt),
+        ),
+      )
+      .limit(1);
+    if (anyActive === undefined) {
+      return snapshotFromLegacySeller(legacySeller);
+    }
+  }
+  return EMPTY_SETTLEMENT_SNAPSHOT;
 };

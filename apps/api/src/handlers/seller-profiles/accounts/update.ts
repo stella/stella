@@ -34,6 +34,94 @@ const config = {
   body: updateSettlementAccountBody,
 } satisfies HandlerConfig;
 
+type ExistingSettlementAccount = NonNullable<
+  Awaited<ReturnType<typeof lockActiveSettlementAccount>>
+>;
+
+const buildCandidateCoordinates = (
+  existing: ExistingSettlementAccount,
+  body: {
+    iban?: string | undefined;
+    bic?: string | null | undefined;
+    accountNumber?: string | null | undefined;
+    sortCode?: string | undefined;
+    routingNumber?: string | undefined;
+    accountType?: "checking" | "savings" | undefined;
+  },
+):
+  | { status: "ok"; coordinates: SettlementAccountCoordinates }
+  | { status: "invalid"; message: string } => {
+  switch (existing.scheme) {
+    case "iban":
+      if (
+        body.sortCode !== undefined ||
+        body.routingNumber !== undefined ||
+        body.accountType !== undefined
+      ) {
+        return {
+          status: "invalid",
+          message:
+            "IBAN settlement accounts do not accept sortCode, routingNumber, or accountType",
+        };
+      }
+      return {
+        status: "ok",
+        coordinates: {
+          scheme: "iban",
+          iban: body.iban ?? existing.iban ?? "",
+          bic: body.bic === undefined ? existing.bic : body.bic,
+          accountNumber:
+            body.accountNumber === undefined
+              ? existing.accountNumber
+              : body.accountNumber,
+        },
+      };
+    case "uk_domestic":
+      if (
+        body.iban !== undefined ||
+        body.routingNumber !== undefined ||
+        body.accountType !== undefined
+      ) {
+        return {
+          status: "invalid",
+          message:
+            "UK domestic settlement accounts do not accept iban, routingNumber, or accountType",
+        };
+      }
+      return {
+        status: "ok",
+        coordinates: {
+          scheme: "uk_domestic",
+          sortCode: body.sortCode ?? existing.sortCode ?? "",
+          accountNumber: body.accountNumber ?? existing.accountNumber ?? "",
+          bic: body.bic === undefined ? existing.bic : body.bic,
+        },
+      };
+    case "us_domestic":
+      if (body.iban !== undefined || body.sortCode !== undefined) {
+        return {
+          status: "invalid",
+          message:
+            "US domestic settlement accounts do not accept iban or sortCode",
+        };
+      }
+      return {
+        status: "ok",
+        coordinates: {
+          scheme: "us_domestic",
+          routingNumber: body.routingNumber ?? existing.routingNumber ?? "",
+          accountNumber: body.accountNumber ?? existing.accountNumber ?? "",
+          accountType: body.accountType ?? existing.accountType ?? "checking",
+          bic: body.bic === undefined ? existing.bic : body.bic,
+        },
+      };
+    default: {
+      existing.scheme satisfies never;
+      return panic("Unknown settlement account scheme");
+    }
+  }
+};
+
 export default createSafeRootHandler(
   config,
   async function* ({ body, params, safeDb, session, recordAuditEvent }) {
@@ -48,44 +136,12 @@ export default createSafeRootHandler(
           return { status: "not_found" as const };
         }
 
-        let candidateCoordinates: SettlementAccountCoordinates;
-        switch (existing.scheme) {
-          case "iban":
-            candidateCoordinates = {
-              scheme: "iban",
-              iban: body.iban ?? existing.iban ?? "",
-              bic: body.bic === undefined ? existing.bic : body.bic,
-              accountNumber:
-                body.accountNumber === undefined
-                  ? existing.accountNumber
-                  : body.accountNumber,
-            };
-            break;
-          case "uk_domestic":
-            candidateCoordinates = {
-              scheme: "uk_domestic",
-              sortCode: body.sortCode ?? existing.sortCode ?? "",
-              accountNumber: body.accountNumber ?? existing.accountNumber ?? "",
-              bic: body.bic === undefined ? existing.bic : body.bic,
-            };
-            break;
-          case "us_domestic":
-            candidateCoordinates = {
-              scheme: "us_domestic",
-              routingNumber: body.routingNumber ?? existing.routingNumber ?? "",
-              accountNumber: body.accountNumber ?? existing.accountNumber ?? "",
-              accountType:
-                body.accountType ?? existing.accountType ?? "checking",
-              bic: body.bic === undefined ? existing.bic : body.bic,
-            };
-            break;
-          default: {
-            existing.scheme satisfies never;
-            return panic("Unknown settlement account scheme");
-          }
+        const candidate = buildCandidateCoordinates(existing, body);
+        if (candidate.status === "invalid") {
+          return candidate;
         }
 
-        const parsed = parseSettlementAccountCoordinates(candidateCoordinates);
+        const parsed = parseSettlementAccountCoordinates(candidate.coordinates);
         if (parsed.isErr()) {
           return {
             status: "invalid" as const,
