@@ -42,6 +42,8 @@ const { roleOptions } = await import("@/lib/auth-queries");
 const { taskDetailOptions } = await import("@/lib/workspaces/queries/tasks");
 const { useInspectorTabsStore } =
   await import("@/components/inspector/inspector-tabs-store");
+const { myWorkKeys } = await import("@/lib/workspaces/queries/my-work");
+const { useTabDrafts } = await import("@/components/inspector/tab-drafts");
 const { TaskDetailPanel } = await import("./task-detail-panel");
 
 const ORGANIZATION = "00000000-0000-7000-8000-00000000f001";
@@ -55,6 +57,7 @@ const clients: InstanceType<typeof QueryClient>[] = [];
 afterEach(() => {
   cleanup();
   useInspectorTabsStore.setState(useInspectorTabsStore.getInitialState(), true);
+  useTabDrafts.setState(useTabDrafts.getInitialState(), true);
   for (const client of clients) {
     client.clear();
   }
@@ -758,16 +761,30 @@ const chooseStatus = async (status: "cancelled" | "done") => {
   });
 };
 
-test.each([
-  { between: "nothing", statuses: [200, 200] },
-  { between: "another change", statuses: [200, 409] },
-])(
-  "a status chosen while the name is saved follows that save ($between between)",
-  async ({ between, statuses }) => {
+const listBesidePanel = { read: async (): Promise<null> => null };
+
+const SAVE_ORDER_CASES = [
+  { change: "never", reopened: false, statuses: [200, 200] },
+  { change: "never", reopened: true, statuses: [200, 200] },
+  { change: "before the first save", reopened: false, statuses: [409, 409] },
+  { change: "never, first save fails", reopened: false, statuses: [500, 200] },
+  { change: "never, first save fails", reopened: true, statuses: [500, 200] },
+  { change: "between the saves", reopened: false, statuses: [200, 409] },
+  { change: "between the saves", reopened: true, statuses: [200, 409] },
+] as const;
+
+test.each(
+  SAVE_ORDER_CASES.flatMap((saveCase) => [
+    { ...saveCase, readBack: true },
+    { ...saveCase, readBack: false },
+  ]),
+)(
+  "a status chosen while the name is saved follows that save (changed elsewhere $change, reopened $reopened, read back $readBack)",
+  async ({ change, readBack, reopened, statuses }) => {
     const version = (second: number) => `2026-01-04T10:00:0${second}.000Z`;
     const task = { ...taskIn(TASK, "open"), updatedAt: version(0) };
     const held = Promise.withResolvers<null>();
-    const answered: number[] = [];
+    const answered: { field: string; status: number }[] = [];
     let patches = 0;
     let isRead = false;
     globalThis.fetch = Object.assign(
@@ -784,42 +801,63 @@ test.each([
             }),
             await request.json(),
           );
+          const field = name === undefined ? "status" : "name";
           patches += 1;
+          const updatedAt = version(patches);
           if (patches === 1) {
             await held.promise;
+            if (change === "before the first save") {
+              task.updatedAt = version(9);
+            }
+            if (change === "never, first save fails") {
+              answered.push({ field, status: 500 });
+              return Response.json({ message: "Failed" }, { status: 500 });
+            }
           }
           if (expectedUpdatedAt !== task.updatedAt) {
-            answered.push(409);
+            answered.push({ field, status: 409 });
             return Response.json(
               { code: "version_conflict", message: "Changed" },
               { status: 409 },
             );
           }
-          const updatedAt = version(patches);
           Object.assign(task, {
             updatedAt,
             ...(name === undefined ? {} : { name }),
             ...(status === undefined ? {} : { status }),
           });
-          answered.push(200);
-          if (between === "another change") {
+          answered.push({ field, status: 200 });
+          if (change === "between the saves") {
             task.updatedAt = version(9);
           }
           return Response.json({ success: true, updatedAt });
         }
-        if (path === `${base}/${TASK}` && !isRead) {
+        if (path === `${base}/${TASK}` && (readBack || !isRead)) {
           isRead = true;
           return Response.json(task);
         }
-        // The task is not read back before the second change is sent.
         return Response.json({ message: "Unavailable" }, { status: 400 });
       },
       { preconnect: () => undefined },
     );
     const client = signedInClient();
-    renderPanel(client);
+    // A list beside the panel is read back after the task, so the panel shows
+    // the task as it is now before the second save is sent.
+    const listHeld = Promise.withResolvers<null>();
+    let listReads = 0;
+    listBesidePanel.read = async () => {
+      listReads += 1;
+      return listReads === 1 ? null : await listHeld.promise;
+    };
+    const list = new QueryObserver(client, {
+      queryKey: [...myWorkKeys.all, "beside-the-panel"],
+      queryFn: async () => await listBesidePanel.read(),
+    });
+    const closeList = list.subscribe(() => undefined);
+    const panel = renderPanel(client);
+    const name = await screen.findByText(task.name);
     await act(async () => {
-      fireEvent.click(await screen.findByText(task.name));
+      fireEvent.click(name);
     });
     const field = screen.getByRole("textbox", { name: messages.common.name });
     await act(async () => {
@@ -829,10 +867,30 @@ test.each([
       fireEvent.blur(field);
     });
     await waitFor(() => expect(patches).toBe(1));
+    if (reopened) {
+      panel.unmount();
+      renderPanel(client);
+      await screen.findByRole("combobox", { name: messages.tasks.status });
+    }
     await chooseStatus("done");
     held.resolve(null);
+    if (statuses[0] === 200) {
+      await waitFor(() => expect(listReads).toBeGreaterThan(1));
+      const { queryKey } = taskDetailOptions({
+        workspaceId: WORKSPACE,
+        taskId: TASK,
+        organizationId: ORGANIZATION,
+      });
+      await waitFor(() => expect(client.isFetching({ queryKey })).toBe(0));
+      await act(async () => {});
+    }
+    listHeld.resolve(null);
     await waitFor(() => expect(client.isMutating()).toBe(0));
-    expect(answered).toEqual([...statuses]);
+    closeList();
+    expect(answered).toEqual([
+      { field: "name", status: statuses[0] },
+      { field: "status", status: statuses[1] },
+    ]);
   },
 );
 

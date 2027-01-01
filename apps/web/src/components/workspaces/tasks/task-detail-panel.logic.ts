@@ -59,10 +59,14 @@ export const taskUpdateBody = (update: TaskUpdate) => {
   }
 };
 
+/** An edit with the version the person saw; null when the read named none. */
+export type SeenTaskUpdate = TaskUpdate & { seenVersion: string | null };
+
+/** A save the server took, and the version it answered with. */
 export type TaskSave = { taskId: string; from: string; to: string };
 
 /**
- * The version an edit made on `version` is sent with after the panel's own
+ * The version an edit made on `version` is sent with after the person's own
  * saves, in the order they were answered. A version none of them replaced is
  * sent as it is, so a change made elsewhere still refuses the edit.
  */

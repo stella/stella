@@ -74,6 +74,7 @@ import {
   workflowUpdateBody,
 } from "@/components/workspaces/tasks/task-detail-panel.logic";
 import type {
+  SeenTaskUpdate,
   TaskSave,
   TaskUpdate,
   WorkflowUpdate,
@@ -94,6 +95,7 @@ import { env } from "@/env";
 import { AgendaItemFooter } from "@/features/inbox/components/agenda-item-footer";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
+import { clientKeyedState } from "@/lib/account/query-client-state";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -286,6 +288,9 @@ const UnreadTask = ({
   );
 };
 
+/** A panel opened again during a save goes on from what it was answered. */
+const taskSaves = clientKeyedState<TaskSave[]>(() => []);
+
 const TaskDetailPanelContent = ({
   workspaceId,
   taskId,
@@ -349,34 +354,47 @@ const TaskDetailPanelContent = ({
   const captureReason = (update: TaskUpdate | WorkflowUpdate) =>
     captureReasonDraft(update, reasonDraft);
 
-  const versionForEdit = async (update: TaskUpdate) => {
+  /**
+   * Taken when the person edits, not when the save is sent: by then the task
+   * may be read back with a change they have not seen.
+   */
+  const withSeenVersion = (update: TaskUpdate): SeenTaskUpdate => {
     if (update.expectedUpdatedAt !== undefined) {
-      return update.expectedUpdatedAt;
+      return { ...update, seenVersion: update.expectedUpdatedAt };
     }
+    const { queryKey } = taskDetailOptions({
+      workspaceId,
+      taskId,
+      organizationId: activeOrganizationId,
+    });
+    const seen = queryClient.getQueryData(queryKey) ?? task;
     if (update.taskId === taskId) {
-      return (
-        task?.updatedAt ??
-        task?.createdAt ??
-        panic("Task must be open before editing")
-      );
+      return {
+        ...update,
+        seenVersion:
+          seen?.updatedAt ??
+          seen?.createdAt ??
+          panic("Task must be open before editing"),
+      };
     }
-    const child = task?.children.find((item) => item.id === update.taskId);
-    if (!child) {
-      return panic("Subtask must belong to this task");
-    }
-    if (child.updatedAt) {
-      return child.updatedAt;
-    }
-    // During a rolling upgrade older detail responses omit the child version.
+    const child =
+      seen?.children.find((item) => item.id === update.taskId) ??
+      panic("Subtask must belong to this task");
+    return { ...update, seenVersion: child.updatedAt ?? null };
+  };
+
+  // During a rolling upgrade older detail responses omit the child version.
+  const readChildVersion = async (childId: string) => {
+    const child = task?.children.find((item) => item.id === childId);
     const current = await queryClient.query({
       ...taskDetailOptions({
         workspaceId,
-        taskId: child.id,
+        taskId: childId,
         organizationId: activeOrganizationId,
       }),
       staleTime: 0,
     });
-    if (current.parentId !== taskId || current.status !== child.status) {
+    if (current.parentId !== taskId || current.status !== child?.status) {
       await taskQuery.refetch();
       return null;
     }
@@ -405,31 +423,34 @@ const TaskDetailPanelContent = ({
       return unwrapApiResponse(response);
     },
   });
-  const taskSaves = useRef<readonly TaskSave[]>([]);
   const updateMutation = useMutation({
     // Saves are sent in the order they were made, each on the version the one
     // before it was answered with.
     scope: { id: `task-update:${workspaceId}:${taskId}` },
-    mutationFn: async (update: TaskUpdate) => {
-      const version = await versionForEdit(update);
+    mutationFn: async (update: SeenTaskUpdate): Promise<TaskSave | null> => {
+      const version =
+        update.seenVersion ?? (await readChildVersion(update.taskId));
       if (version === null) {
         return null;
       }
-      const expectedUpdatedAt = versionAfterSaves(taskSaves.current, {
+      const saves = taskSaves(queryClient, [
+        activeOrganizationId,
+        userId,
+        workspaceId,
+      ]);
+      const from = versionAfterSaves(saves, {
         taskId: update.taskId,
         version,
       });
-      const saved = await saveTask({
+      const { updatedAt } = await saveTask({
         update,
         workspaceId,
         entityId: update.taskId,
-        expectedUpdatedAt,
+        expectedUpdatedAt: from,
       });
-      taskSaves.current = [
-        ...taskSaves.current,
-        { taskId: update.taskId, from: expectedUpdatedAt, to: saved.updatedAt },
-      ];
-      return saved;
+      const save = { taskId: update.taskId, from, to: updatedAt };
+      saves.push(save);
+      return save;
     },
     meta: { showsAhead: [] },
     onMutate: captureReason,
@@ -672,12 +693,9 @@ const TaskDetailPanelContent = ({
     // edit starts first, and the refused name would lose its reason.
     const saved = await Result.tryPromise(
       async () =>
-        await updateMutation.mutateAsync({
-          taskId,
-          type: "name",
-          value,
-          expectedUpdatedAt,
-        }),
+        await updateMutation.mutateAsync(
+          withSeenVersion({ taskId, type: "name", value, expectedUpdatedAt }),
+        ),
     );
     return Result.isError(saved)
       ? userErrorFromThrown(saved.error.cause, tCommon("unexpectedError"))
@@ -702,7 +720,7 @@ const TaskDetailPanelContent = ({
       const saved = await Result.tryPromise(
         async () =>
           await updateMutation.mutateAsync(
-            getTaskStatusUpdate(taskId, value, workflowReason),
+            withSeenVersion(getTaskStatusUpdate(taskId, value, workflowReason)),
           ),
       );
       if (Result.isOk(saved)) {
@@ -711,7 +729,9 @@ const TaskDetailPanelContent = ({
           next: value,
           previous: previousKnown ? previous : null,
           restore: (status) =>
-            updateMutation.mutate(getTaskStatusUpdate(taskId, status, "")),
+            updateMutation.mutate(
+              withSeenVersion(getTaskStatusUpdate(taskId, status, "")),
+            ),
         });
       }
     };
@@ -722,7 +742,7 @@ const TaskDetailPanelContent = ({
     if (!value) {
       return;
     }
-    updateMutation.mutate({ taskId, type: "priority", value });
+    updateMutation.mutate(withSeenVersion({ taskId, type: "priority", value }));
   };
 
   const handleDueDateChange = (value: string | null) => {
@@ -730,14 +750,16 @@ const TaskDetailPanelContent = ({
       workflowMutation.mutate({ type: "workingTargetDate", value });
       return;
     }
-    updateMutation.mutate({ taskId, type: "dueDate", value });
+    updateMutation.mutate(withSeenVersion({ taskId, type: "dueDate", value }));
   };
 
   const handleItemTypeChange = (value: ListItemType | null) => {
     if (!value) {
       return;
     }
-    updateMutation.mutate({ taskId, type: "listItemType", value });
+    updateMutation.mutate(
+      withSeenVersion({ taskId, type: "listItemType", value }),
+    );
   };
 
   const handleSubtaskToggle = (
@@ -745,11 +767,13 @@ const TaskDetailPanelContent = ({
     currentStatus: string | null,
   ) => {
     const newStatus = currentStatus === "done" ? "open" : "done";
-    updateMutation.mutate({
-      taskId: subtaskId,
-      type: "status",
-      value: { status: newStatus },
-    });
+    updateMutation.mutate(
+      withSeenVersion({
+        taskId: subtaskId,
+        type: "status",
+        value: { status: newStatus },
+      }),
+    );
   };
 
   // Sync task status to the inspector tab icon so the vertical
