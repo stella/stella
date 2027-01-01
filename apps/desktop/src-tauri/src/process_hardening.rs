@@ -23,8 +23,6 @@ pub fn apply() -> std::io::Result<()> {
     }
 
     // Disable core dumps before any mode reads credentials or starts threads.
-    // Leaving PR_SET_DUMPABLE untouched until XDG desktop portal / file-dialog
-    // compatibility is verified in a real Linux desktop session.
     setrlimit(
       Resource::Core,
       Rlimit {

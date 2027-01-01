@@ -1,11 +1,20 @@
 // Prevents an extra console window on Windows in release.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::io::Write as _;
+
 mod process_hardening;
 
 fn main() {
   if let Err(error) = process_hardening::apply() {
-    eprintln!("stella-desktop: could not disable core dumps: {error}");
+    #[expect(
+      clippy::let_underscore_must_use,
+      reason = "logging starts later, so stderr is the only channel and a failed write has nowhere to go"
+    )]
+    let _ = writeln!(
+      std::io::stderr(),
+      "stella-desktop: could not disable core dumps: {error}"
+    );
   }
 
   // Codex asks this executable for its ChatGPT token; that mode starts no app.
