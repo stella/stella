@@ -118,6 +118,12 @@ tauri-plugin-updater = { version = "2", default-features = false, features = [
 ] }
 axum = "0.8"
 aes-gcm = "0.11"
+# ML-DSA device keys, which ring does not offer. The features are the ones
+# rustls already builds it with.
+aws-lc-rs = { version = "1", default-features = false, features = [
+  "aws-lc-sys",
+  "prebuilt-nasm",
+] }
 ammonia = "4"
 base64 = "0.23"
 chrono = { version = "0.4", features = ["serde"] }

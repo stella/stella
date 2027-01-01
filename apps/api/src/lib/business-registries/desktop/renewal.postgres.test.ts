@@ -75,7 +75,7 @@ const ownerDb = (db: FixtureDb): Pick<GatedTestDb, "transaction"> =>
     ? { transaction: async (run) => await db.transaction(run) }
     : db;
 const seedFixture = async (db: FixtureDb, proofDb: GatedTestDb) => {
-  const signingKeys = await generateKeyPair("ES256", { extractable: true });
+  const signingKeys = await generateKeyPair("ML-DSA-65", { extractable: true });
   const deviceJwk = await exportJWK(signingKeys.publicKey);
   const deviceJkt = await calculateJwkThumbprint(deviceJwk);
   const userId = mintAuthProviderId<"user">();
@@ -177,7 +177,7 @@ const consumeFixtureProof = async ({
     jti: Bun.randomUUIDv7(),
     ath: sha256Base64Url(currentKey),
   })
-    .setProtectedHeader({ typ: "dpop+jwt", alg: "ES256", jwk: deviceJwk })
+    .setProtectedHeader({ typ: "dpop+jwt", alg: "ML-DSA-65", jwk: deviceJwk })
     .sign(signingKeys.privateKey);
   const verified = await VerifiedDesktopDeviceProof.verify({
     request: new Request(url, { method: "POST", headers: { DPoP: compact } }),
