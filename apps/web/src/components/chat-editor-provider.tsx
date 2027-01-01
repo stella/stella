@@ -1617,14 +1617,14 @@ export const useChatEditor = ({
     if (!isUsableEditor(editor)) {
       return;
     }
+    // Keys typed after the cleanup above, behind a placeholder that stood in
+    // for this composer: their chat may be the one that comes back.
+    debouncedPersistEditorDraft.flush();
     const stored =
       useChatDraftStore.getState().draftsByThreadKey[threadKey] ?? null;
     const storedDoc = stored?.doc ?? EMPTY_CHAT_DRAFT_DOC;
     const storedAttachments = stored?.attachments ?? EMPTY_ATTACHMENTS;
     if (boundChatRef.current.threadKey !== threadKey) {
-      // Keys typed after the cleanup above, behind a placeholder that stood in
-      // for this composer.
-      debouncedPersistEditorDraft.flush();
       editorAuthoredDocsRef.current = new WeakSet();
     }
     boundChatRef.current = {
@@ -2088,11 +2088,23 @@ export const useChatEditor = ({
     });
   }, [addFiles]);
 
-  /** Sends `submitted`; what was not sent goes back into the composer. */
+  /**
+   * Sends `submitted` from the chat `sentFrom`, the one `send` was made for.
+   * What was not sent goes back there: by then the composer may hold another
+   * chat.
+   */
   const deliver = useCallback(
-    async (submitted: UnsentDraft, html: string, send: ChatSend) => {
-      // Read before the wait: by its end the composer may hold another chat.
-      const sentFrom = boundChatRef.current.threadKey;
+    async ({
+      html,
+      send,
+      sentFrom,
+      submitted,
+    }: {
+      html: string;
+      send: ChatSend;
+      sentFrom: string;
+      submitted: UnsentDraft;
+    }) => {
       let outcome: ChatSendOutcome;
       try {
         outcome = await send({ files: submitted.attachments, html });
@@ -2173,7 +2185,12 @@ export const useChatEditor = ({
       seedReferenceHints(queryClient, doc);
 
       clearComposer();
-      await deliver({ attachments: files, doc }, html, send);
+      await deliver({
+        html,
+        send,
+        sentFrom: threadKey,
+        submitted: { attachments: files, doc },
+      });
     },
     [
       clearComposer,
@@ -2198,7 +2215,12 @@ export const useChatEditor = ({
       const { content } = editor.schema.nodeFromJSON(doc);
       const html = getHTMLFromFragment(content, editor.schema);
       const sendNow = async () =>
-        await deliver({ attachments: [], doc }, html, send);
+        await deliver({
+          html,
+          send,
+          sentFrom: threadKey,
+          submitted: { attachments: [], doc },
+        });
       if (
         containsCredentialCandidate(
           content.textBetween(0, content.size, "\n", "\n"),

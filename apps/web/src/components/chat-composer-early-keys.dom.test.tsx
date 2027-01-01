@@ -1,6 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -21,7 +21,7 @@ const { Suspense, startTransition, use, useState, useSyncExternalStore } =
   await import("react");
 const { useLatestCallback, useLayoutSyncEffect } =
   await import("@stll/ui/effects");
-const { act, cleanup, fireEvent, render, waitFor } =
+const { act, cleanup, createEvent, render, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -64,6 +64,7 @@ const clients: InstanceType<typeof QueryClient>[] = [];
 
 afterEach(() => {
   cleanup();
+  mock.restore();
   for (const client of clients) {
     client.clear();
   }
@@ -158,6 +159,29 @@ const pressLetter = async (editor: Editor) => {
   }
   document.getSelection()?.collapse(letter, 1);
   await microtasks();
+};
+
+/** Later than any placeholder of this file. */
+const ONE_HOUR_MS = 3_600_000;
+
+/**
+ * A letter whose draft is still to be written when the chat appears. React
+ * shows what a placeholder stood for 300 ms after it at the earliest, and the
+ * composer writes its draft 250 ms after the last key: a letter right after the
+ * placeholder would be stored by then. So React's clock moves on first.
+ */
+const pressLetterLate = async (editor: Editor) => {
+  spyOn(performance, "now").mockReturnValue(ONE_HOUR_MS);
+  await pressLetter(editor);
+};
+
+/** Dispatched by hand: `fireEvent` would finish the page's work with `act`. */
+const dropFile = (editor: Editor, name: string) => {
+  const dataTransfer = new DataTransfer();
+  dataTransfer.items.add(new File(["note"], name, { type: "text/plain" }));
+  editor.view.dom.dispatchEvent(
+    createEvent.drop(editor.view.dom, { dataTransfer }),
+  );
 };
 
 /** One of a page's many handlers that follow the chat shown. */
@@ -406,11 +430,7 @@ test.each(CASES)(
           // Both before the first wait, and so within the step.
           const recall = pressArrowUp(editor);
           recalled.push(editor.getText());
-          const dataTransfer = new DataTransfer();
-          dataTransfer.items.add(
-            new File(["note"], "added.txt", { type: "text/plain" }),
-          );
-          fireEvent.drop(editor.view.dom, { dataTransfer });
+          dropFile(editor, "added.txt");
           await recall;
         },
       }),
@@ -603,7 +623,7 @@ test("a letter typed behind a panel's placeholder stays with the chat before", a
     await openSecondChat({
       at: "before",
       change: "by a store, loading",
-      press: pressLetter,
+      press: pressLetterLate,
     }),
   ).toEqual({
     first: { files: FIRST.files, text: "First wordsx" },
@@ -611,6 +631,45 @@ test("a letter typed behind a panel's placeholder stays with the chat before", a
     sent: [],
   });
 });
+
+test("a letter typed behind a panel's placeholder stands when the same chat comes back", async () => {
+  const chat = ONE_PLACE.first;
+  storeDraft(chat, FIRST);
+  const withLetter = { files: FIRST.files, text: "First wordsx" };
+  expect(
+    await openSecondChat({
+      at: "before",
+      change: "by a store, loading",
+      // The same chat, read again.
+      chats: { first: chat, second: { ...chat } },
+      press: pressLetterLate,
+    }),
+  ).toEqual({ first: withLetter, second: withLetter, sent: [] });
+});
+
+test.each([
+  { chats: ONE_PLACE, where: "of one place" },
+  { chats: TWO_MATTERS, where: "of two matters" },
+])(
+  "a letter and a file added while the next chat is prepared stay with the open chat (chats $where)",
+  async ({ chats }) => {
+    storeBothDrafts(chats);
+    expect(
+      await openSecondChat({
+        at: "before",
+        chats,
+        press: async (editor) => {
+          await pressLetter(editor);
+          dropFile(editor, "added.txt");
+        },
+      }),
+    ).toEqual({
+      first: { files: [...FIRST.files, "added.txt"], text: "First wordsx" },
+      second: SECOND,
+      sent: [],
+    });
+  },
+);
 
 test("ArrowUp while the next chat is prepared recalls the open chat's own message", async () => {
   expect(await openSecondChat({ at: "before", press: pressArrowUp })).toEqual({
