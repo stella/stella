@@ -6,11 +6,11 @@ import { useTranslations } from "use-intl";
 
 import { SettingSwitch } from "@/components/setting-switch";
 import { SettingsCard } from "@/components/settings-card";
+import { useDeviceLockWords } from "@/components/use-device-lock-words";
 import type { StoredSession } from "@/connection/session";
 import { deviceAccountStore } from "@/native/account-store";
 import {
   authenticateDevice,
-  canAuthenticateDevice,
   DEVICE_PRIVACY_AVAILABLE,
   setPrivacyBlurEnabled,
 } from "@/native/device-privacy";
@@ -35,6 +35,7 @@ export const DevicePrivacySetting = ({
   session: StoredSession;
 }) => {
   const t = useTranslations("devicePrivacy");
+  const lock = useDeviceLockWords();
   const pins = useTranslations("pinSync");
   const read = async () => {
     const outcome = await readDevicePrivacyPreferences(
@@ -50,8 +51,6 @@ export const DevicePrivacySetting = ({
     return null;
   }
 
-  const biometricsAvailable = canAuthenticateDevice();
-
   const save = (
     change: (current: DevicePrivacyPreferences) => DevicePrivacyPreferences,
   ) => {
@@ -63,7 +62,7 @@ export const DevicePrivacySetting = ({
       const next = change(current);
       // Verify the device owner before turning app lock on or off.
       if (next.appLock !== current.appLock) {
-        const verified = await authenticateDevice(t("unlockReason"));
+        const verified = await authenticateDevice(lock.reason());
         if (!verified) {
           return;
         }
@@ -88,7 +87,7 @@ export const DevicePrivacySetting = ({
     <SettingsCard title={t("sectionTitle")}>
       <Suspense fallback={null}>
         <DevicePrivacySwitches
-          biometricsAvailable={biometricsAvailable}
+          lockTitle={lock.title}
           disabled={saving}
           onAppLock={(appLock) => {
             save((current) => ({
@@ -108,13 +107,13 @@ export const DevicePrivacySetting = ({
 };
 
 const DevicePrivacySwitches = ({
-  biometricsAvailable,
+  lockTitle,
   disabled,
   onAppLock,
   onPrivacyBlur,
   stored,
 }: {
-  biometricsAvailable: boolean;
+  lockTitle: string | null;
   disabled: boolean;
   onAppLock: (next: boolean) => void;
   onPrivacyBlur: (next: boolean) => void;
@@ -128,10 +127,10 @@ const DevicePrivacySwitches = ({
 
   return (
     <>
-      {biometricsAvailable ? (
+      {lockTitle !== null ? (
         <SettingSwitch
           variant="settings"
-          title={t("appLock")}
+          title={lockTitle}
           hint={t("appLockHint")}
           checked={prefs.appLock}
           disabled={disabled}

@@ -657,14 +657,16 @@
   },
   "devicePrivacy": {
     "appLock": "Mit Biometrie oder Code sperren",
-    "appLockHint": "Erfordert eine Authentifizierung bei der Rückkehr zu stella nach dem Verlassen der App.",
+    "appLockHint": "Bei der Rückkehr zu stella.",
+    "lockWith": "{method, select, face {Face ID anfordern} touch {Touch ID anfordern} passcode {Code anfordern} fingerprint {Fingerabdruck anfordern} other {Displaysperre anfordern}}",
     "lockedHint": "Authentifizieren Sie sich, um fortzufahren.",
     "lockedTitle": "stella ist gesperrt",
     "privacyBlur": "Im App-Umschalter unkenntlich machen",
     "privacyBlurHint": "Verbirgt Ihre Akten und Chats in der Multitasking-Vorschau.",
     "sectionTitle": "Gerätedatenschutz",
     "unlock": "Entsperren",
-    "unlockReason": "Entsperren Sie stella, um fortzufahren."
+    "unlockReason": "Entsperren Sie stella, um fortzufahren.",
+    "verifyWith": "{method, select, face {Mit Face ID bestätigen.} touch {Mit Touch ID bestätigen.} passcode {Mit Code bestätigen.} fingerprint {Mit Fingerabdruck bestätigen.} other {Mit der Displaysperre des Telefons bestätigen.}}"
   },
   "document": {
     "appearance": {

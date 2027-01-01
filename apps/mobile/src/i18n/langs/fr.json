@@ -657,14 +657,16 @@
   },
   "devicePrivacy": {
     "appLock": "Verrouiller par biométrie ou code",
-    "appLockHint": "Demande une authentification lors du retour dans stella après avoir quitté l’app.",
+    "appLockHint": "À votre retour dans stella.",
+    "lockWith": "{method, select, face {Exiger Face ID} touch {Exiger Touch ID} passcode {Exiger le code} fingerprint {Exiger l’empreinte digitale} other {Exiger le verrouillage de l’écran}}",
     "lockedHint": "Authentifiez-vous pour continuer.",
     "lockedTitle": "stella est verrouillée",
     "privacyBlur": "Flouter dans le sélecteur d’apps",
     "privacyBlurHint": "Masque vos dossiers et discussions dans les aperçus multitâches.",
     "sectionTitle": "Confidentialité de l’appareil",
     "unlock": "Déverrouiller",
-    "unlockReason": "Déverrouillez stella pour continuer."
+    "unlockReason": "Déverrouillez stella pour continuer.",
+    "verifyWith": "{method, select, face {Confirmez votre identité avec Face ID.} touch {Confirmez votre identité avec Touch ID.} passcode {Confirmez votre identité avec le code.} fingerprint {Confirmez votre identité avec l’empreinte digitale.} other {Confirmez votre identité avec le verrouillage de l’écran.}}"
   },
   "document": {
     "appearance": {

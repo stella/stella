@@ -657,14 +657,16 @@
   },
   "devicePrivacy": {
     "appLock": "Zamykať biometriou alebo kódom",
-    "appLockHint": "Vyžaduje overenie pri návrate do aplikácie stella po jej opustení.",
+    "appLockHint": "Pri návrate do aplikácie stella.",
+    "lockWith": "{method, select, face {Vyžadovať Face ID} touch {Vyžadovať Touch ID} passcode {Vyžadovať kód} fingerprint {Vyžadovať odtlačok prsta} other {Vyžadovať zámku obrazovky}}",
     "lockedHint": "Overte sa na pokračovanie.",
     "lockedTitle": "Aplikácia stella je zamknutá",
     "privacyBlur": "Rozmazať v prepínači aplikácií",
     "privacyBlurHint": "Skryje vaše spisy a chaty v náhľadoch prepínača aplikácií.",
     "sectionTitle": "Súkromie zariadenia",
     "unlock": "Odomknúť",
-    "unlockReason": "Odomknite aplikáciu stella na pokračovanie."
+    "unlockReason": "Odomknite aplikáciu stella na pokračovanie.",
+    "verifyWith": "{method, select, face {Overte sa pomocou Face ID.} touch {Overte sa pomocou Touch ID.} passcode {Overte sa kódom.} fingerprint {Overte sa odtlačkom prsta.} other {Overte sa zámkou obrazovky.}}"
   },
   "document": {
     "appearance": {
