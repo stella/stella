@@ -66,7 +66,7 @@ mod tests {
     const CHILD: &str = "STELLA_TEST_PROCESS_HARDENING";
     if std::env::var_os(CHILD).is_none() {
       for opt_out in [None, Some("1")] {
-        let mut child = std::process::Command::new(std::env::current_exe()?);
+        let mut child = std::process::Command::new(std::env::current_exe()?); // kit-allow: lowering RLIMIT_CORE hard limit is irreversible for the test runner
         child
           .arg("linux_process_settings")
           .env(CHILD, "1")
