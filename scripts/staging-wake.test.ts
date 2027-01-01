@@ -196,6 +196,7 @@ type Wake = {
   stdout: string;
   output: string;
   summary: string;
+  leaseRuns: string;
   log: readonly LogEntry[];
   probes: number;
 };
@@ -254,6 +255,7 @@ const wake = async ({
       GITHUB_SERVER_URL: "https://github.com",
       GITHUB_OUTPUT: path.join(root, "output"),
       GITHUB_STEP_SUMMARY: path.join(root, "summary"),
+      RUNNER_TEMP: root,
       STAGING_HEALTH_URL: "https://api-staging.stll.app/ready",
       ...env,
     },
@@ -267,6 +269,7 @@ const wake = async ({
     stdout: result.stdout.toString() + result.stderr.toString(),
     output: await readOptional(path.join(root, "output")),
     summary: await readOptional(path.join(root, "summary")),
+    leaseRuns: await readOptional(path.join(root, "staging-lease-runs")),
     log,
     probes: Number((await readOptional(path.join(root, "probes"))) || "0"),
   };
@@ -299,6 +302,8 @@ describe("staging wake for a release candidate", () => {
 
     expect(result.exitCode).toBe(0);
     expect(result.output).toBe("deploy=true\n");
+    // The run that holds the lease, kept for release-staging-lease.yml.
+    expect(result.leaseRuns).toBe("77\n");
     expect(statusWrites(result)).toEqual([]);
     const dispatches = result.log.filter(
       ({ key }) => key === DISPATCH_ENDPOINT,

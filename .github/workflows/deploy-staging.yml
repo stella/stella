@@ -454,6 +454,19 @@ jobs:
           EDGE_HEADER_VALUE: ${{ secrets.STAGING_VIEWER_ACCESS_TOKEN }}
         run: bash .gh-retry/scripts/staging-wake.sh
 
+      # release-staging-lease.yml hands these leases back. Without the record
+      # they end at their expiry, so a failed upload never fails the proof.
+      - name: Record the staging leases of this attempt
+        if: ${{ always() && inputs.release_ref != '' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: staging-lease-runs-wake-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/staging-lease-runs
+          if-no-files-found: ignore
+          retention-days: 1
+
   # `!cancelled()` lets the builds run after a skipped staging-wake; they
   # still build only when one of the two jobs above says deploy.
   build-api:
@@ -1350,6 +1363,19 @@ jobs:
           path: |
             ${{ steps.deployed-journeys.outputs.report-paths }}
           retention-days: 7
+
+      # release-staging-lease.yml hands these leases back. Without the record
+      # they end at their expiry, so a failed upload never fails the proof.
+      - name: Record the staging leases of this attempt
+        if: ${{ always() && inputs.release_ref != '' }}
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: staging-lease-runs-proof-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/staging-lease-runs
+          if-no-files-found: ignore
+          retention-days: 1
 
       - name: Record staging verification
         timeout-minutes: 3

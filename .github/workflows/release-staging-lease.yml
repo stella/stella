@@ -1,0 +1,73 @@
+name: Release staging lease
+
+# A release proof leases staging for longer than it usually needs. Once the
+# proof is over, this hands back the leases that attempt took, and only those:
+# staging stays on while anybody else holds one. It is a separate workflow so
+# that waiting for it never delays what follows the proof. Every failure here
+# is a warning, because the leases still end at their expiry.
+on:
+  workflow_run:
+    workflows: [Deploy main to staging]
+    types: [completed]
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  release:
+    name: Hand back the staging leases of a finished proof
+    if: >-
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.event == 'workflow_dispatch' &&
+      github.event.workflow_run.path == '.github/workflows/deploy-staging.yml' &&
+      startsWith(github.event.workflow_run.display_title, 'Staging release proof ')
+    runs-on: ubuntu-24.04
+    # The 30 minutes after a proof that did not pass, and the release itself.
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: read
+    # Release App key lives in this environment (main and v* tags only).
+    environment: release-app
+    steps:
+      - name: Checkout trusted lease tooling
+        timeout-minutes: 2
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/gh-retry.sh
+            scripts/staging-lease-release.sh
+          sparse-checkout-cone-mode: false
+
+      # Somebody reads the failure on the running staging, or repeats the proof.
+      - name: Keep staging up after a proof that did not pass
+        if: github.event.workflow_run.conclusion != 'success'
+        timeout-minutes: 31
+        run: sleep 1800
+
+      - name: Mint staging power token
+        id: power-token
+        timeout-minutes: 2
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.STELLA_RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.STELLA_RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ vars.STAGING_DEPLOY_REPOSITORY }}
+          permission-actions: write
+
+      - name: Release the leases of this attempt
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGING_POWER_TOKEN: ${{ steps.power-token.outputs.token }}
+          INFRA_REPO: ${{ github.repository_owner }}/${{ vars.STAGING_DEPLOY_REPOSITORY }}
+          PROOF_RUN: ${{ github.event.workflow_run.id }}
+          PROOF_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: bash scripts/staging-lease-release.sh
