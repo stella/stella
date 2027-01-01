@@ -85,6 +85,7 @@ import type {
   RecordingEnd,
   StopMeaning,
 } from "@/state/dictation-recording";
+import { keptForField } from "@/state/kept-dictations";
 import type {
   FinishedPiece,
   KeptDictations,
@@ -636,18 +637,10 @@ const useKeptControls = ({
     kept?.subscribe ?? NO_SUBSCRIPTION,
     kept?.views ?? (() => NO_KEPT),
   );
-  const own = views.filter(
-    (view) => view.owner === owner && view.status !== "recovered",
-  );
-  const orphaned = views.filter(
-    (view) => view.owner === null && view.field === field,
-  );
-  const waitingViews =
-    own.length > 0
-      ? own
-      : orphaned.filter(({ status }) => status !== "recovered");
-  const waitingIds = waitingViews.map(({ id }) => id);
-  const offeredId = orphaned.find(({ status }) => status === "recovered")?.id;
+  const { earlier, offeredId, shown, waitingIds } = keptForField(views, {
+    owner,
+    field,
+  });
   return {
     owner,
     deliver: (dictated: Dictated) => {
@@ -657,12 +650,16 @@ const useKeptControls = ({
      * A dictation of this field not transcribed yet, or one from a closed
      * field of its kind (`earlier`); undefined when there is none.
      */
-    waiting: waitingOf(waitingViews, own.length === 0),
+    waiting:
+      shown === undefined ? undefined : { status: shown.status, earlier },
     retryWaiting: () => {
       void kept?.retry(waitingIds);
     },
+    /** Only the one shown: each holds the one record of what was said. */
     discardWaiting: () => {
-      kept?.discard(waitingIds);
+      if (shown !== undefined) {
+        kept?.discard(shown.id);
+      }
     },
     /** Whether a text recovered from a closed field of this kind is offered. */
     offered: offeredId !== undefined,
@@ -674,25 +671,6 @@ const useKeptControls = ({
       }
     },
   };
-};
-
-/** How the waiting dictations a field shows stand, the most active first. */
-const waitingOf = (
-  views: readonly KeptView[],
-  earlier: boolean,
-): DictationWaiting | undefined => {
-  const statuses = new Set(views.map(({ status }) => status));
-  for (const status of [
-    "retrying",
-    "waiting",
-    "needs-model",
-    "needs-person",
-  ] as const) {
-    if (statuses.has(status)) {
-      return { status, earlier };
-    }
-  }
-  return undefined;
 };
 
 /**
