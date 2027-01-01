@@ -42,10 +42,12 @@ test("the room kept stays until the unfolded matter is measured", () => {
       isCollapsed: false,
       isMobile: false,
       matterRows: "pRr",
+      loadedMatterId: "matter-a",
+      unfoldedMatterId: "matter-a",
     }),
   );
   expect(kept).toEqual({ matterRows: "pRr", sideRail: false });
-  act(() => result.current(132));
+  act(() => result.current("matter-a", 132));
   expect(kept).toEqual({
     matterRows: "pRr",
     matterRoom: 132,
@@ -58,11 +60,13 @@ test("the rail keeps its rows and leaves the room as it was", () => {
     useSidebarFrameHints({
       isCollapsed: true,
       isMobile: false,
-      matterRows: "pprr",
+      matterRows: "ppRr",
+      loadedMatterId: "matter-a",
+      unfoldedMatterId: "matter-a",
     }),
   );
-  act(() => result.current(0));
-  expect(kept).toEqual({ matterRows: "pprr", sideRail: true });
+  act(() => result.current("matter-a", 0));
+  expect(kept).toEqual({ matterRows: "ppRr", sideRail: true });
 });
 
 test.each([
@@ -70,10 +74,80 @@ test.each([
   { case: "the phone's sheet", isMobile: true, matterRows: "rr" },
 ])("$case keeps nothing", ({ isMobile, matterRows }) => {
   const { result } = renderHook(() =>
-    useSidebarFrameHints({ isCollapsed: false, isMobile, matterRows }),
+    useSidebarFrameHints({
+      isCollapsed: false,
+      isMobile,
+      matterRows,
+      loadedMatterId: "matter-a",
+      unfoldedMatterId: null,
+    }),
   );
   if (isMobile) {
-    act(() => result.current(90));
+    act(() => result.current("matter-a", 90));
   }
   expect(kept).toEqual({});
+});
+
+// The room is the one matter's that reported it. Another one unfolded has its
+// own, which nobody knows before its rows are read.
+test.each([{ isCollapsed: false }, { isCollapsed: true }])(
+  "another matter unfolded does not take over the room (%j)",
+  ({ isCollapsed }) => {
+    const { rerender, result } = renderHook(
+      (unfolded: { matterRows: string; unfoldedMatterId: string }) =>
+        useSidebarFrameHints({
+          isCollapsed,
+          isMobile: false,
+          loadedMatterId: "matter-a",
+          ...unfolded,
+        }),
+      { initialProps: { matterRows: "Rr", unfoldedMatterId: "matter-a" } },
+    );
+    act(() => result.current("matter-a", 132));
+    rerender({ matterRows: "rR", unfoldedMatterId: "matter-b" });
+    expect(kept).toMatchObject({ matterRows: "rR", matterRoom: 0 });
+  },
+);
+
+test("a matter unfolded before the first one was measured has no room of it", () => {
+  const { rerender } = renderHook(
+    (unfolded: { matterRows: string; unfoldedMatterId: string }) =>
+      useSidebarFrameHints({
+        isCollapsed: false,
+        isMobile: false,
+        loadedMatterId: "matter-a",
+        ...unfolded,
+      }),
+    { initialProps: { matterRows: "Rr", unfoldedMatterId: "matter-a" } },
+  );
+  expect(kept.matterRoom).toBeUndefined();
+  rerender({ matterRows: "rR", unfoldedMatterId: "matter-b" });
+  expect(kept.matterRoom).toBe(0);
+});
+
+// The matter's row reports again whenever it is handed a new function to
+// report to: a report that says nothing new must not draw again, or the two
+// could go round for ever.
+test("a room reported over and over draws no more", () => {
+  let drawn = 0;
+  const { result } = renderHook(() => {
+    drawn += 1;
+    return useSidebarFrameHints({
+      isCollapsed: false,
+      isMobile: false,
+      loadedMatterId: "matter-a",
+      matterRows: "pRr",
+      unfoldedMatterId: "matter-a",
+    });
+  });
+  const report = (room: number) => act(() => result.current("matter-a", room));
+  report(132);
+  // React may look at the hook once more before it sees that nothing changed.
+  report(132);
+  const settled = drawn;
+  report(132);
+  report(132);
+  expect(drawn).toBe(settled);
+  report(90);
+  expect(drawn).toBeGreaterThan(settled);
 });

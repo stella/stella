@@ -364,6 +364,9 @@ test("the server's paint of the frame stands as the cookie says it last stood", 
       hasPaneWidth: (dock?.getAttribute("style") ?? "").includes("width"),
       coversPhone:
         frame.querySelector('[data-slot="inspector-pending-sheet"]') !== null,
+      phoneHead: frame.querySelectorAll(
+        '[data-slot="inspector-pending-sheet"] [data-slot="skeleton"]',
+      ).length,
       strip: frame.querySelectorAll("[data-strip-row]").length,
       matters: frame.querySelectorAll('[data-pending-place="matter"]').length,
       unfolded: frame.innerHTML.includes("margin-bottom:132px"),
@@ -374,6 +377,7 @@ test("the server's paint of the frame stands as the cookie says it last stood", 
   expect(serverFrame({})).toEqual({
     hasPaneWidth: false,
     coversPhone: false,
+    phoneHead: 0,
     strip: 0,
     matters: 3,
     unfolded: false,
@@ -388,12 +392,19 @@ test("the server's paint of the frame stands as the cookie says it last stood", 
   const stands = {
     hasPaneWidth: true,
     coversPhone: true,
+    // The button for the tabs, the file's mark and its name.
+    phoneHead: 3,
     strip: 3,
     matters: 6,
     unfolded: true,
     sidebar: "expanded",
   };
   expect(serverFrame(kept)).toEqual(stands);
+  expect(serverFrame({ ...kept, paneStrip: "gt" })).toEqual({
+    ...stands,
+    phoneHead: 2,
+    strip: 2,
+  });
   // Folded for want of room beside the pane, whatever the member chose.
   expect(serverFrame({ ...kept, sideRail: true })).toEqual({
     ...stands,
