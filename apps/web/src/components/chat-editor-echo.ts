@@ -1,3 +1,4 @@
+import { closeHistory } from "@tiptap/pm/history";
 import type { Transaction } from "@tiptap/pm/state";
 import type { Editor, JSONContent } from "@tiptap/react";
 
@@ -13,24 +14,37 @@ import type { Editor, JSONContent } from "@tiptap/react";
  */
 export const CHAT_DRAFT_ECHO_META = "stllChatDraftEcho";
 
+/**
+ * Make `change` an undo step of its own: the history joins what follows a
+ * keystroke within half a second to it, and one undo would take both back.
+ */
+export const asOwnUndoStep = (editor: Editor, change: () => void): void => {
+  editor.view.dispatch(closeHistory(editor.state.tr));
+  change();
+  editor.view.dispatch(closeHistory(editor.state.tr));
+};
+
 /** Apply a stored draft doc to the editor, tagged as an echo. */
 export const applyDraftDocToEditor = (
   editor: Editor,
   doc: JSONContent,
 ): void => {
-  editor
-    .chain()
-    .setMeta(CHAT_DRAFT_ECHO_META, true)
-    .setContent(doc)
-    .command(({ tr }) => {
-      // setContent replaces child content only; document attributes need their
-      // own steps to restore the complete draft (including pasted chips).
-      for (const [name, value] of Object.entries(doc.attrs ?? {})) {
-        tr.setDocAttribute(name, value);
-      }
-      return true;
-    })
-    .run();
+  asOwnUndoStep(editor, () => {
+    editor
+      .chain()
+      .setMeta(CHAT_DRAFT_ECHO_META, true)
+      .setContent(doc)
+      .command(({ tr }) => {
+        // setContent replaces child content only; document attributes need
+        // their own steps to restore the complete draft (including pasted
+        // chips).
+        for (const [name, value] of Object.entries(doc.attrs ?? {})) {
+          tr.setDocAttribute(name, value);
+        }
+        return true;
+      })
+      .run();
+  });
 };
 
 type MetaCarrier = Pick<Transaction, "getMeta">;

@@ -59,7 +59,7 @@ afterEach(() => {
   useChatDraftStore.setState({
     draftsByThreadKey: {},
     draftMattersByThreadKey: {},
-    filledTextByThreadKey: {},
+    filledTextsByThreadKey: {},
   });
   setLeavePhase("idle");
   releaseUserStorage();
@@ -110,6 +110,16 @@ const isAskedAfter = async (prepare: () => void): Promise<boolean> => {
 
 const store = () => useChatDraftStore.getState();
 const typeText = () => store().setDraft(THREAD, createChatDraftState({ doc }));
+const addPassage = () =>
+  store().addPassage(THREAD, {
+    type: "paragraphs",
+    content: [
+      {
+        type: "paragraph",
+        content: [{ type: "text", text: "What does section 5 say?" }],
+      },
+    ],
+  });
 const attachFile = () =>
   store().setDraft(THREAD, {
     ...createChatDraftState(),
@@ -146,8 +156,16 @@ for (const { name, prepare, isAsked } of [
   },
   {
     name: "a question the app filled in",
-    prepare: () => store().fillDraft(THREAD, doc),
+    prepare: () => addPassage(),
     isAsked: false,
+  },
+  {
+    name: "words the person typed before a question the app added",
+    prepare: () => {
+      typeText();
+      addPassage();
+    },
+    isAsked: true,
   },
   {
     name: "a message that is on its way",

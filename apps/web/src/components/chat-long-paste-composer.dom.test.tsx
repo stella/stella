@@ -1,6 +1,7 @@
 import type { Ref } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import type { Editor } from "@tiptap/core";
 import { afterAll, afterEach, expect, setSystemTime, test } from "bun:test";
 import * as fc from "fast-check";
 
@@ -25,8 +26,12 @@ const { QueryClient, QueryClientProvider } =
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { ChatThreadTestRouter } = await import("@/lib/chat-thread-test-router");
-const { CHAT_SEND_SENT, ChatEditorProvider, useChatEditor } =
+const { CHAT_SEND_KEPT, CHAT_SEND_SENT, ChatEditorProvider, useChatEditor } =
   await import("./chat-editor-provider");
+const { decisionPassageChip, decisionPassageMention, writeDecisionPassage } =
+  await import("./chat-decision-passage");
+const { insertChatMention } = await import("./chat-mention-helpers");
+const { insertPastedTextChip } = await import("./chat-pasted-text-extension");
 const { composerText } = await import("./chat-editor-source");
 const { PromptSuggestions } = await import("./chat/prompt-suggestions");
 const { suggestedSkillsFromPages } = await import("./chat-editor-slash-items");
@@ -106,7 +111,7 @@ const mount = async (prompts: readonly PromptSuggestion[] = []) => {
   return { ui, controller, client };
 };
 
-test("a suggested command skill replaces the draft and submits its reference after remount", async () => {
+test("a suggested command skill joins the written draft and submits its reference after remount", async () => {
   const commandSkill = {
     id: "lease-review",
     slug: "check-lease",
@@ -147,7 +152,11 @@ test("a suggested command skill replaces the draft and submits its reference aft
   ]);
   const editor = first.controller().editor;
   const skillReference = "[Review lease](#stella-skill-ref=check-lease) ";
+  const written = "What did the court decide? Explain.";
   setSystemTime(new Date("2026-01-01T10:00:00Z"));
+  // Picking among suggestions: the next one takes an untouched one's place.
+  fireEvent.click(first.ui.getByText(commandSkill.description));
+  expect(editor?.getText()).toBe(skillReference);
   fireEvent.click(first.ui.getByText("Holding"));
   expect(first.controller().editor?.getText()).toBe(
     "What did the court decide?",
@@ -157,27 +166,26 @@ test("a suggested command skill replaces the draft and submits its reference aft
   act(() => {
     editor?.commands.insertContent(" Explain.");
   });
-  expect(editor?.getText()).toBe("What did the court decide? Explain.");
+  expect(editor?.getText()).toBe(written);
   fireEvent.click(first.ui.getByText(commandSkill.description));
   expect(editor?.isFocused).toBe(true);
   expect(editor?.state.selection.empty).toBe(true);
-  expect(editor?.state.selection.from).toBe(3);
-  expect(editor?.state.doc.textContent).toBe(" ");
+  expect(editor?.state.doc.textContent).toBe(`${written} `);
   expect(first.controller().isEmpty).toBe(false);
   expect(first.controller().canSubmit).toBe(true);
-  expect(editor?.getText()).toBe(skillReference);
+  expect(editor?.getText()).toBe(`${written}${skillReference}`);
   act(() => {
     editor?.commands.insertContent("Check rent.");
   });
-  expect(editor?.state.doc.textContent).toBe(" Check rent.");
+  expect(editor?.state.doc.textContent).toBe(`${written} Check rent.`);
   act(() => expect(editor?.commands.undo()).toBe(true));
-  expect(editor?.getText()).toBe(skillReference);
+  expect(editor?.getText()).toBe(`${written}${skillReference}`);
   act(() => expect(editor?.commands.undo()).toBe(true));
-  expect(editor?.getText()).toBe("What did the court decide? Explain.");
+  expect(editor?.getText()).toBe(written);
   act(() => expect(editor?.commands.undo()).toBe(true));
   expect(editor?.getText()).toBe("What did the court decide?");
   act(() => expect(editor?.commands.redo()).toBe(true));
-  expect(editor?.getText()).toBe("What did the court decide? Explain.");
+  expect(editor?.getText()).toBe(written);
   act(() => expect(editor?.commands.redo()).toBe(true));
   await waitFor(() =>
     expect(
@@ -185,7 +193,7 @@ test("a suggested command skill replaces the draft and submits its reference aft
         .getState()
         .getDraft(threadKey)
         ?.doc.content?.at(0)
-        ?.content?.at(0)?.attrs,
+        ?.content?.find((node) => node.type === "pastedText")?.attrs,
     ).toMatchObject({
       source: "skill",
       text: commandSkill.slug,
@@ -196,7 +204,9 @@ test("a suggested command skill replaces the draft and submits its reference aft
   first.client.clear();
   const restored = await mount();
   expect(restored.controller().canSubmit).toBe(true);
-  expect(restored.controller().editor?.getText()).toBe(skillReference);
+  expect(restored.controller().editor?.getText()).toBe(
+    `${written}${skillReference}`,
+  );
   const sent: string[] = [];
   await act(async () =>
     restored.controller().submit((draft) => {
@@ -207,10 +217,127 @@ test("a suggested command skill replaces the draft and submits its reference aft
   expect(sent).toHaveLength(1);
   expect(sent[0]).toContain('href="#stella-skill-ref=check-lease"');
   expect(sent[0]).not.toContain(commandSkill.body);
-  expect(sent[0]).not.toContain("What did the court decide?");
+  expect(sent[0]).toContain(written);
   expect(useChatDraftStore.getState().getDraft(threadKey)).toBeNull();
   restored.client.clear();
 });
+
+const TYPED_WORDS = "My own question";
+
+/** A composer holding typed words and a pasted attachment. */
+const mountWithDraft = async (prompts?: readonly PromptSuggestion[]) => {
+  const mounted = await mount(prompts);
+  act(() => mounted.controller().setContent(composerText(TYPED_WORDS)));
+  paste(mounted.ui.getByRole("textbox"), "a".repeat(1501));
+  await waitFor(() => expect(mounted.controller().attachments).toHaveLength(1));
+  return mounted;
+};
+
+test("suggestions picked beside typed words all join them", async () => {
+  const { ui, controller, client } = await mountWithDraft([
+    { type: "question", id: "one", name: "First", body: "Who won?" },
+    { type: "question", id: "two", name: "Second", body: "Who pays?" },
+  ]);
+  const attachments = controller().attachments;
+  fireEvent.click(ui.getByText("First"));
+  fireEvent.click(ui.getByText("Second"));
+  expect(controller().editor?.getText({ blockSeparator: "\n" })).toBe(
+    `${TYPED_WORDS}\nWho won?\nWho pays?`,
+  );
+  expect(controller().attachments).toEqual(attachments);
+  client.clear();
+});
+
+test.each([
+  {
+    outcome: "sent",
+    answer: async () => await Promise.resolve(CHAT_SEND_SENT),
+  },
+  {
+    outcome: "kept",
+    answer: async () => await Promise.resolve(CHAT_SEND_KEPT),
+  },
+  {
+    outcome: "throws",
+    answer: async () => await Promise.reject(new Error("Send unavailable")),
+  },
+])(
+  "a button's prompt goes beside the typed words and the attachment ($outcome)",
+  async ({ answer, outcome }) => {
+    const { controller, client } = await mountWithDraft();
+    const attachments = controller().attachments;
+    const sent: ChatInputDraft[] = [];
+    await act(async () => {
+      const result = controller().sendPrompt(
+        composerText("Explain *this* passage."),
+        async (draft) => {
+          sent.push(draft);
+          return await answer();
+        },
+      );
+      await (outcome === "throws" ? rejectionOf(result) : result);
+    });
+    expect(sent).toEqual([
+      { files: [], html: "<p>Explain *this* passage.</p>" },
+    ]);
+    // A prompt that was not sent comes back in front of the person's words.
+    expect(controller().editor?.getText({ blockSeparator: "\n" })).toBe(
+      outcome === "sent"
+        ? TYPED_WORDS
+        : `Explain *this* passage.\n\n${TYPED_WORDS}`,
+    );
+    expect(controller().attachments).toEqual(attachments);
+    client.clear();
+  },
+);
+
+const PASSAGE = {
+  caseNumber: "7 Azs 172/2025",
+  court: "Nejvyšší správní soud",
+  decisionId: "decision-1",
+  quote: "The appeal is dismissed.",
+};
+
+test.each([
+  {
+    added: "chip",
+    add: (editor: Editor) =>
+      insertPastedTextChip(editor, decisionPassageChip(PASSAGE)),
+  },
+  {
+    added: "mention",
+    add: (editor: Editor) =>
+      insertChatMention(editor, decisionPassageMention(PASSAGE)),
+  },
+  {
+    added: "dropped passage",
+    add: (_editor: Editor, textbox: HTMLElement) => {
+      const dataTransfer = new DataTransfer();
+      writeDecisionPassage(dataTransfer, PASSAGE);
+      fireEvent.drop(textbox, { dataTransfer });
+    },
+  },
+])(
+  "a $added lands behind words selected in the composer, never in their place",
+  async ({ add }) => {
+    const { ui, controller, client } = await mount();
+    act(() => controller().setContent(composerText(TYPED_WORDS)));
+    const editor = controller().editor;
+    if (!editor) {
+      throw new Error("Expected a mounted composer editor");
+    }
+    act(() => {
+      editor.commands.selectAll();
+    });
+    act(() => {
+      add(editor, ui.getByRole("textbox"));
+    });
+
+    expect(editor.getText().startsWith(TYPED_WORDS)).toBe(true);
+    expect(editor.getText().length).toBeGreaterThan(TYPED_WORDS.length + 1);
+    client.clear();
+  },
+);
 
 const paste = (textbox: HTMLElement, text: string) => {
   const clipboardData = new DataTransfer();

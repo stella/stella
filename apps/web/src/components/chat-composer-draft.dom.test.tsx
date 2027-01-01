@@ -4,13 +4,16 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, jest, test } from "bun:test";
 
+import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import type { SessionChangeKind } from "@/hooks/open-work";
 import messages from "@/i18n/langs/en.json";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
+import { toSafeId } from "@/lib/safe-id";
 
 import type {
   ChatEditorController,
@@ -29,8 +32,15 @@ const { QueryClient, QueryClientProvider } =
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { ChatThreadTestRouter } = await import("@/lib/chat-thread-test-router");
-const { CHAT_SEND_KEPT, CHAT_SEND_SENT, ChatEditorProvider, useChatEditor } =
-  await import("./chat-editor-provider");
+const { ToastProvider } = await import("@stll/ui/toast");
+const {
+  CHAT_SEND_KEPT,
+  CHAT_SEND_SENT,
+  ChatEditorProvider,
+  useChatEditor,
+  useChatEditorManager,
+} = await import("./chat-editor-provider");
+const { composerText } = await import("./chat-editor-source");
 const { PromptEditorContent } = await import("./prompt-editor");
 const { getLiveEditor } = await import("./live-editor");
 const { ChatDraftAttachmentChips } =
@@ -64,15 +74,21 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
+type ChatEditorManager = ReturnType<typeof useChatEditorManager>;
+
 const ComposerHarness = ({
+  managerRef,
   ref,
   threadRef,
 }: {
+  managerRef: Ref<ChatEditorManager>;
   ref: Ref<ChatEditorController>;
   threadRef: ChatThreadRef;
 }) => {
   const controller = useChatEditor({ threadRef });
+  const manager = useChatEditorManager();
   useImperativeHandle(ref, () => controller, [controller]);
+  useImperativeHandle(managerRef, () => manager, [manager]);
   return (
     <div onDrop={controller.handleDrop}>
       <ChatDraftAttachmentChips
@@ -88,6 +104,7 @@ const ComposerHarness = ({
 /** One composer, rebindable to another thread the way a route change does. */
 const mount = async (threadRef: ChatThreadRef) => {
   const ref = createRef<ChatEditorController>();
+  const managerRef = createRef<ChatEditorManager>();
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -98,9 +115,15 @@ const mount = async (threadRef: ChatThreadRef) => {
         <FormattingProvider locale="en" timeZone="UTC">
           <ChatThreadTestRouter>
             <ChatEditorProvider>
-              <ComposerHarness key={key} ref={ref} threadRef={target} />
+              <ComposerHarness
+                key={key}
+                managerRef={managerRef}
+                ref={ref}
+                threadRef={target}
+              />
             </ChatEditorProvider>
           </ChatThreadTestRouter>
+          <ToastProvider closeLabel="Close notification" />
         </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>
@@ -121,7 +144,8 @@ const mount = async (threadRef: ChatThreadRef) => {
   const replace = () => {
     act(() => ui.rerender(tree(threadRef, "replacement")));
   };
-  return { ui, controller, switchTo, replace };
+  const manager = () => managerRef.current ?? panic("Expected a manager");
+  return { ui, controller, manager, switchTo, replace };
 };
 
 /** A keystroke burst: a real doc change that schedules the debounced mirror write. */
@@ -417,6 +441,343 @@ test("a draft kept for a materialized thread is restored under that thread only"
   ]);
   expect(storedText(secondKey)).toBe("Start the review");
   expect(controller().editor?.isEmpty).toBe(true);
+});
+
+test("a draft kept for a materialized thread takes what the box holds by then along", async () => {
+  const { ui, controller, switchTo } = await mount(firstThread);
+  type(controller(), "Start the review");
+  const { result, finished } = beginPendingSend(controller());
+  type(controller(), "And the annex");
+  dropFile(
+    ui.getByRole("textbox"),
+    new File(["one"], "one.txt", { type: "text/plain" }),
+  );
+  const files = controller().attachments;
+  expect(files).toHaveLength(1);
+  type(controller(), " as well");
+
+  await act(async () => {
+    result.resolve({ kind: "kept", restoreThreadKey: secondKey });
+    await finished;
+  });
+
+  expect(Object.keys(useChatDraftStore.getState().draftsByThreadKey)).toEqual([
+    secondKey,
+  ]);
+  expect(controller().editor?.isEmpty).toBe(true);
+  // A key pressed before the surface turns to the other thread follows too.
+  type(controller(), "Late words");
+  switchTo(secondThread);
+  expect(storedText(firstKey)).toBeUndefined();
+  const text = controller().editor?.getText({ blockSeparator: "\n" });
+  expect(text).toContain("Start the review\n\nAnd the annex as well");
+  expect(text).toContain("Late words");
+  expect(controller().attachments).toEqual(files);
+});
+
+test.each([{ bound: "before" }, { bound: "after" }])(
+  "a button's prompt kept for a materialized thread moves the box there too (turned $bound the answer)",
+  async ({ bound }) => {
+    const { ui, controller, switchTo } = await mount(firstThread);
+    type(controller(), "My own words");
+    dropFile(
+      ui.getByRole("textbox"),
+      new File(["one"], "one.txt", { type: "text/plain" }),
+    );
+    const files = controller().attachments;
+    expect(files).toHaveLength(1);
+    const answer = Promise.withResolvers<ChatSendOutcome>();
+    let sending: Promise<void> | undefined;
+    act(() => {
+      sending = controller().sendPrompt(
+        composerText("Explain this"),
+        async () => await answer.promise,
+      );
+    });
+    if (bound === "before") {
+      switchTo(secondThread);
+    }
+    await act(async () => {
+      answer.resolve({ kind: "kept", restoreThreadKey: secondKey });
+      await sending;
+    });
+    if (bound === "after") {
+      switchTo(secondThread);
+    }
+
+    expect(controller().editor?.getText({ blockSeparator: "\n" })).toBe(
+      "Explain this\n\nMy own words",
+    );
+    expect(controller().attachments).toEqual(files);
+    expect(Object.keys(useChatDraftStore.getState().draftsByThreadKey)).toEqual(
+      [secondKey],
+    );
+  },
+);
+
+const SECRET_PROMPT = `Explain sk-${"a".repeat(32)}`;
+
+/** A composer with words in its box and a button's prompt held by the warning. */
+const holdPrompt = async () => {
+  const mounted = await mount(firstThread);
+  type(mounted.controller(), "My own words");
+  const sent: ChatInputDraft[] = [];
+  const press = async (prompt: string) =>
+    await act(
+      async () =>
+        await mounted.controller().sendPrompt(composerText(prompt), (draft) => {
+          sent.push(draft);
+          return CHAT_SEND_SENT;
+        }),
+    );
+  await press(SECRET_PROMPT);
+  expect(sent).toEqual([]);
+  expect(mounted.controller().editor?.getText()).toBe("My own words");
+  const warnings = () =>
+    mounted.ui.queryAllByRole("button", {
+      name: messages.chat.credentialSendAction,
+    });
+  await waitFor(() => expect(warnings()).toHaveLength(1));
+  const boxText = () =>
+    mounted.controller().editor?.getText({ blockSeparator: "\n" });
+  return { ...mounted, boxText, press, sent, warnings };
+};
+
+test("a prompt held by the credential warning is sent alone, once, and leaves the box", async () => {
+  const { boxText, sent, ui, warnings } = await holdPrompt();
+  const [anyway] = warnings();
+  await act(async () => {
+    fireEvent.click(anyway ?? panic("Expected the warning's action"));
+    fireEvent.click(anyway ?? panic("Expected the warning's action"));
+  });
+  expect(sent).toEqual([{ files: [], html: `<p>${SECRET_PROMPT}</p>` }]);
+  expect(boxText()).toBe("My own words");
+  ui.unmount();
+  expect(storedText(firstKey)).toBe("My own words");
+  expect(sent).toHaveLength(1);
+});
+
+test("a prompt held by the credential warning comes back when the warning is closed", async () => {
+  const { boxText, sent } = await holdPrompt();
+  const close = document.querySelector('[data-slot="toast-close"]');
+  await act(async () => {
+    fireEvent.click(close ?? panic("Expected the warning's close button"));
+  });
+  expect(boxText()).toBe(`${SECRET_PROMPT}\n\nMy own words`);
+  expect(sent).toEqual([]);
+});
+
+test("a prompt held by the credential warning comes back when the warning times out", async () => {
+  jest.useFakeTimers();
+  try {
+    const mounted = await mount(firstThread);
+    type(mounted.controller(), "My own words");
+    await act(
+      async () =>
+        await mounted
+          .controller()
+          .sendPrompt(composerText(SECRET_PROMPT), () =>
+            panic("Nothing may be sent"),
+          ),
+    );
+    await act(async () => {
+      jest.advanceTimersByTime(10_000);
+      await Promise.resolve();
+    });
+    expect(mounted.controller().editor?.getText({ blockSeparator: "\n" })).toBe(
+      `${SECRET_PROMPT}\n\nMy own words`,
+    );
+  } finally {
+    restoreRealTimers();
+  }
+});
+
+test("a prompt held by the credential warning comes back when another one is held", async () => {
+  const { boxText, press, sent, warnings } = await holdPrompt();
+  const next = `Shorten sk-${"b".repeat(32)}`;
+  await press(next);
+  expect(boxText()).toBe(`${SECRET_PROMPT}\n\nMy own words`);
+  await waitFor(() =>
+    expect(
+      warnings().filter((button) => !isDisabledControl(button)),
+    ).toHaveLength(1),
+  );
+  await act(async () => {
+    for (const button of warnings()) {
+      fireEvent.click(button);
+    }
+  });
+  expect(sent).toEqual([{ files: [], html: `<p>${next}</p>` }]);
+  expect(boxText()).toBe(`${SECRET_PROMPT}\n\nMy own words`);
+});
+
+test("a prompt held by the credential warning comes back when the page is left", async () => {
+  const { sent, ui } = await holdPrompt();
+  ui.unmount();
+  expect(storedText(firstKey)).toBe(`${SECRET_PROMPT}My own words`);
+  expect(sent).toEqual([]);
+});
+
+test("a prompt held by the credential warning stays with the chat it was pressed in", async () => {
+  const { boxText, controller, sent, switchTo, warnings } = await holdPrompt();
+  switchTo(secondThread);
+  type(controller(), "Other chat");
+  await act(async () => {
+    for (const button of warnings()) {
+      fireEvent.click(button);
+    }
+  });
+  expect(sent).toEqual([]);
+  expect(boxText()).toBe("Other chat");
+  switchTo(firstThread);
+  expect(boxText()).toBe(`${SECRET_PROMPT}\n\nMy own words`);
+  expect(storedText(secondKey)).toBe("Other chat");
+});
+
+test("a held prompt follows its box to a materialized thread", async () => {
+  const { boxText, controller, switchTo } = await holdPrompt();
+  await act(
+    async () =>
+      await controller().sendPrompt(composerText("Who pays?"), () => ({
+        kind: "kept",
+        restoreThreadKey: secondKey,
+      })),
+  );
+  switchTo(secondThread);
+  expect(boxText()).toContain(SECRET_PROMPT);
+  expect(boxText()).toContain("Who pays?\n\nMy own words");
+  expect(storedText(firstKey)).toBeUndefined();
+});
+
+test("a prompt given back keeps the last keys of a composer in another provider", async () => {
+  const sender = await mount(firstThread);
+  const answer = Promise.withResolvers<ChatSendOutcome>();
+  let sending: Promise<void> | undefined;
+  act(() => {
+    sending = sender
+      .controller()
+      .sendPrompt(
+        composerText("Explain this"),
+        async () => await answer.promise,
+      );
+  });
+  sender.switchTo(secondThread);
+  const other = await mount(firstThread);
+  type(other.controller(), "Typed a moment ago");
+  expect(storedText(firstKey)).toBeUndefined();
+
+  await act(async () => {
+    answer.resolve(CHAT_SEND_KEPT);
+    await sending;
+  });
+
+  await waitFor(() =>
+    expect(other.controller().editor?.getText({ blockSeparator: "\n" })).toBe(
+      "Explain this\n\nTyped a moment ago",
+    ),
+  );
+});
+
+type Mounted = Awaited<ReturnType<typeof mount>>;
+
+const holdsPassage = ({ controller }: Mounted) =>
+  JSON.stringify(controller().editor?.getJSON()).includes("The added passage");
+
+const undo = ({ controller }: Mounted) =>
+  act(() => {
+    controller().editor?.commands.undo();
+  });
+
+const BUTTONS: readonly {
+  button: string;
+  press: (mounted: Mounted) => void;
+}[] = [
+  {
+    button: "a law passage",
+    press: () =>
+      useChatDraftStore.getState().addPassage(firstKey, {
+        type: "paragraphs",
+        content: [{ type: "text", text: "The added passage" }],
+      }),
+  },
+  {
+    button: "a quoted passage",
+    press: ({ manager }: Mounted) =>
+      manager().insertPastedTextIntoThread(firstThread, {
+        label: "The added passage",
+        source: "paste",
+        text: "The added passage",
+      }),
+  },
+  {
+    button: "a mentioned matter",
+    press: ({ manager }: Mounted) =>
+      manager().insertMentionIntoThread(firstThread, {
+        category: "workspace",
+        kind: "workspace",
+        label: "The added passage",
+        mimeType: null,
+        color: null,
+        resource: resourceRef({
+          type: RESOURCE_TYPE.WORKSPACE,
+          id: toSafeId<"workspace">("00000000-0000-7000-8000-0000000000a2"),
+        }),
+      }),
+  },
+  {
+    button: "a paragraph",
+    press: ({ manager }: Mounted) =>
+      manager().appendParagraphToThread(firstThread, "The added passage"),
+  },
+  {
+    button: "a review finding",
+    press: ({ controller }: Mounted) =>
+      controller().addContent(composerText("The added passage")),
+  },
+];
+
+test.each(BUTTONS)(
+  "one undo right after typing takes back $button alone",
+  async ({ press }) => {
+    const mounted = await mount(firstThread);
+    type(mounted.controller(), "My own words");
+    act(() => press(mounted));
+    await waitFor(() => expect(holdsPassage(mounted)).toBe(true));
+
+    undo(mounted);
+    expect(holdsPassage(mounted)).toBe(false);
+    expect(mounted.controller().editor?.getText()).toBe("My own words");
+  },
+);
+
+test.each(BUTTONS)(
+  "one undo of the words typed right after $button leaves it",
+  async ({ press }) => {
+    const mounted = await mount(firstThread);
+    type(mounted.controller(), "My own words");
+    act(() => press(mounted));
+    await waitFor(() => expect(holdsPassage(mounted)).toBe(true));
+    type(mounted.controller(), " and more");
+
+    undo(mounted);
+    expect(mounted.controller().editor?.getText()).not.toContain("and more");
+    expect(holdsPassage(mounted)).toBe(true);
+  },
+);
+
+test("a suggestion picked in one chat never lets the next one replace another chat's words", async () => {
+  const { controller, switchTo } = await mount(firstThread);
+  const pick = (id: string, body: string) =>
+    act(() =>
+      controller().selectPrompt({ type: "question", id, name: id, body }),
+    );
+  pick("first", "Who won?");
+  switchTo(secondThread);
+  type(controller(), "Who won?");
+  pick("second", "Who pays?");
+  expect(controller().editor?.getText({ blockSeparator: "\n" })).toBe(
+    "Who won?\nWho pays?",
+  );
 });
 
 const insertHardBreak = (controller: ChatEditorController) => {
