@@ -387,20 +387,20 @@ impl ActivityStore {
   ) -> Result<Option<DateTime<Utc>>, EncryptedReadError> {
     let mut latest = None;
     let mut failure = None;
-    let record_failure =
-      |failure: &mut Option<EncryptedReadError>, error: EncryptedReadError| {
-        let priority = |error: &EncryptedReadError| match error {
-          EncryptedReadError::Incompatible(_) => 3,
-          EncryptedReadError::Unavailable(_) => 2,
-          EncryptedReadError::Unreadable(_) => 1,
-        };
-        if failure
-          .as_ref()
-          .is_none_or(|previous| priority(&error) > priority(previous))
-        {
-          *failure = Some(error);
-        }
+    let record_failure = |failure: &mut Option<EncryptedReadError>,
+                          error: EncryptedReadError| {
+      let priority = |error: &EncryptedReadError| match error {
+        EncryptedReadError::Incompatible(_) => 3,
+        EncryptedReadError::Unavailable(_) => 2,
+        EncryptedReadError::Unreadable(_) => 1,
       };
+      if failure
+        .as_ref()
+        .is_none_or(|previous| priority(&error) > priority(previous))
+      {
+        *failure = Some(error);
+      }
+    };
     for date in self.day_dates().map_err(EncryptedReadError::Unavailable)? {
       let day = match self.load_day_file_for_read(date) {
         Ok(Some(day)) => day,
@@ -657,7 +657,9 @@ impl ActivityStore {
     let date = format_date(date);
     EncryptedJsonFile::new(
       self.key,
-      self.days_dir().join(format!("{date}{DAY_COMPAT_FILE_SUFFIX}")),
+      self
+        .days_dir()
+        .join(format!("{date}{DAY_COMPAT_FILE_SUFFIX}")),
       LABEL,
     )
     .with_associated_data(format!("activity:day-compat:{date}"))
@@ -1582,9 +1584,9 @@ impl ActivityStore {
     // Remove sidecars before primary files so an interrupted deletion never
     // rebuilds a deleted day from a leftover sidecar on the next start.
     delete_paths.sort_by_key(|path| {
-      !path
-        .file_name()
-        .is_some_and(|name| matches!(parse_day_entry_name(name), DayEntryKind::Compat(_)))
+      !path.file_name().is_some_and(|name| {
+        matches!(parse_day_entry_name(name), DayEntryKind::Compat(_))
+      })
     });
     for path in delete_paths {
       if preserved_newer.contains(&path) {
@@ -1755,16 +1757,15 @@ impl ActivityStore {
       .map_err(ActivityDeletionError::from)?;
     remove_file_if_present(self.matter_learning_file().path())
       .map_err(ActivityDeletionError::Unavailable)?;
-    let mut entries = Self::day_entries_root(&self.root)
-      .map_err(ActivityDeletionError::Unavailable)?;
+    let mut entries =
+      Self::day_entries_root(&self.root).map_err(ActivityDeletionError::Unavailable)?;
     // Remove sidecars before primary files so an interrupted deletion never
     // rebuilds a deleted day from a leftover sidecar on the next start.
     entries.sort_by_key(|(_, kind)| !matches!(kind, DayEntryKind::Compat(_)));
     if newer_days.is_empty() {
       for (path, kind) in &entries {
         if matches!(kind, DayEntryKind::Compat(_)) {
-          remove_file_if_present(path)
-            .map_err(ActivityDeletionError::Unavailable)?;
+          remove_file_if_present(path).map_err(ActivityDeletionError::Unavailable)?;
         }
       }
       match fs::remove_dir_all(self.days_dir()) {
@@ -1782,18 +1783,15 @@ impl ActivityStore {
     for (path, kind) in entries {
       match kind {
         DayEntryKind::Compat(_) => {
-          remove_file_if_present(&path)
-            .map_err(ActivityDeletionError::Unavailable)?;
+          remove_file_if_present(&path).map_err(ActivityDeletionError::Unavailable)?;
         }
         DayEntryKind::Primary(date) if !newer_days.contains(&date) => {
-          remove_file_if_present(&path)
-            .map_err(ActivityDeletionError::Unavailable)?;
+          remove_file_if_present(&path).map_err(ActivityDeletionError::Unavailable)?;
         }
         DayEntryKind::Other
           if path.extension().is_some_and(|extension| extension == "tmp") =>
         {
-          remove_file_if_present(&path)
-            .map_err(ActivityDeletionError::Unavailable)?;
+          remove_file_if_present(&path).map_err(ActivityDeletionError::Unavailable)?;
         }
         _ => {}
       }
@@ -1867,7 +1865,10 @@ impl ActivityStore {
         Err(error) => return Err(ActivityDeletionError::from(error)),
         Ok(_) => {}
       }
-      match store.day_compat_file(date).load_checked::<ActivityDayFile>() {
+      match store
+        .day_compat_file(date)
+        .load_checked::<ActivityDayFile>()
+      {
         Err(EncryptedReadError::Unreadable(_)) => {
           unreadable.push(ActivityRecoveryFile::DayCompat(date))
         }
@@ -3463,7 +3464,10 @@ mod tests {
     fs::write(&primary_path, &primary_bytes).unwrap();
 
     assert!(store.is_newer_format_day(day).unwrap());
-    assert_eq!(ActivityStore::check_store_envelope_compatibility(&root), Ok(()));
+    assert_eq!(
+      ActivityStore::check_store_envelope_compatibility(&root),
+      Ok(())
+    );
     assert!(matches!(
       ActivityStore::check_root_envelope_compatibility(&root),
       Err(EncryptedReadError::Incompatible(_))
@@ -3477,7 +3481,9 @@ mod tests {
       ended_by: crate::activity::GapEnd::Input,
       display: crate::activity::GapDisplay::Locked,
     };
-    store.save_day(day, std::slice::from_ref(&recorded)).unwrap();
+    store
+      .save_day(day, std::slice::from_ref(&recorded))
+      .unwrap();
     store.save_gaps(day, &[gap]).unwrap();
 
     // Primary file was never modified; sidecar holds the new activity.
@@ -3650,7 +3656,10 @@ mod tests {
     let interrupted = store.merge_compat_day_with(day, |_| {
       Err(EncryptedReadError::Unavailable("simulated crash".into()))
     });
-    assert!(matches!(interrupted, Err(EncryptedReadError::Unavailable(_))));
+    assert!(matches!(
+      interrupted,
+      Err(EncryptedReadError::Unavailable(_))
+    ));
     assert!(compat_path.exists());
     // Primary already holds the merged result after the first write.
     let after_first_write = store
@@ -3658,7 +3667,10 @@ mod tests {
       .load::<ActivityDayFile>()
       .unwrap()
       .unwrap();
-    assert_eq!(after_first_write.segments, vec![morning.clone(), afternoon.clone()]);
+    assert_eq!(
+      after_first_write.segments,
+      vec![morning.clone(), afternoon.clone()]
+    );
     assert_eq!(after_first_write.gaps, vec![morning_gap, afternoon_gap]);
 
     // After restart, merging again is idempotent and removes the sidecar.
@@ -3666,14 +3678,20 @@ mod tests {
     assert!(!compat_path.exists());
     assert!(!store.merge_compat_day(day).unwrap());
     assert_eq!(store.load_day(day).unwrap(), vec![morning, afternoon]);
-    assert_eq!(store.load_gaps(day).unwrap(), vec![morning_gap, afternoon_gap]);
+    assert_eq!(
+      store.load_gaps(day).unwrap(),
+      vec![morning_gap, afternoon_gap]
+    );
     assert_eq!(store.load_drafted(day).unwrap().len(), 1);
     let raw = store
       .day_file(day)
       .load::<serde_json::Value>()
       .unwrap()
       .unwrap();
-    assert_eq!(raw["optionalFutureField"], serde_json::json!({"kept": true}));
+    assert_eq!(
+      raw["optionalFutureField"],
+      serde_json::json!({"kept": true})
+    );
 
     ActivityStore::remove(&root).unwrap();
   }

@@ -2290,7 +2290,9 @@ mod tests {
         limit: usize,
         now_ms: i64,
       ) -> Result<Vec<TranscriptSearchHit>, String> {
-        self.inner.search_transcripts(namespace, query, limit, now_ms)
+        self
+          .inner
+          .search_transcripts(namespace, query, limit, now_ms)
       }
       fn today_local(&self) -> NaiveDate {
         self.inner.today_local()
@@ -2318,7 +2320,12 @@ mod tests {
     store
       .save_day(
         date,
-        &[segment("Word", "Lease", Some("matter-1"), ((9, 0), (9, 30)))],
+        &[segment(
+          "Word",
+          "Lease",
+          Some("matter-1"),
+          ((9, 0), (9, 30)),
+        )],
       )
       .unwrap();
     let compat_bytes = std::fs::read(&compat_path).unwrap();
@@ -2336,11 +2343,8 @@ mod tests {
     assert_eq!(day_res["isError"], true);
     assert_eq!(day_res["structuredContent"]["code"], "store_read_failed");
 
-    let search_res = dispatch_tool(
-      "search_activity",
-      &json!({ "query": "Lease" }),
-      &backend,
-    );
+    let search_res =
+      dispatch_tool("search_activity", &json!({ "query": "Lease" }), &backend);
     assert_eq!(
       search_res["structuredContent"]["unreadableDates"],
       json!(["2026-12-13"])

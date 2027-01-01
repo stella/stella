@@ -3943,7 +3943,8 @@ impl ActivityManager {
     let today = local_date(now);
     let newer_format_day = self.is_newer_format_day(date);
     let (segments, _unreadable) = self.day_segments(date);
-    let (_pending_batch, _pending_unreadable, current_day_failure) = if newer_format_day {
+    let (_pending_batch, _pending_unreadable, current_day_failure) = if newer_format_day
+    {
       (None, false, None)
     } else {
       self.day_pending(date)
@@ -8593,11 +8594,9 @@ mod tests {
     let f = newer_day_fixture("restarts", today, false);
 
     // Three sessions on the same day (initial open + closed and opened twice).
-    for (app, start_sec, end_sec) in [
-      ("word", 0_i64, 15_i64),
-      ("mail", 30, 45),
-      ("notes", 60, 75),
-    ] {
+    for (app, start_sec, end_sec) in
+      [("word", 0_i64, 15_i64), ("mail", 30, 45), ("notes", 60, 75)]
+    {
       let mut manager = ActivityManager::new();
       let session_start = base + chrono::Duration::seconds(start_sec);
       let session_end = base + chrono::Duration::seconds(end_sec);
@@ -8707,7 +8706,7 @@ mod tests {
 
   #[test]
   fn primary_becoming_readable_in_live_manager_never_erases_primary_on_snapshot_flush_or_gap()
-  {
+   {
     let today = NaiveDate::from_ymd_opt(2026, 3, 10).unwrap();
     let afternoon = local_day_span(today).0 + chrono::Duration::hours(14);
     let f = newer_day_fixture("live-repair", today, false);
@@ -8720,7 +8719,9 @@ mod tests {
     );
     manager.observe(afternoon, active("word"));
     manager.observe(afternoon + chrono::Duration::seconds(10), active("word"));
-    manager.flush(afternoon + chrono::Duration::seconds(10)).unwrap();
+    manager
+      .flush(afternoon + chrono::Duration::seconds(10))
+      .unwrap();
     assert!(f.compat_path.exists());
 
     // Primary becomes readable while the manager is running.
@@ -8764,7 +8765,9 @@ mod tests {
     );
     assert!(live_snap.newer_format_day);
     manager.observe(afternoon + chrono::Duration::seconds(20), active("word"));
-    manager.flush(afternoon + chrono::Duration::seconds(20)).unwrap();
+    manager
+      .flush(afternoon + chrono::Duration::seconds(20))
+      .unwrap();
     let afternoon_gap = ActivityGap {
       start: afternoon + chrono::Duration::minutes(1),
       end: afternoon + chrono::Duration::minutes(10),
@@ -8786,7 +8789,10 @@ mod tests {
     assert_eq!(segments.len(), 2);
     assert_eq!(segments[0].app_identifier, "editor");
     assert_eq!(segments[1].app_identifier, "word");
-    assert_eq!(f.store.load_gaps(today).unwrap(), vec![morning_gap, afternoon_gap]);
+    assert_eq!(
+      f.store.load_gaps(today).unwrap(),
+      vec![morning_gap, afternoon_gap]
+    );
     ActivityStore::remove(&f.root).unwrap();
   }
 
@@ -8806,7 +8812,9 @@ mod tests {
     manager.observe(afternoon + chrono::Duration::seconds(10), active("word"));
     manager.observe(afternoon + chrono::Duration::seconds(10), active("mail"));
     manager.observe(afternoon + chrono::Duration::seconds(20), active("mail"));
-    manager.stop(afternoon + chrono::Duration::seconds(20)).unwrap();
+    manager
+      .stop(afternoon + chrono::Duration::seconds(20))
+      .unwrap();
 
     assert_eq!(
       manager.exclude_app("mail", "Mail", ActivityHistoryDisposition::Delete),
@@ -8828,7 +8836,8 @@ mod tests {
       matter_id: None,
       call: false,
       start: local_day_span(today).0 + chrono::Duration::hours(9),
-      end: local_day_span(today).0 + chrono::Duration::hours(9)
+      end: local_day_span(today).0
+        + chrono::Duration::hours(9)
         + chrono::Duration::minutes(15),
     };
     crate::local_store::EncryptedJsonFile::new(
@@ -8920,7 +8929,8 @@ mod tests {
   }
 
   #[test]
-  fn damaged_primary_beside_sidecar_is_reported_unreadable_and_delete_day_removes_both() {
+  fn damaged_primary_beside_sidecar_is_reported_unreadable_and_delete_day_removes_both()
+  {
     let today = NaiveDate::from_ymd_opt(2026, 3, 10).unwrap();
     let start = local_day_span(today).0 + chrono::Duration::hours(10);
     let f = newer_day_fixture("damaged-primary", today, false);
@@ -9063,7 +9073,9 @@ mod tests {
 
     restarted.observe(start + chrono::Duration::seconds(20), active("mail"));
     restarted.observe(start + chrono::Duration::seconds(30), active("mail"));
-    restarted.stop(start + chrono::Duration::seconds(30)).unwrap();
+    restarted
+      .stop(start + chrono::Duration::seconds(30))
+      .unwrap();
     assert_eq!(f.store.load_day(today).unwrap().len(), 2);
 
     ActivityStore::remove(&f.root).unwrap();
