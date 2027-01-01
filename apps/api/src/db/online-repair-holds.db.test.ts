@@ -408,7 +408,7 @@ describe.skipIf(!enabled)(
             expect(outcome).toEqual({
               type: "deferred",
               step: staged.name,
-              attempt: "not_started",
+              attempt: reason === "wait" ? "not_started" : "stopped",
               retryAfterMs: config.retryMs,
             });
             expect(await readFinal()).toEqual(before);
