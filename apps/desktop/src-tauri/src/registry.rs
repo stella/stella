@@ -16,6 +16,9 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// these texts through `fixtures/native-refusals.json`.
 const REQUEST_UNANSWERED: &str = "Registry search is unavailable";
 const RESPONSE_CUT_OFF: &str = "Registry response failed";
+/// The HTTP client could not be built: a fault on this computer, so its text
+/// stays out of that fixture and the failure is reported.
+const CLIENT_NOT_BUILT: &str = "Registry client could not start";
 // One client keeps the connection pool alive across interactive searches.
 fn registry_client() -> Result<&'static DesktopHttpClient, String> {
   static CLIENT: OnceLock<DesktopHttpClient> = OnceLock::new();
@@ -26,7 +29,7 @@ fn registry_client() -> Result<&'static DesktopHttpClient, String> {
     redirect: reqwest::redirect::Policy::none(),
     timeout: Some(REQUEST_TIMEOUT),
   })
-  .map_err(request_cause_logged(REQUEST_UNANSWERED))?;
+  .map_err(request_cause_logged(CLIENT_NOT_BUILT))?;
   Ok(CLIENT.get_or_init(|| client))
 }
 
@@ -360,6 +363,7 @@ mod tests {
         Some("serverUnreachable")
       );
     }
+    assert_eq!(reasons.get(CLIENT_NOT_BUILT), None);
   }
 
   #[test]
