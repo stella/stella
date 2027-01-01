@@ -91,6 +91,7 @@ const changeChatThreadParticipantRole = createSafeRootHandler(
             await tx.update(chatThreadShares).set({ role }).where(share);
             const ended = await endInFlightCoworkOnTx({
               of: { type: "lost-cowork" },
+              organizationId,
               pings,
               threadId,
               tx,

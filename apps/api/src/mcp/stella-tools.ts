@@ -34,7 +34,6 @@ import {
 import { decisionDocketGrammarForCountry } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { mapWithConcurrency } from "@stll/concurrency";
 import { COUNTRY_CODES } from "@stll/country-codes";
-import { decisionBodyContent } from "@stll/decision-reader/reader-text-pieces.logic";
 import { decisionParagraphNumbering } from "@stll/legal-ast/court-paragraph-number";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { corpusTokens } from "@stll/legal-morphology/corpus-tokens";
@@ -79,8 +78,6 @@ import type { readWorkspaceMembersHandler } from "@/api/handlers/workspaces/work
 import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
-import { parseCachedDecisionAst } from "@/api/lib/case-law/decision-ast-normalization";
-import { resolvedDecisionBodyOf } from "@/api/lib/case-law/decision-body-payload";
 import { normalizePublicDecisionLanguage } from "@/api/lib/case-law/decision-language";
 import { DECISION_READ_STATUS } from "@/api/lib/case-law/decision-read-vocabulary";
 import {
@@ -155,7 +152,8 @@ import { authorizedWorkspaceIds } from "@/api/lib/workspaces/authorized-workspac
 import { resolveCourtFilter } from "@/api/mcp/case-law-court-filter";
 import { decisionBlockDeepLink } from "@/api/mcp/case-law-decision-link";
 import {
-  decisionEditions,
+  decisionBodyText,
+  type decisionEditions,
   decisionOutline,
   type LocatedDecisionBlock,
   locateDecisionBlocks,
@@ -248,7 +246,6 @@ import {
   structuredEgressPlan,
   structuredErrorResult,
   toolDataResult,
-  toPlainCorpusText,
   toPlainTextSnippet,
   validationErrorResult,
 } from "@/api/mcp/tool-utils";
@@ -2711,49 +2708,6 @@ const DECISION_TEXT_HOLD_TEXT = {
   Extract<DecisionTextHold, "left-corpus" | "changed" | "check-failed">,
   string
 >;
-
-/** Keep AST text behavior while including the reader's plaintext fallback. */
-const decisionBodyText = (read: ReadCaseLawDecisionSuccess) => {
-  const resolved = resolvedDecisionBodyOf(read);
-  const ast = resolved?.ast ?? parseCachedDecisionAst(read.documentAst);
-  if (ast === null || ast.blocks.length === 0) {
-    return { blocks: null, text: read.fulltext, editions: null };
-  }
-  const editions = decisionEditions(ast);
-  if (editions) {
-    return { blocks: ast.blocks, text: editions.text, editions };
-  }
-  const projection =
-    resolved?.projection ??
-    decisionBodyContent({
-      ast,
-      fulltext: read.fulltext,
-      textFields: read.textFields,
-    });
-  // An AST with no printed text already used the plaintext source, page
-  // boundaries and outline behavior. Keep that existing response shape.
-  if (projection.content.type === "fulltext") {
-    const previousText = toPlainCorpusText({
-      blocks: ast.blocks,
-      fulltext: null,
-    });
-    if (previousText === null || previousText.length === 0) {
-      return { blocks: null, text: read.fulltext, editions: null };
-    }
-  }
-  const parsedBlocks = ast.blocks;
-  const selectedBlocks =
-    projection.content.type === "fulltext"
-      ? [...ast.blocks, ...projection.fulltextBlocks]
-      : parsedBlocks;
-  const astText = toPlainCorpusText({ blocks: selectedBlocks, fulltext: null });
-  const blocks = astText !== null && astText.length > 0 ? selectedBlocks : null;
-  return {
-    blocks,
-    text: blocks === null ? read.fulltext : astText,
-    editions: null,
-  };
-};
 
 /** What to tell a caller whose id reached the decision it moved to. */
 const movedDecisionMessage = ({

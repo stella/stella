@@ -142,7 +142,10 @@ export const withIssuerSeries = async (
 export const withIssuers = async (
   databaseUrl: string,
   run: (
-    fixture: Pick<BillingWorkflow, "context" | "userId" | "scopedRead"> &
+    fixture: Pick<
+      BillingWorkflow,
+      "context" | "organizationId" | "userId" | "scopedRead"
+    > &
       Awaited<ReturnType<typeof seedIssuers>> & {
         read: () => Promise<unknown>;
       },
@@ -167,5 +170,13 @@ export const withIssuers = async (
         ),
         events: await readEvents(tx),
       }));
-    await run({ context, userId, scopedRead, current, target, read });
+    await run({
+      context,
+      organizationId,
+      userId,
+      scopedRead,
+      current,
+      target,
+      read,
+    });
   });

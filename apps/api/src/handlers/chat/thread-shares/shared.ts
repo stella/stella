@@ -3,6 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import * as v from "valibot";
 
+import { QUEUED_MESSAGE_FILES_ON_REMOVE } from "@stll/api-contract/chat-queue";
 import {
   CHAT_THREAD_PARTICIPANT_ROLE,
   CHAT_THREAD_PARTICIPANT_ROLES,
@@ -38,10 +39,10 @@ import {
   authProviderIdSchema,
   resourceIdSchema,
 } from "@/api/lib/custom-schema";
-import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
-import { releaseRefusalOfPassedMessageOnTx } from "@/api/lib/db/chat-queue-gate";
+import { endQueuedMessagesOnTx } from "@/api/lib/db/chat-queue-gate";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { memberReachesMatterSql } from "@/api/lib/workspaces/authorized-workspace-ids";
+import { lockChatThreadForHistoryRewrite } from "@/api/lib/workspaces/legal-holds/holds";
 
 export const threadParams = v.object({
   threadId: resourceIdSchema("chatThread"),
@@ -159,20 +160,14 @@ export const refuseCoworkOnComputerOnTx = (
   }
 };
 
-/** {@link readOwnedThreadOnTx}, fenced for a change to the thread's shares. */
+/**
+ * {@link readOwnedThreadOnTx}, locked for a change to the thread's shares,
+ * under the organization's hold fence: the change may end others' work in it.
+ */
 export const lockOwnedThreadOnTx = async (
   scope: ThreadOwnerScope,
 ): Promise<OwnedThread> => {
-  await withAggregateLock({
-    tx: scope.tx,
-    aggregate: "chatThread",
-    id: {
-      id: scope.threadId,
-      organizationId: scope.organizationId,
-      userId: scope.userId,
-    },
-    mode: "update",
-  });
+  await lockChatThreadForHistoryRewrite(scope);
   return await readOwnedThreadOnTx(scope);
 };
 
@@ -263,35 +258,38 @@ const endsFor =
 
 /**
  * End what people who can no longer send into a thread left in flight: their
- * queued messages are removed, and the running or waiting turn their message
+ * queued messages leave the queue, and the running or waiting turn their message
  * started is stopped (a turn runs as its sender, who is no longer here to
  * answer it). Runs as the owner after a share changed, or as a participant
- * just before they leave; the caller holds the thread lock. A thread holds at
- * most one unsettled turn. The removed messages' chat files stay their
- * sender's.
+ * just before they leave; the caller holds the organization's hold fence and
+ * then the thread lock (`endQueuedMessagesOnTx`). A thread holds at most one
+ * unsettled turn. The chat files of
+ * a message a hold retains go with it once the hold is released.
  */
 export const endInFlightCoworkOnTx = async ({
   of,
+  organizationId,
   pings,
   threadId,
   tx,
 }: {
   of: InFlightOf;
+  organizationId: SafeId<"organization">;
   pings: ChatRunPings;
   threadId: SafeId<"chatThread">;
   tx: Transaction;
 }): Promise<EndedInFlight> => {
   const ends = endsFor(threadId, of);
-  // audit: skip — the share change records what it ended in its own entry
-  const removed = await tx
-    .delete(chatQueuedMessages)
-    .where(
-      and(
-        eq(chatQueuedMessages.threadId, threadId),
-        ends(chatQueuedMessages.userId),
-      ),
-    )
-    .returning({ id: chatQueuedMessages.id });
+  const queuedMessageIds = (
+    await endQueuedMessagesOnTx({
+      // Nobody has them any more.
+      filesOnRemove: QUEUED_MESSAGE_FILES_ON_REMOVE.delete,
+      organizationId,
+      threadId,
+      tx,
+      which: ends(chatQueuedMessages.userId),
+    })
+  ).map(({ id }) => id);
   const turn = (
     await tx
       .select({ id: chatTurns.id })
@@ -305,21 +303,6 @@ export const endInFlightCoworkOnTx = async ({
       )
       .limit(1)
   ).at(0);
-  // The queue keeps positions 1..n, and no hold that names a removed message.
-  if (removed.length > 0) {
-    await tx.execute(sql`
-      UPDATE ${chatQueuedMessages} q
-      SET position = ordered.position
-      FROM (
-        SELECT id, row_number() OVER (ORDER BY position, created_at, id)::integer AS position
-        FROM ${chatQueuedMessages}
-        WHERE thread_id = ${threadId}
-      ) ordered
-      WHERE q.id = ordered.id AND q.position <> ordered.position
-    `);
-    await releaseRefusalOfPassedMessageOnTx({ threadId, tx });
-  }
-  const queuedMessageIds = removed.map(({ id }) => id);
   if (turn === undefined) {
     return { queuedMessageIds, turn: { type: "none" } };
   }

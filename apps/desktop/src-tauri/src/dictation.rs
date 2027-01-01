@@ -563,10 +563,9 @@ impl DictationState {
         .read()
         .as_deref()
         != Some(DISABLED_VALUE);
-    let while_dictating = WhileDictating::parse(
+    let while_dictating = WhileDictating::from_stored(
       DevicePreference::in_app_data(dictation_media::PREFERENCE_FILE_NAME)
-        .read()
-        .as_deref(),
+        .read_stored(),
     );
     let speakers_only = DevicePreference::in_app_data(
       dictation_media::SPEAKERS_ONLY_PREFERENCE_FILE_NAME,
@@ -3510,7 +3509,7 @@ pub(crate) mod tests {
       sounds: true,
       bar_placement: BarPlacement::Floating,
       insert_text: InsertText::Paste,
-      while_dictating: WhileDictating::Nothing,
+      while_dictating: WhileDictating::Lower,
       speakers_only: true,
       share_window_title: false,
       share_text_before_cursor: false,
@@ -4114,7 +4113,7 @@ pub(crate) mod tests {
     assert_eq!(snapshot["shareWindowTitle"], false);
     assert_eq!(snapshot["shareTextBeforeCursor"], false);
     assert_eq!(snapshot["sounds"], true);
-    assert_eq!(snapshot["whileDictating"], "nothing");
+    assert_eq!(snapshot["whileDictating"], "lower");
     assert_eq!(snapshot["speakersOnly"], true);
     assert_eq!(
       snapshot["textBeforeCursorAvailable"],

@@ -17,21 +17,25 @@ import {
   caseLawSearchDocuments,
   caseLawSources,
 } from "@/api/db/schema";
+import { decisionPreviewReader } from "@/api/handlers/search/preview";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
+import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
+import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import { indexDecision } from "@/api/lib/legal-search/case-law-search-index";
 import { LIMITS } from "@/api/lib/limits";
-import {
-  readCaseLawDecisionText,
-  readSearchPreview,
-} from "@/api/lib/search/preview";
+import { readSearchPreview } from "@/api/lib/search/preview";
 import {
   STORED_TEXT_PASSAGE_CHARACTERS,
   STORED_TEXT_PASSAGE_LIMIT,
 } from "@/api/lib/search/preview-passages";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { executeRowsScopedDb } from "@/api/tests/helpers/pglite-rows-scoped-db";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
-import { createTestPglite } from "@/api/tests/pglite-test-db";
+import {
+  createTestPglite,
+  withPublicLawReaderRole,
+} from "@/api/tests/pglite-test-db";
 
 const DB_TEST_TIMEOUT_MS = 120_000;
 
@@ -72,6 +76,15 @@ afterAll(async () => {
   await client.close();
 });
 
+const caseLawDb = Object.assign(
+  async <T>(read: (tx: CaseLawPublicReadTransaction) => Promise<T>) =>
+    await withPublicLawReaderRole(
+      db,
+      async (tx) => await read(asTestRaw<CaseLawPublicReadTransaction>(tx)),
+    ),
+  caseLawPublicReadDb,
+);
+
 const seedDecision = async (language: FixtureLanguage, text: string | null) => {
   docket += 1;
   const id = createSafeId<"caseLawDecision">();
@@ -94,6 +107,19 @@ type PreviewOptions = {
   query: string;
   storedText: string;
   excerpt?: string;
+};
+
+const headingOf = async (id: string) => {
+  const [heading] = await db
+    .select({
+      caseNumber: caseLawDecisions.caseNumber,
+      court: caseLawDecisions.court,
+      ecli: caseLawDecisions.ecli,
+    })
+    .from(caseLawDecisions)
+    .where(eq(caseLawDecisions.id, toSafeId<"caseLawDecision">(id)))
+    .limit(1);
+  return heading ?? panic("Expected a seeded decision");
 };
 
 const previewOf = async ({
@@ -119,10 +145,14 @@ const previewOf = async ({
         provider,
         readDecision: async (statement) =>
           (await db.execute<Record<string, unknown>>(statement)).rows,
-        readCaseLawText: async () =>
+        readDecisionText: async () =>
           provider === "pg-fts"
             ? panic("The projection's preview read the stored text")
-            : Result.ok({ type: "read", text: storedText }),
+            : {
+                ...(await headingOf(id)),
+                identifiers: [],
+                text: { type: "shown", text: storedText },
+              },
         runStoredTextStatement: async (statement) =>
           (await db.execute<Record<string, unknown>>(statement)).rows,
       },
@@ -454,13 +484,7 @@ describe("a decision whose text is not shown previews no text", () => {
         executeRowsScopedDb(transactionScopedDb(db)),
         {
           provider: "corpus-index",
-          readDecision: async (statement) =>
-            (await db.execute<Record<string, unknown>>(statement)).rows,
-          readCaseLawText: async (source) =>
-            await readCaseLawDecisionText(source, {
-              storageMode: "canonical",
-              readStoredText: async () => panic("The stored text was read"),
-            }),
+          readDecisionText: decisionPreviewReader(caseLawDb),
         },
       )
     ).unwrap();

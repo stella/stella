@@ -10,6 +10,7 @@ import type {
 } from "@stll/api-contract/chat-secret";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { Field, FieldLabel } from "@stll/ui/field";
 import { CheckIcon } from "@stll/ui/icons";
 import { Loader } from "@stll/ui/loader";
@@ -486,57 +487,67 @@ export const RequestSecretCard = ({
               {t("chat.requestSecret.savedAvailabilityError")}
             </p>
           ) : null}
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button
-              disabled={isSubmitting}
-              disabledReason={t("common.sending")}
-              onClick={() =>
-                detached(submit("decline"), "request-secret-card.decline")
-              }
-              type="button"
-              variant="ghost"
-            >
-              {t("common.decline")}
-            </Button>
-            {secretTarget?.available === true ? (
+          <DecisionBar
+            cancel={
               <Button
                 disabled={isSubmitting}
                 disabledReason={t("common.sending")}
                 onClick={() =>
-                  detached(submit("use-saved"), "request-secret-card.use-saved")
+                  detached(submit("decline"), "request-secret-card.decline")
                 }
                 type="button"
-                variant="outline"
+                variant="ghost"
               >
-                {t("chat.requestSecret.useSavedAction")}
+                {t("common.decline")}
               </Button>
-            ) : null}
-            {secretTarget ? (
-              <Button
-                disabled={
-                  isSubmitting ||
-                  value.length === 0 ||
-                  (saveForFuture &&
-                    secretTarget.connector.responseDisposition === "normal" &&
-                    normalConnectionAction !== "replace-with-receipt-only")
-                }
-                disabledReason={secretSubmitDisabledReason({
-                  isSubmitting,
-                  value,
-                  t,
-                })}
-                onClick={() =>
-                  detached(submit("provide"), "request-secret-card.provide")
-                }
-                type="button"
-              >
-                {isSubmitting ? (
-                  <Loader className="size-4" variant="decorative" />
-                ) : null}
-                {t("chat.requestSecret.provideAction")}
-              </Button>
-            ) : null}
-          </div>
+            }
+            main={
+              secretTarget && (
+                <Button
+                  disabled={
+                    isSubmitting ||
+                    value.length === 0 ||
+                    (saveForFuture &&
+                      secretTarget.connector.responseDisposition === "normal" &&
+                      normalConnectionAction !== "replace-with-receipt-only")
+                  }
+                  disabledReason={secretSubmitDisabledReason({
+                    isSubmitting,
+                    value,
+                    t,
+                  })}
+                  onClick={() =>
+                    detached(submit("provide"), "request-secret-card.provide")
+                  }
+                  type="button"
+                >
+                  {isSubmitting ? (
+                    <Loader className="size-4" variant="decorative" />
+                  ) : null}
+                  {t("chat.requestSecret.provideAction")}
+                </Button>
+              )
+            }
+            others={[
+              secretTarget?.available === true && (
+                <Button
+                  key="use-saved"
+                  disabled={isSubmitting}
+                  disabledReason={t("common.sending")}
+                  onClick={() =>
+                    detached(
+                      submit("use-saved"),
+                      "request-secret-card.use-saved",
+                    )
+                  }
+                  type="button"
+                  variant="outline"
+                >
+                  {t("chat.requestSecret.useSavedAction")}
+                </Button>
+              ),
+            ]}
+          />
         </div>
       ) : null}
     </section>

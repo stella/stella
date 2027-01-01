@@ -1436,7 +1436,7 @@
     "cleanupRecipient": "Chyby opraví AI. Text dostane poskytovateľ AI.",
     "cleanupTitle": "Úprava textu",
     "deleteAccount": "Odstrániť účet",
-    "deleteAccountHint": "Otvorí váš účet na webe, kde ho môžete odstrániť aj so všetkým, čo je vaše.",
+    "deleteAccountHint": "Otvorí váš účet na webe, kde ho môžete odstrániť.",
     "dictationAudioStorage": "Servery stella zvuk neukladajú. Nahrávka, ktorú sa nepodarilo prepísať, zostáva v tomto telefóne, kým sa neprepíše, nezahodíte ju alebo sa neodhlásite.",
     "dictationBuiltInMicrophone": "Mikrofón iPhonu",
     "dictationBuiltInMicrophoneHint": "AirPods aj reproduktory v aute hrajú ďalej v plnej kvalite a neprepnú sa do režimu hovoru.",

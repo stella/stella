@@ -36,6 +36,10 @@ import {
   invoiceXmlConflicts,
   invoiceXmlRefusal,
 } from "@/api/lib/billing/invoice-xml-review";
+import {
+  applySettlementToSeller,
+  issuedInvoiceSettlementSnapshot,
+} from "@/api/lib/billing/settlement-accounts";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { deliverFile } from "@/api/lib/file-delivery/delivery";
 import { extractLangFromRequest } from "@/api/lib/locale";
@@ -187,14 +191,18 @@ const exportMonthlyInvoiceReport = createSafeRootHandler(
               }),
             );
           }
+          const sellerRow =
+            invoice.sellerProfileId === null
+              ? null
+              : (loaded.sellers.get(invoice.sellerProfileId) ?? null);
           const source = {
             workspaceId,
             matterName: matter.name,
             invoice,
-            seller:
-              invoice.sellerProfileId === null
-                ? null
-                : (loaded.sellers.get(invoice.sellerProfileId) ?? null),
+            seller: applySettlementToSeller(
+              sellerRow,
+              issuedInvoiceSettlementSnapshot(invoice, sellerRow),
+            ),
             originalNumber: exportOriginalOf(loaded, invoice)?.number ?? null,
           };
           const error = invoiceDocumentError(source);

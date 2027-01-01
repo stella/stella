@@ -1,0 +1,10 @@
+{
+  "id": "settlement-accounts-gap",
+  "owner": "jan-kubica",
+  "reason": "Seller settlement account management E2E journeys will be added in the follow-up browser coverage pass.",
+  "expiresAt": "2027-01-12T00:00:00.000Z",
+  "covers": [
+    "write:seller-profiles.accounts",
+    "write:seller-profiles.accounts.default"
+  ]
+}

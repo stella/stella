@@ -85,6 +85,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-case-law-reconciliation-items-parser-brake",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-case-law-reconciliation-items-status-values",
     "lifecycle": "pending",
     "type": "constraints"
@@ -521,6 +526,11 @@
   },
   {
     "id": "constraints-session-sign-in-location-constraint",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-settlement-accounts-constraints",
     "lifecycle": "pending",
     "type": "constraints"
   },
@@ -3411,6 +3421,11 @@
     "type": "repairs"
   },
   {
+    "id": "repairs-case-law-reconciliation-items-parser-brake-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
     "id": "repairs-case-law-reconciliation-items-status-validation",
     "lifecycle": "pending",
     "type": "repairs"
@@ -3982,6 +3997,16 @@
   },
   {
     "id": "repairs-session-sign-in-location-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-settlement-accounts-backfill",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-settlement-accounts-constraint-validation",
     "lifecycle": "pending",
     "type": "repairs"
   },

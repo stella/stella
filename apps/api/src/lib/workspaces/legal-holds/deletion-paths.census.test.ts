@@ -173,6 +173,7 @@ const CHAT_OWNED_BY_TYPE = {
   chatMessages: true,
   chatPlaceholderOrigins: true,
   chatQueueHolds: true,
+  chatKeptQueuedMessages: true,
   chatQueuedMessages: true,
   chatSecrets: true,
   chatSubagentRuns: true,
@@ -324,11 +325,13 @@ const HOLD_CHECKS = new Set(["heldContactIds", "requireNoHold"]);
 const DOMAIN_HOLD_CHECKS = new Map([
   ["chatRewriteKeepingOnTx", "/chat/thread-shares/rewrites"],
 ]);
-/** The calls that take the fence without checking a target. */
+/** The calls that take the fence without checking a target, or stop unless the
+ *  caller has it. */
 const HOLD_FENCES = new Set([
   "lockAccountHoldFences",
   "lockLegalHoldOrganization",
   "lockOrganizationForWholeOrganizationWork",
+  "requireLegalHoldFence",
   "shareDepartingOrganizationFence",
   "shareLegalHoldFences",
 ]);
@@ -350,6 +353,10 @@ const CHAT_ROW_LOCKS = new Set([
 /** The deletes of what is a chat's that need no row, by module and function. */
 const CHAT_ROW_EXCEPTIONS = new Map([
   [
+    "lib/db/chat-queue-gate.ts#takeQueuedChatMessageOnTx",
+    "Its one caller holds the chat's row and stores the message in the chat.",
+  ],
+  [
     "lib/member-assignment-offboarding.ts#clearMemberConnectorAuthorization",
     "Deletes only the outbound actions that never left, which no hold retains, whatever their chat drew on.",
   ],
@@ -369,6 +376,10 @@ const CHAT_ROW_EXCEPTIONS = new Map([
 // Each entry names the concrete ownership boundary that permits this module's
 // deletions. The reverse census removes exceptions when their call sites vanish.
 const EXCEPTIONS = new Map([
+  [
+    "lib/db/chat-queue-gate.ts",
+    "takeQueuedChatMessageOnTx moves a message into the chat: its one caller stores it in the same transaction. endQueuedMessagesOnTx moves what a hold retains to the kept messages in the statement that deletes it.",
+  ],
   [
     "scripts/backfill-organization-file-usage.helpers.ts",
     "The repair removes stale usage projections only; source files and matter evidence remain intact.",
@@ -1423,6 +1434,8 @@ describe("legal hold deletion path census", () => {
     );
     expect(Object.fromEntries(HELD_PREDICATE_TABLES)).toEqual({
       aiMemoryHeld: "aiMemories",
+      chatKeptQueuedMessageHeld: "chatKeptQueuedMessages",
+      chatQueuedMessageHeld: "chatQueuedMessages",
       chatSubagentRunHeld: "chatSubagentRuns",
       chatThreadHeld: "chatThreads",
       desktopEditHandoffHeld: "desktopEditHandoffs",

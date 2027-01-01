@@ -1,5 +1,11 @@
 # @stll/fetch
 
+## 0.3.2
+
+### Patch Changes
+
+- [#13789](https://github.com/stella/stella/pull/13789) [`ab07cba`](https://github.com/stella/stella/commit/ab07cba967ec45c68d61629a93900cdd76461a69) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Reading a response body passes the caller's abort reason to the transport when it cancels.
+
 ## 0.3.1
 
 ### Patch Changes

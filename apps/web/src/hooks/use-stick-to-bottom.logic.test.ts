@@ -7,15 +7,17 @@ import {
   attachFollowState,
   decideContentResize,
   followAfterHold,
+  followAfterOwnScroll,
+  followAfterRequest,
   followAfterScroll,
-  followAfterScrollToBottomRequest,
   followAfterWheel,
+  followTarget,
   PINNED_BOTTOM_THRESHOLD_PX,
 } from "@/hooks/use-stick-to-bottom.logic";
 import type {
+  ChatView,
   FollowState,
-  FollowTransition,
-  ScrollMetrics,
+  WaitingQuestion,
 } from "@/hooks/use-stick-to-bottom.logic";
 
 const SMOOTH_SCROLL_STEP_PX = 120;
@@ -24,15 +26,14 @@ const SMOOTH_SCROLL_STEP_PX = 120;
  * A transcript viewport driven the way the hook drives the browser: scroll
  * offsets are clamped, every offset change dispatches a scroll event, a
  * content resize is followed by one observer frame, and user input cancels
- * a smooth scroll. `isAtBottom` and `isScrollable` are the flags the scroll
- * button reads.
+ * a smooth scroll. `buttonVisible` is what the scroll
+ * button shows.
  */
 class TranscriptViewport {
   contentHeight: number;
   clientHeight: number;
   scrollTop = 0;
-  isAtBottom = true;
-  isScrollable = false;
+  question: WaitingQuestion | null = null;
   selecting = false;
   smoothScrollInFlight = false;
   private follow: FollowState;
@@ -44,8 +45,9 @@ class TranscriptViewport {
     this.frame();
   }
 
-  get metrics(): ScrollMetrics {
+  get metrics(): ChatView {
     return {
+      question: this.question,
       clientHeight: this.clientHeight,
       scrollHeight: Math.max(this.contentHeight, this.clientHeight),
       scrollTop: this.scrollTop,
@@ -56,8 +58,22 @@ class TranscriptViewport {
     return this.metrics.scrollHeight - this.clientHeight;
   }
 
+  get target(): number {
+    return followTarget(this.metrics);
+  }
+
+  get isPaused(): boolean {
+    return this.follow.userScrolledUp;
+  }
+
   get buttonVisible(): boolean {
-    return this.isScrollable && !this.isAtBottom;
+    return this.maxScrollTop > 0 && this.isPaused;
+  }
+
+  /** A card starts to wait on the reader, or none does any more. */
+  ask(question: WaitingQuestion | null, deltaHeight = 0): void {
+    this.question = question;
+    this.resizeContent(deltaHeight);
   }
 
   /** Scrollbar drag, touch or keyboard: no wheel event. */
@@ -68,7 +84,7 @@ class TranscriptViewport {
 
   wheel(deltaY: number): void {
     this.smoothScrollInFlight = false;
-    this.apply(followAfterWheel(this.follow, deltaY, this.metrics));
+    this.follow = followAfterWheel(this.follow, deltaY, this.metrics);
     this.moveTo(this.scrollTop + deltaY);
   }
 
@@ -86,19 +102,16 @@ class TranscriptViewport {
   }
 
   pressScrollToBottom(): void {
-    this.follow = followAfterScrollToBottomRequest(this.follow);
-    this.isAtBottom = true;
-    this.smoothScrollInFlight = this.scrollTop < this.maxScrollTop;
+    this.follow = followAfterRequest(this.follow, this.metrics);
+    this.smoothScrollInFlight = this.scrollTop < this.target;
   }
 
   smoothScrollStep(): void {
     if (!this.smoothScrollInFlight) {
       return;
     }
-    this.moveTo(
-      Math.min(this.maxScrollTop, this.scrollTop + SMOOTH_SCROLL_STEP_PX),
-    );
-    this.smoothScrollInFlight = this.scrollTop < this.maxScrollTop;
+    this.moveTo(Math.min(this.target, this.scrollTop + SMOOTH_SCROLL_STEP_PX));
+    this.smoothScrollInFlight = this.scrollTop < this.target;
   }
 
   /** A link opens the transcript at `scrollTop`; the scroll's own event then
@@ -106,10 +119,17 @@ class TranscriptViewport {
   hold(scrollTop: number): void {
     this.smoothScrollInFlight = false;
     this.scrollTop = Math.min(Math.max(0, scrollTop), this.maxScrollTop);
-    this.apply(followAfterHold(this.metrics));
-    this.apply(
-      followAfterScroll(this.follow, this.metrics, () => this.selecting),
+    this.follow = followAfterHold(this.follow, this.metrics);
+    this.follow = followAfterScroll(
+      this.follow,
+      this.metrics,
+      () => this.selecting,
     );
+  }
+
+  /** Content arrives, and no observer frame has reported it yet. */
+  growUnreported(deltaHeight: number): void {
+    this.contentHeight += deltaHeight;
   }
 
   /** The thread switches: the provider stays, a new viewport mounts. */
@@ -118,7 +138,6 @@ class TranscriptViewport {
     this.scrollTop = Math.min(scrollTop, this.maxScrollTop);
     this.smoothScrollInFlight = false;
     this.follow = attachFollowState(this.scrollTop);
-    this.isAtBottom = true;
   }
 
   private frame(): void {
@@ -127,13 +146,13 @@ class TranscriptViewport {
       this.metrics,
       () => this.selecting,
     );
-    this.isScrollable = decision.isScrollable;
-    if (!decision.scrollToBottom) {
+    this.follow = decision.state;
+    if (decision.scrollTo === null) {
       return;
     }
     this.smoothScrollInFlight = false;
-    this.isAtBottom = true;
-    this.moveTo(this.maxScrollTop);
+    this.scrollTop = decision.scrollTo;
+    this.follow = followAfterOwnScroll(this.follow, this.metrics);
   }
 
   private moveTo(scrollTop: number): void {
@@ -142,16 +161,11 @@ class TranscriptViewport {
       return;
     }
     this.scrollTop = clamped;
-    this.apply(
-      followAfterScroll(this.follow, this.metrics, () => this.selecting),
+    this.follow = followAfterScroll(
+      this.follow,
+      this.metrics,
+      () => this.selecting,
     );
-  }
-
-  private apply(transition: FollowTransition): void {
-    this.follow = transition.state;
-    if (transition.isAtBottom !== undefined) {
-      this.isAtBottom = transition.isAtBottom;
-    }
   }
 }
 
@@ -187,38 +201,62 @@ describe("following the end of the transcript", () => {
   });
 
   test("an upward wheel pauses before its scroll event arrives", () => {
-    const metrics = { clientHeight: 600, scrollHeight: 4000, scrollTop: 3400 };
+    const view = {
+      clientHeight: 600,
+      question: null,
+      scrollHeight: 4000,
+      scrollTop: 3400,
+    };
 
-    const transition = followAfterWheel(attachFollowState(3400), -1, metrics);
+    const state = followAfterWheel(attachFollowState(3400), -1, view);
 
-    expect(transition.isAtBottom).toBe(false);
+    expect(state.userScrolledUp).toBe(true);
     expect(
-      decideContentResize(transition.state, metrics, () => false)
-        .scrollToBottom,
-    ).toBe(false);
+      decideContentResize(state, { ...view, scrollHeight: 4200 }, () => false)
+        .scrollTo,
+    ).toBeNull();
   });
 
   test("an upward wheel over content that fits the viewport changes nothing", () => {
     const state = attachFollowState(0);
 
-    const transition = followAfterWheel(state, -120, {
-      clientHeight: 600,
-      scrollHeight: 600,
-    });
-
-    expect(transition).toEqual({ isAtBottom: undefined, state });
+    expect(
+      followAfterWheel(state, -120, {
+        clientHeight: 600,
+        question: null,
+        scrollHeight: 600,
+        scrollTop: 0,
+      }),
+    ).toEqual(state);
   });
 
   test("scrolling up while selecting text does not pause following", () => {
     const viewport = followingTranscript();
     viewport.selecting = true;
-
     viewport.drag(-200);
-    viewport.resizeContent(100);
-    // No yank while the selection is held.
-    expect(viewport.scrollTop).toBe(4000 - 600 - 200);
+    expect(viewport.buttonVisible).toBe(false);
 
     viewport.selecting = false;
+    viewport.resizeContent(100);
+    expect(viewport.scrollTop).toBe(viewport.maxScrollTop);
+    expect(viewport.buttonVisible).toBe(false);
+  });
+
+  test("selected text holds the view, and the button shows once the end is out of it", () => {
+    const viewport = followingTranscript();
+    viewport.selecting = true;
+    viewport.resizeContent(PINNED_BOTTOM_THRESHOLD_PX);
+    expect(viewport.buttonVisible).toBe(false);
+    viewport.resizeContent(100);
+    expect(viewport.scrollTop).toBe(4000 - 600);
+    expect(viewport.buttonVisible).toBe(true);
+
+    // The selection is gone; the reader still decides.
+    viewport.selecting = false;
+    viewport.resizeContent(100);
+    expect(viewport.scrollTop).toBe(4000 - 600);
+
+    viewport.drag(10_000);
     viewport.resizeContent(100);
     expect(viewport.scrollTop).toBe(viewport.maxScrollTop);
     expect(viewport.buttonVisible).toBe(false);
@@ -370,6 +408,125 @@ describe("a new viewport after a thread switch", () => {
   });
 });
 
+describe("a question that waits, with cards below it", () => {
+  const FIRST = { id: "first", viewEnd: 3900 };
+  const AT_FIRST = 3900 - 600;
+  /** 900 px of cards stand below the question. */
+  const asked = () => {
+    const viewport = followingTranscript();
+    viewport.ask(FIRST, 800);
+    return viewport;
+  };
+
+  test("its end is what a following reader is at, and no button shows", () => {
+    const viewport = asked();
+    expect(viewport.scrollTop).toBe(AT_FIRST);
+    expect(viewport.buttonVisible).toBe(false);
+
+    // The card itself gets higher.
+    viewport.ask({ id: "first", viewEnd: 3960 }, 60);
+    expect(viewport.scrollTop).toBe(AT_FIRST + 60);
+    expect(viewport.buttonVisible).toBe(false);
+  });
+
+  test("a reader who went on below it stays there as things grow", () => {
+    const viewport = asked();
+    viewport.wheel(500);
+    viewport.resizeContent(200);
+    viewport.resizeContent(-100);
+    viewport.ask({ id: "first", viewEnd: 3960 }, 60);
+    expect(viewport.scrollTop).toBe(AT_FIRST + 500);
+
+    // Turning back towards it is no way up past it yet.
+    viewport.wheel(-100);
+    expect(viewport.buttonVisible).toBe(false);
+    viewport.resizeContent(200);
+    expect(viewport.scrollTop).toBe(AT_FIRST + 400);
+  });
+
+  test("the view moves up to it once, as it starts to wait", () => {
+    const viewport = asked();
+    viewport.drag(10_000);
+    const below = viewport.scrollTop;
+    // Its card is gone for a moment and comes back.
+    viewport.ask(null);
+    viewport.ask(FIRST);
+    viewport.resizeContent(50);
+    expect(viewport.scrollTop).toBe(below);
+
+    viewport.ask({ id: "second", viewEnd: 3800 });
+    expect(viewport.scrollTop).toBe(3800 - 600);
+  });
+
+  test("one that came while the reader was further up never moves them, nor once they are back at the end", () => {
+    const viewport = followingTranscript();
+    viewport.drag(-1000);
+    const readingAt = viewport.scrollTop;
+    viewport.ask(FIRST, 800);
+    expect(viewport.scrollTop).toBe(readingAt);
+    expect(viewport.buttonVisible).toBe(true);
+
+    viewport.drag(10_000);
+    expect(viewport.buttonVisible).toBe(false);
+    const end = viewport.scrollTop;
+    viewport.resizeContent(100);
+    expect(viewport.scrollTop).toBe(end);
+  });
+
+  test("a reader who scrolls back down to it follows again", () => {
+    const viewport = asked();
+    viewport.drag(-500);
+    expect(viewport.buttonVisible).toBe(true);
+    viewport.drag(500);
+    expect(viewport.buttonVisible).toBe(false);
+  });
+
+  test("the button goes to it", () => {
+    const viewport = asked();
+    viewport.drag(-500);
+    viewport.pressScrollToBottom();
+    while (viewport.smoothScrollInFlight) {
+      viewport.smoothScrollStep();
+      expect(viewport.buttonVisible).toBe(false);
+    }
+    expect(viewport.scrollTop).toBe(AT_FIRST);
+  });
+
+  test("once answered the next one is followed, then the end", () => {
+    const viewport = asked();
+    viewport.ask({ id: "second", viewEnd: 4300 });
+    expect(viewport.scrollTop).toBe(4300 - 600);
+    viewport.ask(null);
+    expect(viewport.scrollTop).toBe(viewport.maxScrollTop);
+    expect(viewport.buttonVisible).toBe(false);
+  });
+
+  test("answered or withdrawn, it leaves a reader who scrolled up where they are", () => {
+    const viewport = asked();
+    viewport.drag(-500);
+    viewport.ask({ id: "second", viewEnd: 4300 });
+    viewport.ask(null, -60);
+    viewport.resizeContent(300);
+    expect(viewport.scrollTop).toBe(AT_FIRST - 500);
+    expect(viewport.buttonVisible).toBe(true);
+  });
+
+  test("it comes while text is selected: the view holds and the button goes to it", () => {
+    const viewport = followingTranscript();
+    viewport.selecting = true;
+    viewport.ask({ id: "first", viewEnd: 4200 }, 800);
+    expect(viewport.scrollTop).toBe(4000 - 600);
+    expect(viewport.buttonVisible).toBe(true);
+
+    viewport.pressScrollToBottom();
+    while (viewport.smoothScrollInFlight) {
+      viewport.smoothScrollStep();
+    }
+    expect(viewport.scrollTop).toBe(4200 - 600);
+    expect(viewport.buttonVisible).toBe(false);
+  });
+});
+
 type ViewportEvent =
   | { readonly kind: "drag" | "wheel"; readonly deltaY: number }
   | { readonly kind: "content" | "viewport"; readonly deltaHeight: number }
@@ -411,7 +568,8 @@ describe("random reading sessions", () => {
           // Reference: the reader pauses following by scrolling up (not
           // while selecting) or wheeling up over scrollable content, and
           // resumes it by landing at the bottom or pressing the button. A
-          // link that opens the transcript at a place pauses it too.
+          // link that opens the transcript at a place pauses it too, and so
+          // does selected text that holds the view while the end leaves it.
           let paused = false;
           const landedAtBottom = () =>
             viewport.maxScrollTop - viewport.scrollTop <=
@@ -435,7 +593,7 @@ describe("random reading sessions", () => {
               case "hold":
                 viewport.hold(event.scrollTop);
                 paused = true;
-                expect(viewport.isAtBottom).toBe(false);
+                expect(viewport.isPaused).toBe(true);
                 continue;
               case "content": {
                 viewport.resizeContent(event.deltaHeight);
@@ -443,6 +601,7 @@ describe("random reading sessions", () => {
                 if (paused || viewport.selecting) {
                   // Left in place, apart from the browser's clamp.
                   expect(viewport.scrollTop).toBe(clampedTo);
+                  paused ||= !landedAtBottom();
                 } else {
                   expect(viewport.scrollTop).toBe(viewport.maxScrollTop);
                 }
@@ -469,7 +628,7 @@ describe("random reading sessions", () => {
             if (viewport.scrollTop !== before && landedAtBottom()) {
               paused = false;
             }
-            expect(viewport.isAtBottom).toBe(!paused);
+            expect(viewport.isPaused).toBe(paused);
           }
         },
       ),

@@ -484,10 +484,19 @@ const exportLines = ({
 
 const exportSellerOf = (
   seller: NonNullable<ReturnType<LoadedExport["sellers"]["get"]>>,
+  invoice: LoadedExport["invoices"][number],
 ): InvoiceExportSeller => {
-  const iban = exportText(seller.iban);
-  const bic = exportText(seller.bic);
-  const accountNumber = exportText(seller.accountNumber);
+  const snapshotted = invoice.settlementSnapshottedAt !== null;
+  const iban = exportText(snapshotted ? invoice.settlementIban : seller.iban);
+  const bic = exportText(snapshotted ? invoice.settlementBic : seller.bic);
+  const accountNumber = exportText(
+    snapshotted ? invoice.settlementAccountNumber : seller.accountNumber,
+  );
+  const sortCode = snapshotted ? exportText(invoice.settlementSortCode) : null;
+  const routingNumber = snapshotted
+    ? exportText(invoice.settlementRoutingNumber)
+    : null;
+  const bankName = snapshotted ? exportText(invoice.settlementBankName) : null;
   return {
     ...partyOf(seller.legalName, {
       registrationNumber: seller.registrationId,
@@ -502,6 +511,9 @@ const exportSellerOf = (
     ...(iban === null ? {} : { iban }),
     ...(bic === null ? {} : { bic }),
     ...(accountNumber === null ? {} : { accountNumber }),
+    ...(sortCode === null ? {} : { sortCode }),
+    ...(routingNumber === null ? {} : { routingNumber }),
+    ...(bankName === null ? {} : { bankName }),
     homeCurrency: seller.defaultCurrency,
   };
 };
@@ -641,7 +653,7 @@ export const invoiceAccountingRecords = (
                 loaded.matters.get(invoice.workspaceId) ??
                 panic("Invoice has no authorized matter metadata"),
             },
-      seller: exportSellerOf(seller),
+      seller: exportSellerOf(seller, invoice),
       buyer: partyOf(invoice.buyerName ?? "", {
         registrationNumber: invoice.buyerRegistrationId,
         taxId: invoice.buyerTaxId,

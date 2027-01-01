@@ -24,6 +24,7 @@ import { pauseRunningTimers } from "@/api/lib/billing/time-timers";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
 import { ACTIVE_CHAT_TURN_STATUSES } from "@/api/lib/chat/turn-status";
+import { lockChatThreadForTurnOnTx } from "@/api/lib/db/aggregate-lock";
 import { readActiveChatTurnStatusOnTx } from "@/api/lib/db/chat-queue-gate";
 import {
   readComputerAwayThreadsOfSenderOnTx,
@@ -34,6 +35,7 @@ import {
 import { openOwnDesktopEditSessionTargetPredicates } from "@/api/lib/desktop-edit-session-predicates";
 import { readUnsavedText } from "@/api/lib/entities/unsaved-text";
 import { memberOpenApprovals } from "@/api/lib/member-assignment-offboarding";
+import { lockLegalHoldOrganization } from "@/api/lib/workspaces/legal-holds/holds";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 import {
@@ -107,16 +109,20 @@ const READS: readonly PlannedRead[] = [
   {
     name: "a leaving co-worker's turn",
     ...ACTIVE_TURN,
-    run: async (tx) =>
-      await withChatRunPings(
+    run: async (tx) => {
+      await lockLegalHoldOrganization({ tx, organizationId, mode: "share" });
+      await lockChatThreadForTurnOnTx({ threadId, tx });
+      return await withChatRunPings(
         async (pings) =>
           await endInFlightCoworkOnTx({
             of: { type: "member", userId },
+            organizationId,
             pings,
             threadId,
             tx,
           }),
-      ),
+      );
+    },
   },
   {
     name: "whether a first share waits",

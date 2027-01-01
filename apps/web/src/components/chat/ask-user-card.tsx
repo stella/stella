@@ -38,6 +38,7 @@ import {
 import { rehypeChatLinks } from "@stll/chat/link-markdown";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { Form } from "@stll/ui/form";
 import { CheckIcon, HelpCircleIcon, PencilIcon } from "@stll/ui/icons";
@@ -874,29 +875,34 @@ export const AskUserCard = ({
                   {t("chat.askUser.editWarning")}
                 </p>
               )}
-              <div className="flex items-center gap-2">
-                <Button
-                  disabled={!canSend}
-                  disabledReason={t("chat.askUser.answerRequired")}
-                  enterSends={input.questions.some((q, i) => {
-                    const draft = askUserDraftOf(drafts, i);
-                    return (
-                      answersInOwnWords(q, draft) && draft.text.trim() !== ""
-                    );
-                  })}
-                  size="xs"
-                  type="submit"
-                >
-                  {isEditing
-                    ? t("chat.askUser.rerun")
-                    : t("chat.askUser.submit")}
-                </Button>
-                {isEditing && (
-                  <Button onClick={cancelEdit} size="xs" variant="muted">
-                    {t("common.cancel")}
+              <DecisionBar
+                footer
+                cancel={
+                  isEditing && (
+                    <Button onClick={cancelEdit} size="xs" variant="muted">
+                      {t("common.cancel")}
+                    </Button>
+                  )
+                }
+                main={
+                  <Button
+                    disabled={!canSend}
+                    disabledReason={t("chat.askUser.answerRequired")}
+                    enterSends={input.questions.some((q, i) => {
+                      const draft = askUserDraftOf(drafts, i);
+                      return (
+                        answersInOwnWords(q, draft) && draft.text.trim() !== ""
+                      );
+                    })}
+                    size="xs"
+                    type="submit"
+                  >
+                    {isEditing
+                      ? t("chat.askUser.rerun")
+                      : t("chat.askUser.submit")}
                   </Button>
-                )}
-              </div>
+                }
+              />
             </div>
           )}
         </div>

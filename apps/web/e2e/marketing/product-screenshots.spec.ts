@@ -390,9 +390,11 @@ const captureLocale = async ({
       // Each capture is the first visit to its route, so its chunk compiles on
       // demand here too; the config's 15s expect timeout is not enough for that
       // on a CI runner.
-      await expect(page.getByText(capture.readyText).first()).toBeVisible({
-        timeout: COLD_COMPILE_TIMEOUT,
-      });
+      // Only text in sight counts: a page may hold the same words hidden before
+      // the ones it shows, as the list of questions beside a chat does.
+      await expect(
+        page.getByText(capture.readyText).filter({ visible: true }).first(),
+      ).toBeVisible({ timeout: COLD_COMPILE_TIMEOUT });
       if ("readySelector" in capture) {
         await expect(page.locator(capture.readySelector).first()).toBeVisible({
           timeout: COLD_COMPILE_TIMEOUT,

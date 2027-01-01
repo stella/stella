@@ -1436,7 +1436,7 @@
     "cleanupRecipient": "L’AI corregge gli errori. Il suo fornitore riceve il testo.",
     "cleanupTitle": "Correzione del testo",
     "deleteAccount": "Elimina account",
-    "deleteAccountHint": "Apre il tuo account sul web, dove puoi eliminarlo insieme a tutto ciò che contiene di tuo.",
+    "deleteAccountHint": "Apre il tuo account sul web, dove puoi eliminarlo.",
     "dictationAudioStorage": "I server di stella non conservano l’audio. Una registrazione che non è stato possibile trascrivere resta su questo telefono finché non viene trascritta, non la scarti o non esci dall’account.",
     "dictationBuiltInMicrophone": "Microfono dell’iPhone",
     "dictationBuiltInMicrophoneHint": "Gli AirPods e gli altoparlanti dell’auto continuano a riprodurre l’audio a piena qualità senza passare alla modalità chiamata.",

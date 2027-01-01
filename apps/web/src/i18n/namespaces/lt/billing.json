@@ -709,6 +709,28 @@
       "vatPayerHelp": "Šio pardavėjo sąskaitose taikomas PVM. Išjunkite registruotam asmeniui, kuris turi PVM mokėtojo kodą, bet nėra PVM mokėtojas.",
       "vatPayerRequiresVatId": "Įveskite PVM mokėtojo kodą, kad galėtumėte išrašyti sąskaitas kaip PVM mokėtojas."
     },
+    "settlementAccounts": {
+      "accountType": "Sąskaitos tipas",
+      "defaultOption": "Numatytoji išdavėjo sąskaita",
+      "defaultOptionWithAccount": "Numatytoji ({label})",
+      "empty": "Banko sąskaitų nėra.",
+      "invoicePicker": "Atsiskaitomoji sąskaita",
+      "label": "Sąskaitos pavadinimas",
+      "routingNumber": "Maršruto numeris (ABA)",
+      "scheme": "Sąskaitos formatas",
+      "schemes": {
+        "ukDomestic": "JK sort code ir sąskaita",
+        "usDomestic": "JAV ABA ir sąskaita"
+      },
+      "setDefault": "Nustatyti kaip numatytąją",
+      "sortCode": "JK banko kodas",
+      "unavailableOption": "Sąskaita nepasiekiama (archyvuota arba kitos valiutos)",
+      "unavailableWarning": "Pasirinkta atsiskaitomoji sąskaita yra archyvuota arba neatitinka sąskaitos valiutos. Prieš užbaigdami pasirinkite kitą sąskaitą.",
+      "usAccountTypes": {
+        "checking": "Einamoji",
+        "savings": "Taupomoji"
+      }
+    },
     "split": {
       "addSplit": "Pridėti padalijimą",
       "percentValue": "{value}%",

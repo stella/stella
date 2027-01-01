@@ -20,6 +20,8 @@ const { Input } = await import("@stll/ui/input");
 const { Textarea } = await import("@stll/ui/textarea");
 const { ChatApprovalContext } = await import("./chat-approval-context");
 const { ToolApprovalCard } = await import("./tool-approval-card");
+const { ConversationContent, ConversationScrollProvider } =
+  await import("@/components/ai-elements/conversation");
 
 afterEach(cleanup);
 afterAll(async () => {
@@ -140,4 +142,89 @@ test("a question that cannot be allowed yet takes the focus too, and allows noth
   expect(document.activeElement).toBe(allow);
   press("Enter");
   expect(answered).toEqual([]);
+});
+
+/** A chat that scrolls, with the cards of `calls` in it. */
+const scrollingChat = () => {
+  const queryClient = new QueryClient();
+  return (...calls: string[]) => (
+    <QueryClientProvider client={queryClient}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <ChatApprovalContext value={testChatApprovalContextValue}>
+          <ConversationScrollProvider>
+            <ConversationContent>
+              {calls.map((call) => (
+                <ToolApprovalCard
+                  asked={null}
+                  isAwaitingUser
+                  isTurnActive={false}
+                  key={call}
+                  part={pending(call)}
+                />
+              ))}
+            </ConversationContent>
+          </ConversationScrollProvider>
+        </ChatApprovalContext>
+      </IntlProvider>
+    </QueryClientProvider>
+  );
+};
+
+// The card takes the focus before the chat knows its reader, who follows a
+// chat that was just opened.
+test("a chat opened with a question that waits gives it the focus", () => {
+  const view = render(scrollingChat()("first"));
+  expect(document.activeElement).toBe(
+    view.getByRole("button", { name: messages.chat.approval.allowOnce }),
+  );
+});
+
+for (const [name, shown] of [
+  ["comes after another", [["first"], ["first", "second"]]],
+  ["comes together with another", [[], ["first", "second"]]],
+  ["is there as the chat opens", [["first", "second"]]],
+] as const) {
+  test(`the focus stays at the first question when a second one ${name}`, () => {
+    const chat = scrollingChat();
+    const [opened, ...later] = shown;
+    const view = render(chat(...opened));
+    for (const calls of later) {
+      view.rerender(chat(...calls));
+    }
+    const [first, second] = view.getAllByRole("button", {
+      name: messages.chat.approval.allowOnce,
+    });
+    expect(second).toBeDefined();
+    expect(document.activeElement).toBe(first ?? null);
+  });
+}
+
+test("a question the reader is not taken to leaves the focus where it is", () => {
+  const chat = scrollingChat();
+  const view = render(chat());
+  const box = view.container.querySelector<HTMLElement>(
+    '[data-slot="scroll-area-viewport"]',
+  );
+  if (box === null) {
+    throw new TypeError("The chat has no scroll box");
+  }
+  Object.defineProperties(box, {
+    clientHeight: { value: 300 },
+    scrollHeight: { value: 1000 },
+  });
+  fireEvent.wheel(box, { deltaY: -20 });
+  view.rerender(chat("first"));
+  const allow = view.getByRole("button", {
+    name: messages.chat.approval.allowOnce,
+  });
+  expect(document.activeElement).toBe(document.body);
+
+  // Back at the end, the next one takes it.
+  box.scrollTop = 700;
+  fireEvent.scroll(box);
+  view.rerender(chat("second"));
+  expect(document.activeElement).not.toBe(allow);
+  expect(document.activeElement).toBe(
+    view.getByRole("button", { name: messages.chat.approval.allowOnce }),
+  );
 });

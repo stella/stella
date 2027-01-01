@@ -131,6 +131,7 @@ const templateFileSchema = v.strictObject({
 
 const organizationRecordsSchema = v.strictObject({
   sellerProfiles: recordFileSchema,
+  settlementAccounts: recordFileSchema,
   clauseCategories: recordFileSchema,
   templateCategories: recordFileSchema,
   contacts: recordFileSchema,

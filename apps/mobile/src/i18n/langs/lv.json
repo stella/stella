@@ -1436,7 +1436,7 @@
     "cleanupRecipient": "AI izlabo kļūdas. AI pakalpojumu sniedzējs saņem tekstu.",
     "cleanupTitle": "Teksta labošana",
     "deleteAccount": "Dzēst kontu",
-    "deleteAccountHint": "Atver jūsu kontu tīmeklī, kur varat to dzēst kopā ar visu, kas ir jūsu.",
+    "deleteAccountHint": "Atver jūsu kontu tīmeklī, kur varat to dzēst.",
     "dictationAudioStorage": "stella serveri audio neglabā. Ieraksts, ko neizdevās pārrakstīt, paliek šajā tālrunī, līdz tas tiek pārrakstīts, jūs to atmetat vai atslēdzaties.",
     "dictationBuiltInMicrophone": "iPhone mikrofons",
     "dictationBuiltInMicrophoneHint": "AirPods austiņas un automašīnas skaļruņi turpina skanēt pilnā kvalitātē un nepārslēdzas uz zvana režīmu.",

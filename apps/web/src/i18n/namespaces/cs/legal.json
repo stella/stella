@@ -994,7 +994,7 @@
         "pointsTitle": "Co má odpověď obsahovat?",
         "readAnswerWithSkill": "Číst odpověď s dovedností",
         "readAnswerWithoutSkill": "Číst odpověď bez dovednosti",
-        "refusedLegalHold": "Na tento spis se vztahuje právní pozastavení, proto ho k testu nelze použít.",
+        "refusedLegalHold": "Tento spis je chráněn před smazáním, proto ho k testu nelze použít.",
         "refusedMatterDeleting": "Tento spis se právě maže. Vyberte jiný.",
         "refusedNotMember": "Nejste členem tohoto spisu. Požádejte o přidání, nebo vyberte jiný.",
         "refusedSkillElsewhere": "Tuto dovednost lze použít jen v jiném spisu nebo pro jiného klienta. Vyberte spis, kde platí.",

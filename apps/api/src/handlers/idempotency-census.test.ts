@@ -559,6 +559,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  "PATCH /v1/seller-profiles/:sellerProfileId/accounts/:settlementAccountId": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "PATCH /v1/skill-builds/:skillBuildId": {
     type: "non-replay",
     reason: "current-state",
@@ -1300,6 +1304,19 @@ const ROOT_MUTATION_DISPOSITIONS = {
   "POST /v1/seller-profiles": {
     type: "replay",
   },
+  "POST /v1/seller-profiles/:sellerProfileId/accounts": {
+    type: "replay",
+  },
+  "POST /v1/seller-profiles/:sellerProfileId/accounts/:settlementAccountId/archive":
+    {
+      type: "non-replay",
+      reason: "current-state",
+    },
+  "POST /v1/seller-profiles/:sellerProfileId/accounts/:settlementAccountId/default":
+    {
+      type: "non-replay",
+      reason: "current-state",
+    },
   "POST /v1/seller-profiles/:sellerProfileId/archive": {
     type: "non-replay",
     reason: "current-state",

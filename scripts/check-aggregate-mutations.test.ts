@@ -1188,6 +1188,78 @@ describe("declared handler locks", () => {
       }
     });
 
+    test("a chat's row counts as held by the registry function that records it, alone or behind the hold fence", () => {
+      const declaration = '{type: "aggregate", aggregates: ["chatThread"]}';
+      const recorder =
+        "const retainChatRow = ({ rows, threadId, tx }) => { return rows.length === 1; };";
+      const lock = `${recorder} export const lockChat = async ({ threadId, tx }) => { const rows = await tx.execute(threadId); return retainChatRow({ rows, threadId, tx }); };`;
+      const registry = "apps/api/src/lib/db/aggregate-lock.ts";
+      const holds = "apps/api/src/lib/workspaces/legal-holds/holds.ts";
+      const fenced = (body: string) =>
+        `import { lockChat } from "@/api/lib/db/aggregate-lock"; export const lockChatBehindFence = async (scope) => { ${body} };`;
+      const direct =
+        'import { lockChat } from "@/api/lib/db/aggregate-lock"; export const lockExample = async (scope) => { await lockChat(scope); };';
+      const behindFence =
+        'import { lockChatBehindFence } from "@/api/lib/workspaces/legal-holds/holds"; export const lockExample = async (scope) => { await lockChatBehindFence(scope); };';
+      const locked = fenced(
+        "const locked = await lockChat(scope); return locked;",
+      );
+      const sourcesWith = ({
+        helper,
+        holdsModule = locked,
+        rows = lock,
+      }: {
+        helper: string;
+        holdsModule?: string;
+        rows?: string;
+      }) => {
+        const sources = setup();
+        sources.set(
+          "apps/api/src/lib/db/aggregate-lock-entries/chatThread.ts",
+          'export default {rank: 2, kind: "row"} as const;',
+        );
+        sources.set(registry, rows);
+        sources.set(holds, holdsModule);
+        sources.set(service, helper);
+        sources.set(
+          module,
+          handlerModule({
+            imports:
+              'import { lockExample } from "@/api/services/example-lock";',
+            body: "await safeDb(async (tx) => { await lockExample({ threadId, tx }); });",
+            declaration,
+          }),
+        );
+        return sources;
+      };
+
+      expect(verify(sourcesWith({ helper: direct }))).toBe(1);
+      expect(verify(sourcesWith({ helper: behindFence }))).toBe(1);
+
+      const reads = `${recorder} export const lockChat = async ({ threadId, tx }) => { const rows = await tx.execute(threadId); return rows.length === 1; };`;
+      for (const refused of [
+        // The registry's function reads the row and records nothing.
+        { helper: direct, rows: reads },
+        { helper: behindFence, rows: reads },
+        // The fence's owner locks no row, or does not wait for the lock.
+        { helper: behindFence, holdsModule: fenced("await fenceOnly(scope);") },
+        { helper: behindFence, holdsModule: fenced("void lockChat(scope);") },
+        // The helper does not wait for the lock.
+        { helper: direct.replace("await lockChat(", "lockChat(") },
+        // Another module's function of the same name.
+        {
+          helper: direct.replace(
+            "@/api/lib/db/aggregate-lock",
+            "@/api/lib/fake",
+          ),
+        },
+      ]) {
+        expect(() => verify(sourcesWith(refused))).toThrow(
+          "must await withAggregateLock",
+        );
+      }
+    });
+
     test("independent declarations keep working", () => {
       const sources = setup();
       sources.set(

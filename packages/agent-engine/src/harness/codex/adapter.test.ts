@@ -908,7 +908,9 @@ describe("Codex adapter over a stdio app-server", () => {
   describe("skill folders", () => {
     /** A real skill folder, outside the harness's own directories. */
     const skillFolder = (name: string) => {
-      const root = mkdtempSync(path.join(tmpdir(), "stella-skill-folder-"));
+      const root = realpathSync(
+        mkdtempSync(path.join(tmpdir(), "stella-skill-folder-")),
+      );
       cleanups.push(() => rmSync(root, { recursive: true, force: true }));
       const folder = path.join(root, name);
       mkdirSync(folder);

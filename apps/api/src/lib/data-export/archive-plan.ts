@@ -15,6 +15,7 @@ export const DATA_EXPORT_MATTER_RECORD_NAMES = {
 
 export const DATA_EXPORT_ORGANIZATION_RECORD_NAMES = {
   sellerProfiles: "seller-profiles",
+  settlementAccounts: "settlement-accounts",
   clauseCategories: "clause-categories",
   templateCategories: "template-categories",
   contacts: "contacts",

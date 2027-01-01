@@ -6,11 +6,16 @@ import {
   sidebarMatterRows,
 } from "@/lib/account/presentation-prefs/frame-hints";
 import {
+  defaultPresentationPrefs,
   NO_FRAME_HINTS,
   parsePresentationPrefs,
   serializePresentationPrefs,
 } from "@/lib/account/presentation-prefs/preferences";
-import type { FrameHints } from "@/lib/account/presentation-prefs/preferences";
+import type {
+  FrameHints,
+  PresentationPrefs,
+} from "@/lib/account/presentation-prefs/preferences";
+import { createPresentationPrefsSync } from "@/lib/account/presentation-prefs/sync";
 
 const HINTS = {
   paneOpen: true,
@@ -123,3 +128,54 @@ test("a page left behind by another organization adds nothing", async () => {
   pass();
   expect(kept()).toEqual(NO_FRAME_HINTS);
 });
+
+// What the browser shows already has the writes still on their way; the cookie
+// does not. One of those may fail, too.
+test.each([{ isSaved: true }, { isSaved: false }])(
+  "a clear waits for the write before it and leaves nothing stored (%j)",
+  async ({ isSaved }) => {
+    let stored: PresentationPrefs = {
+      ...defaultPresentationPrefs,
+      paneOpen: true,
+    };
+    const sent = Promise.withResolvers<undefined>();
+    let writes = 0;
+    const sync = createPresentationPrefsSync({
+      initialPrefs: stored,
+      read: async () => await Promise.resolve(stored),
+      write: async (patch) => {
+        writes += 1;
+        if (writes === 1) {
+          await sent.promise;
+          if (!isSaved) {
+            throw new TypeError("offline");
+          }
+        }
+        stored = { ...stored, ...patch };
+        return stored;
+      },
+    });
+    const { forget, remember } = createFrameHintsKeeper({
+      isCurrent: () => true,
+      read: sync.getSnapshot,
+      schedule: (write) => {
+        write();
+        return () => undefined;
+      },
+      write: async (hints) => await sync.update(() => hints),
+    });
+    remember({ paneOpen: false });
+    expect(sync.getSnapshot().paneOpen).toBe(false);
+    let isForgotten = false;
+    const forgotten = forget().then(() => {
+      isForgotten = true;
+      return undefined;
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(isForgotten).toBe(false);
+    sent.resolve(undefined);
+    await forgotten;
+    expect(stored).toMatchObject(NO_FRAME_HINTS);
+  },
+);

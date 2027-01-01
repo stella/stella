@@ -54,6 +54,7 @@ import {
   invoicePayments,
   invoices,
   sellerProfiles,
+  settlementAccounts,
   taskAssignees,
   templateCategories,
   templates,
@@ -96,6 +97,7 @@ import {
   MATTER_CONTACT_COLUMNS,
   projectRecord,
   SELLER_PROFILE_COLUMNS,
+  SETTLEMENT_ACCOUNT_COLUMNS,
   TASK_ASSIGNEE_COLUMNS,
   TASK_COLUMNS,
   TEMPLATE_CATEGORY_COLUMNS,
@@ -856,6 +858,25 @@ const readOrganizationReferenceRows = async (reader: PagedReader) => {
         )
       ).items,
   );
+  const settlementAccountsRows = await readOrganizationTable(
+    reader,
+    async (tx, cursor) =>
+      (
+        await readCursorPage(
+          tx
+            .select()
+            .from(settlementAccounts)
+            .where(
+              and(
+                eq(settlementAccounts.organizationId, organizationId),
+                after(settlementAccounts.id, cursor),
+              ),
+            )
+            .orderBy(asc(settlementAccounts.id)),
+          { limit: DATA_EXPORT_PAGE_SIZE, cursorForItem: (row) => row.id },
+        )
+      ).items,
+  );
   const clauseCategoriesRows = await readOrganizationTable(
     reader,
     async (tx, cursor) =>
@@ -894,7 +915,12 @@ const readOrganizationReferenceRows = async (reader: PagedReader) => {
         )
       ).items,
   );
-  return { sellerProfilesRows, clauseCategoriesRows, templateCategoriesRows };
+  return {
+    sellerProfilesRows,
+    settlementAccountsRows,
+    clauseCategoriesRows,
+    templateCategoriesRows,
+  };
 };
 
 const readOrganizationRows = async (reader: PagedReader) => {
@@ -1116,6 +1142,7 @@ const measureRecords = async (
         ] as const,
     ),
     [sellerProfiles, eq(sellerProfiles.organizationId, organizationId)],
+    [settlementAccounts, eq(settlementAccounts.organizationId, organizationId)],
     [clauseCategories, eq(clauseCategories.organizationId, organizationId)],
     [templateCategories, eq(templateCategories.organizationId, organizationId)],
     [contacts, eq(contacts.organizationId, organizationId)],
@@ -1244,6 +1271,10 @@ const loadOrganizationRecords = async (
     sellerProfiles: table(
       SELLER_PROFILE_COLUMNS,
       referenceRows.sellerProfilesRows,
+    ),
+    settlementAccounts: table(
+      SETTLEMENT_ACCOUNT_COLUMNS,
+      referenceRows.settlementAccountsRows,
     ),
     clauseCategories: table(
       CLAUSE_CATEGORY_COLUMNS,

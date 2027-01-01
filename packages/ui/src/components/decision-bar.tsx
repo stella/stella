@@ -71,6 +71,22 @@ const secondaryActionsFit = (
   return 2 * widest + gap <= available;
 };
 
+/** Reads the bar laid out as one row. Its height is held meanwhile (the used
+ * value, which no transform scales): a page that got shorter for the reading
+ * would lose its scroll position. */
+const asRow = <T,>(bar: HTMLDivElement, read: () => T): T => {
+  const layout = bar.dataset["layout"] ?? "row";
+  const { minHeight } = bar.style;
+  bar.style.minHeight = getComputedStyle(bar).height;
+  bar.dataset["layout"] = "measure";
+  try {
+    return read();
+  } finally {
+    bar.dataset["layout"] = layout;
+    bar.style.minHeight = minHeight;
+  }
+};
+
 const observeDecisions = (
   bar: HTMLDivElement,
   emit: (layout: Layout) => void,
@@ -79,17 +95,19 @@ const observeDecisions = (
   const phone = window.matchMedia("(max-width: 30rem)");
   const measure = () => {
     const available = bar.getBoundingClientRect().width;
+    const phoneFooter = footer && phone.matches;
     // Read the intrinsic row, including its actual gaps, before paint.
     // The controls remain mounted and the observer sees only the final size.
-    const current = bar.dataset["layout"] ?? "row";
-    bar.dataset["layout"] = "measure";
-    const required = bar.getBoundingClientRect().width;
-    const phoneFooter = footer && phone.matches;
-    const pair =
-      phoneFooter &&
-      bar.childElementCount >= 4 &&
-      secondaryActionsFit(bar, available, required);
-    bar.dataset["layout"] = current;
+    const { required, pair } = asRow(bar, () => {
+      const row = bar.getBoundingClientRect().width;
+      return {
+        required: row,
+        pair:
+          phoneFooter &&
+          bar.childElementCount >= 4 &&
+          secondaryActionsFit(bar, available, row),
+      };
+    });
     if (pair) {
       emit("pairs");
       return;

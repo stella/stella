@@ -131,6 +131,7 @@ export const AUDIT_RESOURCE_TYPE = {
   SEARCH_HISTORY: "search_history",
   LIBRARY_USAGE: "library_usage",
   SELLER_PROFILE: "seller_profile",
+  SETTLEMENT_ACCOUNT: "settlement_account",
   SAVED_TIME_NARRATIVE: "saved_time_narrative",
   VAT_RATE: "vat_rate",
   NUMBER_SERIES: "number_series",

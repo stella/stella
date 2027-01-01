@@ -258,6 +258,7 @@ const matterFixture = ({
 
 const organizationFixture = (): SourceOrganizationRecords => ({
   sellerProfiles: emptyTable,
+  settlementAccounts: emptyTable,
   clauseCategories: emptyTable,
   templateCategories: emptyTable,
   contacts: {

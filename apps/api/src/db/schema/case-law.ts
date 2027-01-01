@@ -193,6 +193,10 @@ import type {
   HeldDecisionMatchEvidence,
 } from "@/api/lib/legal-search/held-decision-attachment-values";
 import {
+  PARSER_BRAKE_REASONS,
+  type ParserBrakeReason,
+} from "@/api/lib/legal-search/parser-brake-constants";
+import {
   storedObservationHasDetail,
   storedObservationIsListingOnly,
 } from "@/api/lib/legal-search/partial-observation-sql";
@@ -3200,6 +3204,13 @@ export const caseLawReconciliationItems = p.pgTable(
     attempts: p.integer().default(0).notNull(),
     nextAttemptAt: timestamptz("next_attempt_at"),
     waitingOnPartHold: p.text("waiting_on_part_hold"),
+    /** Parser brake state (all four set or all four null). */
+    parserBrakeReason: p.text("parser_brake_reason", {
+      enum: PARSER_BRAKE_REASONS,
+    }),
+    parserBrakeAttempts: p.integer("parser_brake_attempts"),
+    parserBrakeVersion: p.text("parser_brake_version"),
+    parserBrakeSha256: p.text("parser_brake_sha256"),
     /** Error tags only; a raw message may carry more than an operator asked for. */
     lastError: p.text("last_error"),
     firstSeenAt: timestamptz("first_seen_at").defaultNow().notNull(),
@@ -3251,6 +3262,13 @@ export const caseLawReconciliationItems = p.pgTable(
     p.check(
       "case_law_reconciliation_items_parked_is_scheduled",
       sql`${t.status} <> ${RECONCILIATION_ITEM_STATUS.PARKED} OR ${t.nextAttemptAt} IS NOT NULL`,
+    ),
+    p.check(
+      "case_law_reconciliation_items_parser_brake_complete",
+      sql`(${t.parserBrakeReason} IS NULL AND ${t.parserBrakeAttempts} IS NULL AND ${t.parserBrakeVersion} IS NULL AND ${t.parserBrakeSha256} IS NULL) OR (${t.parserBrakeReason} IS NOT NULL AND ${t.parserBrakeReason} IN (${sql.join(
+        PARSER_BRAKE_REASONS.map((value: ParserBrakeReason) => sql`${value}`),
+        sql`, `,
+      )}) AND ${t.parserBrakeAttempts} IS NOT NULL AND ${t.parserBrakeAttempts} >= 0 AND ${t.parserBrakeVersion} IS NOT NULL AND ${t.parserBrakeSha256} IS NOT NULL)`,
     ),
     ...globalCaseLawPolicies(),
     ...publicLawReaderPolicies(),

@@ -1231,7 +1231,7 @@
   "settings.cleanupRecipient": "AI fixes mistakes. Its provider receives the text.",
   "settings.cleanupTitle": "Text cleanup",
   "settings.deleteAccount": "Delete account",
-  "settings.deleteAccountHint": "Opens your account on the web, where you can delete it and everything in it that is yours.",
+  "settings.deleteAccountHint": "Opens your account on the web, where you can delete it.",
   "settings.dictationAudioStorage": "stella’s servers do not store the audio. A recording that could not be transcribed stays on this phone until it is transcribed, you discard it, or you sign out.",
   "settings.dictationBuiltInMicrophone": "iPhone microphone",
   "settings.dictationBuiltInMicrophoneHint": "AirPods and car speakers keep playing at full quality without switching to call audio.",

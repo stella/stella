@@ -57,7 +57,8 @@ language codes `ENG` and `FRE` and lexicographic `itemid Ascending`
 ordering. An over-cap date window is bisected and its child counts must
 sum to the parent's count. Offset 9,999 was readable, while offset 10,000
 on the same result set returned zero. The reported count itself exceeded
-10,000. Each date range ends just before UTC midnight after the last day.
+10,000. Dates are compared by day and the day a bound names is included,
+so each date range is bounded by its first and its last day.
 An individual day and language exceeding the cap stops enumeration for
 that slice. The recorded queries did not show a day over the cap.
 The reconciliation walker lists non-empty slices twice and

@@ -4,7 +4,7 @@ import * as v from "valibot";
 
 import type { BeforeSessionEnd } from "@/connection/session-end";
 import { keptDictationFolder } from "@/native/dictation-device";
-import { keptDictationSchema, keptFor } from "@/state/dictation-kept";
+import { keptDictationSchema } from "@/state/dictation-kept";
 import type { KeptDictation } from "@/state/dictation-kept";
 
 /** The phone could not write, read or remove a kept dictation's files. */
@@ -17,6 +17,11 @@ class KeptDictationFileError extends TaggedError("KeptDictationFileError")<{
 const DESCRIPTION = "dictation.json";
 /** A description being written, until it replaces the last one whole. */
 const NEXT_DESCRIPTION = "dictation.next.json";
+/** In a folder that could not be read as its account signed out: that account. */
+const FORGET = "forget.json";
+
+type Account = { readonly serverUrl: string; readonly userId: string };
+const accountSchema = v.object({ serverUrl: v.string(), userId: v.string() });
 
 /**
  * Where kept dictations wait: on iOS a folder of the app's own, left out of
@@ -43,7 +48,8 @@ const failure =
 /**
  * Every kept dictation this build can read. One whose description it
  * cannot read (written by a newer build, or unreadable) stays on the phone
- * untouched and does not keep the others from being read. A description
+ * until its account signs out, and does not keep the others from being read.
+ * One a sign-out could not read then is settled first. A description
  * whose replacement was cut short reads from the one being written.
  */
 export const listKeptDictations = async (): Promise<
@@ -55,8 +61,10 @@ export const listKeptDictations = async (): Promise<
         keptRoot()
           .list()
           .map(async (entry) => {
-            const description =
-              entry instanceof Directory ? descriptionIn(entry) : null;
+            if (!(entry instanceof Directory) || (await leftToForget(entry))) {
+              return [];
+            }
+            const description = descriptionIn(entry);
             if (description === null) {
               return [];
             }
@@ -190,20 +198,111 @@ export const forgetKeptDictation = (id: string): boolean =>
   }).isOk();
 
 /**
+ * Whose dictation a folder holds. `none`: read, and no description names an
+ * account. `unknown`: the phone could not read it now, which says nothing.
+ */
+const accountOf = async (
+  folder: Directory,
+): Promise<Account | "none" | "unknown"> => {
+  const read = await Result.tryPromise(async () => {
+    const names = new Set(folder.list().map(({ name }) => name));
+    const texts: string[] = [];
+    for (const name of [DESCRIPTION, NEXT_DESCRIPTION]) {
+      if (names.has(name)) {
+        texts.push(await new File(folder, name).text());
+      }
+    }
+    return texts;
+  });
+  if (read.isErr()) {
+    return "unknown";
+  }
+  for (const text of read.value) {
+    const account = v.safeParse(
+      v.pipe(v.string(), v.parseJson(), accountSchema),
+      text,
+    );
+    if (account.success) {
+      return account.output;
+    }
+  }
+  return "none";
+};
+
+/**
+ * Deletes a folder for the account that signed out, unless it holds another
+ * account's dictation. One the phone cannot read now is left with a note of
+ * the account, for `leftToForget`. Whether the folder may stay.
+ */
+const forgetFor = async (
+  folder: Directory,
+  account: Account,
+): Promise<"stays" | "goes"> => {
+  const holder = await accountOf(folder);
+  if (holder === "unknown") {
+    Result.try(() => {
+      new File(folder, FORGET).writeSync(
+        JSON.stringify({
+          serverUrl: account.serverUrl,
+          userId: account.userId,
+        }),
+      );
+    }).unwrapOr(undefined);
+    return "goes";
+  }
+  if (holder !== "none" && !isAccount(holder, account)) {
+    return "stays";
+  }
+  Result.try(() => {
+    folder.delete();
+  }).unwrapOr(undefined);
+  return "goes";
+};
+
+const isAccount = (a: Account, b: Account): boolean =>
+  a.serverUrl === b.serverUrl && a.userId === b.userId;
+
+/**
+ * Settles a folder an earlier sign-out could not read, before anything of it
+ * shows. Whether it is not to be shown.
+ */
+const leftToForget = async (folder: Directory): Promise<boolean> => {
+  const note = new File(folder, FORGET);
+  if (!note.exists) {
+    return false;
+  }
+  const text = await Result.tryPromise(async () => await note.text());
+  const account = v.safeParse(
+    v.pipe(v.string(), v.parseJson(), accountSchema),
+    text.unwrapOr(""),
+  );
+  if (!account.success) {
+    return true;
+  }
+  if ((await forgetFor(folder, account.output)) === "goes") {
+    return true;
+  }
+  Result.try(() => {
+    note.delete();
+  }).unwrapOr(undefined);
+  return false;
+};
+
+/**
  * Deletes the ending account's kept dictations from the phone, recordings
- * and recovered texts alike; another account's stay.
+ * and recovered texts alike, and those that name no account: the phone keeps
+ * one sign-in, so nobody is left to read them. Another account's stay.
  */
 export const forgetKeptDictations: BeforeSessionEnd = async (
   _reason,
   session,
 ) => {
-  const listed = await listKeptDictations();
-  if (listed.isErr()) {
-    return;
-  }
-  for (const kept of listed.value) {
-    if (keptFor(kept, session)) {
-      forgetKeptDictation(kept.id);
-    }
-  }
+  const folders = Result.try(() =>
+    keptRoot()
+      .list()
+      .filter((entry) => entry instanceof Directory),
+  ).unwrapOr([]);
+  await Promise.all(
+    folders.map(async (folder) => await forgetFor(folder, session)),
+  );
 };

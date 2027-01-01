@@ -682,6 +682,45 @@ describe("kept dictations", () => {
     expect(shownIn(later)).toBe("kept-2");
   });
 
+  test("a discard confirmed late touches only the one it asked about", async () => {
+    const { disk, store, time } = setUp({
+      outcomes: [
+        { type: "transcribed", dictated: { text: "First.", names: [] } },
+      ],
+    });
+    const taken: string[] = [];
+    store.own(
+      "field-1",
+      takes(({ text }) => {
+        taken.push(text);
+        return true;
+      }),
+    );
+    const keep = () => {
+      store.keep({
+        owner: "field-1",
+        setup: SETUP,
+        pieces: [{ type: "audio", uri: "file:///tmp/piece.m4a" }],
+        refused: true,
+        refusedFor: null,
+      });
+      time.advance(1000);
+    };
+    const shown = () =>
+      keptForField(store.views(), { owner: "field-1", field: SETUP.field })
+        .shownId;
+    keep();
+    expect(shown()).toBe("kept-1");
+    // While the question stands, another is kept and the first gets its text.
+    keep();
+    await store.retry("kept-1", "field-1");
+    expect(taken).toEqual(["First."]);
+    store.discard("kept-1");
+    expect(shown()).toBe("kept-2");
+    expect([...disk.described.keys()]).toEqual(["kept-2"]);
+    expect(disk.recordings.get("kept-2")).toEqual(new Set(["0.m4a"]));
+  });
+
   test("tried again from another field, its text goes there; refused, it stays where it was", async () => {
     const refused: RetryOutcome = {
       type: "failed",

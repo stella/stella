@@ -176,6 +176,30 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/seller-profiles/:sellerProfileId/archive",
     },
   ],
+  changeSettlementAccount: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/seller-profiles/:sellerProfileId/accounts",
+    },
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/seller-profiles/:sellerProfileId/accounts/:settlementAccountId",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route:
+        "/seller-profiles/:sellerProfileId/accounts/:settlementAccountId/default",
+    },
+    {
+      type: "handler-route",
+      method: "POST",
+      route:
+        "/seller-profiles/:sellerProfileId/accounts/:settlementAccountId/archive",
+    },
+  ],
   updateContact: [
     {
       type: "handler-route",
@@ -349,6 +373,13 @@ export const RESOURCE_MUTATION_WRITES = {
     },
   ],
   deductInvoiceAdvances: [
+    {
+      type: "handler-route",
+      method: "PATCH",
+      route: "/invoices/:workspaceId/:invoiceId",
+    },
+  ],
+  updateInvoiceSettlementAccount: [
     {
       type: "handler-route",
       method: "PATCH",

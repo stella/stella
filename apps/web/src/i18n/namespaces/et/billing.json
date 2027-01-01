@@ -709,6 +709,28 @@
       "vatPayerHelp": "Selle müüja arved sisaldavad käibemaksu. Lülitage välja registreeritud isiku puhul, kellel on käibemaksukohustuslase number, kuid kes ei ole maksukohustuslane.",
       "vatPayerRequiresVatId": "Sisestage käibemaksukohustuslase number, et väljastada arveid käibemaksukohustuslasena."
     },
+    "settlementAccounts": {
+      "accountType": "Konto tüüp",
+      "defaultOption": "Väljastaja vaikimisi konto",
+      "defaultOptionWithAccount": "Vaikimisi ({label})",
+      "empty": "Pangakontosid pole lisatud.",
+      "invoicePicker": "Arvelduskonto",
+      "label": "Konto nimetus",
+      "routingNumber": "Suunamiskood (ABA)",
+      "scheme": "Konto vorming",
+      "schemes": {
+        "ukDomestic": "Ühendkuningriigi sort code ja konto",
+        "usDomestic": "USA suunamiskood ja konto"
+      },
+      "setDefault": "Määra vaikimisi kontoks",
+      "sortCode": "Ühendkuningriigi sort code",
+      "unavailableOption": "Konto pole saadaval (arhiveeritud või teises valuutas)",
+      "unavailableWarning": "Valitud arvelduskonto on arhiveeritud või ei vasta arve valuutale. Valige enne kinnitamist teine konto.",
+      "usAccountTypes": {
+        "checking": "Arvelduskonto",
+        "savings": "Hoiukonto"
+      }
+    },
     "split": {
       "addSplit": "Lisa jagamine",
       "percentValue": "{value}%",

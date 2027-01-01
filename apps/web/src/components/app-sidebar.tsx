@@ -512,6 +512,7 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
   const setMatterRoom = useSidebarFrameHints({
     isCollapsed,
     isMobile,
+    loadedMatterId: firstPaint.activeWorkspaceId,
     matterRows:
       workspaces === undefined
         ? undefined
@@ -523,6 +524,7 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
                 ? -1
                 : matterIds.indexOf(expandedMatterId),
           }),
+    unfoldedMatterId: expandedMatterId,
   });
 
   const toggleMatterExpansion = (workspaceId: string) => {
@@ -1137,7 +1139,7 @@ type MatterItemProps = {
   pageLinks: MatterPageLink[];
   onExpandedChange: () => void;
   /** The height its rows take once they are read. */
-  onUnfolded?: ((height: number) => void) | undefined;
+  onUnfolded?: ((matterId: string, height: number) => void) | undefined;
   /** The height to keep for its rows until they are read; 0 keeps none. */
   unfoldedRoom?: number | undefined;
   onTogglePin: (id: string) => void;
@@ -1369,9 +1371,9 @@ export const MatterItem = ({
   );
   useExternalSyncEffect(() => {
     if (isExpanded && !isOpening) {
-      onUnfolded?.(unfoldedHeight);
+      onUnfolded?.(ws.id, unfoldedHeight);
     }
-  }, [isExpanded, isOpening, onUnfolded, unfoldedHeight]);
+  }, [isExpanded, isOpening, onUnfolded, unfoldedHeight, ws.id]);
 
   const canDrag = isPinned && !!onReorder;
   const isCollapsed = state === "collapsed" && !isMobile;

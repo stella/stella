@@ -40,8 +40,11 @@ const isPersonWriting = (page: Document): boolean => {
  * It runs each time the ref is attached, not once per control: pass it as it
  * is, on an element whose other refs do not change.
  */
-export const focusUnlessWriting = (control: HTMLElement | null): void => {
+export const focusUnlessWriting = (
+  control: HTMLElement | null,
+  options?: FocusOptions,
+): void => {
   if (control !== null && !isPersonWriting(control.ownerDocument)) {
-    control.focus();
+    control.focus(options);
   }
 };

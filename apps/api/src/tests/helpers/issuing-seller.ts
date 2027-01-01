@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 
-import { sellerProfiles } from "@/api/db/schema";
+import { sellerProfiles, settlementAccounts } from "@/api/db/schema";
 import { createOrganizationBackgroundDb } from "@/api/db/scoped";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import {
@@ -49,6 +49,19 @@ export const seedSellerProfile = async (
     organizationId,
   )(async (tx) => {
     await tx.insert(sellerProfiles).values({ ...seller, id, organizationId });
+    if (seller.iban) {
+      await tx.insert(settlementAccounts).values({
+        organizationId,
+        sellerProfileId: id,
+        label: "Operating account",
+        currency: seller.defaultCurrency,
+        scheme: "iban",
+        iban: seller.iban,
+        bic: seller.bic ?? null,
+        accountNumber: seller.accountNumber ?? null,
+        isDefault: true,
+      });
+    }
   });
   return id;
 };

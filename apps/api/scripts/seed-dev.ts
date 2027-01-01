@@ -79,6 +79,7 @@ import {
   rateEntries,
   rateTables,
   sellerProfiles,
+  settlementAccounts,
   timeEntries,
   userFiles,
   vatRates,
@@ -4008,10 +4009,11 @@ export async function seed(organizationId?: string, userId?: string) {
       sql`SELECT set_config('role', 'stella', true), set_config('app.organization_id', ${ORG_ID}, true)`,
     );
     // audit: skip - dev seed inserts fixture issuing settings.
+    const sellerProfileId = seedId<"sellerProfile">("seller-profile-default");
     await tx
       .insert(sellerProfiles)
       .values({
-        id: seedId<"sellerProfile">("seller-profile-default"),
+        id: sellerProfileId,
         organizationId: ORG_ID,
         ...SEED_CONTENT.issuing.seller,
         vatPayer: true,
@@ -4019,6 +4021,26 @@ export async function seed(organizationId?: string, userId?: string) {
         isDefault: true,
       })
       .onConflictDoNothing();
+    if (SEED_CONTENT.issuing.seller.iban) {
+      // audit: skip - dev seed inserts fixture default settlement account.
+      await tx
+        .insert(settlementAccounts)
+        .values({
+          id: seedId<"settlementAccount">("settlement-account-default"),
+          organizationId: ORG_ID,
+          sellerProfileId,
+          label: "Operating account",
+          currency: SEED_CONTENT.currency,
+          scheme: "iban",
+          iban: SEED_CONTENT.issuing.seller.iban
+            .replaceAll(/\s/gu, "")
+            .toUpperCase(),
+          bic: null,
+          accountNumber: null,
+          isDefault: true,
+        })
+        .onConflictDoNothing();
+    }
     // audit: skip - dev seed inserts fixture VAT rates.
     await tx
       .insert(vatRates)

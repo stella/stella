@@ -7321,11 +7321,11 @@ jobs:
   # (the Windows dry run also compiles the ARM64 build), and clippy analyzes the active `cfg` for its host — so these two
   # runners cover the `#[cfg(target_os = "macos")]` / `"windows"`
   # code that ships, with no need for the Linux webkit2gtk system
-  # libraries a Linux clippy run would require. Windows builds the
-  # test binaries but does not execute them: hosted Windows currently
-  # exits before the Rust test harness starts with a native entrypoint
-  # error in the Tauri-linked binary. The signer crates link no Tauri,
-  # so Windows runs theirs. macOS executes the test suite.
+  # libraries a Linux clippy run would require. macOS runs every test.
+  # Windows builds them all and runs the ones about files and folders,
+  # its own primitives and the signers; each step's name says which it
+  # does. tauri-build links the application manifest into the test
+  # programs, without which they do not start on Windows.
   # Both are standard GitHub-hosted runners, free for public repositories.
   desktop-rust-tests:
     name: Desktop Rust Tests (${{ matrix.os }})
@@ -7432,20 +7432,26 @@ jobs:
         if: matrix.os == 'macos'
         run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml -p stella-desktop-macos-signing --target ${{ matrix.target }} --frozen -- --include-ignored
 
-      - name: Build test binaries
+      - name: Build every desktop test without running it
         if: matrix.os == 'windows'
         shell: pwsh
         run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --workspace --all-targets --features allocation-tests --target ${{ matrix.target }} --frozen --no-run
 
-      - name: Test Windows primitives
+      - name: Run the tests of files and folders
+        if: matrix.os == 'windows'
+        timeout-minutes: 10
+        shell: bash
+        run: bash scripts/ci/test-windows-desktop-paths.sh ${{ matrix.target }}
+
+      - name: Run the tests of Windows primitives
         if: matrix.os == 'windows'
         timeout-minutes: 15
         shell: bash
         run: bash scripts/ci/test-windows-primitives.sh ${{ matrix.target }}
 
-      # The signer crates link no Tauri, so their tests do run here: against
-      # throwaway certificates in the runner's own current-user store, one
-      # per case the listing must keep or leave out.
+      # The signer's tests run against throwaway certificates in the runner's
+      # own current-user store, one per case the listing must keep or leave
+      # out.
       - name: Install signing test certificates
         if: matrix.os == 'windows'
         shell: pwsh

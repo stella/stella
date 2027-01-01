@@ -994,7 +994,7 @@
         "pointsTitle": "Was soll die Antwort enthalten?",
         "readAnswerWithSkill": "Antwort mit dem Skill lesen",
         "readAnswerWithoutSkill": "Antwort ohne den Skill lesen",
-        "refusedLegalHold": "Diese Akte unterliegt einer rechtlichen Aufbewahrung und kann nicht für einen Test verwendet werden.",
+        "refusedLegalHold": "Diese Akte ist vor dem Löschen geschützt und kann deshalb nicht für einen Test verwendet werden.",
         "refusedMatterDeleting": "Diese Akte wird gerade gelöscht. Wählen Sie eine andere.",
         "refusedNotMember": "Sie sind kein Mitglied dieser Akte. Lassen Sie sich hinzufügen oder wählen Sie eine andere.",
         "refusedSkillElsewhere": "Dieser Skill darf nur in einer anderen Akte oder für einen anderen Mandanten genutzt werden. Wählen Sie eine passende Akte.",

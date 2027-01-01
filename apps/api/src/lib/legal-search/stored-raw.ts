@@ -20,6 +20,10 @@ import {
   tombstonesBeforeDeadline,
   withPayloadDeadline,
 } from "@/api/lib/legal-search/payload-deadline";
+import {
+  combinedPublicReadSignal,
+  getPublicReadSignal,
+} from "@/api/lib/legal-search/public-read-timeout-context";
 import { LIMITS } from "@/api/lib/limits";
 import {
   isMissingS3ObjectError,
@@ -65,11 +69,12 @@ export const createStoredRawS3Reader =
     signal?: AbortSignal,
     s3Policy?: StoredRawReadPolicy,
   ): ReturnType<StoredRawResultReader> => {
-    const signals = [signal, s3Policy?.signal].filter(
-      (candidate) => candidate !== undefined,
+    // A public read waits no longer than its own scope.
+    const readSignal = combinedPublicReadSignal(
+      signal,
+      s3Policy?.signal,
+      getPublicReadSignal(),
     );
-    const readSignal =
-      signals.length === 0 ? undefined : AbortSignal.any(signals);
     const read = await Result.tryPromise({
       try: async () => {
         const answered = await tombstonesBeforeDeadline({

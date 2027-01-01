@@ -4,7 +4,7 @@ import { sql } from "drizzle-orm";
 import { DEFAULT_INVOICE_LAYOUT } from "@stll/api-contract";
 import { normalizeIban } from "@stll/invoicing";
 
-import { sellerProfiles } from "@/api/db/schema";
+import { sellerProfiles, settlementAccounts } from "@/api/db/schema";
 import { sellerProfileRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import {
   createSellerProfileBody,
@@ -90,6 +90,36 @@ export default createSafeRootHandler(
             isDefault: sellerProfiles.isDefault,
           });
         const row = rows.at(0) ?? panic("Failed to create seller profile");
+        if (iban !== null) {
+          const [account] = await tx
+            .insert(settlementAccounts)
+            .values({
+              organizationId: session.activeOrganizationId,
+              sellerProfileId: row.id,
+              label: "Operating account",
+              currency: body.defaultCurrency,
+              scheme: "iban",
+              iban,
+              bic: body.bic?.toUpperCase() ?? null,
+              accountNumber: body.accountNumber ?? null,
+              isDefault: true,
+            })
+            .returning({ id: settlementAccounts.id });
+          if (account) {
+            await recordAuditEvent(tx, {
+              action: AUDIT_ACTION.CREATE,
+              resourceType: AUDIT_RESOURCE_TYPE.SETTLEMENT_ACCOUNT,
+              resourceId: account.id,
+              workspaceId: null,
+              metadata: {
+                sellerProfileId: row.id,
+                currency: body.defaultCurrency,
+                scheme: "iban",
+                isDefault: true,
+              },
+            });
+          }
+        }
         await recordAuditEvent(tx, {
           action: AUDIT_ACTION.CREATE,
           resourceType: AUDIT_RESOURCE_TYPE.SELLER_PROFILE,

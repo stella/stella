@@ -11,26 +11,45 @@ import {
 } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
-import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
+import {
+  MEMBER_REMOVAL_BUSY_CODE,
+  TIME_ENTRY_ACTIVITY_GROUP,
+} from "@stll/api-contract";
 import { UNPRICED_TIME_ENTRY_CURRENCY } from "@stll/api-contract/billing";
+import {
+  CHAT_THREAD_PARTICIPANT_ROLE,
+  CHAT_THREAD_SHARE_TARGET,
+} from "@stll/api-contract/chat-thread-shares";
+import { TASK_STATUS } from "@stll/api-contract/entity-options";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { createTestClock } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 
 import { member, user } from "@/api/db/auth-schema";
 import {
+  accountDeletionRequests,
   auditLogs,
   chatAgentPermissions,
   chatBrowserSiteGrants,
   chatLimitReminders,
   chatMessages,
+  chatQueuedMessages,
+  chatThreadReaderStates,
   chatThreads,
+  chatThreadShares,
   chatToolGrants,
   chatTurns,
   desktopPresence,
+  entities,
+  entityVersions,
+  fields,
   legalHolds,
   organizationSettings,
+  pdfSigningSessions,
+  properties,
   rateEntries,
   rateTables,
+  taskAssignees,
   timeEntries,
   timeTimerConfirmations,
   timeTimers,
@@ -45,12 +64,18 @@ import approveTimeEntries from "@/api/handlers/time-entries/approval-queue/appro
 import listApprovalQueue from "@/api/handlers/time-entries/approval-queue/list";
 import readTimeEntries from "@/api/handlers/time-entries/list";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
-import { createAuditRecorder } from "@/api/lib/audit-log";
+import {
+  AUDIT_ACTION,
+  AUDIT_RESOURCE_TYPE,
+  createAuditRecorder,
+} from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { ACTIVE_CHAT_TURN_STATUSES } from "@/api/lib/chat/turn-status";
 import { createConfirmationOtp } from "@/api/lib/confirmation-otp";
 import { lockDepartingTimePolicies } from "@/api/lib/db/aggregate-lock";
 import { verifyAndDeleteUser } from "@/api/lib/delete-account";
+import { createFileKey } from "@/api/lib/file-key";
 import {
   removeOrganizationMemberInTransaction,
   selectMemberCleanupWorkspaceIds,
@@ -768,6 +793,248 @@ test("a departure locks the matters of all timers", async () => {
   }
 });
 
+/** A document in the person's matter, with one stored file, both theirs. */
+const createDocument = async ({ matterId, userId }: Person) => {
+  const entityId = createSafeId<"entity">();
+  const versionId = createSafeId<"entityVersion">();
+  const propertyId = createSafeId<"property">();
+  const fileId = Bun.randomUUIDv7();
+  await db.insert(entities).values({
+    id: entityId,
+    workspaceId: matterId,
+    kind: "document",
+    name: "Lease",
+    createdBy: userId,
+    lastEditedBy: userId,
+  });
+  await db.insert(entityVersions).values({
+    id: versionId,
+    entityId,
+    versionNumber: 1,
+    workspaceId: matterId,
+    createdBy: userId,
+  });
+  await db
+    .update(entities)
+    .set({ currentVersionId: versionId })
+    .where(eq(entities.id, entityId));
+  await db.insert(properties).values({
+    id: propertyId,
+    workspaceId: matterId,
+    name: "File",
+    content: { version: 1, type: "file" },
+    tool: { version: 1, type: "manual-input" },
+    status: "fresh",
+  });
+  await db.insert(fields).values({
+    id: createSafeId<"field">(),
+    workspaceId: matterId,
+    propertyId,
+    entityVersionId: versionId,
+    content: {
+      version: 1,
+      type: "file",
+      id: fileId,
+      fileName: "Lease.docx",
+      mimeType: DOCX_MIME_TYPE,
+      sizeBytes: 1,
+      encrypted: false,
+      sha256Hex: "0".repeat(64),
+      pdfFileId: null,
+    },
+  });
+  return {
+    entityId,
+    propertyId,
+    versionId,
+    key: createFileKey({
+      organizationId: ids.orgA,
+      workspaceId: matterId,
+      fileId,
+      mimeType: DOCX_MIME_TYPE,
+    }),
+  };
+};
+
+/** The document as stored: its row, its versions and their fields. */
+const storedDocument = async ({
+  entityId,
+  versionId,
+}: Awaited<ReturnType<typeof createDocument>>) => ({
+  entity: await db.select().from(entities).where(eq(entities.id, entityId)),
+  fields: await db
+    .select()
+    .from(fields)
+    .where(eq(fields.entityVersionId, versionId)),
+  versions: await db
+    .select()
+    .from(entityVersions)
+    .where(eq(entityVersions.entityId, entityId)),
+});
+
+/** The stored files the person's deletion erases. */
+const erasedKeysOf = async ({ userId }: Person) => {
+  const requests = await db
+    .select({ cleanup: accountDeletionRequests.storageCleanup })
+    .from(accountDeletionRequests)
+    .where(eq(accountDeletionRequests.userId, userId));
+  expect(requests).toHaveLength(1);
+  return requests.flatMap(({ cleanup }) => cleanup.s3Keys);
+};
+
+describe("account deletion and the person's work", () => {
+  test("keeps a matter's documents and finished tasks under the deleted account", async () => {
+    const person = await createPerson();
+    const document = await createDocument(person);
+    const taskId = createSafeId<"entity">();
+    await db.insert(entities).values({
+      id: taskId,
+      workspaceId: person.matterId,
+      kind: "task",
+      name: "Finished work",
+      status: TASK_STATUS.DONE,
+    });
+    await db.insert(taskAssignees).values({
+      entityId: taskId,
+      workspaceId: person.matterId,
+      userId: person.userId,
+      role: "assignee",
+    });
+    const before = await storedDocument(document);
+    expect(before.fields).toHaveLength(1);
+
+    expect(Result.isOk(await deleteAccount(person))).toBe(true);
+
+    expect(await storedDocument(document)).toEqual(before);
+    expect(
+      await db
+        .select({ author: user.name })
+        .from(entities)
+        .innerJoin(user, eq(user.id, entities.createdBy))
+        .where(eq(entities.id, document.entityId)),
+    ).toEqual([{ author: "Deleted account" }]);
+    expect(
+      await db
+        .select({ assignee: user.name })
+        .from(taskAssignees)
+        .innerJoin(user, eq(user.id, taskAssignees.userId))
+        .where(eq(taskAssignees.entityId, taskId)),
+    ).toEqual([{ assignee: "Deleted account" }]);
+    expect(await erasedKeysOf(person)).not.toContain(document.key);
+  });
+
+  test("keeps the person's time entries as they are, with their amounts", async () => {
+    const person = await createPerson();
+    await db.insert(timeEntries).values(
+      (["draft", "submitted", "approved"] as const).map((status) => ({
+        id: createSafeId<"timeEntry">(),
+        organizationId: ids.orgA,
+        workspaceId: person.matterId,
+        userId: person.userId,
+        dateWorked: WORKED_ON,
+        timezoneId: "UTC",
+        durationMinutes: 90,
+        billedMinutes: 90,
+        rateAtEntry: cents(12_500),
+        currency: "EUR",
+        narrative: `Reviewed the file (${status})`,
+        status,
+        ...(status === "approved" && {
+          approvedByUserId: ids.userA1,
+          approvedAt: STARTED_AT,
+        }),
+      })),
+    );
+    const stored = async () =>
+      await db
+        .select({ entry: timeEntries, person: user.name })
+        .from(timeEntries)
+        .innerJoin(user, eq(user.id, timeEntries.userId))
+        .where(eq(timeEntries.workspaceId, person.matterId))
+        .orderBy(timeEntries.id);
+    const before = await stored();
+    expect(before.map((row) => row.person)).toEqual([
+      PERSON_NAME,
+      PERSON_NAME,
+      PERSON_NAME,
+    ]);
+
+    expect(Result.isOk(await deleteAccount(person))).toBe(true);
+
+    expect(await stored()).toEqual(
+      before.map(({ entry }) => ({ entry, person: "Deleted account" })),
+    );
+  });
+
+  test("keeps a signed version with its signature details and audit entry", async () => {
+    const person = await createPerson();
+    const { matterId, userId } = person;
+    const document = await createDocument(person);
+    await db
+      .update(entityVersions)
+      .set({
+        source: {
+          kind: "signature",
+          baseVersionId: document.versionId,
+          certificateSha256Hex: "a".repeat(64),
+          level: "B-B",
+          signingTime: STARTED_AT.toISOString(),
+          timestampAuthorityUrl: null,
+          warnings: [],
+        },
+      })
+      .where(eq(entityVersions.id, document.versionId));
+    const sessionId = createSafeId<"pdfSigningSession">();
+    await db.insert(pdfSigningSessions).values({
+      id: sessionId,
+      workspaceId: matterId,
+      entityId: document.entityId,
+      propertyId: document.propertyId,
+      createdBy: userId,
+      baseVersionId: document.versionId,
+      finalizedVersionId: document.versionId,
+      status: "finalized",
+      closedAt: STARTED_AT,
+      handoffTokenHash: Bun.randomUUIDv7(),
+      handoffExpiresAt: STARTED_AT,
+      tokenExpiresAt: STARTED_AT,
+    });
+    await db.transaction(
+      async (tx) =>
+        await createAuditRecorder({
+          organizationId: ids.orgA,
+          workspaceId: matterId,
+          userId,
+          request: new Request("http://localhost"),
+          server: null,
+        })(testTransaction(tx), {
+          action: AUDIT_ACTION.UPDATE,
+          resourceType: AUDIT_RESOURCE_TYPE.PDF_SIGNING_SESSION,
+          resourceId: sessionId,
+          changes: { status: { old: "open", new: "finalized" } },
+        }),
+    );
+    const auditOfSigning = async () =>
+      await db
+        .select()
+        .from(auditLogs)
+        .where(eq(auditLogs.resourceId, sessionId));
+    const signed = await storedDocument(document);
+    const audit = await auditOfSigning();
+    expect(audit).toHaveLength(1);
+
+    expect(Result.isOk(await deleteAccount(person))).toBe(true);
+
+    expect(await storedDocument(document)).toEqual(signed);
+    expect(await auditOfSigning()).toEqual(audit);
+    expect(await erasedKeysOf(person)).not.toContain(document.key);
+    // The exchange with the person's computer holds their certificate.
+    expect(
+      await db.$count(pdfSigningSessions, eq(pdfSigningSessions.id, sessionId)),
+    ).toBe(0);
+  });
+});
+
 describe("account deletion ends what member removal ends", () => {
   test("turns the timers of every organization into submitted entries", async () => {
     const person = await createPerson();
@@ -977,6 +1244,159 @@ describe("account deletion ends what member removal ends", () => {
         .set({ timeLockedThroughMonth: null })
         .where(eq(organizationSettings.organizationId, ids.orgA));
     }
+  });
+
+  test("refuses, to be retried, when the person joins an organization after its locks are taken", async () => {
+    const person = await createPerson();
+    await db
+      .delete(member)
+      .where(
+        and(
+          eq(member.userId, person.userId),
+          eq(member.organizationId, ids.orgB),
+        ),
+      );
+    const code = await createConfirmationOtp({
+      purpose: "delete-account",
+      email: person.email,
+    });
+    if (Result.isError(code)) {
+      panic(code.error.message);
+    }
+    const deletion = async () =>
+      await verifyAndDeleteUser(person.userId, person.email, code.value);
+    // Reading the code falls between taking the locks and the first step.
+    await db.execute(
+      sql.raw(`
+        CREATE FUNCTION public.join_while_code_is_read() RETURNS trigger
+        LANGUAGE plpgsql AS $$ BEGIN
+          INSERT INTO public.member (id, organization_id, user_id, role, created_at)
+          VALUES ('${mintAuthProviderIdValue()}', '${ids.orgB}', '${person.userId}', 'member', now());
+          RETURN NULL;
+        END $$
+      `),
+    );
+    await db.execute(
+      sql.raw(`
+        CREATE TRIGGER join_while_code_is_read AFTER DELETE ON public.verification
+        FOR EACH STATEMENT EXECUTE FUNCTION public.join_while_code_is_read()
+      `),
+    );
+    try {
+      const refused = await deletion();
+      expect(Result.isError(refused) ? refused.error : null).toMatchObject({
+        status: 409,
+        code: MEMBER_REMOVAL_BUSY_CODE,
+        retryable: true,
+      });
+    } finally {
+      await db.execute(
+        sql.raw("DROP FUNCTION public.join_while_code_is_read() CASCADE"),
+      );
+    }
+    expect(Result.isOk(await deletion())).toBe(true);
+  });
+
+  test("ends the person's part in chats other people own and leaves the chats", async () => {
+    const person = await createPerson();
+    const colleague = await createPerson();
+    const owner = await createPerson();
+    const threadId = createSafeId<"chatThread">();
+    await db.insert(chatThreads).values({
+      id: threadId,
+      organizationId: ids.orgA,
+      userId: owner.userId,
+      title: "Shared research",
+    });
+    const participants = [person.userId, colleague.userId];
+    for (const [index, userId] of participants.entries()) {
+      await db.insert(chatThreadShares).values({
+        id: createSafeId<"chatThreadShare">(),
+        threadId,
+        organizationId: ids.orgA,
+        targetKind: CHAT_THREAD_SHARE_TARGET.member,
+        userId,
+        role: CHAT_THREAD_PARTICIPANT_ROLE.cowork,
+        invitedByUserId: owner.userId,
+      });
+      await db.insert(chatThreadReaderStates).values({
+        threadId,
+        organizationId: ids.orgA,
+        userId,
+        pinnedAt: NOW,
+      });
+      await db.insert(chatQueuedMessages).values({
+        id: createSafeId<"chatMessage">(),
+        organizationId: ids.orgA,
+        userId,
+        threadId,
+        position: index + 1,
+        request: {},
+      });
+    }
+    const sentMessageId = createSafeId<"chatMessage">();
+    await db.insert(chatMessages).values({
+      id: sentMessageId,
+      threadId,
+      userId: person.userId,
+      role: "user",
+      content: toPersistedChatMessageContentV3({
+        data: [{ type: "text", content: "Hello" }],
+      }),
+    });
+    const turnId = createSafeId<"chatTurn">();
+    await db.insert(chatTurns).values({
+      id: turnId,
+      organizationId: ids.orgA,
+      threadId,
+      userId: person.userId,
+      userMessageId: sentMessageId,
+      status: "accepted",
+      leaseExpiresAt: new Date("2099-01-01T00:00:00.000Z"),
+    });
+
+    expect(Result.isOk(await deleteAccount(person))).toBe(true);
+
+    expect(
+      await db
+        .select({ userId: chatThreadShares.userId })
+        .from(chatThreadShares)
+        .where(eq(chatThreadShares.threadId, threadId)),
+    ).toEqual([{ userId: colleague.userId }]);
+    expect(
+      await db
+        .select({ userId: chatThreadReaderStates.userId })
+        .from(chatThreadReaderStates)
+        .where(eq(chatThreadReaderStates.threadId, threadId)),
+    ).toEqual([{ userId: colleague.userId }]);
+    expect(
+      await db
+        .select({
+          userId: chatQueuedMessages.userId,
+          position: chatQueuedMessages.position,
+        })
+        .from(chatQueuedMessages)
+        .where(eq(chatQueuedMessages.threadId, threadId)),
+    ).toEqual([{ userId: colleague.userId, position: 1 }]);
+    expect(
+      await db.$count(
+        chatTurns,
+        and(
+          eq(chatTurns.id, turnId),
+          inArray(chatTurns.status, ACTIVE_CHAT_TURN_STATUSES),
+        ),
+      ),
+    ).toBe(0);
+    expect(
+      await db.$count(chatMessages, eq(chatMessages.id, sentMessageId)),
+    ).toBe(1);
+    const events = await db
+      .select({ metadata: auditLogs.metadata })
+      .from(auditLogs)
+      .where(eq(auditLogs.resourceId, threadId));
+    expect(events).toContainEqual({
+      metadata: expect.objectContaining({ coworkEndedFor: person.userId }),
+    });
   });
 
   test("clears the person's presence, approvals and reminders and no one else's", async () => {

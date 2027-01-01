@@ -246,6 +246,7 @@ export type SafeIdType =
   | "searchHistoryEntry"
   | "vatRate"
   | "sellerProfile"
+  | "settlementAccount"
   | "sellerLogoUpload"
   | "numberSeries"
   | "reportExport"

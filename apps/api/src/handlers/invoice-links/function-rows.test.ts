@@ -36,6 +36,16 @@ const invoiceRow = {
   workspaceId,
   clientId: null,
   sellerProfileId,
+  settlementAccountId: null,
+  settlementScheme: null,
+  settlementIban: null,
+  settlementBic: null,
+  settlementAccountNumber: null,
+  settlementSortCode: null,
+  settlementRoutingNumber: null,
+  settlementAccountType: null,
+  settlementBankName: null,
+  settlementSnapshottedAt: null,
   originalInvoiceId: null,
   status: INVOICE_STATUS.PAID,
   documentType: "invoice",
@@ -89,6 +99,11 @@ const sellerRow = {
   invoiceLayout: "chambers",
   logoS3Key: `org_example/seller-profiles/${sellerProfileId}/logo/0190c3a1-7a2b-7c31-8ea0-012345678909.png`,
   logoFormat: "png",
+  settlementScheme: null,
+  settlementSortCode: null,
+  settlementRoutingNumber: null,
+  settlementAccountType: null,
+  settlementBankName: null,
 };
 
 const lineRow = {

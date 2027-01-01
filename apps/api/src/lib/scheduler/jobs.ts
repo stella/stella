@@ -1015,7 +1015,7 @@ export const DECLARED_SCHEDULER_JOBS = [
   },
   {
     description:
-      "Delete the content of deleted accounts that no legal hold retains any more",
+      "Delete the content of deleted accounts, and messages kept when they left a chat's queue, that no legal hold retains any more",
     id: "legalHolds.finishAccountDeletions.hourly",
     mode: "recurring",
     schedule: { type: "interval", everyMs: 60 * 60 * 1000 },

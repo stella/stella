@@ -3,8 +3,10 @@ import { and, eq, isNotNull, isNull, or, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import { QUEUED_MESSAGE_FILES_ON_REMOVE } from "@stll/api-contract/chat-queue";
 
 import type { Transaction } from "@/api/db/root";
+import { defaultDatabaseRetry } from "@/api/db/safe-db";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { chatQueuedMessages } from "@/api/db/schema";
 import { isChatAttachmentPart } from "@/api/handlers/chat/chat-message-parts";
@@ -19,18 +21,25 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { announceChatQueueChange } from "@/api/lib/chat/chat-queue-announcement";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
-import { removeQueuedChatMessageOnTx } from "@/api/lib/db/chat-queue-gate";
+import {
+  type EndedQueuedMessage,
+  withdrawQueuedChatMessageOnTx,
+} from "@/api/lib/db/chat-queue-gate";
+import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
+import { shareLegalHoldFences } from "@/api/lib/workspaces/legal-holds/holds";
 
 /**
  * A queued message handed to a running turn as a steer. The steer marks the
  * revision it handed over; the run's report on that steer decides the rest
- * under the thread lock: taken, the message leaves the queue at that
- * revision (an edit since keeps it queued); refused, the mark is cleared and
- * the message waits for the turn's end like any other. The turn's producer
- * reads the run's reports before the run's end, and the queue sends nothing
- * before the turn ended, so a taken message is gone before the queue could
- * send it. The member hands it over on purpose: it joins the running turn at
- * that turn's own level, not at the one the message was queued with.
+ * under the thread lock: taken, the message ends at that revision (an edit
+ * since keeps it queued; what a legal hold retains is kept apart), as the
+ * answer it joined stores its words in a transaction of its own; refused, the
+ * mark is cleared and the message waits for the turn's end like any other. The
+ * turn's producer reads the run's reports before the run's end, and the queue
+ * sends nothing before the turn ended, so a taken message is gone before the
+ * queue could send it. The member hands it over on purpose: it joins the running turn at
+ * that turn's own level, not at the one the message was queued with. Taking
+ * the message back afterwards does not take it from the turn.
  */
 
 /**
@@ -139,16 +148,20 @@ export const clearSteeredQueuedMessageOnTx = async ({
 };
 
 /**
- * Remove queued message `id` because the run took it as a steer, at the
- * revision the steer handed over; `kept` when no steer of it is open or it
- * was edited since (the edit is the member's newer word, sent at the turn's
- * end). The caller holds the thread lock and audits a removal.
+ * End queued message `id` because the run took it as a steer, at the revision
+ * the steer handed over; undefined when no steer of it is open or it was
+ * edited since (the edit is the member's newer word, sent at the turn's end).
+ * The caller holds the organization's hold fence and then the thread lock, and
+ * audits what ended.
  */
 const takeSteeredQueuedMessageOnTx = async ({
   id,
+  organizationId,
   threadId,
   tx,
-}: SteeredMessageOnTx): Promise<"taken" | "kept"> => {
+}: SteeredMessageOnTx & { organizationId: SafeId<"organization"> }): Promise<
+  EndedQueuedMessage | undefined
+> => {
   const steered = (
     await tx
       .select({ revision: chatQueuedMessages.steeredRevision })
@@ -164,23 +177,42 @@ const takeSteeredQueuedMessageOnTx = async ({
   ).at(0);
   const revision = steered?.revision ?? null;
   if (revision === null) {
-    return "kept";
+    return undefined;
   }
-  const removed = await removeQueuedChatMessageOnTx({
+  const taken = await withdrawQueuedChatMessageOnTx({
+    filesOnRemove: QUEUED_MESSAGE_FILES_ON_REMOVE.delete,
     id,
+    organizationId,
     revision,
     threadId,
     tx,
   });
-  if (removed.type === "removed") {
-    return "taken";
+  if (taken.type === "withdrawn") {
+    return taken.message;
   }
   await clearSteeredQueuedMessageOnTx({ id, threadId, tx });
-  return "kept";
+  return undefined;
 };
 
 /** What a run said of a steer: the harness took it, or it did not. */
 export type QueuedSteerReport = "taken" | "refused";
+
+/**
+ * The settlement waits for a hold being placed or released, no longer than the
+ * connection lets a statement wait. One cut short changed nothing and is
+ * written again; one whose answer was lost finds no mark and changes nothing.
+ */
+const SETTLE_RETRY = {
+  retry: {
+    times: 3,
+    delayMs: 100,
+    backoff: "exponential",
+    shouldRetry: (error: SafeDbError) =>
+      defaultDatabaseRetry.retry?.shouldRetry?.(error) === true ||
+      isPgError(error, PG_ERROR.QUERY_CANCELED) ||
+      isPgError(error, PG_ERROR.LOCK_NOT_AVAILABLE),
+  },
+} as const;
 
 type SteeredQueueOwner = {
   organizationId: SafeId<"organization">;
@@ -208,6 +240,13 @@ export const createSteeredQueue = ({
   ): Promise<Result<void, SafeDbError>> => {
     const id = steeredMessageIdOf(inputId);
     const settled = await safeDb(async (tx) => {
+      if (report === "taken") {
+        // What a legal hold keeps is read under the organization's fence,
+        // which goes before the thread's row. The turn holds no lock while
+        // its producer reads reports, so this waits for a hold being placed
+        // or released, never for the turn itself.
+        await shareLegalHoldFences({ tx, organizationIds: [organizationId] });
+      }
       const thread = await lockQueueThreadOnTx({
         organizationId,
         threadId,
@@ -221,18 +260,31 @@ export const createSteeredQueue = ({
         await clearSteeredQueuedMessageOnTx({ id, threadId, tx });
         return "kept";
       }
-      const taken = await takeSteeredQueuedMessageOnTx({ id, threadId, tx });
-      if (taken === "taken") {
-        await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.DELETE,
-          resourceType: AUDIT_RESOURCE_TYPE.CHAT_MESSAGE,
-          resourceId: id,
-          workspaceId: thread.workspaceId,
-          metadata: { threadId, queued: true, steered: true },
-        });
+      const taken = await takeSteeredQueuedMessageOnTx({
+        id,
+        organizationId,
+        threadId,
+        tx,
+      });
+      if (taken === undefined) {
+        return "kept";
       }
-      return taken;
-    });
+      const metadata = { threadId, queued: true, steered: true };
+      await recordAuditEvent(tx, {
+        action:
+          taken.outcome === "deleted"
+            ? AUDIT_ACTION.DELETE
+            : AUDIT_ACTION.UPDATE,
+        resourceType: AUDIT_RESOURCE_TYPE.CHAT_MESSAGE,
+        resourceId: id,
+        workspaceId: thread.workspaceId,
+        metadata:
+          taken.outcome === "deleted"
+            ? metadata
+            : { ...metadata, change: "queued-message-ended" },
+      });
+      return "taken";
+    }, SETTLE_RETRY);
     if (Result.isError(settled)) {
       return Result.err(settled.error);
     }

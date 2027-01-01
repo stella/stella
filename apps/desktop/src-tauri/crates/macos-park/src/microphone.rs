@@ -40,7 +40,7 @@ const MAX_PROCESSES: usize = 512;
 
 #[link(name = "CoreAudio", kind = "framework")]
 unsafe extern "C" {
-  fn AudioObjectGetPropertyDataSize(
+  pub(crate) fn AudioObjectGetPropertyDataSize(
     object: u32,
     address: *const AudioObjectPropertyAddress,
     qualifier_size: u32,

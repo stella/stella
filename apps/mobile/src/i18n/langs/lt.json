@@ -1436,7 +1436,7 @@
     "cleanupRecipient": "DI ištaiso klaidas. Jo teikėjas gauna tekstą.",
     "cleanupTitle": "Teksto taisymas",
     "deleteAccount": "Ištrinti paskyrą",
-    "deleteAccountHint": "Atveria jūsų paskyrą žiniatinklyje, kur galite ją ištrinti kartu su viskuo, kas jūsų.",
+    "deleteAccountHint": "Atveria jūsų paskyrą žiniatinklyje, kur galite ją ištrinti.",
     "dictationAudioStorage": "stella serveriai garso nesaugo. Įrašas, kurio nepavyko perrašyti, lieka šiame telefone, kol bus perrašytas, jį atmesite arba atsijungsite.",
     "dictationBuiltInMicrophone": "„iPhone“ mikrofonas",
     "dictationBuiltInMicrophoneHint": "„AirPods“ ausinės ir automobilio garsiakalbiai toliau groja visa kokybe ir nepersijungia į skambučio režimą.",

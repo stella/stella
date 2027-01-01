@@ -1436,7 +1436,7 @@
     "cleanupRecipient": "Tehisintellekt parandab vead. Selle teenusepakkuja saab teksti.",
     "cleanupTitle": "Teksti parandamine",
     "deleteAccount": "Kustuta konto",
-    "deleteAccountHint": "Avab teie konto veebis, kus saate selle koos kõigega, mis on teie oma, kustutada.",
+    "deleteAccountHint": "Avab teie konto veebis, kus saate selle kustutada.",
     "dictationAudioStorage": "stella serverid heli ei talleta. Salvestis, mida ei õnnestunud transkribeerida, jääb sellesse telefoni, kuni see transkribeeritakse, te sellest loobute või välja logite.",
     "dictationBuiltInMicrophone": "iPhone’i mikrofon",
     "dictationBuiltInMicrophoneHint": "AirPodsid ja autokõlarid mängivad edasi täies kvaliteedis ega lülitu kõnerežiimi.",

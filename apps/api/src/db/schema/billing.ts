@@ -24,7 +24,9 @@ import {
   BILLING_CODE_TYPES,
   INVOICE_PAYMENT_INSTRUCTIONS,
   RATE_TABLE_SCOPES,
+  SETTLEMENT_ACCOUNT_SCHEMES,
   TIME_ENTRY_BILLABLE_DEFAULT,
+  US_BANK_ACCOUNT_TYPES,
 } from "@stll/api-contract/billing";
 import {
   DESKTOP_TIME_ENTRY_BATCH_STATUSES,
@@ -52,6 +54,7 @@ import {
   organizationOwnedRowPolicies,
   rateTableOwnedEntryPolicies,
   sellerProfileOwnerReadPolicy,
+  settlementAccountOwnerBackfillPolicies,
   timeEntryPolicies,
   timeTimerOwnerReadPolicy,
 } from "@/api/db/rls";
@@ -793,6 +796,74 @@ export const sellerProfiles = p.pgTable(
   ],
 );
 
+const SETTLEMENT_ACCOUNT_SCHEME_SQL_VALUES = SETTLEMENT_ACCOUNT_SCHEMES.map(
+  (scheme) => sql.raw(`'${scheme}'`),
+);
+const US_BANK_ACCOUNT_TYPE_SQL_VALUES = US_BANK_ACCOUNT_TYPES.map((type) =>
+  sql.raw(`'${type}'`),
+);
+
+export const settlementAccounts = p.pgTable(
+  "settlement_accounts",
+  {
+    id: pUuid<"settlementAccount">().primaryKey(),
+    organizationId: safeOrganizationId("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    sellerProfileId: safeUuid<"sellerProfile">("seller_profile_id")
+      .notNull()
+      .references(() => sellerProfiles.id, { onDelete: "cascade" }),
+    label: p.varchar({ length: 128 }).notNull(),
+    currency: p.varchar({ length: 3 }).notNull(),
+    scheme: p.text({ enum: SETTLEMENT_ACCOUNT_SCHEMES }).notNull(),
+    iban: p.varchar({ length: 34 }),
+    bic: p.varchar({ length: 11 }),
+    accountNumber: p.varchar("account_number", { length: 64 }),
+    sortCode: p.varchar("sort_code", { length: 6 }),
+    routingNumber: p.varchar("routing_number", { length: 9 }),
+    accountType: p.text("account_type", { enum: US_BANK_ACCOUNT_TYPES }),
+    bankName: p.varchar("bank_name", { length: 256 }),
+    isDefault: p.boolean("is_default").notNull().default(false),
+    archivedAt: timestamptz("archived_at"),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+    updatedAt: timestamptz("updated_at").notNull().defaultNow(),
+  },
+  (table) => [
+    p
+      .index("settlement_accounts_seller_created_idx")
+      .on(
+        table.organizationId,
+        table.sellerProfileId,
+        table.createdAt,
+        table.id,
+      )
+      .where(sql`${table.archivedAt} IS NULL`),
+    p
+      .uniqueIndex("settlement_accounts_seller_currency_default_uidx")
+      .on(table.sellerProfileId, table.currency)
+      .where(sql`${table.isDefault} AND ${table.archivedAt} IS NULL`),
+    p.check(
+      "settlement_accounts_currency_check",
+      sql`${table.currency} ~ '^[A-Z]{3}$'`,
+    ),
+    p.check(
+      "settlement_accounts_archived_default_check",
+      sql`${table.archivedAt} IS NULL OR NOT ${table.isDefault}`,
+    ),
+    p.check(
+      "settlement_accounts_scheme_check",
+      sql`${table.scheme} IN (${sql.join(SETTLEMENT_ACCOUNT_SCHEME_SQL_VALUES, sql`, `)})`,
+    ),
+    p.check(
+      "settlement_accounts_coordinates_check",
+      sql`(${table.scheme} = 'iban' AND ${table.iban} IS NOT NULL AND ${table.sortCode} IS NULL AND ${table.routingNumber} IS NULL AND ${table.accountType} IS NULL) OR (${table.scheme} = 'uk_domestic' AND ${table.iban} IS NULL AND ${table.sortCode} ~ '^[0-9]{6}$' AND ${table.accountNumber} ~ '^[0-9]{8}$' AND ${table.routingNumber} IS NULL AND ${table.accountType} IS NULL) OR (${table.scheme} = 'us_domestic' AND ${table.iban} IS NULL AND ${table.sortCode} IS NULL AND ${table.routingNumber} ~ '^[0-9]{9}$' AND ${table.accountNumber} ~ '^[0-9]{4,17}$' AND ${table.accountType} IN (${sql.join(US_BANK_ACCOUNT_TYPE_SQL_VALUES, sql`, `)}))`,
+    ),
+    ...settlementAccountOwnerBackfillPolicies(),
+    ...reviewResetOwnerPolicies("settlement_accounts"),
+    ...orgPolicies(),
+  ],
+);
+
 export { NUMBER_SERIES_DOCUMENT_TYPES };
 const NUMBER_SERIES_DOCUMENT_TYPE_SQL_VALUES = NUMBER_SERIES_DOCUMENT_TYPES.map(
   (documentType) => sql.raw(`'${documentType}'`),
@@ -1181,6 +1252,33 @@ export const invoices = p.pgTable(
     sellerProfileId: safeUuid<"sellerProfile">("seller_profile_id").references(
       () => sellerProfiles.id,
     ),
+    // Operating settlement account selected for this invoice. On first finalize,
+    // coordinates are snapshotted onto the settlement_* columns below and kept
+    // across revert and re-finalize.
+    settlementAccountId: safeUuid<"settlementAccount">(
+      "settlement_account_id",
+    ).references(() => settlementAccounts.id, { onDelete: "set null" }),
+    settlementScheme: p.text("settlement_scheme", {
+      enum: SETTLEMENT_ACCOUNT_SCHEMES,
+    }),
+    settlementIban: p.varchar("settlement_iban", { length: 34 }),
+    settlementBic: p.varchar("settlement_bic", { length: 11 }),
+    settlementAccountNumber: p.varchar("settlement_account_number", {
+      length: 64,
+    }),
+    settlementSortCode: p.varchar("settlement_sort_code", { length: 6 }),
+    settlementRoutingNumber: p.varchar("settlement_routing_number", {
+      length: 9,
+    }),
+    settlementAccountType: p.text("settlement_account_type", {
+      enum: US_BANK_ACCOUNT_TYPES,
+    }),
+    settlementBankName: p.varchar("settlement_bank_name", { length: 256 }),
+    // Timestamp of when settlement coordinates were snapshotted (at first
+    // finalize or by the online backfill). NULL distinguishes pre-backfill
+    // legacy issued invoices from post-cutover invoices finalized without an
+    // account.
+    settlementSnapshottedAt: timestamptz("settlement_snapshotted_at"),
     // Whether the seller was a VAT payer over the invoice's issues, read from
     // its seller profile by each finalize: true once any issue was a VAT
     // payer's, NULL once any issue's status is unknown (an invoice issued
@@ -1238,6 +1336,14 @@ export const invoices = p.pgTable(
     p.check(
       "invoices_payment_instruction_check",
       sql`${table.paymentInstruction} IS NULL OR (${table.documentType} = 'invoice' AND ${table.paymentInstruction} IN (${sql.join(PAYMENT_INSTRUCTION_VALUES, sql`, `)}))`,
+    ),
+    p.check(
+      "invoices_settlement_scheme_check",
+      sql`${table.settlementScheme} IS NULL OR ${table.settlementScheme} IN (${sql.join(SETTLEMENT_ACCOUNT_SCHEME_SQL_VALUES, sql`, `)})`,
+    ),
+    p.check(
+      "invoices_settlement_account_type_check",
+      sql`${table.settlementAccountType} IS NULL OR ${table.settlementAccountType} IN (${sql.join(US_BANK_ACCOUNT_TYPE_SQL_VALUES, sql`, `)})`,
     ),
     p
       .index("invoices_client_backfill_idx")

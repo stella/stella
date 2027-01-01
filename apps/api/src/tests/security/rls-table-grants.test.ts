@@ -199,6 +199,7 @@ const POST_BOOTSTRAP_SELECT_ONLY_TABLES = new Set([
 // The role needs SELECT and INSERT, never UPDATE or DELETE.
 const POST_BOOTSTRAP_APPEND_ONLY_TABLES = new Set([
   "account_audit_logs",
+  "chat_kept_queued_messages",
   "chat_placeholder_origins",
   "chat_thread_names",
   "chat_thread_placeholders",
