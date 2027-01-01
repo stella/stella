@@ -87,7 +87,6 @@ export const readLegislationProvisionVersions = async ({
           documentStatus: legislationDocumentStatusToday,
           ...legislationExpressionLabelColumns,
           allowsDerivedAi: derivedAiLegislationSource,
-          inlineScriptVersion: legislationDocuments.inlineScriptVersion,
         })
         .from(legislationDocuments)
         .innerJoin(

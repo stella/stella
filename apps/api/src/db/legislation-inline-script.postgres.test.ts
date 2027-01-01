@@ -10,7 +10,19 @@ import { withGatedTestClients } from "@/api/tests/gated-test-database";
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 
 describe.skipIf(!enabled)("inline script mark (postgres)", () => {
-  test("migrated script mark follows the schema and the wording as read by the public role", async () => {
+  test("the migrations give the public reader no right to the script mark", async () => {
+    const url =
+      process.env["DATABASE_URL"] ?? panic("DATABASE_URL is required");
+    await withGatedTestClients(url, async ({ openClient }) => {
+      const rows = await openClient({ max: 1 }).sql`
+        SELECT
+          has_column_privilege(${stellaPublicLawReader.name}, 'legislation_documents', 'inline_script_version', 'SELECT') AS mark,
+          has_column_privilege(${stellaPublicLawReader.name}, 'legislation_documents', 'fulltext', 'SELECT') AS text`;
+      expect(rows).toEqual([{ mark: false, text: true }]);
+    });
+  });
+
+  test("migrated script mark follows the schema and the wording", async () => {
     const url =
       process.env["DATABASE_URL"] ?? panic("DATABASE_URL is required");
     await withGatedTestClients(url, async ({ openClient }) => {
@@ -75,11 +87,9 @@ describe.skipIf(!enabled)("inline script mark (postgres)", () => {
         }
         await tx`UPDATE legislation_documents SET metadata = NULL WHERE id = ${id}`;
         const read = async () => {
-          await tx.unsafe(`SET LOCAL ROLE ${stellaPublicLawReader.name}`);
           const rows =
             await tx`SELECT inline_script_version AS "inlineScriptVersion"
             FROM legislation_documents WHERE id = ${id}`;
-          await tx`RESET ROLE`;
           return v.parse(
             v.tuple([
               v.object({

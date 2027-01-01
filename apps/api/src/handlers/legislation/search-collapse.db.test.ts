@@ -928,7 +928,7 @@ describe("the Postgres search path", () => {
     }
     expect(current.items).toEqual([]);
     expect(future.items).toHaveLength(1);
-    expect(future.items.at(0)?.inlineScriptVersion).toBe(1);
+    expect(future.items.at(0)).not.toHaveProperty("inlineScriptVersion");
     expect(future.items.at(0)).toMatchObject({
       documentId: String(codeFuture.id),
       headline: expect.stringContaining("<mark>1830a</mark>"),

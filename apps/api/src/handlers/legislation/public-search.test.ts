@@ -228,7 +228,6 @@ const runTimedSearch = async (
             citationAuthority: 0,
             canRecur: false,
             appliedRevision: null,
-            inlineScriptVersion: null,
           })),
           dispositions: [],
         };

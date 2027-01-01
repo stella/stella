@@ -144,7 +144,6 @@ const versionColumns = () => ({
   // history withholds the text of a version whose source bars derived AI use,
   // so the permission travels with every item instead of being re-queried.
   allowsDerivedAi: derivedAiLegislationSource,
-  inlineScriptVersion: legislationDocuments.inlineScriptVersion,
 });
 
 /**
@@ -267,9 +266,6 @@ export const readProvisionHistoryHandler = async ({
   const page = createCursorPage({
     rows: versions.map((version, index) => ({
       allowsDerivedAi: version.allowsDerivedAi,
-      ...(surface === "search"
-        ? { inlineScriptVersion: version.inlineScriptVersion }
-        : {}),
       documentId: version.id,
       country: version.country,
       slug: version.slug,

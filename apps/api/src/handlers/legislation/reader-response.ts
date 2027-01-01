@@ -767,9 +767,6 @@ export const projectStatuteReader = (
     documentWindow: row.documentWindow,
     citedBy: row.citedBy,
     allowsDerivedAi: row.allowsDerivedAi,
-    ...(row.inlineScriptVersion
-      ? { inlineScriptVersion: row.inlineScriptVersion }
-      : {}),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     sections:
@@ -803,9 +800,6 @@ const projectHistoryVersion = (row: HistoryRow) => ({
   sourceUrl: nullableText(row.sourceUrl, readerTextBytes.sourceUrl),
   documentId: row.documentId,
   allowsDerivedAi: row.allowsDerivedAi,
-  ...(row.inlineScriptVersion
-    ? { inlineScriptVersion: row.inlineScriptVersion }
-    : {}),
   documentStatus: row.documentStatus,
   ...claimFields(row),
   expressionKind: row.expressionKind,

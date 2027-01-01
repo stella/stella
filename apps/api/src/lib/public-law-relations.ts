@@ -165,6 +165,15 @@ export const LEGISLATION_BINDING_STATUS_COLUMN_GRANTS_BY_RELATION = {
 } as const satisfies PublicLawColumnGrantsByRelation;
 
 /**
+ * Expansion release: permit whether powers and indices were recorded in a
+ * legislation version's text before a later release grants the column and its
+ * readers return it. This release neither grants the column nor reads it.
+ */
+export const LEGISLATION_INLINE_SCRIPT_COLUMN_GRANTS_BY_RELATION = {
+  legislation_documents: { inline_script_version: "permitted" },
+} as const satisfies PublicLawColumnGrantsByRelation;
+
+/**
  * Expansion release: permit when a legislation source was last read before a
  * later release grants the column and its readers return it. This release
  * neither grants the column nor reads it.
@@ -1001,7 +1010,7 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
   legislation_documents: {
     ...LEGISLATION_BINDING_STATUS_COLUMN_GRANTS_BY_RELATION.legislation_documents,
     ...LEGISLATION_CLAIM_CUTOFF_COLUMN_GRANTS_BY_RELATION.legislation_documents,
-    inline_script_version: "required",
+    ...LEGISLATION_INLINE_SCRIPT_COLUMN_GRANTS_BY_RELATION.legislation_documents,
     ...LEGISLATION_WORDING_PUBLICATION_COLUMN_GRANTS_BY_RELATION.legislation_documents,
     id: "required",
     source_id: "required",

@@ -117,7 +117,7 @@ beforeAll(async () => {
   ]);
 });
 
-test("provision reads carry the script version of each wording without its open metadata", async () => {
+test("provision reads carry neither the script version of a wording nor its open metadata", async () => {
   const versions = await readLegislationProvisionVersions({
     documentIds: [STORED_ID, MIRRORED_ID],
     legislationDb: async (fn) =>
@@ -127,15 +127,8 @@ test("provision reads carry the script version of each wording without its open 
     surface: "search",
   });
   expect(versions).toHaveLength(2);
-  expect(versions.find(({ id }) => id === STORED_ID)).toHaveProperty(
-    "inlineScriptVersion",
-    null,
-  );
-  expect(versions.find(({ id }) => id === MIRRORED_ID)).toHaveProperty(
-    "inlineScriptVersion",
-    1,
-  );
   for (const version of versions) {
+    expect(version).not.toHaveProperty("inlineScriptVersion");
     expect(version).not.toHaveProperty("metadata");
   }
 });

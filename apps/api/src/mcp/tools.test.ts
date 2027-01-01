@@ -7945,44 +7945,33 @@ describe("OpenAI-compatible MCP tools", () => {
         }),
       );
 
-    test.each([{}, { inlineScriptVersion: 1 }] as const)(
-      "law text warns by the stored reading alone (%j)",
-      async (mark) => {
-        readPublicLegislationHandlerMock.mockResolvedValue({
-          ...createStatuteReadResult(),
-          ...mark,
-          status: "current",
-          documentAst: { ...createStatuteAst(), blocks },
-        });
-        readLegislationProvisionVersionsMock.mockResolvedValue([
-          { ...createProvisionVersionRow(), ...mark },
-        ]);
-        const request = { eli: STATUTE_ELI, anchor: PROVISION_ANCHOR };
-        const { statute } = asTestRaw<{ statute: StatedText }>(
-          await call("read_statute", { eli: STATUTE_ELI }),
+    test("every law text carries the note until the stored reading can be read", async () => {
+      readPublicLegislationHandlerMock.mockResolvedValue({
+        ...createStatuteReadResult(),
+        status: "current",
+        documentAst: { ...createStatuteAst(), blocks },
+      });
+      const request = { eli: STATUTE_ELI, anchor: PROVISION_ANCHOR };
+      const { statute } = asTestRaw<{ statute: StatedText }>(
+        await call("read_statute", { eli: STATUTE_ELI }),
+      );
+      const query = asTestRaw<{ statute: StatedText }>(
+        await call("read_statute", { eli: STATUTE_ELI, query: "fee" }),
+      );
+      const { items } = asTestRaw<{ items: StatedText[] }>(
+        await call("read_statute_provisions", { items: [request] }),
+      );
+      const { metadata } = asTestRaw<{ metadata: StatedText }>(
+        await call("fetch", { id: `statute:${STATUTE_ELI}` }),
+      );
+      expect(items).toHaveLength(1);
+      for (const result of [statute, query.statute, ...items, metadata]) {
+        expect(result).toHaveProperty(
+          "inlineScriptWarning",
+          LEGACY_SCRIPT_WARNING,
         );
-        const query = asTestRaw<{ statute: StatedText }>(
-          await call("read_statute", { eli: STATUTE_ELI, query: "fee" }),
-        );
-        const { items } = asTestRaw<{ items: StatedText[] }>(
-          await call("read_statute_provisions", { items: [request] }),
-        );
-        const { metadata } = asTestRaw<{ metadata: StatedText }>(
-          await call("fetch", { id: `statute:${STATUTE_ELI}` }),
-        );
-        expect(items).toHaveLength(1);
-        for (const result of [statute, query.statute, ...items, metadata]) {
-          if ("inlineScriptVersion" in mark) {
-            expect(result).not.toHaveProperty("inlineScriptWarning");
-          } else {
-            expect(result).toHaveProperty(
-              "inlineScriptWarning",
-              LEGACY_SCRIPT_WARNING,
-            );
-          }
-        }
-      },
-    );
+      }
+    });
 
     test("read_statute marks each place in the window that holds it and counts the rest", async () => {
       const pages: StatedText[] = [];
@@ -8101,7 +8090,6 @@ describe("OpenAI-compatible MCP tools", () => {
         items: [
           {
             ...version,
-            inlineScriptVersion: 1,
             documentId: STATUTE_ID,
             text: `The fee is ${OBJECT_SIGN} a day.`,
             gaps: [
@@ -8132,11 +8120,12 @@ describe("OpenAI-compatible MCP tools", () => {
         }),
       );
 
-      expect(items.at(0)).not.toHaveProperty("inlineScriptWarning");
-      expect(items.at(1)).toHaveProperty(
-        "inlineScriptWarning",
-        LEGACY_SCRIPT_WARNING,
-      );
+      for (const item of items) {
+        expect(item).toHaveProperty(
+          "inlineScriptWarning",
+          LEGACY_SCRIPT_WARNING,
+        );
+      }
       expect(
         items.map(({ text, textComplete, textGaps }) => ({
           text,
@@ -8167,13 +8156,13 @@ describe("OpenAI-compatible MCP tools", () => {
       ]);
     });
 
-    test("search_legislation keeps stored snippets and warns by reading version even without a headline", async () => {
+    test("search_legislation keeps stored snippets and warns even without a headline", async () => {
       searchLegislationHandlerMock.mockResolvedValue({
         paginationOutcome: SEARCH_PAGINATION_COMPLETE,
         pageReach: SEARCH_PAGE_REACH.REACHED,
         items: (
           [
-            { inlineScriptVersion: 1, headline: "Čl. 18^3a <mark>fee</mark>" },
+            { headline: "Čl. 18^3a <mark>fee</mark>" },
             { headline: "Čl. 183a <mark>fee</mark>" },
             { headline: null },
             { headline: `the <mark>fee</mark> is ${OBJECT_SIGN} a day` },
@@ -8203,8 +8192,7 @@ describe("OpenAI-compatible MCP tools", () => {
       const { results } = asTestRaw<{ results: { snippet: string | null }[] }>(
         await call("search_legislation", { country: "CZE", query: "fee" }),
       );
-      expect(results.at(0)).not.toHaveProperty("inlineScriptWarning");
-      for (const hit of results.slice(1)) {
+      for (const hit of results) {
         expect(hit).toHaveProperty(
           "inlineScriptWarning",
           LEGACY_SCRIPT_WARNING,

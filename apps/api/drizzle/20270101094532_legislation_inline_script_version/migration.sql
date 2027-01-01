@@ -3,7 +3,6 @@ SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 
 -- Roll back reader code first. Existing rows stay unknown until a metadata write.
 ALTER TABLE public.legislation_documents ADD COLUMN inline_script_version smallint;--> statement-breakpoint
-GRANT SELECT (inline_script_version) ON TABLE public.legislation_documents TO stella_public_law_reader;--> statement-breakpoint
 
 -- Compare jsonb directly so neither strings nor out-of-range numbers need casts.
 CREATE FUNCTION public.legislation_inline_script_version()

@@ -610,7 +610,7 @@ describe("active statute prompt", () => {
       }),
     });
 
-  test("a legacy act warns about powers and indices independently of the words shown", () => {
+  test("every act shown warns about powers and indices, whatever its words", () => {
     const input = {
       ...ACT,
       fulltext: "Activity in becquerels",
@@ -628,9 +628,6 @@ describe("active statute prompt", () => {
         buildActiveStatutePrompt({ ...input, ...withoutText }),
       ).not.toContain(warning);
     }
-    expect(
-      buildActiveStatutePrompt({ ...input, inlineScriptVersion: 1 }),
-    ).not.toContain(warning);
   });
 
   test("names the act, its identifier and which wording is open", () => {

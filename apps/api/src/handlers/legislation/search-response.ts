@@ -58,9 +58,6 @@ export const projectLegislationSearchHit = (
 ): LegislationSearchHit => ({
   wordingCheck: wordingDate(hit, asOf),
   ...searchClaimFields(hit),
-  ...(hit.inlineScriptVersion
-    ? { inlineScriptVersion: hit.inlineScriptVersion }
-    : {}),
   match: hit.match,
   documentId: truncateTextBytes(hit.documentId, textBytes.documentId),
   eli: truncateTextBytes(hit.eli, textBytes.eli),
