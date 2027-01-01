@@ -64,7 +64,7 @@ if (!databaseUrl || !enabled) {
         name: "Replay fixture",
       });
       // A shared database may already hold the generation; only a row this
-      // test inserted is its to retire.
+      // test inserted is its to retire and delete.
       let insertedGeneration = false;
       try {
         const inserted = await db
@@ -273,6 +273,9 @@ if (!databaseUrl || !enabled) {
           (UNGUARDED_WAL_BYTES_PER_DECISION * ROWS) / 4,
         );
       } finally {
+        // Projection states may be deleted only once their generation is
+        // retired, and retired is final: the row goes too, or the next run on
+        // this database finds a generation that takes no projection writes.
         if (insertedGeneration) {
           await db
             .update(corpusIndexGenerations)
@@ -285,6 +288,11 @@ if (!databaseUrl || !enabled) {
             sql`${corpusIndexProjectionStates.entityId} IN (SELECT id FROM case_law_decisions WHERE source_id=${sourceId})`,
           );
         await db.delete(caseLawSources).where(eq(caseLawSources.id, sourceId));
+        if (insertedGeneration) {
+          await db
+            .delete(corpusIndexGenerations)
+            .where(eq(corpusIndexGenerations.generation, "case_law_v5"));
+        }
       }
     });
   });
