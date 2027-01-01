@@ -658,6 +658,12 @@ const wordEvidence = (
 const ONE_WORD_CASE = /^(?:\p{Lu}?[\p{Ll}\p{Lo}]+|[\p{Lu}\p{Lo}ß]+)$/u;
 
 /**
+ * Two points and their conjunction (`z punktów a i b`). `die` and `fig` have
+ * the same shape and are words.
+ */
+const JOINED_POINTS: ReadonlySet<string> = new Set(["aib", "bic", "cid"]);
+
+/**
  * Whether a run of two or three letters can be one word (`má`, `že`, `trh`):
  * a word has a vowel or a syllabic `r` or `l` and the capitals of one word
  * (`Č R v` has not), and the first points of a list (`a b`, `a b c`) spell
@@ -674,6 +680,7 @@ const spellsShortWord = (tokens: readonly Token[], run: Run): boolean => {
     ONE_WORD_CASE.test(normalizeUnicode(printed, "NFC")) &&
     (VOWEL.test(letters) || SYLLABIC.test(letters)) &&
     word !== "ab" &&
+    !JOINED_POINTS.has(printed) &&
     !isRisingPoints(word)
   );
 };

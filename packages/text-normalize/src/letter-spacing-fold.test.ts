@@ -543,6 +543,17 @@ test.each([
 );
 
 test.each([
+  [
+    "Sąd o d d a l a żądania z punktów a i b",
+    "Sąd oddala żądania z punktów a i b",
+  ],
+  ["Z A M Í T Á  b i c výroku", "ZAMÍTÁ b i c výroku"],
+  ["B E S C H L U S S  d i e Klage", "BESCHLUSS die Klage"],
+])("two points keep apart from their conjunction in %s", (printed, read) => {
+  expect(collapseSpacedLetters(printed)).toBe(read);
+});
+
+test.each([
   ["B E S C H L U S S\nD A ß der Kläger", "BESCHLUSS\nDAß der Kläger"],
   ["D E C I S Ã O  S r ª Maria", "DECISÃO Srª Maria"],
 ])(
