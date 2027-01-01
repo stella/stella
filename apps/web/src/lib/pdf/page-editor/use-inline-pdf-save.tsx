@@ -18,6 +18,7 @@ import {
 
 import type { PdfSignableFile } from "@/components/inspector/pdf-signing";
 import { api } from "@/lib/api";
+import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import {
@@ -122,13 +123,17 @@ export const useInlinePdfSave = ({
 
   const checkpoint = useLatestCallback(async (bytes: Uint8Array) => {
     if (!session.current) {
-      const opened = unwrapApiResponse(
-        await entities["desktop-edit-sessions"].open.post({
-          entityId,
-          propertyId: toSafeId<"property">(source.propertyId),
-          shownFieldId: toSafeId<"field">(savedFieldId.current),
-          onExpiry: "finalize",
-        }),
+      const opened = await invokeAppOnlyWrite(
+        "documents.edit-session.open",
+        async () =>
+          unwrapApiResponse(
+            await entities["desktop-edit-sessions"].open.post({
+              entityId,
+              propertyId: toSafeId<"property">(source.propertyId),
+              shownFieldId: toSafeId<"field">(savedFieldId.current),
+              onExpiry: "finalize",
+            }),
+          ),
       );
       if (opened.fileType !== "pdf" || opened.resumedFromCheckpoint) {
         notifyUserProblem("expected", t("errors.apiCodes.versionConflict"));
@@ -146,28 +151,36 @@ export const useInlinePdfSave = ({
     // bytes before sending the next edit, even if typing continued.
     const replay = unanswered.current === bytes;
     unanswered.current = bytes;
-    const response = await api["desktop-edit-sessions"]({
-      sessionId,
-    }).checkpoint.post({
-      sessionToken,
-      file: new File([bytes.slice()], fileName, { type: PDF_MIME_TYPE }),
-    });
-    if (response.error) {
-      const error = toAPIError(response.error);
-      if (
-        replay
-          ? checkpointNeverStored(error)
-          : !mayHaveReachedServer(response.error.status)
-      ) {
-        unanswered.current = null;
-      }
-      if (response.error.status === 401) {
-        notifySessionExpired(error);
-      }
-      notifyUserError(error, t("workspaces.files.versionUploadFailed"));
+    const reply = await invokeAppOnlyWrite(
+      "documents.edit-session.checkpoint",
+      async () => {
+        const response = await api["desktop-edit-sessions"]({
+          sessionId,
+        }).checkpoint.post({
+          sessionToken,
+          file: new File([bytes.slice()], fileName, { type: PDF_MIME_TYPE }),
+        });
+        if (response.error) {
+          const error = toAPIError(response.error);
+          if (
+            replay
+              ? checkpointNeverStored(error)
+              : !mayHaveReachedServer(response.error.status)
+          ) {
+            unanswered.current = null;
+          }
+          if (response.error.status === 401) {
+            notifySessionExpired(error);
+          }
+          notifyUserError(error, t("workspaces.files.versionUploadFailed"));
+          return null;
+        }
+        return response.data;
+      },
+    );
+    if (!reply) {
       return false;
     }
-    const reply = response.data;
     session.current = {
       sessionId,
       sessionToken: reply.rotatedSessionToken,
@@ -181,13 +194,17 @@ export const useInlinePdfSave = ({
 
   const finish = async (active: Session, bytes: Uint8Array) => {
     uncertainFinish.current = active;
-    const answer = unwrapApiResponse(
-      await api["desktop-edit-sessions"]({
-        sessionId: active.sessionId,
-      }).finalize.post(
-        { sessionToken: active.sessionToken },
-        { fetch: { keepalive: true } },
-      ),
+    const answer = await invokeAppOnlyWrite(
+      "documents.edit-session.finalize",
+      async () =>
+        unwrapApiResponse(
+          await api["desktop-edit-sessions"]({
+            sessionId: active.sessionId,
+          }).finalize.post(
+            { sessionToken: active.sessionToken },
+            { fetch: { keepalive: true } },
+          ),
+        ),
     );
     uncertainFinish.current = null;
     session.current = null;
