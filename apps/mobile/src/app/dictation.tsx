@@ -1,4 +1,11 @@
-import { Suspense, use, useRef, useState, useTransition } from "react";
+import {
+  Suspense,
+  use,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  useTransition,
+} from "react";
 
 import { panic, Result } from "better-result";
 import { randomUUID } from "expo-crypto";
@@ -27,6 +34,7 @@ import {
   discardQuickDictation,
   takeQuickDictation,
 } from "@/native/quick-dictation";
+import { isOffline, subscribeConnectivity } from "@/state/connectivity";
 import { cleanUpDictation } from "@/state/dictation";
 import type { Dictated } from "@/state/dictation";
 import type { KeptRefusal } from "@/state/dictation-kept";
@@ -221,6 +229,7 @@ const NoText = ({
   const t = useTranslations("quickDictation");
   const chat = useTranslations("chat");
   const settings = useTranslations("settings");
+  const offline = useSyncExternalStore(subscribeConnectivity, isOffline);
   switch (read.type) {
     case "none":
       return (
@@ -242,7 +251,7 @@ const NoText = ({
     case "kept":
       return (
         <EmptyCard
-          description={chat(keptMessage(read))}
+          description={chat(keptMessage(read, offline))}
           title={settings("dictationTitle")}
         />
       );
@@ -262,14 +271,24 @@ const NoText = ({
 };
 
 /** What a kept dictation waits for, as the composer says it. */
-const keptMessage = ({
-  refused,
-  refusedFor,
-}: Extract<Reading, { type: "kept" }>) => {
-  if (refusedFor === "model") {
-    return "dictationKeptModelWithdrawn";
+const keptMessage = (
+  { refused, refusedFor }: Extract<Reading, { type: "kept" }>,
+  offline: boolean,
+) => {
+  switch (refusedFor) {
+    case "model":
+      return "dictationKeptModelWithdrawn";
+    case "unanswered":
+      return "dictationKeptUnanswered";
+    case null:
+      if (refused) {
+        return "dictationKeptRefused";
+      }
+      return offline ? "dictationKept" : "dictationKeptRetrying";
+    default:
+      refusedFor satisfies never;
+      return panic("A kept dictation waits for no known reason");
   }
-  return refused ? "dictationKeptRefused" : "dictationKept";
 };
 
 type DictationFileOptions = {

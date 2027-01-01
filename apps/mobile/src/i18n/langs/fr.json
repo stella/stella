@@ -95,6 +95,8 @@
     "dictationKeptEarlier": "Une dictée précédente n’est pas encore transcrite.",
     "dictationKeptModelWithdrawn": "Le modèle choisi n’est plus proposé. Choisissez-en un autre dans Paramètres → Dictée, puis réessayez.",
     "dictationKeptRefused": "Cette dictée n’a pas pu être transcrite. Réessayez ou supprimez-la.",
+    "dictationKeptRetrying": "Pas encore transcrit. La dictée reste sur ce téléphone et stella réessaie d’elle-même.",
+    "dictationKeptUnanswered": "Ce modèle vocal n’a pas répondu. La dictée reste sur ce téléphone : essayez un autre modèle ou réessayez plus tard.",
     "dictationListening": "Écoute… {elapsed} sur {limit}",
     "dictationNoSignal": "Le micro ne donne aucun signal. Vérifiez qu’il n’est pas coupé ni utilisé par une autre app.",
     "dictationOpenSettings": "Ouvrir les paramètres",

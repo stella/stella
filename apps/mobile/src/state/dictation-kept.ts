@@ -12,7 +12,7 @@ import type {
   DesktopDictationTranslationLanguage,
 } from "@stll/api-contract/desktop-dictation-cleanup";
 
-import type { ApiError } from "@/state/api-request";
+import type { ApiError, ApiRequestError } from "@/state/api-request";
 import { modelClassSchema } from "@/state/dictation-fallback";
 import type { ModelClass } from "@/state/dictation-fallback";
 
@@ -49,7 +49,12 @@ export type KeptPiece =
   | { readonly type: "lost" };
 
 /** Why a refused dictation waits, where the person can do more than retry. */
-const KEPT_REFUSALS = ["model"] as const;
+const KEPT_REFUSALS = [
+  /** The picked model is not served at all. */
+  "model",
+  /** The model's provider gave no answer, and the server expects none. */
+  "unanswered",
+] as const;
 
 export type KeptRefusal = (typeof KEPT_REFUSALS)[number];
 
@@ -60,7 +65,6 @@ type KeptState =
       readonly pieces: readonly KeptPiece[];
       /** Refused, or unreadable: tried again only when the person retries. */
       readonly refused: boolean;
-      /** `model`: refused because the picked model is no longer offered. */
       readonly refusedFor: KeptRefusal | null;
     }
   | {
@@ -195,6 +199,9 @@ export const retriesByItself = (error: PieceFailure): boolean => {
       if (error.code !== undefined && MODEL_UNSERVED_CODES.has(error.code)) {
         return false;
       }
+      if (calledFinal(error)) {
+        return false;
+      }
       return (
         error.status === undefined ||
         error.status === 408 ||
@@ -212,13 +219,39 @@ export const retriesByItself = (error: PieceFailure): boolean => {
   }
 };
 
-/** Why a failure waits for the person: `model` when the picked model is not served. */
-export const refusalOf = (error: PieceFailure): KeptRefusal | null =>
-  error._tag === "ApiRequestError" &&
-  error.code !== undefined &&
-  MODEL_UNSERVED_CODES.has(error.code)
-    ? "model"
-    : null;
+/** Why a failure waits for the person, where there is more to say than that. */
+export const refusalOf = (error: PieceFailure): KeptRefusal | null => {
+  if (error._tag !== "ApiRequestError") {
+    return null;
+  }
+  if (error.code !== undefined && MODEL_UNSERVED_CODES.has(error.code)) {
+    return "model";
+  }
+  return calledFinal(error) && (error.status ?? 0) >= 500 ? "unanswered" : null;
+};
+
+/**
+ * How a dictation is kept once some of its recordings failed: tried again
+ * by itself while any of them may still succeed so, otherwise left to the
+ * person, with the reason when one of them has one.
+ */
+export const keptAfter = (
+  failures: readonly PieceFailure[],
+): { readonly refused: boolean; readonly refusedFor: KeptRefusal | null } => {
+  const refused = !failures.some(retriesByItself);
+  return {
+    refused,
+    refusedFor: refused
+      ? (failures.map(refusalOf).find((reason) => reason !== null) ?? null)
+      : null,
+  };
+};
+
+const finalSchema = v.object({ retryable: v.literal(false) });
+
+/** Whether the server said that sending the same again will not help. */
+const calledFinal = ({ refusal }: ApiRequestError): boolean =>
+  v.is(finalSchema, refusal);
 
 /** What the server answers for a model it does not serve in the organization's region. */
 const MODEL_UNSERVED_CODES: ReadonlySet<string> = new Set([

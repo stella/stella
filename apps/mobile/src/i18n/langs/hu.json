@@ -95,6 +95,8 @@
     "dictationKeptEarlier": "Egy korábbi diktálás még nincs leírva.",
     "dictationKeptModelWithdrawn": "A választott modell már nem érhető el. Válasszon másikat a Beállítások → Diktálás alatt, majd próbálja újra.",
     "dictationKeptRefused": "Ezt a diktálást nem sikerült leírni. Próbálja újra, vagy vesse el.",
+    "dictationKeptRetrying": "Még nincs leírva. A diktálás ezen a telefonon marad, és a stella magától újra megpróbálja.",
+    "dictationKeptUnanswered": "Ez a beszédmodell nem válaszolt. A diktálás ezen a telefonon marad: próbáljon másik modellt, vagy próbálja újra később.",
     "dictationListening": "Figyelek… {elapsed} / {limit}",
     "dictationNoSignal": "A mikrofon nem ad jelet. Ellenőrizze, hogy nincs-e lenémítva, és nem használja-e másik alkalmazás.",
     "dictationOpenSettings": "Beállítások megnyitása",

@@ -95,6 +95,8 @@
     "dictationKeptEarlier": "Varasem dikteering on veel transkribeerimata.",
     "dictationKeptModelWithdrawn": "Valitud mudelit enam ei pakuta. Valige jaotises Seaded → Dikteerimine mõni muu ja proovige uuesti.",
     "dictationKeptRefused": "Seda dikteeringut ei õnnestunud transkribeerida. Proovige uuesti või loobuge sellest.",
+    "dictationKeptRetrying": "Veel transkribeerimata. Dikteering jääb sellesse telefoni ja stella proovib ise uuesti.",
+    "dictationKeptUnanswered": "See kõnemudel ei vastanud. Dikteering jääb sellesse telefoni: proovige teist mudelit või proovige hiljem uuesti.",
     "dictationListening": "Kuulan… {elapsed} / {limit}",
     "dictationNoSignal": "Mikrofon ei anna signaali. Kontrollige, et see poleks vaigistatud ega teise rakenduse kasutuses.",
     "dictationOpenSettings": "Ava seaded",

@@ -10,12 +10,11 @@ import type { Dictated } from "@/state/dictation";
 import type { ModelClass } from "@/state/dictation-fallback";
 import {
   expiryOf,
+  keptAfter,
   keptFor,
   lacksPiece,
   NOTHING_NOTICES,
   recordingsToTranscribe,
-  refusalOf,
-  retriesByItself,
   retryDelayMs,
 } from "@/state/dictation-kept";
 import type {
@@ -76,6 +75,8 @@ type KeptStatus =
   | "needs-person"
   /** Refused as its model is no longer offered: the person picks another. */
   | "needs-model"
+  /** Its model did not answer: the person tries later or picks another. */
+  | "unanswered"
   /** Transcribed after its field closed: offered for pasting. */
   | "recovered";
 
@@ -594,14 +595,14 @@ const runRetry = async (store: Store, entry: Entry) => {
       tellNothing(store);
       break;
     case "failed": {
-      const refused = !retriesByItself(outcome.error);
+      const { refused, refusedFor } = keptAfter([outcome.error]);
       const moved: KeptDictation = {
         ...kept,
         state: {
           type: "waiting",
           pieces: outcome.pieces,
           refused,
-          refusedFor: refused ? refusalOf(outcome.error) : null,
+          refusedFor,
         },
       };
       entry.kept = moved;
@@ -640,5 +641,15 @@ const statusOf = (
   if (!needsPerson) {
     return "waiting";
   }
-  return state.refusedFor === "model" ? "needs-model" : "needs-person";
+  switch (state.refusedFor) {
+    case "model":
+      return "needs-model";
+    case "unanswered":
+      return "unanswered";
+    case null:
+      return "needs-person";
+    default:
+      state.refusedFor satisfies never;
+      return panic("A kept dictation waits for no known reason");
+  }
 };

@@ -95,6 +95,8 @@
     "dictationKeptEarlier": "Dřívější diktát zatím není přepsaný.",
     "dictationKeptModelWithdrawn": "Zvolený model už není k dispozici. Vyberte jiný v Nastavení → Diktování a zkuste to znovu.",
     "dictationKeptRefused": "Tento diktát se nepodařilo přepsat. Zkuste to znovu, nebo ho zahoďte.",
+    "dictationKeptRetrying": "Zatím nepřepsáno. Diktát zůstává v tomto telefonu a stella to sama zkusí znovu.",
+    "dictationKeptUnanswered": "Tento model řeči neodpověděl. Diktát zůstává v tomto telefonu: zkuste jiný model, nebo to zkuste později.",
     "dictationListening": "Poslouchám… {elapsed} z {limit}",
     "dictationNoSignal": "Mikrofon nedává žádný signál. Zkontrolujte, že není ztlumený ani ho nepoužívá jiná aplikace.",
     "dictationOpenSettings": "Otevřít Nastavení",

@@ -95,6 +95,8 @@
     "dictationKeptEarlier": "Ankstesnis diktuotas įrašas dar neperrašytas.",
     "dictationKeptModelWithdrawn": "Pasirinktas modelis nebesiūlomas. Pasirinkite kitą skiltyje Nustatymai → Diktavimas ir bandykite dar kartą.",
     "dictationKeptRefused": "Šio diktuoto įrašo perrašyti nepavyko. Bandykite dar kartą arba jį atmeskite.",
+    "dictationKeptRetrying": "Dar neperrašyta. Diktuotas įrašas lieka šiame telefone, o stella pati bandys dar kartą.",
+    "dictationKeptUnanswered": "Šis kalbos modelis neatsakė. Diktuotas įrašas lieka šiame telefone: išbandykite kitą modelį arba bandykite vėliau.",
     "dictationListening": "Klausausi… {elapsed} iš {limit}",
     "dictationNoSignal": "Mikrofonas neduoda signalo. Patikrinkite, ar jis neišjungtas ir jo nenaudoja kita programa.",
     "dictationOpenSettings": "Atidaryti nustatymus",

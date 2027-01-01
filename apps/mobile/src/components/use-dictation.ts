@@ -54,7 +54,7 @@ import {
   watchChunk,
 } from "@/state/dictation-chunks";
 import type { ChunkWatch } from "@/state/dictation-chunks";
-import { refusalOf, retriesByItself } from "@/state/dictation-kept";
+import { keptAfter } from "@/state/dictation-kept";
 import type {
   DictationField,
   KeptRefusal,
@@ -569,7 +569,8 @@ const settleGathered = ({
 
 /** A kept dictation as a field shows it. */
 export type DictationWaiting = {
-  readonly status: "waiting" | "retrying" | "needs-person" | "needs-model";
+  readonly status:
+    "waiting" | "retrying" | "needs-person" | "needs-model" | "unanswered";
   /** Dictated into a field since closed, not this one. */
   readonly earlier: boolean;
 };
@@ -686,6 +687,7 @@ const waitingOf = (
     "retrying",
     "waiting",
     "needs-model",
+    "unanswered",
     "needs-person",
   ] as const) {
     if (statuses.has(status)) {
@@ -1041,7 +1043,6 @@ const gatherText = async (
   const failures = outcomes.flatMap((outcome) =>
     outcome.type === "failed" ? [outcome.error] : [],
   );
-  const refused = !failures.some(retriesByItself);
   if (failures.length > 0) {
     return {
       type: "keep",
@@ -1058,11 +1059,7 @@ const gatherText = async (
             return panic("A piece came to no known outcome");
         }
       }),
-      refused,
-      refusedFor:
-        refused && failures.some((failure) => refusalOf(failure) === "model")
-          ? "model"
-          : null,
+      ...keptAfter(failures),
     };
   }
   const partly = outcomes.some(({ type }) => type === "lost");

@@ -95,6 +95,8 @@
     "dictationKeptEarlier": "Una dettatura precedente non è ancora stata trascritta.",
     "dictationKeptModelWithdrawn": "Il modello che hai scelto non è più disponibile. Scegline un altro in Impostazioni → Dettatura, poi riprova.",
     "dictationKeptRefused": "Non è stato possibile trascrivere questa dettatura. Riprova oppure scartala.",
+    "dictationKeptRetrying": "Non ancora trascritta. La dettatura resta su questo telefono e stella riprova da sola.",
+    "dictationKeptUnanswered": "Questo modello vocale non ha risposto. La dettatura resta su questo telefono: prova un altro modello o riprova più tardi.",
     "dictationListening": "In ascolto… {elapsed} di {limit}",
     "dictationNoSignal": "Il microfono non rileva alcun segnale. Verifica che non sia disattivato o usato da un’altra app.",
     "dictationOpenSettings": "Apri Impostazioni",

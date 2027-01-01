@@ -6,6 +6,7 @@ import { ApiRequestError } from "@/state/api-request";
 
 import {
   expiryOf,
+  keptAfter,
   keptDictationSchema,
   keptFor,
   lacksPiece,
@@ -121,6 +122,42 @@ describe("kept dictations", () => {
     expect(
       retriesByItself(new RecordingReadError({ message: "synthetic" })),
     ).toBe(false);
+  });
+
+  test("a failure the server calls final is not tried again by itself", () => {
+    const answered = (retryable: boolean) =>
+      new ApiRequestError({
+        message: "synthetic",
+        status: 502,
+        code: "provider_unavailable",
+        refusal: { code: "provider_unavailable", retryable },
+      });
+    expect(retriesByItself(answered(false))).toBe(false);
+    expect(refusalOf(answered(false))).toBe("unanswered");
+    expect(retriesByItself(answered(true))).toBe(true);
+    expect(refusalOf(answered(true))).toBeNull();
+  });
+
+  test("a dictation waits for the person only once no failure is tried again", () => {
+    const offline = new ApiRequestError({ message: "synthetic" });
+    const unanswered = new ApiRequestError({
+      message: "synthetic",
+      status: 502,
+      refusal: { retryable: false },
+    });
+    const unreadable = new RecordingReadError({ message: "synthetic" });
+    expect(keptAfter([unanswered, offline])).toEqual({
+      refused: false,
+      refusedFor: null,
+    });
+    expect(keptAfter([unreadable, unanswered])).toEqual({
+      refused: true,
+      refusedFor: "unanswered",
+    });
+    expect(keptAfter([unreadable])).toEqual({
+      refused: true,
+      refusedFor: null,
+    });
   });
 
   test("waits longer after each failed retry, up to ten minutes", () => {

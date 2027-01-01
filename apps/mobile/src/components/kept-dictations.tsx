@@ -236,7 +236,7 @@ const retryKept = async (
 
 /**
  * The model a retry names: the one the dictation was recorded with, or,
- * for one refused because that model is no longer offered, the one the
+ * for one whose model is not offered or did not answer, the one the
  * person has picked since, as the refusal told them to.
  */
 const modelFor = async (
@@ -244,7 +244,7 @@ const modelFor = async (
   kept: WaitingDictation,
 ): Promise<Pick<DictationPreferences, "modelId" | "modelClass">> => {
   const session = source.session();
-  if (kept.state.refusedFor !== "model" || session === undefined) {
+  if (kept.state.refusedFor === null || session === undefined) {
     return { modelId: kept.modelId, modelClass: kept.modelClass };
   }
   // Choices the phone cannot read keep the dictation's own model, which the

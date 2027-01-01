@@ -739,4 +739,34 @@ describe("kept dictations", () => {
       refusedFor: "model",
     });
   });
+
+  test("a dictation its model did not answer stays with the person, not with a timer", async () => {
+    const { disk, store } = setUp({
+      outcomes: [
+        {
+          type: "failed",
+          pieces: [{ type: "audio", file: "0.m4a" }],
+          error: new ApiRequestError({
+            message: "synthetic",
+            status: 502,
+            code: "provider_unavailable",
+            refusal: { code: "provider_unavailable", retryable: false },
+          }),
+        },
+      ],
+    });
+    store.keep({
+      owner: "field-1",
+      setup: SETUP,
+      pieces: [{ type: "audio", uri: "file:///tmp/piece.m4a" }],
+      refused: false,
+      refusedFor: null,
+    });
+    await store.retryWaiting();
+    expect(store.views().at(0)?.status).toBe("unanswered");
+    expect(disk.described.get("kept-1")?.state).toMatchObject({
+      refused: true,
+      refusedFor: "unanswered",
+    });
+  });
 });

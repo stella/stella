@@ -95,6 +95,8 @@
     "dictationKeptEarlier": "Um ditado anterior ainda não foi transcrito.",
     "dictationKeptModelWithdrawn": "O modelo escolhido não é mais oferecido. Escolha outro em Configurações → Ditado e tente de novo.",
     "dictationKeptRefused": "Não foi possível transcrever este ditado. Tente de novo ou descarte-o.",
+    "dictationKeptRetrying": "Ainda não transcrito. O ditado fica neste telefone e a stella tenta de novo sozinha.",
+    "dictationKeptUnanswered": "Este modelo de fala não respondeu. O ditado fica neste telefone: tente outro modelo ou tente de novo mais tarde.",
     "dictationListening": "Ouvindo… {elapsed} de {limit}",
     "dictationNoSignal": "O microfone não dá sinal. Verifique se ele não está mudo nem em uso por outro app.",
     "dictationOpenSettings": "Abrir Configurações",

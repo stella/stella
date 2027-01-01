@@ -95,6 +95,8 @@
     "dictationKeptEarlier": "Iepriekšējais diktāts vēl nav pārrakstīts.",
     "dictationKeptModelWithdrawn": "Izvēlētais modelis vairs netiek piedāvāts. Izvēlieties citu sadaļā Iestatījumi → Diktēšana un mēģiniet vēlreiz.",
     "dictationKeptRefused": "Šo diktātu neizdevās pārrakstīt. Mēģiniet vēlreiz vai atmetiet to.",
+    "dictationKeptRetrying": "Vēl nav pārrakstīts. Diktāts paliek šajā tālrunī, un stella pati mēģinās vēlreiz.",
+    "dictationKeptUnanswered": "Šis runas modelis neatbildēja. Diktāts paliek šajā tālrunī: izmēģiniet citu modeli vai mēģiniet vēlāk.",
     "dictationListening": "Klausos… {elapsed} no {limit}",
     "dictationNoSignal": "Mikrofons nedod signālu. Pārbaudiet, vai tas nav izslēgts un to neizmanto cita lietotne.",
     "dictationOpenSettings": "Atvērt iestatījumus",

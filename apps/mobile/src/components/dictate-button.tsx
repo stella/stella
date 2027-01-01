@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from "react";
+
 import { panic } from "better-result";
 import { useRouter } from "expo-router";
 import { Alert, View } from "react-native";
@@ -15,6 +17,7 @@ import type {
   DictationWaiting,
 } from "@/components/use-dictation";
 import { CheckIcon, DictateIcon, XIcon } from "@/icons.gen";
+import { isOffline, subscribeConnectivity } from "@/state/connectivity";
 import type { Dictated } from "@/state/dictation";
 import { DICTATION_TOTAL_MAX_MS } from "@/state/dictation-chunks";
 import type { DictationField } from "@/state/dictation-kept";
@@ -172,7 +175,8 @@ export const KeptDictationBar = ({
           className="flex-1"
           variant={
             waiting?.status === "needs-person" ||
-            waiting?.status === "needs-model"
+            waiting?.status === "needs-model" ||
+            waiting?.status === "unanswered"
               ? "error"
               : "caption"
           }
@@ -190,7 +194,7 @@ export const KeptDictationBar = ({
           {t("dictationPaste")}
         </Button>
       ) : null}
-      {waiting?.status === "needs-model" ? (
+      {waiting?.status === "needs-model" || waiting?.status === "unanswered" ? (
         <Button
           onPress={() => {
             router.push("/settings");
@@ -279,6 +283,7 @@ const useWaitingText = (
   waiting: DictationWaiting | undefined,
 ): string | undefined => {
   const t = useTranslations("chat");
+  const offline = useSyncExternalStore(subscribeConnectivity, isOffline);
   if (waiting === undefined) {
     return undefined;
   }
@@ -286,11 +291,16 @@ const useWaitingText = (
     case "retrying":
       return t("dictationTranscribing");
     case "waiting":
-      return t(waiting.earlier ? "dictationKeptEarlier" : "dictationKept");
+      if (waiting.earlier) {
+        return t("dictationKeptEarlier");
+      }
+      return t(offline ? "dictationKept" : "dictationKeptRetrying");
     case "needs-person":
       return t("dictationKeptRefused");
     case "needs-model":
       return t("dictationKeptModelWithdrawn");
+    case "unanswered":
+      return t("dictationKeptUnanswered");
     default:
       waiting.status satisfies never;
       return panic("A kept dictation has no known status");

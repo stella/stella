@@ -80,6 +80,8 @@
   "chat.dictationKeptEarlier": "An earlier dictation is not transcribed yet.",
   "chat.dictationKeptModelWithdrawn": "The model you picked is no longer offered. Pick one in Settings → Dictation, then retry.",
   "chat.dictationKeptRefused": "This dictation could not be transcribed. Retry it, or discard it.",
+  "chat.dictationKeptRetrying": "Not transcribed yet. It is kept on this phone and stella tries again by itself.",
+  "chat.dictationKeptUnanswered": "This speech model did not answer. The dictation is kept on this phone: try another model, or try again later.",
   "chat.dictationListening": "Listening… {elapsed} of {limit}",
   "chat.dictationNoSignal": "The microphone gives no signal. Check that it is not muted or used by another app.",
   "chat.dictationOpenSettings": "Open Settings",

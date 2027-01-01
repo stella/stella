@@ -95,6 +95,8 @@
     "dictationKeptEarlier": "Wcześniejsze dyktowanie nie zostało jeszcze przepisane.",
     "dictationKeptModelWithdrawn": "Wybrany model nie jest już dostępny. Wybierz inny w Ustawieniach → Dyktowanie i spróbuj ponownie.",
     "dictationKeptRefused": "Nie udało się przepisać tego dyktowania. Spróbuj ponownie albo je odrzuć.",
+    "dictationKeptRetrying": "Jeszcze nie przepisano. Dyktowanie zostaje na tym telefonie, a stella sama spróbuje ponownie.",
+    "dictationKeptUnanswered": "Ten model mowy nie odpowiedział. Dyktowanie zostaje na tym telefonie: wypróbuj inny model albo spróbuj później.",
     "dictationListening": "Słucham… {elapsed} z {limit}",
     "dictationNoSignal": "Mikrofon nie daje sygnału. Sprawdź, czy nie jest wyciszony ani używany przez inną aplikację.",
     "dictationOpenSettings": "Otwórz Ustawienia",
