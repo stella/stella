@@ -421,6 +421,9 @@ const DEFERRED_STARTUP_MODULES = new Set([
   "src/features/case-law/queries/decisions.ts",
   "src/features/case-law/research/question-columns.logic.ts",
   "src/features/statutes/queries/statutes.ts",
+  // Every setting and its search words: routes name their page from
+  // `settings-pages.logic.ts`.
+  "src/routes/_protected.settings/-components/settings-shell/settings-map.logic.ts",
 ]);
 const DEFERRED_STARTUP_PATH_MATCHERS: readonly {
   readonly target: string;
