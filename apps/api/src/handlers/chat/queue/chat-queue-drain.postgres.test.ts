@@ -3053,15 +3053,23 @@ if (!databaseUrl || !enabled) {
           change: "a changed answer, and the member removes the message",
           runsOn: CHAT_CLOUD_RUN_TARGET,
           between: changeHistory,
-          afterRefusal: async ({ threadId }, id) => {
+          afterRefusal: async ({ organizationId, threadId }, id) => {
             await withAggregateTransaction(db, async (tx) => {
-              await lockChatThreadForTurnOnTx({ threadId, tx });
-              await removeQueuedChatMessageOnTx({
-                id,
-                revision: 0,
-                threadId,
+              await shareLegalHoldFences({
                 tx,
+                organizationIds: [organizationId],
               });
+              await lockChatThreadForTurnOnTx({ threadId, tx });
+              expect(
+                await withdrawQueuedChatMessageOnTx({
+                  filesOnRemove: QUEUED_MESSAGE_FILES_ON_REMOVE.delete,
+                  id,
+                  organizationId,
+                  revision: 0,
+                  threadId,
+                  tx,
+                }),
+              ).toMatchObject({ type: "withdrawn" });
             });
           },
           placed: [CHAT_CLOUD_RUN_TARGET],
