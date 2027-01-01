@@ -2206,7 +2206,10 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
       "a negative power": "Wert 10<super>-3</super> m",
       "a lowered index": "Ausstoß von CO<sub>2</sub> im Jahr",
       "a note mark behind a word": "laut Gutachten<super>1)</super> und",
-      "a note mark behind a number": "im Jahr 2012<super>3</super> und",
+      // No saved page marks a note call, so nothing tells an edition, a note
+      // and a power apart here: the number stays raised, as printed.
+      "an unexplained raised number behind a number":
+        "Meldegesetz 1991<super>5</super> und",
     } as const;
     const PLACES = {
       paragraph: (text: string) => `<absatz ct="text">${text}</absatz>`,
