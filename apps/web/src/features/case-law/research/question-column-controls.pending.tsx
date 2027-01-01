@@ -1,11 +1,13 @@
-import { Skeleton } from "@stll/ui/skeleton";
+import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
+import { PlusIcon } from "@stll/ui/icons";
 
 import { PendingText } from "@/components/pending-text";
 
 /**
  * The question controls while the reader's questions are still being read:
- * the place the add button will take, held at its width. The results
- * toolbar's loading view draws the same face before its page is there.
+ * the add button's face, which keeps its glyph alone in a narrow row as the
+ * button does. The results toolbar's loading view draws the same face before
+ * its page is there.
  */
 export const QuestionColumnControlsPending = ({
   label,
@@ -18,6 +20,11 @@ export const QuestionColumnControlsPending = ({
         <PendingText id="common.loading" />
       </span>
     )}
-    <Skeleton className="h-7 w-32" />
+    <ButtonFace size="xs" variant="muted">
+      <PlusIcon className="size-3" />
+      <span className="hidden @2xl/results-toolbar:inline">
+        <FaceLabelPending className="w-16" />
+      </span>
+    </ButtonFace>
   </div>
 );

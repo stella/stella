@@ -120,35 +120,32 @@ export const NewMatterButtonContent = ({ label }: { label: ReactNode }) => (
   </>
 );
 
-/** The matters and the notes before the read. */
+/*
+ * Each column before the read: its first section, which every contact shows.
+ * How long that one is only the read says, so what stands under it arrives
+ * with the page.
+ */
+
 const ContactWorkPending = () => (
-  <>
-    <DetailSection
-      surface="bare"
-      title={<PendingText barClassName="w-16" id="common.matters" />}
-    >
-      <List>
-        {[0, 1].map((index) => (
-          <ListItemSkeleton index={index} key={index} trailing="text" />
-        ))}
-      </List>
-    </DetailSection>
-    <DetailSection
-      surface="bare"
-      title={<PendingText barClassName="w-12" id="common.notes" />}
-    >
-      <Skeleton className="ms-1 h-5 w-32" />
-    </DetailSection>
-  </>
+  <DetailSection
+    surface="bare"
+    title={<PendingText barClassName="w-16" id="common.matters" />}
+  >
+    <List>
+      {[0, 1].map((index) => (
+        <ListItemSkeleton index={index} key={index} trailing="text" />
+      ))}
+    </List>
+  </DetailSection>
 );
 
-/** The two sections every contact shows. What else the record holds only the
- *  read says, so its rows are bars and its other sections join after it. */
+/** Under the contact's matters where there is one column, so it waits. */
 const ContactRecordPending = () => (
-  <>
-    <DetailSectionSkeleton rowCount={2} title="contacts.communication.title" />
-    <DetailSectionSkeleton rowCount={3} title="common.details" />
-  </>
+  <DetailSectionSkeleton
+    className="@max-4xl/contact:hidden"
+    rowCount={2}
+    title="contacts.communication.title"
+  />
 );
 
 const ContactDetailHeaderPending = ({

@@ -26,6 +26,7 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { ReviewOutOfDateNotice } from "@stll/ui/review-out-of-date-notice";
 
 import { DocumentUnavailable } from "@/components/viewer/document-unavailable";
@@ -34,10 +35,9 @@ import "@stll/folio-react/editor.css";
 import { useExternalSyncEffect, useKeyedState } from "@stll/ui/effects";
 import { useComposedRefs } from "@stll/ui/effects-refs";
 
-import { useDocxWheelZoom } from "@/components/docx-preview-zoom";
 import { DocxEditorAiOverlay } from "@/components/docx/docx-editor-ai-overlay";
 import { DocxFindBar } from "@/components/docx/docx-find-bar";
-import { DocxLoadingShell } from "@/components/docx/docx-loading-shell";
+import { DocxLoadingSheet } from "@/components/docx/docx-loading-sheet";
 import { DocxSuggestionsStatus } from "@/components/docx/docx-suggestions-status";
 import {
   EvidenceReferencesButton,
@@ -56,6 +56,10 @@ import {
 import { folioUIComponents } from "@/lib/folio-ui-components";
 import { downloadFile } from "@/lib/utils";
 import "@/components/pdf/peek/peek-docx.css";
+
+import { canEditDocxShapes } from "@stll/docx-authoring/grouped-shapes";
+
+import { detached } from "@/lib/detached";
 
 import { CommentedDocxEditor } from "./commented-docx-editor";
 import type { DocumentCommentHolder } from "./document-comment-mentions";
@@ -129,11 +133,13 @@ type DocxBrowserEditorBaseProps = {
   onCompatibilityChange?:
     ((compatibility: DocxCompatibility) => void) | undefined;
   canUnlock: boolean;
-  onBlockedUnlock?: (() => void) | undefined;
+  /** Read, not edited: `canUnlock` is false then, and this is why. */
+  isOlderVersion: boolean;
   onUnlockedChange?: ((isUnlocked: boolean) => void) | undefined;
   onSaved?: ((fieldId: string) => void) | undefined;
   onScrollTopChange?: ((scrollTop: number) => void) | undefined;
   collaboration?: DocxEditorCollaboration | undefined;
+  onWheelZoom?: ((deltaY: number, fitZoom: number) => void) | undefined;
   scaleOffset?: number | undefined;
   hostActionsRef: RefObject<DocxBrowserEditorActions | null>;
   actionsKey?: string | undefined;
@@ -349,7 +355,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     canUnlock,
     isEditing = true,
     onClose,
-    onBlockedUnlock,
+    isOlderVersion,
     onEvidenceReferencesDialogStateChange,
     onUnlockedChange,
     scaleOffset = 0,
@@ -362,13 +368,13 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
   const view = useDocxEditorView({ editorRef, entityId, fieldId, workspaceId });
   const lastEditingBufferRef = useRef<ArrayBuffer | null>(null);
   const preservedLoadedBufferRef = useRef<PreservedLoadedBuffer | null>(null);
-  const { composedContainerRef, find, targetZoom, zoomMode } =
-    useDocxEditorViewport({
-      containerRef,
-      editorRef,
-      scaleOffset,
-      surface,
-    });
+  const { composedContainerRef, find, zoomProps } = useDocxEditorViewport({
+    containerRef,
+    editorRef,
+    onWheelZoom: props.onWheelZoom,
+    scaleOffset,
+    surface,
+  });
   const {
     pendingEditRequestRef,
     optimisticPreviewRef,
@@ -415,31 +421,31 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
   });
 
   const {
-    documentLoad,
     reviewUnavailable,
     editorKey,
     noteDocumentLoaded,
     noteEditorError,
+    shapesAllowed,
   } = shown;
   const opening = useDocxEditOpening({
     canUnlock,
     collaboration: collaborationRuntime,
     compatibility,
-    documentLoad,
+    documentLoad: shown.editLoad,
     editorRef,
     editSession,
     fieldId,
     isEditing,
-    onBlockedUnlock,
+    isOlderVersion,
     onClose,
     pendingEditRequestRef,
     previewFile,
   });
-  const { isUnlocked, requestEditMode } = opening;
+  const { requestEditMode } = opening;
+  const isUnlocked = opening.isUnlocked && shapesAllowed === true;
   const { editorMode, handleEditorModeChange, handleReadonlyEditAttempt } =
     useDocxEditorMode(isUnlocked, opening.handleLockedEditAttempt);
 
-  useDocxWheelZoom(containerRef, editorRef);
   const editorHandle = useComposedRefs<DocxEditorRef>(
     attachEditor,
     editSession.record.attachEditor,
@@ -468,9 +474,11 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
 
   useDocxUnlockTransition({ editorRef, isUnlocked, setAutosaveStatus });
 
+  const noWriter = useRef(null);
+  const writerRef = shapesAllowed === false ? noWriter : editorRef;
   const autosave = useDocxCheckpointAutosave({
     draft: activeDraft(state),
-    editorRef,
+    editorRef: writerRef,
     hasSessionChangesRef,
     isCollaborativeEditing: collaborationRuntime.isCollaborativeEditing,
     isUnlocked,
@@ -495,10 +503,11 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
   });
 
   const { handleFinalize, ...leaving } = useDocxSessionEnding({
+    copySource: shown.copySource,
     autosave,
     collaboration: collaborationRuntime,
     editSession,
-    editorRef,
+    editorRef: writerRef,
     finalizedBufferRef,
     hasSessionChangesRef,
     host: props,
@@ -526,6 +535,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     collaborationState,
     hostKey: docxEditorHostKey({ workspaceId, entityId, fileFieldId: fieldId }),
     isBlocked: blockingError !== null,
+    isFinishing: state.status === "saving",
     unreadable: reviewUnavailable,
     leave: handleFinalize,
     opening,
@@ -549,7 +559,6 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
       stylePickerLabel={retainedStyle.lastStyleLabel}
       stylePickerLabelStyle={retainedStyle.lastStyleLabelStyle}
       toolbarExtra={toolbarExtra}
-      zoom={targetZoom}
     />
   );
 
@@ -598,7 +607,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
             closing={autosave.isClosing}
             onEditAttempt={opening.handleLockedEditAttempt}
             citationCheckCard={view.citationCheckCard}
-            canSafelyEdit={compatibility?.canSafelyEdit}
+            canSafelyEdit={shapesAllowed && compatibility?.canSafelyEdit}
             canUnlock={canUnlock}
             editorRef={editorRef}
             entityId={entityId}
@@ -622,15 +631,22 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
                 keyboardShortcuts={surface === "inspector" ? "none" : "editor"}
                 className="folio-docx-preview folio-peek h-full"
                 documentBuffer={editorBuffer}
-                initialZoom={
-                  zoomMode === "fit-width" ? "fit-width" : targetZoom
-                }
+                {...zoomProps}
+                readOnly={shapesAllowed === false}
                 mode={canEdit ? editorMode : "viewing"}
                 onModeChange={handleEditorModeChange}
                 onCompatibilityChange={(next) => {
-                  if (noteDocumentLoaded()) {
-                    handleCompatibilityChange(next);
-                  }
+                  detached(
+                    canEditDocxShapes(editorBuffer).then((allowed) => {
+                      if (noteDocumentLoaded(allowed)) {
+                        handleCompatibilityChange(
+                          allowed ? next : { ...next, canSafelyEdit: false },
+                        );
+                      }
+                      return allowed;
+                    }),
+                    "docx.check-shapes",
+                  );
                 }}
                 onError={noteEditorError}
                 {...view.editorProps}
@@ -760,7 +776,7 @@ type ReportEditorDocumentOptions = Pick<
 > &
   Pick<
     Parameters<typeof resolveDocxDocumentStatus>[0],
-    "autosaveStatus" | "collaborationState"
+    "autosaveStatus" | "collaborationState" | "isFinishing"
   > & {
     /** The error that stands in the document's place says it all. */
     isBlocked: boolean;
@@ -774,6 +790,7 @@ const useReportEditorDocument = ({
   autosaveStatus,
   collaborationState,
   isBlocked,
+  isFinishing,
   opening: { isLoadingDraft, isUnlocked },
   ...report
 }: ReportEditorDocumentOptions) =>
@@ -785,6 +802,7 @@ const useReportEditorDocument = ({
       : resolveDocxDocumentStatus({
           autosaveStatus,
           collaborationState,
+          isFinishing,
           isLoadingDraft,
           isUnlocked,
         }),
@@ -919,7 +937,6 @@ type DocxEditorLoadingFallbackProps = {
   stylePickerLabel?: string | undefined;
   stylePickerLabelStyle?: CSSProperties | undefined;
   toolbarExtra?: ReactNode | undefined;
-  zoom?: number | undefined;
 };
 
 const DocxEditorLoadingFallback = ({
@@ -928,7 +945,6 @@ const DocxEditorLoadingFallback = ({
   stylePickerLabel,
   stylePickerLabelStyle,
   toolbarExtra,
-  zoom,
 }: DocxEditorLoadingFallbackProps) => {
   const t = useTranslations();
 
@@ -944,7 +960,7 @@ const DocxEditorLoadingFallback = ({
         stylePickerLabelStyle={stylePickerLabelStyle}
         toolbarExtra={toolbarExtra}
       />
-      <DocxLoadingShell scaleOffset={scaleOffset} zoom={zoom} />
+      <DocxLoadingSheet scaleOffset={scaleOffset} />
       <span className="sr-only">{t("folio.loadingDocument")}</span>
     </div>
   );
@@ -1013,12 +1029,28 @@ const DocxBrowserEditorErrorFallback = ({
 };
 
 const DraftConflictDialog = ({
+  diverged,
   file,
   resolve,
 }: NonNullable<ReturnType<typeof useDocxEditSession>["conflict"]>) => {
   const t = useTranslations();
   const [downloadRequested, setDownloadRequested] = useState(false);
   const textOnly = file.type === PLAIN_TEXT_MIME_TYPE;
+  const draftDescription = diverged
+    ? t("folio.unsentNewerVersion")
+    : t("folio.unsavedCopyOnlyInWindow");
+  const downloadAction = (
+    <Button
+      key="download"
+      variant="outline"
+      onClick={() => {
+        downloadFile(file, file.name, "recovery");
+        setDownloadRequested(true);
+      }}
+    >
+      {t("common.download")}
+    </Button>
+  );
   return (
     <AlertDialog
       open
@@ -1034,7 +1066,7 @@ const DraftConflictDialog = ({
           <AlertDialogDescription>
             {textOnly
               ? t("folio.unsavedCopyNotKeptDescription")
-              : t("workspaces.files.desktopEdit.draftConflict")}
+              : draftDescription}
             {downloadRequested && textOnly && (
               <span className="block">
                 {t("folio.unsavedCopyDownloadText")}
@@ -1043,28 +1075,24 @@ const DraftConflictDialog = ({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogClose render={<Button variant="ghost" />}>
-            {textOnly ? t("onboarding.continue") : t("common.cancel")}
-          </AlertDialogClose>
-          <Button
-            variant="outline"
-            onClick={() => {
-              downloadFile(file, file.name);
-              setDownloadRequested(true);
-            }}
-          >
-            {t("common.download")}
-          </Button>
-          {!textOnly && (
-            <Button
-              variant="destructive"
-              disabled={!downloadRequested}
-              disabledReason={t("workspaces.files.desktopEdit.draftConflict")}
-              onClick={() => resolve(true)}
-            >
-              {t("folio.discardChanges")}
-            </Button>
-          )}
+          <DecisionBar
+            footer
+            cancel={
+              <AlertDialogClose render={<Button variant="outline" />}>
+                {textOnly ? t("onboarding.continue") : t("common.cancel")}
+              </AlertDialogClose>
+            }
+            others={[!textOnly && downloadAction]}
+            main={
+              textOnly ? (
+                downloadAction
+              ) : (
+                <Button variant="destructive" onClick={() => resolve(true)}>
+                  {t("folio.discardChanges")}
+                </Button>
+              )
+            }
+          />
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>

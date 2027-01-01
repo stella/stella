@@ -195,6 +195,9 @@ export const ENUM_COLUMN_ROLES = {
   case_law_provision_scope_transitions: {
     action: ATTRIBUTE,
   },
+  case_law_reconciliation_items: {
+    parser_brake_reason: ATTRIBUTE,
+  },
   case_law_removal_reconciliation_items: {
     kind: ATTRIBUTE,
   },

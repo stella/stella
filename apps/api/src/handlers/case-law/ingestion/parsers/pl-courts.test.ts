@@ -29,6 +29,10 @@ const baseInput = (
   content: string,
   overrides?: Partial<Parameters<typeof parsePlDecisionContent>[0]>,
 ): Parameters<typeof parsePlDecisionContent>[0] => ({
+  scripts: {
+    sup: "unwrap-output-unchanged",
+    sub: "unwrap-output-unchanged",
+  },
   caseNumber: "I ACa 772/13",
   ecli: "ECLI:PL:SAOS:2013:1",
   court: "Sąd Apelacyjny w Łodzi",
@@ -1402,4 +1406,13 @@ describe("an authority's numbered title and its ruling", () => {
       )?.plainText,
     ).toStartWith("I. Na podstawie art. 27");
   });
+});
+
+test("a whole word on another line confirms emphasis without joining party initials", () => {
+  const { fulltext } = parsePlDecisionContent(
+    baseInput(
+      "Plan budowy oraz ABCD.\n\nKoszt b u d o w y ponoszą osoby A B C D razem.",
+    ),
+  );
+  expect(fulltext).toContain("Koszt budowy ponoszą osoby A B C D razem.");
 });

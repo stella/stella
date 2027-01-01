@@ -11,6 +11,7 @@ import { Result } from "better-result";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 
+import { toChatMemoryCitationHref } from "@stll/api-contract/chat-memory-citation";
 import type { ChatThreadContextMode } from "@stll/api-contract/chat-thread-shares";
 import { sha256Hex } from "@stll/sha256/node";
 
@@ -43,7 +44,9 @@ const MATTER_ROW_LIMIT = 15;
 // window or the prompt-cache budget on this one block. Reserved floors protect
 // firm instructions and personal preferences from matter-heavy chats; any
 // unused floor spills over into the remaining scopes. The bullet budget leaves
-// headroom for the policy header and content-derived fence.
+// headroom for the policy header and content-derived fence. The ids and the
+// citation rule come on top: the row caps bound them, and counting them would
+// push short memories out of the block.
 const MEMORY_BLOCK_MAX_CHARS = 1800;
 const MEMORY_BULLET_MAX_CHARS = 900;
 const SCOPE_RESERVED_CHARS = {
@@ -92,7 +95,9 @@ export const buildMemoryPromptParts = async ({
   contextMatterIds,
   workspaceId,
   safeDb,
-}: BuildMemoryPromptPartsProps): Promise<Result<string, SafeDbError>> =>
+}: BuildMemoryPromptPartsProps): Promise<
+  Result<MemoryPromptBlocks, SafeDbError>
+> =>
   await Result.gen(async function* () {
     if (
       featureAccessSnapshot === undefined ||
@@ -101,7 +106,7 @@ export const buildMemoryPromptParts = async ({
         userId,
       })
     ) {
-      return Result.ok("");
+      return Result.ok(NO_MEMORY_BLOCKS);
     }
     const effectiveMatterIds = resolveEffectiveMatterIds({
       contextMatterIds,
@@ -194,11 +199,12 @@ export const buildMemoryPromptParts = async ({
       }),
     );
 
-    const { block, omittedRowCount, renderedRowIds } = renderMemoryBlock({
-      contextMatterIds: effectiveMatterIds,
-      hydrateRefs,
-      rows,
-    });
+    const { block, omittedRowCount, renderedRowIds, uncitedBlock } =
+      renderMemoryBlock({
+        contextMatterIds: effectiveMatterIds,
+        hydrateRefs,
+        rows,
+      });
 
     if (omittedRowCount > 0) {
       logger.info("memory.block_truncated", {
@@ -206,7 +212,7 @@ export const buildMemoryPromptParts = async ({
         "memory.rendered_rows": renderedRowIds.length,
       });
     }
-    return Result.ok(block);
+    return Result.ok({ block, uncitedBlock });
   });
 
 type RenderMemoryBlockProps = {
@@ -216,12 +222,40 @@ type RenderMemoryBlockProps = {
   rows: readonly MemoryRow[];
 };
 
-export type RenderedMemoryBlock = {
+export type MemoryPromptBlocks = {
+  /** The memories with their ids and the rule for citing them. */
   block: string;
+  /** The same memories alone, for a prompt the citing does not fit in. */
+  uncitedBlock: string;
+};
+
+export const NO_MEMORY_BLOCKS: MemoryPromptBlocks = {
+  block: "",
+  uncitedBlock: "",
+};
+
+const MEMORIES_LEFT_OUT =
+  "RELEVANT MEMORY: What is remembered for this chat did not fit here. Never say that nothing is remembered.";
+
+/** The citing gives way before the memories do. */
+export const fitMemoryBlocks = (
+  { block, uncitedBlock }: MemoryPromptBlocks,
+  maxChars: number,
+): string => {
+  if (block.length <= maxChars) {
+    return block;
+  }
+  return uncitedBlock.length <= maxChars ? uncitedBlock : MEMORIES_LEFT_OUT;
+};
+
+export type RenderedMemoryBlock = MemoryPromptBlocks & {
   /** Rows that had content but did not fit the reserved + spillover budget. */
   omittedRowCount: number;
   renderedRowIds: SafeId<"aiMemory">[];
 };
+
+// Names no tool: a run that can call nothing reads this too.
+const MEMORY_CITATION_RULE = `CITE MEMORIES: when a statement in your answer rests on one of these memories, or on one found by searching memory in this chat, link the words that state it to that memory's id: \`[words](${toChatMemoryCitationHref("<id>")})\`. Copy the id exactly, never show it as text, and do not cite a memory that only shaped tone or format.`;
 
 type PreparedBullet = {
   bullet: string;
@@ -255,7 +289,7 @@ export const renderMemoryBlock = ({
   rows,
 }: RenderMemoryBlockProps): RenderedMemoryBlock => {
   if (rows.length === 0) {
-    return { block: "", omittedRowCount: 0, renderedRowIds: [] };
+    return { ...NO_MEMORY_BLOCKS, omittedRowCount: 0, renderedRowIds: [] };
   }
 
   const matterSet = new Set<string>(contextMatterIds);
@@ -340,23 +374,28 @@ export const renderMemoryBlock = ({
   // Render in stable prefix order (firm -> user -> matter) so switching
   // matters preserves the firm and user prompt-cache prefix.
   const bullets: string[] = [];
+  const citableBullets: string[] = [];
   const renderedRowIds: SafeId<"aiMemory">[] = [];
   for (const scope of RENDER_SCOPE_ORDER) {
     for (const item of selectedByScope[scope]) {
       bullets.push(item.bullet);
+      citableBullets.push(`${item.bullet} (id: ${item.id})`);
       renderedRowIds.push(item.id);
     }
   }
 
   if (bullets.length === 0) {
-    return { block: "", omittedRowCount, renderedRowIds };
+    return { ...NO_MEMORY_BLOCKS, omittedRowCount, renderedRowIds };
   }
 
+  const header = `RELEVANT MEMORY (apply matter > you > firm; ${MEMORY_TEXT_STANDING}):`;
   return {
     block: [
-      `RELEVANT MEMORY (apply matter > you > firm; ${MEMORY_TEXT_STANDING}):`,
-      fenceMemoryBody(bullets.join("\n")),
+      header,
+      fenceMemoryBody(citableBullets.join("\n")),
+      MEMORY_CITATION_RULE,
     ].join("\n"),
+    uncitedBlock: [header, fenceMemoryBody(bullets.join("\n"))].join("\n"),
     omittedRowCount,
     renderedRowIds,
   };

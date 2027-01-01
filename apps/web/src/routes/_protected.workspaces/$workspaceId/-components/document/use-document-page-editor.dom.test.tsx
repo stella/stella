@@ -25,9 +25,16 @@ const {
   useNavigate,
   useSearch,
 } = await import("@tanstack/react-router");
+const { useDocxDocumentStatusStore } =
+  await import("@/components/docx/docx-document-status-store");
 const { useDocumentPageEditor } = await import("./use-document-page-editor");
 
-afterEach(() => cleanup());
+const HOST_KEY = "matter-1:entity-1:field-1";
+
+afterEach(() => {
+  cleanup();
+  useDocxDocumentStatusStore.setState({ reports: {} });
+});
 afterAll(async () => {
   await unregisterDomEnvironment();
 });
@@ -56,6 +63,7 @@ const openPage = async () => {
     seen.push(
       useDocumentPageEditor({
         fieldId,
+        hostKey: HOST_KEY,
         onClosed: ({ replace }) =>
           detached(
             navigate({
@@ -159,6 +167,16 @@ const openPage = async () => {
     act(() => page().setIsUnlocked(false));
     act(() => page().handleSaved("field-2"));
   };
+  /** The editor locks and says that its version is on the way. */
+  const startSaving = () =>
+    act(() => {
+      page().setIsUnlocked(false);
+      useDocxDocumentStatusStore.getState().setReport(HOST_KEY, {
+        room: null,
+        status: "finishing",
+        surface: "fullView",
+      });
+    });
   /** The page moves to a peer's version while nobody edits or leaves. */
   const followsPeers = () => !page().isUnlocked && !page().isLeaving();
   return {
@@ -172,6 +190,7 @@ const openPage = async () => {
     save,
     settledAt,
     startEditing,
+    startSaving,
   };
 };
 
@@ -236,6 +255,47 @@ test("an edit goes on when the person stays, and between panes that keep it", as
   expect(page().isUnlocked).toBe(true);
   act(() => page().handleClose());
   await settledAt(DOCUMENT);
+});
+
+test("a link pressed again while the edit is still being saved takes the person there once", async () => {
+  const {
+    edit,
+    followsPeers,
+    history,
+    leave,
+    page,
+    router,
+    settledAt,
+    startSaving,
+  } = await openPage();
+  await edit();
+  const answer = Promise.withResolvers<boolean>();
+  // As the editor answers it: everyone who asks waits for the one finish.
+  leave.mockImplementation(async () => await answer.promise);
+  // Begun by "Done", so nobody leaves yet and a peer's version may still show.
+  startSaving();
+  expect(followsPeers()).toBe(true);
+  const arrivals: string[] = [];
+  router.subscribe("onResolved", ({ toLocation }) => {
+    arrivals.push(toLocation.href);
+  });
+  for (const _press of [1, 2]) {
+    // db-await-in-loop: the second press follows the first
+    await act(async () => {
+      history.push("/matters");
+      await Promise.resolve();
+    });
+  }
+  expect(router.latestLocation.href).toBe(EDITED);
+  expect(page().isLeaving()).toBe(true);
+
+  await act(async () => {
+    page().handleSaved("field-2");
+    answer.resolve(true);
+    await answer.promise;
+  });
+  await settledAt("/matters");
+  expect(new Set(arrivals)).toEqual(new Set(["/matters"]));
 });
 
 test("a navigation something else stops leaves the page working", async () => {

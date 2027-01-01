@@ -92,6 +92,7 @@ import {
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import {
   useExternalSyncEffect,
@@ -218,6 +219,7 @@ import {
 } from "@/components/chat/chat-user-actions";
 import { ConnectConnectorCard } from "@/components/chat/connect-connector-card";
 import {
+  AnsweredFromVersionNotice,
   ContextNotice,
   LocalRunFilesNotSharedNotice,
   LocalRunNotices,
@@ -279,6 +281,8 @@ import {
   useUserMessageEdit,
 } from "@/components/chat/user-message-edit";
 import type { UserMessageEditActions } from "@/components/chat/user-message-edit";
+import { versionStarts } from "@/components/chat/version-change.logic";
+import { VersionStartLine } from "@/components/chat/version-start-line";
 import { WebSearchSources } from "@/components/chat/web-search-sources";
 import { ActionRowCopyControl } from "@/components/copy-control";
 import { DocumentIcon } from "@/components/document-icon";
@@ -305,6 +309,7 @@ import {
 } from "@/features/chat/chat-queue.logic";
 import {
   findDraftSendFailure,
+  isChatChangedRefusal,
   offersSendWithoutAnonymization,
 } from "@/features/chat/chat-request-error";
 import {
@@ -937,9 +942,24 @@ const showThreadError = (error: Error | undefined): error is Error => {
   return !draft || draftNoticeKey(draft.cause, draft.delivery) === undefined;
 };
 
+/** A consult starts as a standalone message and becomes the first part of the
+ *  stored answer. Drawn once per turn, its DOM target lasts through pointer-up. */
+const openingConsult = (
+  first: ChatUIMessage | undefined,
+): ChatActivityPartProps["part"] | undefined => {
+  const part = first?.parts.at(0);
+  return part?.type === "activity" &&
+    part.activityType === CHAT_CONSULT_ACTIVITY_TYPE &&
+    (first?.role === "assistant" ||
+      (first?.role === "activity" && first.parts.length === 1))
+    ? part
+    : undefined;
+};
+
 export const ChatThreadMessages = ({
   activeSkill,
   activitySession,
+  activeFileFieldId,
   activeFileName,
   textDensity = "default",
   branchSource,
@@ -1008,6 +1028,7 @@ export const ChatThreadMessages = ({
   const continuePaused = generationActive ? undefined : onContinuePausedTurn;
   const shouldShowToolCalls = showToolCallDetails ?? showToolCalls ?? false;
   const turns = buildMessageTurns(messages);
+  const startedVersions = versionStarts(messages);
   const activeTurnMessageIds = activeTurnMessageIdsOf(turns, generationActive);
   // Null when this list renders outside a `Conversation` (the file-chat
   // overlay uses its own scroll container and never wires load-older).
@@ -1137,17 +1158,8 @@ export const ChatThreadMessages = ({
             latestAssistantId: retryableAssistantMessageId,
             sentAt: turnSentAt,
           });
-          // A consult starts as a standalone message and becomes the first
-          // part of the stored answer. Keep its DOM target through pointer-up.
           const first = turn.body.at(0)?.message;
-          const part = first?.parts.at(0);
-          const turnConsult =
-            part?.type === "activity" &&
-            part.activityType === CHAT_CONSULT_ACTIVITY_TYPE &&
-            (first?.role === "assistant" ||
-              (first?.role === "activity" && first.parts.length === 1))
-              ? part
-              : undefined;
+          const turnConsult = openingConsult(first);
           const body = live.body(
             <TurnSkills
               activeSkillId={activeSkill?.skillId}
@@ -1201,36 +1213,40 @@ export const ChatThreadMessages = ({
               </ConsultDisclosureScope>
             );
           }
-          if (!stickyUserMessages) {
-            return (
-              <ConsultDisclosureScope key={turn.header.id}>
-                {renderMessageNode(turn.header, turn.index)}
-                {body}
-                {live.afterTurn}
-              </ConsultDisclosureScope>
-            );
-          }
           const headerAuthor = authorOf(turn.header);
           return (
             <ConsultDisclosureScope key={turn.header.id}>
-              <StickyUserTurn
-                textDensity={textDensity}
-                authorName={rewrites.othersName(headerAuthor)}
-                headerMessage={turn.header}
-                isGenerating={generationActive}
-                restorationPairs={getFollowingAssistantRestorations(
-                  messages,
-                  turn.index,
-                )}
-                rewriteNote={rewrites.noteOf(turn.header)}
-                scrollRef={scrollRef}
-                sender={headerAuthor}
-                threadRef={threadRef}
-                userMessageEdit={rewriteAction(userMessageEdit)}
-              >
-                {body}
-                {live.afterTurn}
-              </StickyUserTurn>
+              <VersionStartLine
+                openFileFieldId={activeFileFieldId}
+                version={startedVersions.get(turn.header.id)}
+                workspaceId={workspaceId}
+              />
+              {stickyUserMessages ? (
+                <StickyUserTurn
+                  textDensity={textDensity}
+                  authorName={rewrites.othersName(headerAuthor)}
+                  headerMessage={turn.header}
+                  isGenerating={generationActive}
+                  restorationPairs={getFollowingAssistantRestorations(
+                    messages,
+                    turn.index,
+                  )}
+                  rewriteNote={rewrites.noteOf(turn.header)}
+                  scrollRef={scrollRef}
+                  sender={headerAuthor}
+                  threadRef={threadRef}
+                  userMessageEdit={rewriteAction(userMessageEdit)}
+                >
+                  {body}
+                  {live.afterTurn}
+                </StickyUserTurn>
+              ) : (
+                <>
+                  {renderMessageNode(turn.header, turn.index)}
+                  {body}
+                  {live.afterTurn}
+                </>
+              )}
             </ConsultDisclosureScope>
           );
         })}
@@ -1508,6 +1524,8 @@ const StickyUserTurn = ({
             // the bubble keeps its rounded shape whatever the type metrics.
             "group-data-[stuck=true]/sticky:absolute group-data-[stuck=true]/sticky:inset-x-0 group-data-[stuck=true]/sticky:top-(--sticky-user-header-stick-at)",
             "group-data-[stuck=true]/sticky:pt-2",
+            // The answer fades out as it scrolls under the pinned question.
+            "after:from-background after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:hidden after:h-6 after:bg-linear-to-b after:to-transparent group-data-[stuck=true]/sticky:after:block",
           )}
         >
           {/* Behind the bubble: while stuck the bubble goes
@@ -1785,7 +1803,11 @@ const downloadDataAttachment = ({
     return;
   }
 
-  downloadFile(new Blob([decoded.value], { type: mimeType }), fileName);
+  downloadFile(
+    new Blob([decoded.value], { type: mimeType }),
+    fileName,
+    "user-attachment",
+  );
 };
 
 type UserAttachmentPart = ChatAttachmentPart | ChatPastedTextPart;
@@ -2154,6 +2176,8 @@ export const ChatErrorMessage = (props: ChatErrorMessageProps) => {
     errorMessage = t("chat.editMessageRefused");
   } else if (refusalKey !== undefined) {
     errorMessage = t(refusalKey);
+  } else if (isChatChangedRefusal(error)) {
+    errorMessage = t("chat.sendDraftRefused");
   } else if (rejectedInput) {
     errorMessage = t("errors.api.validation");
   }
@@ -2534,6 +2558,8 @@ type ChatThreadMessagesProps = {
    * inspector) omit it and the card falls back to a generic summary.
    */
   activeFileName?: string | undefined;
+  /** The active file's own id: which version of its document is open. */
+  activeFileFieldId?: string | undefined;
   /** Compact prose is reserved for constrained overlays over a document. */
   textDensity?: "compact" | "default" | undefined;
   /**
@@ -2823,19 +2849,26 @@ const QueuedUserMessages = ({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="ghost" />}>
-              {t("common.cancel")}
-            </AlertDialogClose>
-            <Button
-              onClick={() => {
-                if (confirming !== null) {
-                  actions.replaceWith(confirming);
-                }
-                setConfirming(null);
-              }}
-            >
-              {t("chat.sendQueuedMessageNow")}
-            </Button>
+            <DecisionBar
+              footer
+              cancel={
+                <AlertDialogClose render={<Button variant="outline" />}>
+                  {t("common.cancel")}
+                </AlertDialogClose>
+              }
+              main={
+                <Button
+                  onClick={() => {
+                    if (confirming !== null) {
+                      actions.replaceWith(confirming);
+                    }
+                    setConfirming(null);
+                  }}
+                >
+                  {t("chat.sendQueuedMessageNow")}
+                </Button>
+              }
+            />
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>
@@ -3346,7 +3379,7 @@ const ChatActivityPart = ({ part }: ChatActivityPartProps) => {
   }
 
   return (
-    <figure className="border-border bg-muted/30 rounded-md border p-3">
+    <figure className="border-border bg-muted-subtle rounded-md border p-3">
       <figcaption className="text-muted-foreground text-sm">
         {t(labelKey)}
       </figcaption>
@@ -4061,7 +4094,7 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
               // UI's, with the line height a paragraph of prose needs.
               textDensity === "default" && "text-base/6.5",
               textDensity === "compact" &&
-                "text-[0.8125rem] leading-5 [&_h1]:my-2 [&_h1]:text-base [&_h1]:leading-5 [&_h2]:my-2 [&_h2]:text-sm [&_h2]:leading-5 [&_h3]:my-1.5 [&_h3]:text-sm [&_h3]:leading-5 [&_h4]:my-1.5 [&_h4]:text-[0.8125rem] [&_h4]:leading-5 [&_h5]:my-1.5 [&_h5]:text-[0.8125rem] [&_h5]:leading-5 [&_h6]:my-1.5 [&_h6]:text-[0.8125rem] [&_h6]:leading-5",
+                "text-desc [&_h4]:text-desc [&_h5]:text-desc [&_h6]:text-desc leading-5 [&_h1]:my-2 [&_h1]:text-base [&_h1]:leading-5 [&_h2]:my-2 [&_h2]:text-sm [&_h2]:leading-5 [&_h3]:my-1.5 [&_h3]:text-sm [&_h3]:leading-5 [&_h4]:my-1.5 [&_h4]:leading-5 [&_h5]:my-1.5 [&_h5]:leading-5 [&_h6]:my-1.5 [&_h6]:leading-5",
             )}
             components={streamdownComponents}
             isStreaming={index === streamingEntryIndex}
@@ -4278,6 +4311,7 @@ const AssistantMessageTrailingParts = ({
   threadRef: ChatThreadRef | undefined;
 }) => (
   <>
+    <AnsweredFromVersionNotice metadata={message.metadata} />
     <LocalRunNotices isTurnActive={isTurnActive} metadata={message.metadata} />
     <GeneratedFilesCard
       chat={
@@ -4648,7 +4682,7 @@ const SubagentRunCard = ({
   return (
     <div
       data-slot="chat-subagent-run"
-      className="border-border bg-muted/30 my-1 max-w-[min(44rem,100%)] rounded-lg border text-sm"
+      className="border-border bg-muted-subtle my-1 max-w-[min(44rem,100%)] rounded-lg border text-sm"
     >
       <Collapsible onOpenChange={setIsOpen} open={open}>
         <CollapsibleTrigger
@@ -4684,7 +4718,7 @@ const SubagentRunCard = ({
           </TruncatedText>
         )}
         <CollapsiblePanel>
-          <div className="border-border/50 flex flex-col gap-2 border-t px-3 py-2">
+          <div className="border-border-subtle flex flex-col gap-2 border-t px-3 py-2">
             {messages.map((entry, index) => {
               if (entry.type === "unavailable") {
                 return (
@@ -4833,12 +4867,12 @@ const AssistantThinkingPart = ({
   // and a trailing chevron that shows on hover, so every step in a
   // run lines up and reads at one size.
   return (
-    <div className="group/reasoning border-border/60 border-s text-sm leading-5">
+    <div className="group/reasoning border-border-subtle border-s text-sm leading-5">
       <Collapsible onOpenChange={setIsOpen} open={isOpen}>
         <CollapsibleTrigger
           render={<Button className="flex w-full" variant="plain" />}
         >
-          <span className="text-foreground-label hover:bg-muted/35 hover:text-foreground flex min-h-8 w-full items-center gap-2 rounded-md ps-3 font-normal pointer-coarse:min-h-11">
+          <span className="text-foreground-label hover:bg-muted-subtle hover:text-foreground flex min-h-8 w-full items-center gap-2 rounded-md ps-3 font-normal pointer-coarse:min-h-11">
             <AssistantThinkingHeader
               isExpanded={isOpen}
               isStreaming={isStreaming}

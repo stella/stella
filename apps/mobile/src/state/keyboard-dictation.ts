@@ -253,6 +253,7 @@ const statusSchema = v.object({
   warmUntil: v.optional(v.number()),
   jobId: v.optional(v.string()),
   keyboardSeenAt: v.optional(v.number()),
+  inserted: v.optional(v.object({ jobId: v.string(), at: v.number() })),
   language: v.optional(v.picklist(KEYBOARD_LANGUAGES)),
   layout: v.optional(v.picklist(KEYBOARD_LAYOUTS)),
   haptics: v.optional(v.picklist(KEYBOARD_HAPTICS)),
@@ -277,6 +278,7 @@ export type KeyboardStatus = {
   readonly keepWarm: KeepWarm;
   /** When the keyboard last ran with Full Access; null before it has. */
   readonly keyboardSeenAt: number | null;
+  readonly inserted?: { jobId: string; at: number };
   /** The active layout, or null before a pick on Android. */
   readonly layout: KeyboardLayout | null;
   readonly language: KeyboardLanguage;
@@ -296,6 +298,7 @@ export const parseKeyboardStatus = (raw: unknown): KeyboardStatus => {
     jobId,
     keepWarmSeconds,
     keyboardSeenAt,
+    inserted,
     language,
     layout,
     phase,
@@ -317,6 +320,7 @@ export const parseKeyboardStatus = (raw: unknown): KeyboardStatus => {
       : { type: "off" },
     keepWarm: keepWarmOf(keepWarmSeconds),
     keyboardSeenAt: keyboardSeenAt ?? null,
+    ...(inserted ? { inserted } : {}),
     layout: layout ?? null,
     language: language ?? KEYBOARD_LANGUAGES[0],
     haptics: haptics ?? "off",

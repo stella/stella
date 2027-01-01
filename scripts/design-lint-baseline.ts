@@ -100,6 +100,9 @@ const backlogRule = (code: string): DesignLintBacklogRule | undefined => {
 export const emptyBacklog = (): DesignLintBacklog => ({
   "shadcn/no-arbitrary-values": {},
   "shadcn/no-restyle": {},
+  "no-raw-backdrop-filter/no-raw-backdrop-filter": {},
+  "no-raw-shadow/no-raw-shadow": {},
+  "text-scale/text-scale": {},
   "no-raw-overflow-scroll/no-raw-overflow-scroll": {},
   "no-raw-context-menu/no-raw-context-menu": {},
   "no-direct-status-set/no-direct-status-set": {},

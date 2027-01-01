@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from "react";
+import { useState } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { panic } from "better-result";
@@ -15,9 +15,11 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { PlusIcon } from "@stll/ui/icons";
 import { stellaToast } from "@stll/ui/toast";
 
+import { controlledDialog, frameDialog } from "@/components/frame-dialog";
 import { resolveAddToStellaState } from "@/features/knowledge/public/tools/add-to-stella.logic";
 import type { AddToStellaState } from "@/features/knowledge/public/tools/add-to-stella.logic";
 import { useClientAuthStatus } from "@/hooks/use-client-auth-status";
@@ -41,10 +43,10 @@ import {
 } from "@/lib/resource-query-roots.logic";
 import { resourceMutation } from "@/lib/workspace-realtime";
 
-const SignInDialog = lazy(async () => {
+const SignInDialog = frameDialog(async () => {
   const module = await import("@/components/auth/sign-in-dialog");
   return { default: module.SignInDialog };
-});
+}, controlledDialog("settings.menu.signIn"));
 
 type InstallDisabledReasonOptions = {
   state: AddToStellaState;
@@ -247,17 +249,15 @@ export const AddToStella = ({
       )}
 
       {authRedirectTo !== null && (
-        <Suspense fallback={null}>
-          <SignInDialog
-            onOpenChange={(open) => {
-              if (!open) {
-                setAuthRedirectTo(null);
-              }
-            }}
-            open
-            redirectTo={authRedirectTo}
-          />
-        </Suspense>
+        <SignInDialog
+          onOpenChange={(open) => {
+            if (!open) {
+              setAuthRedirectTo(null);
+            }
+          }}
+          open
+          redirectTo={authRedirectTo}
+        />
       )}
     </>
   );
@@ -324,17 +324,24 @@ const InstallConfirmDialog = ({
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogClose render={<Button variant="ghost" />}>
-            {t("common.cancel")}
-          </AlertDialogClose>
-          <Button
-            disabled={isPending}
-            disabledReason={t("common.installing")}
-            onClick={onConfirm}
-            type="button"
-          >
-            {t("publicTools.addToStella")}
-          </Button>
+          <DecisionBar
+            footer
+            cancel={
+              <AlertDialogClose render={<Button variant="outline" />}>
+                {t("common.cancel")}
+              </AlertDialogClose>
+            }
+            main={
+              <Button
+                disabled={isPending}
+                disabledReason={t("common.installing")}
+                onClick={onConfirm}
+                type="button"
+              >
+                {t("publicTools.addToStella")}
+              </Button>
+            }
+          />
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>

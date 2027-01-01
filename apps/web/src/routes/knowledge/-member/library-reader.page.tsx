@@ -16,12 +16,7 @@ import type {
   AnnotationAnchorSource,
   buildAnnotationAnchors,
 } from "@stll/decision-reader/annotation-anchors";
-import {
-  createReaderSearchIndex,
-  searchReaderIndex,
-} from "@stll/decision-reader/reader-search";
 import type { ReaderMarkRange } from "@stll/decision-reader/reader-search";
-import { readerAnchorPiecesOf } from "@stll/legal-ast/case-law-reader";
 import type { Block } from "@stll/legal-ast/document-ast";
 import { hasReplacementCharacter } from "@stll/legal-ast/page-furniture";
 import { createSearchQueryMatcher } from "@stll/text-normalize/search-query-matcher";
@@ -80,6 +75,7 @@ import {
   buildLibraryReaderTextAnchors,
   useOpenLibraryCitation,
 } from "@/features/library/library-citation-anchors";
+import { buildShardMatchRanges } from "@/features/library/library-find";
 import { placeLibraryMarks } from "@/features/library/library-mark-placement.logic";
 import {
   libraryPageRange,
@@ -120,31 +116,6 @@ const routeApi = getRouteApi("/knowledge/library_/$workId/$editionId");
 
 const SEARCH_DELAY_MS = 220;
 const EMPTY_SECTION_ID = "00000000-0000-0000-0000-000000000000";
-
-const buildShardMatchRanges = (
-  blocks: readonly Block[],
-  query: string,
-): {
-  rangesByPieceId: Record<string, ReaderMarkRange[]>;
-  totalMatches: number;
-} => {
-  const trimmed = query.trim();
-  if (trimmed.length === 0 || blocks.length === 0) {
-    return { rangesByPieceId: {}, totalMatches: 0 };
-  }
-  const pieces = blocks.flatMap((block) =>
-    readerAnchorPiecesOf(block).map((piece) => ({
-      id: piece.anchorId,
-      text: piece.text,
-    })),
-  );
-  if (pieces.length === 0) {
-    return { rangesByPieceId: {}, totalMatches: 0 };
-  }
-  const index = createReaderSearchIndex(pieces);
-  const { rangesByPieceId, matchCount } = searchReaderIndex(index, trimmed);
-  return { rangesByPieceId, totalMatches: matchCount };
-};
 
 const ReaderSelectionBar = ({
   activeLegal,

@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { Result } from "better-result";
 
 import { pushEach } from "@stll/collections";
 
@@ -13,7 +13,6 @@ import {
   openPlaybookRun,
   playbookRunUse,
 } from "@/api/lib/document-review/open-playbook-run";
-import { PLAYBOOK_RUN_FAILURE_CODE } from "@/api/lib/document-review/playbook-run-refusal";
 import { playbookRunStartError } from "@/api/lib/document-review/playbook-run-start";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { requestExtractionRunStore } from "@/api/lib/extraction-runs/request-run-store";
@@ -37,7 +36,7 @@ const config = {
     "always applies, one scoped to a document type only when that type is " +
     "present among the matter's classified documents. Each playbook pins its " +
     "own latest approved version and opens its own per-document runs; a " +
-    "playbook that hits a limit is skipped while the rest continue. Returns " +
+    "playbook that cannot run is refused while the rest continue. Returns " +
     "typed per-playbook refusals (code, status, message, hint, retryable), " +
     "how many playbooks ran, how many columns were materialized, and how " +
     "many document runs opened. Use playbooks.run for a single playbook.",
@@ -81,10 +80,7 @@ const DEFAULT_AUTO_RUN_DEPENDENCIES: AutoRunDependencies = {
   startWorkflow,
 };
 
-type AutoRunPlaybookRefusal = Exclude<
-  Extract<OpenPlaybookRunResult, { ok: false }>,
-  { code: typeof PLAYBOOK_RUN_FAILURE_CODE.PROPERTIES_LIMIT }
-> & {
+type AutoRunPlaybookRefusal = Extract<OpenPlaybookRunResult, { ok: false }> & {
   playbookId: SafeId<"playbookDefinition">;
   playbookName: string;
 };
@@ -170,22 +166,12 @@ export const createAutoRunPlaybooks = (
               recordAuditEvent,
             });
             if (!opened.ok) {
-              switch (opened.code) {
-                case PLAYBOOK_RUN_FAILURE_CODE.PROPERTIES_LIMIT:
-                  continue;
-                case PLAYBOOK_RUN_FAILURE_CODE.SCOPE_UNRESOLVED:
-                case PLAYBOOK_RUN_FAILURE_CODE.FILE_PROPERTY_TYPE_IMMUTABLE:
-                  refusals.push({
-                    ...opened,
-                    playbookId: definition.id,
-                    playbookName: definition.name,
-                  });
-                  continue;
-                default: {
-                  opened satisfies never;
-                  panic("Unhandled playbook run refusal", opened);
-                }
-              }
+              refusals.push({
+                ...opened,
+                playbookId: definition.id,
+                playbookName: definition.name,
+              });
+              continue;
             }
             if (opened.materializedPropertyIds.length === 0) {
               continue;

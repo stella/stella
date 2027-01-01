@@ -7,9 +7,9 @@ import {
   ProviderCallError,
 } from "@/api/lib/errors/provider-call-error";
 import {
-  formatCorpusQueryTokens,
+  formatCorpusQueryWords,
   partitionCorpusFunctionWords,
-  tokenizeCorpusFreeText,
+  readCorpusQueryWords,
 } from "@/api/lib/legal-search/corpus-query";
 import { LIMITS } from "@/api/lib/limits";
 
@@ -64,7 +64,7 @@ export const normalizeCaseLawRefinedQuery = (
   text: string,
   functionWords: ReadonlySet<string> | null,
 ): Result<string, string> => {
-  const tokens = tokenizeCorpusFreeText(text);
+  const tokens = readCorpusQueryWords(text);
   const operator = tokens.find(
     (token) => token.type === "term" && BOOLEAN_OPERATOR_WORDS.has(token.value),
   );
@@ -82,7 +82,7 @@ export const normalizeCaseLawRefinedQuery = (
       `The query requires ${String(required.length)} words; every word is required, so return at most ${String(CASE_LAW_REFINE_MAX_TERMS)}.`,
     );
   }
-  return Result.ok(formatCorpusQueryTokens(required));
+  return Result.ok(formatCorpusQueryWords(required));
 };
 
 /**

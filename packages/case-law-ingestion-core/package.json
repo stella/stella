@@ -151,6 +151,10 @@
       "types": "./src/sk-collection-enrichment.ts",
       "import": "./src/sk-collection-enrichment.ts"
     },
+    "./source-adapter-definition": {
+      "types": "./src/source-adapter-definition.ts",
+      "import": "./src/source-adapter-definition.ts"
+    },
     "./source-exclusion-census": {
       "types": "./src/source-exclusion-census.ts",
       "import": "./src/source-exclusion-census.ts"
@@ -170,6 +174,10 @@
     "./stored-document-replay": {
       "types": "./src/stored-document-replay.ts",
       "import": "./src/stored-document-replay.ts"
+    },
+    "./stored-raw-input": {
+      "types": "./src/stored-raw-input.ts",
+      "import": "./src/stored-raw-input.ts"
     },
     "./stored-raw-reparse-boundary": {
       "types": "./src/stored-raw-reparse-boundary.ts",

@@ -34,13 +34,15 @@ use tokio::sync::oneshot;
 use crate::{
   dictation_ai::Binding,
   dictation_cleanup_skip::{CleanupEscape, Skip, SkipKey, SkipKeyReport, Skipped},
-  dictation_hold_key::{Action, Claim, Gesture, HoldChoice, Input, MenuCommand},
+  dictation_hold_key::{
+    Action, Claim, Control, Gesture, HoldChoice, Input, MenuCommand,
+  },
   dictation_preview,
 };
 
 /// Tells one dictation from the next, across listeners too, so the end of
 /// one never reaches the gesture of another.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct DictationId(u64);
 
 impl DictationId {
@@ -58,6 +60,7 @@ impl DictationId {
 enum Event {
   Key(Input, Instant, Option<Binding>, Option<u64>),
   Menu(MenuCommand, Instant, Option<Binding>),
+  Control(DictationId, Control, Instant),
   /// The engine ended this dictation without the key.
   Ended(DictationId),
   /// A dictation is cleaned up from now on: Escape skips that.
@@ -103,6 +106,10 @@ impl GestureInputs {
       None
     };
     move || self.send(Event::Menu(command, Instant::now(), account))
+  }
+
+  pub fn control(&self, id: DictationId, action: Control) {
+    self.send(Event::Control(id, action, Instant::now()));
   }
 
   /// The engine ended dictation `id` itself.
@@ -524,6 +531,10 @@ fn run(
         &mut pressed,
         account,
       ),
+      Ok(Event::Control(id, action, at)) if current == Some(id) => {
+        gesture.control(action, at.saturating_duration_since(started))
+      }
+      Ok(Event::Control(..)) => Vec::new(),
       Ok(Event::Ended(id)) if current == Some(id) => {
         current = None;
         gesture.handle(Input::Ended, started.elapsed())

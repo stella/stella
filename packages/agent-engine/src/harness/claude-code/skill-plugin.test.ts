@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -25,7 +26,9 @@ afterEach(() => {
 });
 
 const place = () => {
-  const root = mkdtempSync(path.join(tmpdir(), "stella-skill-plugin-"));
+  const root = realpathSync(
+    mkdtempSync(path.join(tmpdir(), "stella-skill-plugin-")),
+  );
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
   return root;
 };

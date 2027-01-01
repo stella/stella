@@ -1,10 +1,11 @@
-import type { Dispatch, SetStateAction } from "react";
+import { useId } from "react";
+import type { Dispatch, ReactNode, SetStateAction } from "react";
 
 import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
-import { ScrollArea } from "@stll/ui/scroll-area";
-import { TaskName } from "@stll/ui/task-name";
+import { Heading } from "@stll/ui/heading";
+import { TaskName, useTaskDisplayName } from "@stll/ui/task-name";
 
 import { MEMBER_CHOICE, MemberCombobox } from "@/components/member-combobox";
 import type { MemberOption } from "@/components/member-combobox";
@@ -53,6 +54,7 @@ export const DeletionTaskReassignments = ({
   onReassignmentsChange,
 }: DeletionTaskReassignmentsProps) => {
   const t = useTranslations();
+  const id = useId();
   // The bulk picker names a member once every task in the matter goes to them.
   const sharedReassignment = (tasks: readonly PendingTask[]): string | null => {
     const chosen = new Set(tasks.map((task) => reassignments[task.entityId]));
@@ -61,90 +63,109 @@ export const DeletionTaskReassignments = ({
   };
 
   return (
-    <ScrollArea className="max-h-72">
-      <div className="flex flex-col gap-3 pe-1">
-        {groups.map((group) => {
-          const candidates = reassignmentOptions(group.members);
-          return (
-            <div
-              className="border-border flex flex-col gap-3 rounded-lg border p-3"
-              key={group.workspaceId}
-            >
-              <div className="flex flex-col gap-2">
-                <div className="text-muted-foreground text-xs">
-                  <BidiText as="span">{group.workspaceName}</BidiText>
-                </div>
-                {candidates.length > 0 ? (
-                  <MemberCombobox
-                    choice={{ type: MEMBER_CHOICE.member }}
-                    label={t("settings.account.deleteAccountTaskBulkReassign")}
-                    members={candidates}
-                    onValueChange={(userId) => {
-                      if (userId === null) {
-                        return;
-                      }
-                      onReassignmentsChange((prev) => ({
-                        ...prev,
-                        ...Object.fromEntries(
-                          group.tasks.map((task) => [task.entityId, userId]),
-                        ),
-                      }));
-                    }}
-                    placeholder={t(
-                      "settings.account.deleteAccountTaskBulkReassign",
-                    )}
-                    value={sharedReassignment(group.tasks)}
-                  />
-                ) : (
-                  <p className="text-muted-foreground text-xs italic">
-                    {t("settings.account.deleteAccountTaskReassignNone")}
-                  </p>
-                )}
-              </div>
-              {group.tasks.map((task) => (
-                <div
-                  key={task.assigneeId}
-                  className="bg-muted/20 flex flex-col gap-1 rounded-md p-3"
-                >
-                  <div className="text-muted-foreground flex text-xs">
-                    <span className="bg-muted text-3xs rounded-sm px-1.5 py-0.5 font-mono capitalize">
-                      {task.role}
-                    </span>
-                  </div>
-                  <span className="text-sm font-medium">
-                    <TaskName name={task.taskName} />
+    <div className="flex flex-col gap-6">
+      {groups.map((group) => {
+        const candidates = reassignmentOptions(group.members);
+        const headingId = `${id}-${group.workspaceId}`;
+        return (
+          // Two matters may have tasks of the same name.
+          <div
+            aria-labelledby={headingId}
+            className="flex flex-col gap-3"
+            key={group.workspaceId}
+            role="group"
+          >
+            <Heading id={headingId} level={3} tone="muted" variant="note">
+              <BidiText as="span">{group.workspaceName}</BidiText>
+            </Heading>
+            {candidates.length > 0 && group.tasks.length > 1 && (
+              <RecipientRow
+                candidates={candidates}
+                label={t("settings.account.deleteAccountTaskBulkReassign")}
+                onValueChange={(userId) => {
+                  if (userId === null) {
+                    return;
+                  }
+                  onReassignmentsChange((prev) => ({
+                    ...prev,
+                    ...Object.fromEntries(
+                      group.tasks.map((task) => [task.entityId, userId]),
+                    ),
+                  }));
+                }}
+                value={sharedReassignment(group.tasks)}
+              >
+                {t("settings.account.deleteAccountTaskBulkReassign")}
+              </RecipientRow>
+            )}
+            {group.tasks.map((task) => (
+              <RecipientRow
+                candidates={candidates}
+                key={task.assigneeId}
+                label={task.taskName}
+                onValueChange={(userId) => {
+                  onReassignmentsChange((prev) => ({
+                    ...prev,
+                    [task.entityId]: userId,
+                  }));
+                }}
+                value={reassignments[task.entityId] ?? null}
+              >
+                <TaskName name={task.taskName} />
+                {task.role === "reviewer" && (
+                  <span className="text-muted-foreground block text-xs">
+                    {t("tasks.assigneeRoles.reviewer")}
                   </span>
-                  <div className="mt-2">
-                    {candidates.length > 0 ? (
-                      <MemberCombobox
-                        choice={{ type: MEMBER_CHOICE.member }}
-                        label={t(
-                          "settings.account.deleteAccountTaskReassignPlaceholder",
-                        )}
-                        members={candidates}
-                        onValueChange={(userId) => {
-                          onReassignmentsChange((prev) => ({
-                            ...prev,
-                            [task.entityId]: userId,
-                          }));
-                        }}
-                        placeholder={t(
-                          "settings.account.deleteAccountTaskReassignPlaceholder",
-                        )}
-                        value={reassignments[task.entityId] ?? null}
-                      />
-                    ) : (
-                      <p className="text-muted-foreground text-xs italic">
-                        {t("settings.account.deleteAccountTaskReassignNone")}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          );
-        })}
+                )}
+              </RecipientRow>
+            ))}
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+type RecipientRowProps = {
+  candidates: readonly MemberOption[];
+  children: ReactNode;
+  /** What the picker is called when it is read out; a task may have no name. */
+  label: string;
+  onValueChange: (userId: string | null) => void;
+  value: string | null;
+};
+
+/** What is handed over, and beside it (on a phone below it) to whom. */
+const RecipientRow = ({
+  candidates,
+  children,
+  label,
+  onValueChange,
+  value,
+}: RecipientRowProps) => {
+  const t = useTranslations();
+  const { label: name } = useTaskDisplayName(label);
+  return (
+    <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-4">
+      <div className="min-w-0 flex-1 text-sm wrap-anywhere">{children}</div>
+      <div className="sm:w-56 sm:shrink-0">
+        {candidates.length === 0 ? (
+          <p className="text-muted-foreground text-sm">
+            {t("settings.account.deleteAccountTaskReassignNone")}
+          </p>
+        ) : (
+          <MemberCombobox
+            choice={{ type: MEMBER_CHOICE.member }}
+            label={name}
+            members={candidates}
+            onValueChange={onValueChange}
+            placeholder={t(
+              "settings.account.deleteAccountTaskReassignPlaceholder",
+            )}
+            value={value}
+          />
+        )}
       </div>
-    </ScrollArea>
+    </div>
   );
 };

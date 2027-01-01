@@ -172,6 +172,89 @@ describe("statute timeline model", () => {
     expect(current).toEqual([...LEGISLATION_WINDOW_STATUSES]);
   });
 
+  test("an ended window is labelled by its last covered day, whatever its disposition", () => {
+    const words = {
+      date: (value: string) => value,
+      t: (key: string) => key,
+    };
+    for (const [end, lastDay] of [
+      ["2025-01-01", "2024-12-31"],
+      ["2024-03-01", "2024-02-29"],
+      ["2025-03-01", "2025-02-28"],
+    ] as const) {
+      const ended = version({
+        versionValidTo: end,
+        windowEnd: { type: "ended", on: end },
+        documentStatus: "historical",
+      });
+      expect(windowLabel(ended, words)).toBe(`2024-01-01 – ${lastDay}`);
+      expect(timelineWindows([ended], end).rows.at(0)?.end).toEqual(
+        new Date(end),
+      );
+    }
+    const INELIGIBLE = [
+      { windowDisposition: "withdrawn" },
+      { windowDisposition: "invalid-window" },
+      { windowDisposition: "never-in-force" },
+      { expressionKind: "promulgated" },
+    ] as const;
+    const labelTo = (on: string, kind: Partial<FoundVersion> = {}) =>
+      windowLabel(
+        version({
+          versionValidFrom: "1953-06-30",
+          versionValidTo: on,
+          windowEnd: { type: "ended", on },
+          ...kind,
+        }),
+        words,
+      );
+    for (const kind of INELIGIBLE) {
+      expect(labelTo("1954-01-01", kind)).toBe("1953-06-30 – 1953-12-31");
+      expect(labelTo("1953-07-01", kind)).toBe("1953-06-30 – 1953-06-30");
+    }
+    // Empty (52/1953) or reversed: only a version that cannot apply shows the
+    // dates its publisher stated.
+    for (const on of ["1953-06-30", "1953-06-29"]) {
+      expect(labelTo(on)).toBe("1953-06-30 – timelineEndNotStated");
+      for (const kind of INELIGIBLE) {
+        expect(labelTo(on, kind)).toBe(`1953-06-30 – ${on}`);
+      }
+    }
+  });
+
+  test.each([
+    ["2027-01-01", "2026-12-31"],
+    ["2024-03-01", "2024-02-29"],
+    ["2025-03-01", "2025-02-28"],
+  ])("a claim that ends before %s is labelled by its last day", (on, last) => {
+    expect(
+      windowLabel(version({ windowEnd: { type: "stated-until", on } }), {
+        date: (value) => value,
+        t: createTranslator({ locale: "en", messages: MCP_APP_MESSAGES.en }),
+      }),
+    ).toBe(`from 2024-01-01, stated until ${last}`);
+  });
+
+  test.each(["2024-01-01", "2023-12-31", "2020-01-01"])(
+    "a claim that ends before %s leaves force unknown from the start",
+    (on) => {
+      const item = version({ windowEnd: { type: "stated-until", on } });
+      const words = {
+        date: (value: string) => value,
+        t: createTranslator({ locale: "en", messages: MCP_APP_MESSAGES.en }),
+      };
+      expect(windowLabel(item, words)).toBe(
+        "not known if in force from 2024-01-01",
+      );
+      const row = timelineWindows([item], "2024-06-01").rows.at(0);
+      expect(row?.current).toBe(false);
+      // The bar never runs back over days before the start.
+      expect(row?.end.getTime()).toBeGreaterThan(
+        new Date("2024-01-01").getTime(),
+      );
+    },
+  );
+
   test("a current window stops at the stated limit", () => {
     const on = "2024-06-01";
     const words = {
@@ -187,10 +270,10 @@ describe("statute timeline model", () => {
         history([item]),
       );
       expect(windowLabel(item, words)).toBe(
-        `from 2024-01-01, stated until ${on}`,
+        "from 2024-01-01, stated until 2024-05-31",
       );
       expect(windowLabel({ ...item, versionValidFrom: null }, words)).toBe(
-        `stated until ${on}`,
+        "stated until 2024-05-31",
       );
       for (const today of ["2024-01-01", on, "2024-08-01"]) {
         const { rows, domain } = timelineWindows([item], today);

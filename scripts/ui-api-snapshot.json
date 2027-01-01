@@ -134,6 +134,8 @@
       "DialogTrigger",
       "DialogViewport",
       "DirectionalIcon",
+      "Disclosure",
+      "DisclosureChevron",
       "DiscordLogoIcon",
       "DropdownMenu",
       "DropdownMenuCheckboxItem",
@@ -651,7 +653,7 @@
       "CalendarHeaderCell",
       "CalendarHeaderRow"
     ],
-    "./capped-items": ["CappedItems"],
+    "./capped-items": ["CappedItems", "shownCappedItems"],
     "./checkbox": ["Checkbox"],
     "./collapsible": ["Collapsible", "CollapsiblePanel", "CollapsibleTrigger"],
     "./color-picker": [
@@ -861,6 +863,8 @@
       "DialogViewport"
     ],
     "./components/directional-icon": ["DirectionalIcon"],
+    "./components/disclosure": ["Disclosure"],
+    "./components/disclosure-chevron": ["DisclosureChevron"],
     "./components/field": [
       "Field",
       "FieldControl",
@@ -901,6 +905,7 @@
       "InputOTPSlot"
     ],
     "./components/label": ["Label"],
+    "./components/leaves-app-mark": ["LeavesAppMark"],
     "./components/menu": [
       "DropdownMenu",
       "DropdownMenuCheckboxItem",
@@ -1221,6 +1226,7 @@
       "DialogViewport"
     ],
     "./dialog-context": [
+      "DialogCopyContext",
       "DialogProvider",
       "useDialogLabels",
       "useDialogNoticePlace",
@@ -1228,6 +1234,8 @@
     ],
     "./directional-icon": ["DirectionalIcon"],
     "./disabled-control": ["isDisabledControl"],
+    "./disclosure": ["Disclosure"],
+    "./disclosure-chevron": ["DisclosureChevron"],
     "./document-identity-badge": [
       "DocumentIdentityBadge",
       "DocumentRailReference"
@@ -1250,7 +1258,11 @@
     ],
     "./dotted-detail": ["DOTTED_DETAIL_RULE_CLASS", "DottedDetail"],
     "./duration-field": ["DurationField", "MAX_DAY_MINUTES"],
-    "./editable-target": ["isEditableEventTarget"],
+    "./editable-target": [
+      "SPEECH_TO_FIELD",
+      "focusUnlessWriting",
+      "isEditableEventTarget"
+    ],
     "./effects": [
       "useClockReading",
       "useDebouncedCallback",
@@ -1267,6 +1279,7 @@
       "useNow"
     ],
     "./effects-dom": [
+      "createObservedSystem",
       "createOscillationBreaker",
       "flatEqual",
       "useElementSize",
@@ -1426,7 +1439,6 @@
       "EllipsisVerticalIcon",
       "EqualIcon",
       "EraserIcon",
-      "ExternalLinkIcon",
       "EyeIcon",
       "FileAudioIcon",
       "FileBadgeIcon",
@@ -1497,6 +1509,7 @@
       "LayoutGridIcon",
       "LayoutTemplateIcon",
       "LeafIcon",
+      "LeavesAppIcon",
       "LibraryBigIcon",
       "LibraryIcon",
       "LightbulbIcon",
@@ -1538,6 +1551,7 @@
       "MoveUpRightIcon",
       "NetworkIcon",
       "NewChatIcon",
+      "NewTabIcon",
       "NotebookPenIcon",
       "PackageIcon",
       "PaletteIcon",
@@ -1816,6 +1830,8 @@
       "TOOLBAR_ROW_HEIGHT_PX",
       "TOOLBAR_ROW_TEXT"
     ],
+    "./leaves-app-drawing": ["LEAVES_APP_DRAWING"],
+    "./leaves-app-mark": ["LeavesAppMark"],
     "./lib/overlay-layer": [
       "BOARD_DRAG_OVERLAY_Z_INDEX",
       "OVERLAY_COLLISION_PADDING",
@@ -1915,6 +1931,8 @@
     ],
     "./menu-section": ["MenuSection"],
     "./middle-truncate": ["MiddleTruncate"],
+    "./motion": ["EASE_OUT_CURVE"],
+    "./motion-theme.css": [],
     "./native-context-menu": [
       "isEditableContextMenuTarget",
       "isLinkContextMenuTarget",
@@ -2054,6 +2072,7 @@
     ],
     "./rows-shell": [
       "RowValueSkeleton",
+      "RowsGridSkeleton",
       "RowsPanel",
       "RowsSection",
       "RowsSkeleton"
@@ -2112,6 +2131,7 @@
       "SetupScene",
       "SetupSurface"
     ],
+    "./shadows-theme.css": [],
     "./sheet": [
       "Sheet",
       "SheetBackdrop",
@@ -2176,12 +2196,16 @@
       "isSkillIcon"
     ],
     "./skill-mark": ["SkillMark"],
+    "./soft-surface.css": [],
     "./sparkline": ["Sparkline"],
     "./speech-level": [
       "SILENT_DBFS",
+      "SPEECH_FRAME_MS",
       "SPEECH_LEVEL",
       "createAutoLevel",
       "mixRgb",
+      "paintSpeech",
+      "recentSpeech",
       "resolveDotScopePalette",
       "stepAutoLevel"
     ],
@@ -2246,6 +2270,7 @@
       "textMarkClass",
       "textMarkHighlightRule"
     ],
+    "./text-scale-theme.css": [],
     "./textarea": ["Textarea"],
     "./theme.css": [],
     "./time-field": ["TimeField", "TimeFieldGroup"],
@@ -2273,6 +2298,7 @@
     "./touch-target": [
       "TOUCH_TARGET_BEHIND_CLASS",
       "TOUCH_TARGET_CLASS",
+      "TOUCH_TARGET_LINE_CLASS",
       "TOUCH_TARGET_REACH_PX"
     ],
     "./truncated-text": ["TruncatedText", "isTextOverflowing"],
@@ -2460,6 +2486,7 @@
     "ColorPicker.align": ["center", "end", "start"],
     "ColorPicker.side": ["bottom", "left", "right", "top"],
     "ColorPickerContent.presentation": ["inline", "popover"],
+    "ColorPickerContent.size": ["default", "sm"],
     "ComboboxTrigger.variant": ["field", "plain", "row"],
     "CommandItem.size": ["default", "row"],
     "ComposerFrame.ring": ["anonymized", "attention", "focus", "none"],
@@ -2490,6 +2517,8 @@
     "DateRangeFilter.orientation": ["horizontal", "vertical"],
     "DateRangeFilter.size": ["compact", "touch"],
     "DateRangeFilter.variant": ["field", "inline", "toolbar"],
+    "DestructiveActionConfirmation.phrase": ["in-label", "in-title"],
+    "DestructiveConfirmDialog.phrase": ["in-label", "in-title"],
     "DetailsGrid.density": ["compact", "default"],
     "DetailsGrid.labelWidth": ["auto", "lg", "md", "sm"],
     "DetailsGrid.orientation": ["auto", "horizontal", "vertical"],
@@ -2577,11 +2606,13 @@
       "zep",
       "zip"
     ],
+    "DottedDetail.reach": ["line", "words"],
     "DropdownMenuCheckboxItem.variant": ["default", "switch"],
     "DropdownMenuItem.variant": ["default", "destructive"],
     "DropdownMenuRadioItem.appearance": ["row", "segment"],
     "DropdownMenuRadioItem.indicator": ["check", "none"],
     "DropdownMenuTrigger.appearance": ["caption", "default"],
+    "DurationField.readingSpace": ["kept", "released"],
     "EntityActionsButton.align": ["center", "end", "start"],
     "EntityActionsButton.side": ["bottom", "left", "right", "top"],
     "EntityActionsButton.size": ["sm", "xs"],
@@ -2748,6 +2779,7 @@
     "SetupActionButton.size": ["default", "lg"],
     "SetupDocument.clauseFocus": ["gone", "hidden", "shown"],
     "SetupFocus.focus": ["gone", "hidden", "shown"],
+    "SheetContent.entrance": ["motion", "none"],
     "SheetContent.side": [
       "block-end",
       "block-start",
@@ -2756,6 +2788,7 @@
     ],
     "SheetContent.variant": ["default", "inset"],
     "SheetFooter.variant": ["bare", "default"],
+    "SheetPopup.entrance": ["motion", "none"],
     "SheetPopup.side": [
       "block-end",
       "block-start",
@@ -2765,6 +2798,7 @@
     "SheetPopup.variant": ["default", "inset"],
     "Sidebar.collapsible": ["icon", "none", "offcanvas"],
     "Sidebar.side": ["left", "right"],
+    "Sidebar.surface": ["soft", "solid"],
     "Sidebar.variant": ["floating", "inset", "sidebar"],
     "SidebarMenuButton.size": ["default", "lg", "rail", "sm"],
     "SidebarMenuButton.variant": ["default", "outline"],

@@ -436,6 +436,15 @@ export const RESOURCE_MUTATION_CONTRACTS = {
       RESOURCE_TYPE.AGENT_SKILL_REVISION,
     ],
   },
+  deleteSkillProposal: {
+    resources: [
+      RESOURCE_TYPE.AGENT_SKILL,
+      RESOURCE_TYPE.AGENT_SKILL_COMMENT,
+      RESOURCE_TYPE.AGENT_SKILL_PROPOSAL,
+      RESOURCE_TYPE.AGENT_SKILL_RESOURCE,
+      RESOURCE_TYPE.AGENT_SKILL_REVISION,
+    ] satisfies SkillAccessResources,
+  },
   // stella writes a proposal from notes on the skill.
   draftSkillProposalFromNotes: {
     resources: [
@@ -855,6 +864,10 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     resources: [
       RESOURCE_TYPE.USER,
     ] satisfies typeof STANDING_PERMISSION_RESOURCES,
+  },
+  // An open chat keeps the approvals it read, so it reads them again too.
+  removeStandingToolGrant: {
+    resources: [RESOURCE_TYPE.USER, RESOURCE_TYPE.CHAT_THREAD],
   },
   disconnectOAuthConnection: {
     resources: [RESOURCE_TYPE.USER],

@@ -6,6 +6,7 @@ import { test } from "../helpers/own-organization-test";
 import { apiAnswer, type ApiCall } from "../helpers/people";
 import { expectRefused } from "../helpers/refusal";
 import type { ApiOk } from "../helpers/route-mock";
+import { EXPECTS_DEV_RUNTIME } from "../helpers/runtime-mode";
 import { openSkillText } from "../helpers/skill-page";
 import { expect } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
@@ -23,7 +24,7 @@ const DRAFTED_TEXT = "mock";
 test(
   "notes on a skill are kept once, settled, and turned into proposals that leave the skill alone",
   { tag: CORE_WORKFLOW.skillNotes },
-  async ({ colleague, ownOrganization, page, request }) => {
+  async ({ browserErrors, colleague, ownOrganization, page, request }) => {
     const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
     const { id: skillId } = await apiWrite(request, {
       method: "post",
@@ -70,8 +71,13 @@ test(
     // answer is lost: the text stays in the field and is sent again.
     const notesPath = `/v1/skills/${skillId}/comments`;
     const instructions = page.getByRole("region", { name: "Markdown source" });
-    const openPanel = async () =>
-      await page.getByRole("button", { name: /^Proposals\b/u }).click(ready);
+    const openProposalsFromActions = async () => {
+      await page
+        .locator('[data-slot="skill-header-controls"]')
+        .getByRole("button", { name: "Actions", exact: true })
+        .click(ready);
+      await page.getByRole("menuitem", { name: "Proposals" }).click(ready);
+    };
     const open = async () => {
       await page.goto(`/knowledge/tools/skills/${skillId}`, {
         waitUntil: "commit",
@@ -91,6 +97,11 @@ test(
       method: "POST",
       path: notesPath,
     });
+    if (EXPECTS_DEV_RUNTIME) {
+      browserErrors.expectCaptured(
+        /Network error\. Please check your internet connection and try again\.[\s\S]*at addComment\b/u,
+      );
+    }
     const save = page.getByRole("button", { name: "Save", exact: true });
     await save.click(ready);
     await expect.poll(async () => (await readNotes()).length, ready).toBe(1);
@@ -152,7 +163,7 @@ test(
       },
     });
     await open();
-    await openPanel();
+    await openProposalsFromActions();
     await expect(
       page.getByText(NOTE, { exact: true }),
       "the note sent twice is kept once",
@@ -168,7 +179,7 @@ test(
       "the server settles the note",
     ).toBeVisible(ready);
     await open();
-    await openPanel();
+    await openProposalsFromActions();
     await expect(
       colleagueNote.getByRole("button", { name: "Reopen", exact: true }),
       "a settled note stays settled",
@@ -196,9 +207,12 @@ test(
       "the proposal drafted from the notes opens",
     ).toContainText(DRAFTED_TEXT, ready);
     await open();
-    await openPanel();
+    await openProposalsFromActions();
     await page
-      .getByRole("button", { name: "Suggest improvements", exact: true })
+      .getByRole("button", {
+        name: "Ask AI to suggest improvements",
+        exact: true,
+      })
       .click(ready);
     await expect(instructions).toContainText(DRAFTED_TEXT, ready);
     await open();

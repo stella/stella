@@ -43,6 +43,7 @@ import type {
   DecisionRowWrite,
   StagedCorpusClaim,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
+import { checkRulingWriteTx } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-snapshot";
 import {
   describeRowUpdateTx,
   finishRefreshedRowTx,
@@ -57,6 +58,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
 import {
   admitDecisionRowWrite,
+  isSolePublisherHostTx,
   matchHostDecisionsTx,
   persistOwnCollectionPartTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
@@ -711,10 +713,8 @@ const writeDecisionRow = async (
       composedSupplements,
       inputProvenance,
     } = write;
-    const replacement =
-      inputProvenance.type === "stored"
-        ? inputProvenance.replacement
-        : undefined;
+    const { replacement, replayCaseNumber } =
+      inputProvenance.type === "stored" ? inputProvenance : {};
     if (replacement) {
       // The ledger needs UPDATE. Upgrading a projection share after the
       // decision lock can wait on an attachment taking those locks in order.
@@ -801,6 +801,27 @@ const writeDecisionRow = async (
             });
       if (replacement !== undefined && prior === null) {
         return DECISION_ROW_WRITE_STATUS.REREAD_REFUSED;
+      }
+      const { result, persistedDecisionDate } = write;
+      if (
+        !staleDatePolicyBasis &&
+        replacedState &&
+        (await checkRulingWriteTx(tx, {
+          id: existing.id,
+          binding: { where },
+          stored: replacedState,
+          incoming: result,
+          check: write.heldDecisionCheck && {
+            ...write.heldDecisionCheck,
+            isSolePublisherHostTx,
+          },
+          sourceId,
+          printedCaseNumber: write.printedCaseNumber,
+          decisionDate: persistedDecisionDate,
+          replayCaseNumber,
+        })) === "conflict"
+      ) {
+        return DECISION_ROW_WRITE_STATUS.HELD_IDENTITY_CONFLICT;
       }
       // The row and its identifiers change under the resolution write, which
       // reopens what the change answers differently before the citations

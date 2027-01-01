@@ -1,7 +1,8 @@
+import { replaceEqualDeep } from "@tanstack/react-query";
 import { Result } from "better-result";
 import * as v from "valibot";
 
-import { presentationPrefsSchema } from "./preferences";
+import { frameHintsOf, presentationPrefsSchema } from "./preferences";
 import type { PresentationPrefs } from "./preferences";
 
 export const PRESENTATION_PREFS_CHANNEL = "stella.presentation-prefs";
@@ -60,9 +61,19 @@ export const createPresentationPrefsSync = ({
 
   const refresh = () => {
     // A peer's committed snapshot must not erase this tab's pending edits.
-    snapshot = applied;
+    let next = applied;
     for (const { patch } of pending) {
-      snapshot = applyUpdate(snapshot, patch);
+      next = applyUpdate(next, patch);
+    }
+    // Every part that did not change stays the same object: a table builds its
+    // columns anew for a new layout, which closes an open menu.
+    const previous = snapshot;
+    snapshot = replaceEqualDeep(previous, next);
+    // The frame hints are for the next page load: a write of them alone, here
+    // or in another tab, does not draw this page again.
+    const drawn = { ...snapshot, ...frameHintsOf(previous) };
+    if (replaceEqualDeep(previous, drawn) === previous) {
+      return;
     }
     for (const listener of listeners) {
       listener();

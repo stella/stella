@@ -2,8 +2,8 @@
 
 import { Accordion as AccordionPrimitive } from "@base-ui/react/accordion";
 
-import { ChevronDownIcon } from "../icons";
 import { cn } from "../lib/utils";
+import { DisclosureChevron } from "./disclosure-chevron";
 
 /**
  * Closed panels stay in the document. Once mounted they are
@@ -103,7 +103,7 @@ const AccordionTrigger = ({
   <AccordionPrimitive.Header className="flex">
     <AccordionPrimitive.Trigger
       className={cn(
-        "focus-visible:ring-ring flex flex-1 cursor-pointer items-start rounded-md text-start outline-none focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-64 data-panel-open:*:data-[slot=accordion-indicator]:rotate-180",
+        "focus-visible:ring-ring flex flex-1 cursor-pointer items-start rounded-md text-start outline-none focus-visible:ring-[3px] disabled:pointer-events-none disabled:opacity-64",
         TRIGGER_ALIGN_CLASS_NAME[align],
         TRIGGER_SIZE_CLASS_NAME[size],
         TRIGGER_VARIANT_CLASS_NAME[variant],
@@ -123,8 +123,8 @@ const AccordionTrigger = ({
           {trailing}
         </span>
       )}
-      <ChevronDownIcon
-        className="pointer-events-none size-4 shrink-0 translate-y-0.5 opacity-80 transition-transform duration-200 ease-in-out"
+      <DisclosureChevron
+        className="pointer-events-none size-4 translate-y-0.5"
         data-slot="accordion-indicator"
       />
     </AccordionPrimitive.Trigger>

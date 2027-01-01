@@ -42,6 +42,7 @@ import {
   globalCaseLawPolicies,
   isNotNull,
   jsonb,
+  namedWorkspacePolicies,
   publicLawReaderPolicies,
   pUuid,
   safeUuid,
@@ -51,7 +52,6 @@ import {
   timestamptz,
   tsvector,
   user,
-  wsPolicies,
 } from "./common";
 import type {
   CorpusSourceDescriptor,
@@ -632,7 +632,7 @@ export const legislationMatterLinks = p.pgTable(
       .uniqueIndex("legislation_matter_links_provision_ws_idx")
       .on(t.documentId, t.provisionId, t.workspaceId),
     p.index("legislation_matter_links_workspace_idx").on(t.workspaceId),
-    ...wsPolicies({ columns: t }),
+    ...namedWorkspacePolicies({ columns: t }),
   ],
 );
 
@@ -875,6 +875,23 @@ export const legislationFacetRefreshes = p.pgTable(
 
 const workChangeOwner = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.legislation_work_changes'::regclass)`;
 
+type LawVersionPosition = {
+  id: SafeId<"legislationDocument">;
+  opening: string;
+};
+
+// A scan can pass organizations at their daily limit. Keep one return point
+// in the existing queue JSON until the scan reaches the end of the work.
+type LawWatchPosition =
+  | LawVersionPosition
+  | {
+      version: LawVersionPosition | null;
+      pending: {
+        skillCursor: string | null;
+        skillVersion: LawVersionPosition | null;
+      };
+    };
+
 /**
  * Works whose versions changed, one row per affected `(country, eli)`. Filled
  * only by triggers on `legislation_documents`: every insert and delete, and
@@ -891,10 +908,7 @@ export const legislationWorkChanges = p.pgTable(
     country: p.varchar({ length: 3 }).notNull(),
     eli: p.varchar({ length: 512 }).notNull(),
     skillCursor: p.uuid("skill_cursor"),
-    skillVersion: jsonb("skill_version").$type<{
-      id: SafeId<"legislationDocument">;
-      opening: string;
-    }>(),
+    skillVersion: jsonb("skill_version").$type<LawWatchPosition>(),
     changedAt: timestamptz("changed_at").defaultNow().notNull(),
   },
   () => [

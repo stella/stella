@@ -336,7 +336,11 @@ const fakeReaderServer = (initialAnswers: ReaderAnswer[] = [answer]) => {
         });
       }
       if (path.endsWith("/reader/annotations") || path.endsWith("/citations")) {
-        return Response.json({ items: [], nextCursor: null });
+        return Response.json({
+          items: [],
+          unavailableItems: [],
+          nextCursor: null,
+        });
       }
       if (/\/chat\/threads\/[^/]+\/messages$/u.test(path)) {
         return Response.json({ message: "Not found" }, { status: 404 });

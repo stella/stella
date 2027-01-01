@@ -293,6 +293,7 @@ export const ChatInputSurface = ({
     if (
       shouldStopTurnOnComposerEscape({
         key: event.key,
+        repeat: event.repeat,
         defaultPrevented: event.defaultPrevented,
         isComposing: event.nativeEvent.isComposing,
         // The browser can clear isComposing before ProseMirror sees compositionend.
@@ -362,6 +363,7 @@ export const ChatInputSurface = ({
         className={cn("flex flex-col", className)}
       >
         <ChatSendGateNotice sendGate={sendGate} />
+        <div data-dictation-recovery="" />
         <ComposerFrame
           draftNotice={notice}
           {...guideAnchor(GUIDE_ANCHORS.chatComposer, guideAnchorsEnabled)}

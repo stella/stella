@@ -1,3 +1,4 @@
+// parser-output-unchanged: The drain coordinates refused downloads and leaves served documents unchanged.
 /**
  * Complete document processors for adapters whose manifests declare a
  * `deferred` document stage. Each owns validation, parsing, telemetry,
@@ -13,6 +14,7 @@ import {
   type DeferredDocumentAdapterKey,
 } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { createDocumentReadSequence } from "@stll/case-law-ingestion-core/publisher-page";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
@@ -83,13 +85,16 @@ const holdingOnRefusal = async (
     try: processDocument,
     catch: (error) => error,
   });
-  if (Result.isError(processed)) {
-    return processed;
-  }
-  const refused = processed.value;
+  const refused = processed.match({
+    ok: (outcome) => outcome,
+    err: (error) =>
+      error instanceof Error
+        ? ({ status: "publisher-refused", refusal: error } as const)
+        : undefined,
+  });
   // A refusal of this document alone (401, 403, 451) holds nothing.
   if (
-    refused.status !== "publisher-refused" ||
+    refused?.status !== "publisher-refused" ||
     ingestionStopKindOf(refused.refusal) !==
       INGESTION_STOP_KIND.PUBLISHER_REFUSAL ||
     signal.aborted
@@ -132,28 +137,43 @@ const holdingOnRefusal = async (
 };
 
 export const DEFERRED_DOCUMENT_PROCESSORS = {
-  [ADAPTER_KEYS.SK_COURTS]: async (options) =>
-    await withExceptionScope(
-      { type: "ingestion", adapterKey: ADAPTER_KEYS.SK_COURTS },
-      async () =>
-        await holdingOnRefusal(
-          options,
-          async () =>
-            await fetchDecisionDocument({
-              ...options,
-              fetchDocument: skCourtsDocumentFetch,
-              checkRetention: skCourtsDocumentRetention,
-            }),
-        ),
-    ),
+  [ADAPTER_KEYS.SK_COURTS]: () => {
+    let readDocument = createDocumentReadSequence(ADAPTER_KEYS.SK_COURTS);
+    return async (options) => {
+      const result = await withExceptionScope(
+        { type: "ingestion", adapterKey: ADAPTER_KEYS.SK_COURTS },
+        async () =>
+          await holdingOnRefusal(
+            options,
+            async () =>
+              await readDocument(
+                async () =>
+                  await fetchDecisionDocument({
+                    ...options,
+                    fetchDocument: skCourtsDocumentFetch,
+                    checkRetention: skCourtsDocumentRetention,
+                  }),
+                {
+                  accepted: (outcome) => outcome.status === "filled",
+                },
+              ),
+          ),
+      );
+      // The drain outlives each hold. The next download is admitted only after the stored deadline.
+      if (result.isOk() && result.value.status === "publisher-held") {
+        readDocument = createDocumentReadSequence(ADAPTER_KEYS.SK_COURTS);
+      }
+      return result;
+    };
+  },
 } as const satisfies Record<
   DeferredDocumentAdapterKey,
-  DeferredDocumentProcessor
+  () => DeferredDocumentProcessor
 >;
 
 /** One drain per deferred-stage adapter, in manifest order. */
 export const listDeferredDocumentDrains = () =>
   DEFERRED_DOCUMENT_ADAPTER_KEYS.map((adapterKey) => ({
     adapterKey,
-    processDocument: DEFERRED_DOCUMENT_PROCESSORS[adapterKey],
+    createProcessor: DEFERRED_DOCUMENT_PROCESSORS[adapterKey],
   }));

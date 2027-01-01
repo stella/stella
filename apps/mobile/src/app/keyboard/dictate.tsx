@@ -1,11 +1,10 @@
 import { useState } from "react";
 
-import { panic } from "better-result";
 import { requestRecordingPermissionsAsync } from "expo-audio";
 import * as Linking from "expo-linking";
 import { useLocalSearchParams, useNavigation } from "expo-router";
-import { AppState, ScrollView, View } from "react-native";
-import { useFormatter, useTranslations } from "use-intl";
+import { AppState, View } from "react-native";
+import { useTranslations } from "use-intl";
 
 import { sleep } from "@stll/concurrency/sleep";
 import { Button } from "@stll/ui/button";
@@ -13,11 +12,10 @@ import { useMountEffect } from "@stll/ui/effects";
 import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
 
-import { DictationLevel } from "@/components/dictate-button";
-import { screenStyles } from "@/components/empty-state-screen";
-import { LinkedScreenHeader } from "@/components/linked-screen-header";
+import { KeyboardHandoffBody } from "@/components/keyboard-handoff-body";
+import { KeyboardHandoffHeader } from "@/components/keyboard-handoff-header";
 import { RetryButton } from "@/components/retry-button";
-import { useKeyboardStatus } from "@/components/use-keyboard-status";
+import { useKeyboardHandoffStatus } from "@/components/use-keyboard-status";
 import { epochMilliseconds } from "@/connection/clock";
 import { useSession } from "@/connection/session-provider";
 import {
@@ -29,7 +27,6 @@ import {
   stopKeyboardCapture,
 } from "@/native/keyboard-dictation";
 import {
-  handoffSession,
   readKeyboardHandoff,
   startKeyboardHandoff,
 } from "@/state/keyboard-dictation";
@@ -45,44 +42,14 @@ import type {
  * which inserts its text; this screen can stop or cancel it too.
  */
 const KeyboardDictateScreen = () => {
-  const t = useTranslations("keyboardDictation");
   const { state } = useSession();
   const params = useLocalSearchParams();
   const signInId =
     state.status === "signed-in" ? state.source.session()?.signInId : undefined;
-  return (
-    <ScrollView
-      alwaysBounceVertical={false}
-      className="bg-background flex-1"
-      contentContainerStyle={screenStyles.content}
-      contentInsetAdjustmentBehavior="automatic"
-    >
-      <LinkedScreenHeader
-        presentation="modal"
-        title={t("title")}
-        beforeClose={() => {
-          const session = readKeyboardStatus()?.session;
-          if (
-            session?.type === "warm" &&
-            (session.phase === "starting" || session.phase === "recording") &&
-            session.jobId !== undefined &&
-            session.jobId === params["job"]
-          ) {
-            if (session.phase === "starting") {
-              cancelKeyboardCapture(session.jobId);
-            } else {
-              stopKeyboardCapture(session.jobId);
-            }
-          }
-        }}
-      />
-      {signInId !== undefined ? (
-        <Handoff
-          key={JSON.stringify([signInId, params["job"]])}
-          params={params}
-        />
-      ) : null}
-    </ScrollView>
+  return signInId !== undefined ? (
+    <Handoff key={JSON.stringify([signInId, params["job"]])} params={params} />
+  ) : (
+    <KeyboardHandoffHeader session={undefined} />
   );
 };
 
@@ -92,28 +59,77 @@ const Handoff = ({
   params: Readonly<Record<string, string | string[] | undefined>>;
 }) => {
   const t = useTranslations();
-  const [outcome, setOutcome] = useState<HandoffStart>();
   const [retry, setRetry] = useState<RecordingRequest>();
-  if (outcome?.type === "failed") {
-    return (
+  const { outcome, onOutcome, session, refresh } = useKeyboardHandoffStatus();
+  let content;
+  if (outcome === undefined) {
+    content = (
+      <StartHandoff params={params} retry={retry} onOutcome={onOutcome} />
+    );
+  } else if (outcome.type === "failed") {
+    content = (
       <View>
         <Text>{t("keyboardDictation.micFailed")}</Text>
         <RetryButton
           label={t("chat.retry")}
           onPress={() => {
             setRetry(outcome.request);
-            setOutcome(undefined);
+            onOutcome(undefined);
           }}
         />
       </View>
     );
-  }
-  if (outcome === undefined) {
-    return (
-      <StartHandoff params={params} retry={retry} onOutcome={setOutcome} />
+  } else if (outcome.type === "ignored") {
+    content = <Text>{t("keyboardDictation.handoffFailed")}</Text>;
+  } else if (outcome.type === "denied") {
+    content = (
+      <View className="gap-3">
+        <Text>{t("keyboardDictation.micDenied")}</Text>
+        <Button
+          onPress={() => {
+            void Linking.openSettings();
+          }}
+          variant="outline"
+        >
+          {t("keyboardDictation.openSettings")}
+        </Button>
+      </View>
     );
   }
-  return <HandoffStatus outcome={outcome} />;
+  return (
+    <>
+      <KeyboardHandoffHeader
+        session={session}
+        beforeClose={() => {
+          const active = readKeyboardStatus()?.session;
+          if (
+            active?.type === "warm" &&
+            (active.phase === "starting" || active.phase === "recording") &&
+            active.jobId !== undefined &&
+            active.jobId === params["job"]
+          ) {
+            if (active.phase === "starting") {
+              cancelKeyboardCapture(active.jobId);
+            } else {
+              stopKeyboardCapture(active.jobId);
+            }
+          }
+        }}
+      />
+      <KeyboardHandoffBody
+        session={session}
+        refresh={refresh}
+        onCancel={() =>
+          outcome?.type === "started" && cancelKeyboardCapture(outcome.jobId)
+        }
+        onStop={() =>
+          outcome?.type === "started" && stopKeyboardCapture(outcome.jobId)
+        }
+      >
+        {content}
+      </KeyboardHandoffBody>
+    </>
+  );
 };
 
 const StartHandoff = ({
@@ -179,115 +195,6 @@ const StartHandoff = ({
     };
   });
   return <Loader />;
-};
-
-const HandoffStatus = ({
-  outcome,
-}: {
-  outcome: Exclude<HandoffStart, { type: "failed" }>;
-}) => {
-  const t = useTranslations();
-  const format = useFormatter();
-  const { status } = useKeyboardStatus();
-  if (outcome.type === "ignored") {
-    return <Text>{t("keyboardDictation.handoffFailed")}</Text>;
-  }
-  if (outcome.type === "denied") {
-    return (
-      <View className="gap-3">
-        <Text>{t("keyboardDictation.micDenied")}</Text>
-        <Button
-          onPress={() => {
-            void Linking.openSettings();
-          }}
-          variant="outline"
-        >
-          {t("keyboardDictation.openSettings")}
-        </Button>
-      </View>
-    );
-  }
-  const session = handoffSession(status, outcome.jobId);
-  if (session.type === "failed") {
-    return (
-      <View className="gap-3">
-        <Text>{t("keyboardDictation.micFailed")}</Text>
-        <Text>{t("keyboardDictation.handoffFailed")}</Text>
-      </View>
-    );
-  }
-  if (session.type === "off") {
-    return <Text>{t("keyboardDictation.micOff")}</Text>;
-  }
-  switch (session.phase) {
-    case "starting":
-      return (
-        <View className="gap-3">
-          <View className="flex-row items-center gap-2">
-            <Loader />
-            <Text>{t("keyboard.starting")}</Text>
-          </View>
-          <Button
-            onPress={() => {
-              cancelKeyboardCapture(outcome.jobId);
-            }}
-            variant="outline"
-          >
-            {t("keyboard.cancel")}
-          </Button>
-        </View>
-      );
-    case "recording":
-      return (
-        <View className="gap-3">
-          {session.audioLevel === undefined ? null : (
-            <DictationLevel level={session.audioLevel} />
-          )}
-          <Text>{t("keyboardDictation.recordingHere")}</Text>
-          <CaptureButtons jobId={outcome.jobId} />
-        </View>
-      );
-    case "transcribing":
-      return <Text>{t("keyboard.transcribing")}</Text>;
-    case "ready":
-      return (
-        <Text>
-          {t("keyboardDictation.warmReady", {
-            time: format.dateTime(new Date(session.warmUntil), {
-              timeStyle: "short",
-            }),
-          })}
-        </Text>
-      );
-    default:
-      session.phase satisfies never;
-      return panic(`No status for the phase ${String(session.phase)}`);
-  }
-};
-
-const CaptureButtons = ({ jobId }: { jobId: string }) => {
-  const t = useTranslations("keyboard");
-  return (
-    <View className="flex-row gap-3">
-      <Button
-        className="flex-1"
-        onPress={() => {
-          stopKeyboardCapture(jobId);
-        }}
-      >
-        {t("stop")}
-      </Button>
-      <Button
-        className="flex-1"
-        onPress={() => {
-          cancelKeyboardCapture(jobId);
-        }}
-        variant="outline"
-      >
-        {t("cancel")}
-      </Button>
-    </View>
-  );
 };
 
 export default KeyboardDictateScreen;

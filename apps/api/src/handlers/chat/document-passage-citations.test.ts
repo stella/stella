@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
 import { parseCanonicalChatSourceCitationHref } from "@stll/api-contract";
+import type { ChatSourceCitationTarget } from "@stll/api-contract";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import {
   createDocumentPassageStamper,
@@ -12,6 +14,7 @@ import {
   createChatRefRegistry,
   type EntityTarget,
 } from "@/api/lib/chat/ref-registry";
+import type { ShownVersion } from "@/api/lib/entity-versions/shown-version";
 import {
   brandPersistedEntityId,
   brandPersistedEntityVersionId,
@@ -48,14 +51,20 @@ type StamperFixtureOptions = {
   load?: (
     targets: readonly EntityTarget[],
   ) => Promise<ReadonlyMap<string, DocumentPassageSource>>;
+  shownVersion?: ShownVersion;
   sources?: ReadonlyMap<string, DocumentPassageSource>;
 };
 
-const stamperFixture = ({ load, sources }: StamperFixtureOptions = {}) => {
+const stamperFixture = ({
+  load,
+  shownVersion,
+  sources,
+}: StamperFixtureOptions = {}) => {
   const refRegistry = createChatRefRegistry();
   const loads: (readonly EntityTarget[])[] = [];
   const stamper = createDocumentPassageStamper({
     refRegistry,
+    shownVersion,
     load:
       load ??
       (async (targets) => {
@@ -177,5 +186,83 @@ describe("document passage citations", () => {
 
     expect(loads).toHaveLength(1);
     expect(loads[0]).toHaveLength(DOCUMENT_PASSAGE_TURN_DOCUMENTS_MAX);
+  });
+
+  describe("with an earlier version on screen", () => {
+    const lease = documentTarget(1);
+    const earlier = {
+      type: "earlier",
+      ...lease,
+      fieldId: FIELD_ID,
+      versionId: VERSION_ID,
+      versionNumber: 1,
+      fileName: "lease.docx",
+      mimeType: DOCX_MIME_TYPE,
+    } as const satisfies ShownVersion;
+    const versionLink = {
+      type: "document-version",
+      ...lease,
+      entityVersionId: VERSION_ID,
+      fieldId: FIELD_ID,
+      mimeType: DOCX_MIME_TYPE,
+    } as const satisfies ChatSourceCitationTarget;
+    const hrefIn = (text: string) =>
+      parseCanonicalChatSourceCitationHref(
+        /\]\(([^\s)]+)/u.exec(text)?.at(1) ?? "",
+      );
+
+    test("a value of the document opens that version, not the current value", async () => {
+      const { refRegistry, run } = stamperFixture({ shownVersion: earlier });
+      const ref = refRegistry.toEntityRef(lease);
+      const stamped = await run(`[rent](#stella-cell-ref=${ref}:prop_1)`);
+
+      expect(hrefIn(refRegistry.resolveAssistantTextRefs(stamped))).toEqual(
+        versionLink,
+      );
+    });
+
+    test.each([
+      { title: "a plain link", quote: "" },
+      { title: "a verified quote", quote: ' "povinen platit nájemné"' },
+      { title: "a quote not checked in time", quote: ' "any words"' },
+      { title: "a title that is no quote", quote: ' "the "Tenant" shall"' },
+    ])("$title opens that version", async ({ quote, title }) => {
+      const sources = new Map<string, DocumentPassageSource>();
+      if (!title.includes("not checked")) {
+        sources.set(key(lease), {
+          text: LEASE_TEXT,
+          view: { type: "whole-document" },
+        });
+      }
+      const { refRegistry, run } = stamperFixture({
+        shownVersion: earlier,
+        sources,
+      });
+      const ref = refRegistry.toEntityRef(lease);
+      const stamped = await run(`[lease](#stella-entity-ref=${ref}${quote})`);
+
+      expect(hrefIn(refRegistry.resolveAssistantTextRefs(stamped))).toEqual(
+        versionLink,
+      );
+    });
+
+    test("another document keeps its own link", async () => {
+      const { refRegistry, run } = stamperFixture({ shownVersion: earlier });
+      const text = `[memo](#stella-entity-ref=${refRegistry.toEntityRef(documentTarget(2))})`;
+
+      expect(await run(text)).toBe(text);
+    });
+
+    test("a version that is gone is linked nowhere, not to the current one", async () => {
+      const { refRegistry, run } = stamperFixture({
+        shownVersion: { type: "unavailable", ...lease },
+      });
+
+      expect(
+        await run(
+          `[lease](#stella-entity-ref=${refRegistry.toEntityRef(lease)})`,
+        ),
+      ).toBe(`[lease](${CHAT_UNRESOLVED_REF_HREF})`);
+    });
   });
 });

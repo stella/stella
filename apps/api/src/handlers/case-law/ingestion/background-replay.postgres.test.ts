@@ -12,6 +12,10 @@ import {
   type StoredRawReader,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import {
+  courtPdfEngineLoader,
+  courtPdfOutcome,
+} from "@stll/case-law-parsers/court-pdf-text";
 import { compareCodeUnit } from "@stll/collation";
 import { defaultConfig, type Verdict } from "@stll/db-load-gate/health";
 import { createHeavyWorkSlot } from "@stll/db-load-gate/slot";
@@ -820,7 +824,10 @@ if (!databaseUrl || !enabled) {
           };
           expect(
             await tick({ fixture: state, slot, maxRows: 1, canonical }),
-          ).toMatchObject({ applied: 1, blocked: 0 });
+          ).toMatchObject({
+            applied: 1,
+            blocked: 0,
+          });
           expect(
             (
               await db
@@ -863,7 +870,9 @@ if (!databaseUrl || !enabled) {
             };
             expect(
               await tick({ fixture: state, slot, maxRows: 1, canonical }),
-            ).toMatchObject({ attempted: 1 });
+            ).toMatchObject({
+              attempted: 1,
+            });
             expect(reads).toContain(rawKey);
           },
         });
@@ -977,7 +986,11 @@ if (!databaseUrl || !enabled) {
             expect(reservations).toHaveLength(2);
             expect(
               reservations.find((row) => row.sourceRawS3Key === legacyKey),
-            ).toMatchObject({ status: "superseded", applied: 0, blocked: 0 });
+            ).toMatchObject({
+              status: "superseded",
+              applied: 0,
+              blocked: 0,
+            });
             expect(
               reservations.find((row) => row.sourceRawS3Key === canonicalKey),
             ).toMatchObject({
@@ -1381,10 +1394,35 @@ if (!databaseUrl || !enabled) {
               return canonical.adapter.reparseStoredRaw(stored);
             },
           } satisfies SourceAdapter;
+          const logged: object[] = [];
           expect(
-            (await tick({ fixture: state, slot, canonical: { adapter } }))
-              .status,
+            (
+              await tick({
+                fixture: state,
+                slot,
+                canonical: {
+                  adapter,
+                  onPreview: (_decisionId, record) => {
+                    logged.push(record);
+                  },
+                },
+              })
+            ).status,
           ).toBe("retryable");
+          expect(logged).toEqual([
+            expect.objectContaining({ event: "case_law.replay.preview" }),
+            {
+              event: "case_law.replay.row_failure",
+              sourceId: state.source.id,
+              decisionId: state.ids.at(0),
+              haltReason: "adapter-exception",
+              failureScope: "row",
+              failureCode: "adapter-exception",
+              messageClass: "adapter",
+              stage: "reparse",
+              errorName: "TypeError",
+            },
+          ]);
           expect(inspected).toEqual(["engine-0"]);
           const cursor = async () =>
             (
@@ -1451,6 +1489,103 @@ if (!databaseUrl || !enabled) {
               .from(caseLawDecisions)
               .where(eq(caseLawDecisions.sourceId, state.source.id)),
           ).toEqual(before);
+        },
+      });
+    });
+
+    test("a PDF engine that fails to load once closes no row", async () => {
+      const state = await fixture(3, "dry-run");
+      await withSlots({
+        run: async ([slot]) => {
+          const canonical = canonicalReplay();
+          const inspected: string[] = [];
+          let reads = 0;
+          const load = courtPdfEngineLoader(async () => {
+            reads += 1;
+            if (reads === 1) {
+              throw new RangeError("fixture: no memory for the engine");
+            }
+            return await Bun.file(
+              Bun.resolveSync(
+                "@stll/pdf-engine/darkline.wasm",
+                import.meta.dir,
+              ),
+            ).arrayBuffer();
+          });
+          const adapter = {
+            ...canonical.adapter,
+            reparseStoredRaw: async (stored) => {
+              inspected.push(stored.caseNumber);
+              await courtPdfOutcome(load);
+              return canonical.adapter.reparseStoredRaw(stored);
+            },
+          } satisfies SourceAdapter;
+          const logged: object[] = [];
+          const stopped = await tick({
+            fixture: state,
+            slot,
+            canonical: {
+              adapter,
+              onPreview: (_decisionId, record) => {
+                logged.push(record);
+              },
+            },
+          });
+          expect(stopped.status).toBe("failed");
+          expect(logged).toContainEqual({
+            event: "case_law.replay.row_failure",
+            sourceId: state.source.id,
+            decisionId: state.ids.at(0),
+            haltReason: "unexpected",
+            failureScope: "systemic",
+            failureCode: "unexpected",
+            messageClass: "unexpected",
+            stage: "reparse",
+            errorName: "CourtPdfEngineError",
+          });
+          expect(inspected).toEqual(["engine-0"]);
+          const receipts = async () =>
+            await db
+              .select()
+              .from(caseLawReplayBatches)
+              .where(eq(caseLawReplayBatches.sourceId, state.source.id));
+          const checkpoint = async () =>
+            await db
+              .select()
+              .from(databaseBackfillStates)
+              .where(
+                eq(
+                  databaseBackfillStates.name,
+                  `case-law-replay:${state.source.id}:2:dry-run`,
+                ),
+              );
+          expect(await receipts()).toEqual([
+            expect.objectContaining({
+              failed: 1,
+              attempts: 0,
+              failureCode: "unexpected",
+              outcome: REPLAY_ROW_OUTCOME.RETRYABLE,
+            }),
+          ]);
+          expect(await checkpoint()).toEqual([]);
+
+          state.advanceTime(BACKGROUND_REPLAY_LIMITS.rowRetryBaseMs);
+          await tick({
+            fixture: state,
+            slot,
+            canonical: { adapter },
+            maxRows: 3,
+          });
+          expect(inspected).toEqual([
+            "engine-0",
+            "engine-0",
+            "engine-1",
+            "engine-2",
+          ]);
+          expect((await receipts()).map(({ failed }) => failed)).toEqual([
+            0, 0, 0,
+          ]);
+          expect((await checkpoint()).at(0)?.cursor).toBe(state.ids.at(2));
         },
       });
     });

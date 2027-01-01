@@ -1,9 +1,19 @@
 import * as v from "valibot";
 
-/** The web button a test draws knows no `onPress`; React still holds it. */
-export const press = (button: Element | undefined) => {
-  const props: unknown = Object.entries(button ?? {}).find(([key]) =>
+/** The web element a test draws knows no native handler; React still holds
+ *  it. */
+const handlersOf = (element: Element | undefined): unknown =>
+  Object.entries(element ?? {}).find(([key]) =>
     key.startsWith("__reactProps$"),
   )?.[1];
-  v.parse(v.object({ onPress: v.function() }), props).onPress();
+
+export const press = (button: Element | undefined) => {
+  v.parse(v.object({ onPress: v.function() }), handlersOf(button)).onPress();
+};
+
+export const typeInto = (field: Element | undefined, text: string) => {
+  v.parse(
+    v.object({ onChangeText: v.function() }),
+    handlersOf(field),
+  ).onChangeText(text);
 };

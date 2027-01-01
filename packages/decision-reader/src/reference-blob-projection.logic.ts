@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { Result } from "better-result";
 
 import {
   DECISION_TEXT_FIELD_KEYS,
@@ -14,7 +14,6 @@ import { DECISION_PRIMARY_REFERENCE_TYPES } from "@stll/legal-ast/decision-ident
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
 import { parseDocumentAst } from "@stll/legal-ast/document-ast";
 import type { Block } from "@stll/legal-ast/document-ast";
-import { READER_TEXT_FIELDS } from "@stll/legal-ast/reader-text-fields";
 import type { ReaderTextField } from "@stll/legal-ast/reader-text-fields";
 import type { ReaderTextPiece } from "@stll/legal-ast/reader-text-quote";
 import {
@@ -22,7 +21,10 @@ import {
   ReferenceCoordinateError,
 } from "@stll/legal-atlas/reference-blob";
 
-import { decisionTopMatter } from "./reader-text-pieces.logic";
+import {
+  decisionBlockTextPieces,
+  decisionTopMatter,
+} from "./reader-text-pieces.logic";
 import type { ReaderTextDecision } from "./reader-text-pieces.logic";
 
 export { ReferenceCoordinateError } from "@stll/legal-atlas/reference-blob";
@@ -408,24 +410,22 @@ export type ReferenceReaderPiece = ReaderTextPiece & {
   type: "heading" | "paragraph" | "table-cell";
 };
 
-const bodyPieces = (blocks: readonly Block[]): ReferenceReaderPiece[] => {
+const bodyPieces = (
+  blocks: readonly Block[],
+  piecesOf = readerAnchorPiecesOf,
+): ReferenceReaderPiece[] => {
   const pieces: ReferenceReaderPiece[] = [];
   for (const block of blocks) {
     if (block.type === "image") {
       continue;
     }
     const type = block.type === "table" ? "table-cell" : block.type;
-    for (const piece of readerAnchorPiecesOf(block)) {
+    for (const piece of piecesOf(block)) {
       pieces.push({ ...piece, field: "body", blockId: block.id, type });
     }
   }
   return pieces;
 };
-
-const isSupplementField = (
-  field: string,
-): field is Exclude<ReaderTextField, "body"> =>
-  READER_TEXT_FIELDS.some((value) => value !== "body" && value === field);
 
 /**
  * Dark anchored-piece projection for reference-container APIs only. Existing
@@ -447,27 +447,27 @@ export const projectReferenceReaderPieces = (
       const ast = parseDocumentAst(decision.documentAst);
       const { primary, visibleBlocks: visible } = visibleDecisionParts(ast);
       const topMatter = decisionTopMatter({
-        blocks: primary,
+        primary,
         textFields: decision.textFields,
       });
+      const piecesOf = (block: Block) =>
+        decisionBlockTextPieces(block, topMatter);
       const pieces: ReferenceReaderPiece[] = [];
       for (const source of [topMatter.legalSentence, topMatter.abstract]) {
         if (source === null) {
           continue;
         }
         if (source.type === "blocks") {
-          for (const piece of bodyPieces(source.blocks)) {
+          for (const piece of bodyPieces(source.blocks, piecesOf)) {
             pieces.push(piece);
           }
           continue;
         }
         const field = source.pieceId;
-        if (!isSupplementField(field)) {
-          return panic(`Unknown publisher supplement field: ${field}`);
-        }
         for (const block of source.blocks) {
           pieces.push({
             field,
+            kind: field,
             anchorId: block.anchorId,
             sourceStart: block.start,
             type: block.type,
@@ -478,6 +478,7 @@ export const projectReferenceReaderPieces = (
       if (visible.length > 0) {
         for (const piece of bodyPieces(
           visible.filter((block) => !topMatter.liftedBlockIds.has(block.id)),
+          piecesOf,
         )) {
           pieces.push(piece);
         }

@@ -1,7 +1,8 @@
-import { Suspense, use, useCallback, useMemo, useRef, useState } from "react";
-import type { Dispatch, RefObject, SetStateAction } from "react";
+import { Suspense, use, useRef, useState } from "react";
+import type { RefObject } from "react";
 
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useLocation, useRouter } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -11,6 +12,7 @@ import {
   CHAT_MEMBER_SEND_ACTION,
   CHAT_SEND_INTENT,
 } from "@stll/api-contract/chat-send-intent";
+import { isPlainPrimaryClick } from "@stll/decision-reader/citation-click";
 /**
  * FileChatOverlay
  *
@@ -47,6 +49,7 @@ import {
   useLayoutSyncEffect,
 } from "@stll/ui/effects";
 import { stellaToast } from "@stll/ui/toast";
+import { useIsMobile } from "@stll/ui/use-mobile";
 
 import {
   ACTIVE_LEGAL_RUN_ON,
@@ -85,7 +88,9 @@ import {
   SUGGEST_CHANGES_CALLER,
   type SuggestChangesCaller,
 } from "@/components/ai-suggestions/suggest-changes-queue";
+import { useEditorReady } from "@/components/ai-suggestions/use-editor-ready";
 import { useRunDocumentCalls } from "@/components/ai-suggestions/use-run-document-calls";
+import { useThreadScroll } from "@/components/ai-suggestions/use-thread-scroll";
 import {
   CHAT_SEND_KEPT,
   CHAT_SEND_SENT,
@@ -117,6 +122,7 @@ import {
   useChatSendGate,
 } from "@/components/chat/chat-send-gate";
 import { ChatThreadMessages } from "@/components/chat/chat-thread-messages";
+import { ChatTurnAnnouncer } from "@/components/chat/chat-turn-announcer";
 import {
   isApprovalPart,
   selectIdleFolioAgentDocToolCallParts,
@@ -145,6 +151,7 @@ import type { DocxEditModeResult } from "@/components/docx/docx-browser-editor.l
 import { notifyEditModeBlocked } from "@/components/docx/docx-edit-mode-notice";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { FILE_CHAT_DRAFT_DELIVERY } from "@/components/inspector/inspector-store-types";
+import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { getLiveEditor } from "@/components/live-editor";
 import { isPageEscape } from "@/components/page-escape";
 import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
@@ -203,6 +210,7 @@ import {
 import {
   type ChatThreadId,
   type ChatThreadRef,
+  chatThreadRoute,
   getChatThreadKey,
 } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
@@ -637,64 +645,28 @@ const useFileChatDocxLifecycle = ({
   activeDraft,
   activeFile,
   docxEditorRef,
-  editorReady,
   hasDocxEditSurface,
-  setEditorReady,
 }: Pick<
   FileChatOverlayInnerProps,
   "activeDraft" | "activeFile" | "docxEditorRef"
 > & {
-  editorReady: boolean;
   hasDocxEditSurface: boolean;
-  setEditorReady: Dispatch<SetStateAction<boolean>>;
 }) => {
   const lastSentDocxEditSnapshotRef = useRef<FolioAIEditSnapshot | null>(null);
+  // One entity can hold several file fields, so the entity alone would not
+  // start a new wait for another of its files.
   const activeDocumentKey = activeFile
     ? `${activeFile.entityId}:${activeFile.fileFieldId ?? ""}`
     : activeDraft?.toolCallId;
-  const [readyForDocumentKey, setReadyForDocumentKey] =
-    useState(activeDocumentKey);
-  if (activeDocumentKey !== readyForDocumentKey) {
-    setReadyForDocumentKey(activeDocumentKey);
-    setEditorReady(false);
-  }
   useExternalSyncEffect(() => {
     lastSentDocxEditSnapshotRef.current = null;
     return undefined;
   }, [activeDocumentKey]);
-  useExternalSyncEffect(() => {
-    if (editorReady || !hasDocxEditSurface) {
-      return undefined;
-    }
-    const ensure = () =>
-      docxEditorRef?.current?.ensureEditorView({ focus: false });
-    ensure();
-    const probe = () => {
-      if (docxEditorRef?.current?.createAIEditSnapshot()) {
-        setEditorReady(true);
-        return true;
-      }
-      return false;
-    };
-    if (probe()) {
-      return undefined;
-    }
-    const id = window.setInterval(() => {
-      ensure();
-      if (probe()) {
-        window.clearInterval(id);
-      }
-    }, 80);
-    const fallbackTimer = window.setTimeout(() => {
-      window.clearInterval(id);
-      setEditorReady(true);
-    }, 3000);
-    return () => {
-      window.clearInterval(id);
-      window.clearTimeout(fallbackTimer);
-    };
-  }, [editorReady, hasDocxEditSurface, docxEditorRef, setEditorReady]);
-  return { lastSentDocxEditSnapshotRef };
+  const { editorReady, waitAgain } = useEditorReady({
+    documentKey: activeDocumentKey,
+    editorRef: hasDocxEditSurface ? docxEditorRef : undefined,
+  });
+  return { editorReady, lastSentDocxEditSnapshotRef, waitAgain };
 };
 
 type DocumentSendBlockOptions = {
@@ -808,23 +780,17 @@ const OpenFileChatOverlay = ({
   const saveDraftedSkill = useSaveDraftedSkill();
   const makeSkillFromChat = useMakeSkillFromChat(saveDraftedSkill);
   const queryClient = useQueryClient();
-  const capturePromptSubmitError = useCallback(
-    (error: unknown): void => {
-      getAnalytics().captureError(error, {
-        fingerprintKey: "FileChatOverlayInner:failure",
-        scope: { type: "handler", handlerId: "FileChatOverlayInner:failure" },
-      });
-      notifyUserError(error, t("common.somethingWentWrong"));
-    },
-    [t],
-  );
+  const capturePromptSubmitError = (error: unknown): void => {
+    getAnalytics().captureError(error, {
+      fingerprintKey: "FileChatOverlayInner:failure",
+      scope: { type: "handler", handlerId: "FileChatOverlayInner:failure" },
+    });
+    notifyUserError(error, t("common.somethingWentWrong"));
+  };
   const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
   const userContext = useChatUserContext();
   const getUserContext = useLatestCallback(() => userContext);
-  const threadRef = useMemo(
-    () => getFileChatThreadRef(chatThreadId, workspaceId),
-    [chatThreadId, workspaceId],
-  );
+  const threadRef = getFileChatThreadRef(chatThreadId, workspaceId);
   const { insertPastedTextIntoThread } = useChatEditorManager();
   // Per-send anonymization now reads the shared per-thread store keyed by
   // `threadRef`, same as every other chat surface: the dock's shield
@@ -884,42 +850,13 @@ const OpenFileChatOverlay = ({
     });
     return state.type === "unavailable" ? null : state.selection;
   });
-  // Folio's PM view exists almost immediately after DocxBrowserEditor
-  // mounts but there is a sub-100ms window where the ref is set but
-  // `createAIEditSnapshot()` still returns null. Sending a message in
-  // that window means the model sees no editable blocks and replies
-  // with "editor is loading" instead of doing real work. Poll until
-  // the first non-null snapshot lands, then stop — once ready stays
-  // ready for the lifetime of the editor.
-  // Initialize from the ref so a transition-induced remount of an
-  // already-ready editor starts ready (without this, useTransition's
-  // Suspense swap unmounts + remounts this subtree with fresh state,
-  // and the poller racing with a second rerender can leave the gate
-  // stuck closed even though the underlying view is live).
-  // Reset readiness when the active file changes (the new doc has its
-  // own mount cycle). Done during render rather than in an effect: the
-  // editor now creates its hidden view synchronously inside
-  // `ensureEditorView`, so the probe below flips `editorReady` true in
-  // the same commit. A separate reset effect runs after that probe and
-  // would clobber it back to false (the `false -> true -> false` batch
-  // nets to the committed value, so React bails and the probe never
-  // re-runs), leaving the bar stuck on "loading" with no fallback armed.
-  // Key readiness to the specific document, not just the entity: one entity can
-  // hold several file fields, so an entity-only key would keep `editorReady`
-  // true when switching to another file/version on the same entity and skip the
-  // snapshot poll for the newly mounted editor.
-  // oxlint-disable-next-line react/refs -- mount-time seed of readiness from the imperative Folio editor instance so a transition-induced remount of an already-ready editor starts ready; the ref read runs once in the useState initializer
-  const [editorReady, setEditorReady] = useState(() =>
-    Boolean(docxEditorRef?.current?.createAIEditSnapshot()),
-  );
-  const { lastSentDocxEditSnapshotRef } = useFileChatDocxLifecycle({
-    activeDraft,
-    activeFile,
-    docxEditorRef,
-    editorReady,
-    hasDocxEditSurface,
-    setEditorReady,
-  });
+  const { editorReady, lastSentDocxEditSnapshotRef, waitAgain } =
+    useFileChatDocxLifecycle({
+      activeDraft,
+      activeFile,
+      docxEditorRef,
+      hasDocxEditSurface,
+    });
 
   // Subscribe to the inspector chip's pulse channel so the bar
   // glows when the user clicks the AI-suggestions facet.
@@ -1060,9 +997,9 @@ const OpenFileChatOverlay = ({
   // matter this file lives in" is the default context. A global file preview
   // (no workspace) starts empty and lets the user add context matters
   // explicitly.
-  const defaultContextMatterIds = useMemo(
-    () => defaultFileChatContextMatterIds(data.contextMatterIds, workspaceId),
-    [data.contextMatterIds, workspaceId],
+  const defaultContextMatterIds = defaultFileChatContextMatterIds(
+    data.contextMatterIds,
+    workspaceId,
   );
   const contextMatterIds = pickedContextMatterIds ?? defaultContextMatterIds;
   useLayoutSyncEffect(() => {
@@ -1095,6 +1032,7 @@ const OpenFileChatOverlay = ({
     stopPending,
     leave,
     isGenerating,
+    turnsStarted,
     turnAbandoned,
     alwaysApprovedTools,
     conversationApprovedTools,
@@ -1137,7 +1075,35 @@ const OpenFileChatOverlay = ({
     threadRef,
     workspaceId,
   });
-  const [panelOpen, setPanelOpen] = useState(false);
+  const router = useRouter();
+  const mobile = useIsMobile();
+  const mainRoute = chatThreadRoute(threadRef);
+  const mainPath = router.buildLocation(mainRoute).pathname;
+  const inMain = useLocation({
+    select: ({ pathname }) => activeFile !== undefined && pathname === mainPath,
+  });
+  const hasThreadContent = hasSentOrQueuedMessages || error !== undefined;
+  // Open on the first answer, but leave the document clear when the same
+  // conversation is already visible beside it. Manual toggles last until
+  // the conversation changes presentation.
+  const autoOpen = hasThreadContent && !inMain;
+  const [panelOpen, setPanelOpen] = useKeyedState(autoOpen, autoOpen);
+  const moveToMain = async (fieldId: string) => {
+    await router.navigate(mainRoute);
+    if (router.state.location.pathname !== mainPath) {
+      return;
+    }
+    // Full view reserves Preview for the main pane until navigation commits.
+    const inspector = useInspectorTabsStore.getState();
+    const tab = inspector.tabs.find((item) => item.id === fieldId);
+    if (tab?.type !== "pdf" || tab.entityId !== activeFile?.entityId) {
+      return;
+    }
+    inspector.openFile({ ...tab, metadataLane: "closed", facet: "preview" });
+    if (mobile) {
+      inspector.setMinimized(true);
+    }
+  };
   const isDraftChatFrozen = (): boolean =>
     activeDraft !== undefined &&
     getCreateDocumentDraftPersistence(activeDraft.toolCallId).status ===
@@ -1246,6 +1212,7 @@ const OpenFileChatOverlay = ({
     activeFile,
     activeLegal,
     docxEditSafety,
+    workspaceId,
   });
 
   const { handleAskUserEditingChange, lastMessageId, suggestedPrompts } =
@@ -1319,7 +1286,7 @@ const OpenFileChatOverlay = ({
     }
 
     lastSentDocxEditSnapshotRef.current = null;
-    setEditorReady(false);
+    waitAgain();
     return false;
   });
 
@@ -1708,8 +1675,11 @@ const OpenFileChatOverlay = ({
     workAwaitedAtOpen,
   ]);
 
-  const threadScrollRef = useRef<HTMLDivElement>(null);
-  const hasThreadContent = hasSentOrQueuedMessages || error !== undefined;
+  const { scrollBoxRef, setScrollBox } = useThreadScroll({
+    threadKey: getChatThreadKey(threadRef),
+    file: activeFile,
+    lastMessageId,
+  });
   // A draft handed over from another surface (a review finding's "Ask in
   // chat", a passage selected in the document): it lands in this file's
   // composer, opens the thread, and is acknowledged so a later mount does not
@@ -1740,19 +1710,6 @@ const OpenFileChatOverlay = ({
       setPanelOpen(true);
     }
   }
-  // Auto-open the thread panel as soon as the first message lands so users see
-  // streaming without having to click the chevron. Adjust-state-during-render on
-  // the hasThreadContent transition (not every render) so the user can still
-  // minimise the panel afterwards while content is present.
-  // Seeded false (not hasThreadContent) so mounting with an already-hydrated
-  // thread counts as a transition and auto-opens, matching the former effect.
-  const [prevHasThreadContent, setPrevHasThreadContent] = useState(false);
-  if (hasThreadContent !== prevHasThreadContent) {
-    setPrevHasThreadContent(hasThreadContent);
-    if (hasThreadContent) {
-      setPanelOpen(true);
-    }
-  }
   // Escape collapses the open thread card (typically pressed while the
   // composer is focused). Window-level listener gated on `panelOpen`,
   // same idiom as the AI-suggestions surface's panel; the card reopens
@@ -1770,7 +1727,7 @@ const OpenFileChatOverlay = ({
     return () => {
       window.removeEventListener("keydown", handler);
     };
-  }, [panelOpen]);
+  }, [panelOpen, setPanelOpen]);
   // The handoff's editor writes wait for the composer's editor and then
   // acknowledge the draft.
   useExternalSyncEffect(() => {
@@ -2166,60 +2123,6 @@ const OpenFileChatOverlay = ({
       });
     },
   );
-  // A new message (the user's send, or a fresh assistant turn) re-pins the
-  // transcript to the bottom and jumps there, regardless of where the user had
-  // scrolled.
-  const stickToBottomRef = useRef(true);
-  useLayoutSyncEffect(() => {
-    const el = threadScrollRef.current;
-    if (!el) {
-      return;
-    }
-    stickToBottomRef.current = true;
-    el.scrollTop = el.scrollHeight;
-  }, [lastMessageId, panelOpen]);
-  // While pinned to the bottom, follow every content growth — streaming tokens
-  // during "preparation" steps, the reasoning block expanding, and the async
-  // follow-up chips arriving after the answer — so the view tracks the content
-  // smoothly instead of doing nothing mid-stream and then jumping at the end
-  // (which left the late-loading chips stranded below the fold). Scrolling up
-  // unpins; returning near the bottom re-pins, so history reading isn't yanked.
-  useLayoutSyncEffect(() => {
-    const el = threadScrollRef.current;
-    if (!el || !panelOpen) {
-      return undefined;
-    }
-    const NEAR_BOTTOM_PX = 160;
-    let frame = 0;
-    const onScroll = () => {
-      stickToBottomRef.current =
-        el.scrollHeight - el.scrollTop - el.clientHeight <= NEAR_BOTTOM_PX;
-    };
-    const stick = () => {
-      if (!stickToBottomRef.current || frame !== 0) {
-        return;
-      }
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        el.scrollTop = el.scrollHeight;
-      });
-    };
-    el.addEventListener("scroll", onScroll, { passive: true });
-    const observer = new MutationObserver(stick);
-    observer.observe(el, {
-      characterData: true,
-      childList: true,
-      subtree: true,
-    });
-    return () => {
-      el.removeEventListener("scroll", onScroll);
-      observer.disconnect();
-      if (frame !== 0) {
-        cancelAnimationFrame(frame);
-      }
-    };
-  }, [panelOpen]);
-
   // One action for both new-chat entry points (the (+) menu row and the
   // dock button), so they can never disagree on when a new thread is offered.
   const newThreadAction =
@@ -2233,66 +2136,35 @@ const OpenFileChatOverlay = ({
           );
         }
       : null;
-  // Bailed out of the React Compiler (scripts/react-compiler-bailouts.json),
-  // so the provider values are memoized by hand: a new object per render
-  // would re-render every consumer whenever this component renders.
-  const chatMatters = useMemo(
-    () => ({ createDocumentMattersView }),
-    [createDocumentMattersView],
-  );
+  const chatMatters = { createDocumentMattersView };
   const waitingForDraft = use(WaitingForDocxDocument);
-  const chatApproval = useMemo(
-    () => ({
-      activeOrganizationId,
-      threadRef,
-      approvalIdsAwaitedAtOpen,
-      questionAnswers,
-      browserGate,
-      alwaysApprovedTools,
-      conversationApprovedTools,
-      confirmStoredApprovalGrant,
-      handleAllowInConversation:
-        handleAllowInConversationWithFolioAgentCommentExecution,
-      handleAlwaysAllow: handleAlwaysAllowWithFolioAgentCommentExecution,
-      handleApprove: handleApproveWithDocxUnlock,
-      handleDeny,
-      handleApproveForRun,
-      handleRequestSecret,
-      continueRequestSecret,
-      handleConnectConnector,
-      continueConnectConnector,
-      resolveSecretTarget,
-      secretAvailabilityKey,
-      handleRetryAfterAuthorNameSet: resendLatestMessage,
-      // Blocking would deny the pending question automatically.
-      waitsForDocument: waitingForDraft
-        ? isFolioAgentCommentMutationToolName
-        : undefined,
-    }),
-    [
-      waitingForDraft,
-      activeOrganizationId,
-      threadRef,
-      approvalIdsAwaitedAtOpen,
-      questionAnswers,
-      browserGate,
-      alwaysApprovedTools,
-      conversationApprovedTools,
-      confirmStoredApprovalGrant,
+  const chatApproval = {
+    activeOrganizationId,
+    threadRef,
+    approvalIdsAwaitedAtOpen,
+    questionAnswers,
+    browserGate,
+    alwaysApprovedTools,
+    conversationApprovedTools,
+    confirmStoredApprovalGrant,
+    handleAllowInConversation:
       handleAllowInConversationWithFolioAgentCommentExecution,
-      handleAlwaysAllowWithFolioAgentCommentExecution,
-      handleApproveWithDocxUnlock,
-      handleDeny,
-      handleApproveForRun,
-      handleRequestSecret,
-      continueRequestSecret,
-      handleConnectConnector,
-      continueConnectConnector,
-      resolveSecretTarget,
-      secretAvailabilityKey,
-      resendLatestMessage,
-    ],
-  );
+    handleAlwaysAllow: handleAlwaysAllowWithFolioAgentCommentExecution,
+    handleApprove: handleApproveWithDocxUnlock,
+    handleDeny,
+    handleApproveForRun,
+    handleRequestSecret,
+    continueRequestSecret,
+    handleConnectConnector,
+    continueConnectConnector,
+    resolveSecretTarget,
+    secretAvailabilityKey,
+    handleRetryAfterAuthorNameSet: resendLatestMessage,
+    // Blocking would deny the pending question automatically.
+    waitsForDocument: waitingForDraft
+      ? isFolioAgentCommentMutationToolName
+      : undefined,
+  };
   const runsOnComputer = composer.runTarget?.kind === "local";
   const nextTurnEditMode = docxEditModeOfNextTurn({
     runsOnComputer,
@@ -2305,8 +2177,19 @@ const OpenFileChatOverlay = ({
         {panelOpen && hasThreadContent && (
           <ChatThreadCard
             onCollapse={() => setPanelOpen(false)}
-            persistedThread={data.threadExists ? threadRef : null}
-            scrollRef={threadScrollRef}
+            persistedThread={data.threadExists && !inMain ? threadRef : null}
+            onMoveToMain={(event) => {
+              if (
+                activeFileFieldId === undefined ||
+                event.defaultPrevented ||
+                !isPlainPrimaryClick(event)
+              ) {
+                return;
+              }
+              event.preventDefault();
+              detached(moveToMain(activeFileFieldId), "file-chat.move-to-main");
+            }}
+            scrollRef={setScrollBox}
             titleSlot={
               <FileChatTitleSlot
                 activeOrganizationId={activeOrganizationId}
@@ -2324,6 +2207,7 @@ const OpenFileChatOverlay = ({
                 data.usedAnonymization ? "anonymized" : "available"
               }
               threadAnonymization={threadAnonymization}
+              activeFileFieldId={activeFileFieldId}
               activeFileName={activeFile?.fileName}
               textDensity="compact"
               error={error}
@@ -2386,13 +2270,21 @@ const OpenFileChatOverlay = ({
               onContinuePausedTurn={handleContinuePausedTurn}
               onResend={resendLatestMessage}
               queue={queue}
-              scrollContainerRef={threadScrollRef}
+              scrollContainerRef={scrollBoxRef}
               streamdownComponents={streamdownComponents}
               workspaceId={workspaceId}
             />
           </ChatThreadCard>
         )}
 
+        {/* The thread card is no log, so this is what says a question came. */}
+        <ChatTurnAnnouncer
+          hasError={error !== undefined}
+          isGenerating={isGenerating}
+          key={`turn-announcer-${threadRef.threadId}`}
+          messages={messages}
+          turnsStarted={turnsStarted}
+        />
         <ChatAnonymizationLayer
           editor={editorController.editor}
           enabled={anonymized}

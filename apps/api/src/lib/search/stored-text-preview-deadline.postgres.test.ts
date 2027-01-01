@@ -18,24 +18,7 @@ const runPostgres = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 const SLOW_STATEMENT_SECONDS = 3;
 
 const decisionId = "00000000-0000-4000-8000-000000000004";
-const { scopedDb } = createScopedDbMock({
-  execute: async () =>
-    await Promise.resolve([
-      {
-        id: decisionId,
-        case_number: "25 Cdo 1234/2024",
-        court: "Nejvyšší soud",
-        ecli: null,
-        identifiers: [],
-        fulltext: null,
-        text_s3_key: null,
-        content_hash: null,
-        payload_generation: "2026-03-01 12:00:00+00",
-        redacted_at: null,
-        text_withdrawn_at: null,
-      },
-    ]),
-});
+const { scopedDb } = createScopedDbMock({});
 
 const readPreview = async (
   runStoredTextStatement?: (
@@ -54,15 +37,17 @@ const readPreview = async (
     scopedDb,
     {
       provider: "corpus-index",
-      readDecision: async (statement) =>
-        await scopedDb(async (tx) => await tx.execute(statement, "objects")),
-      readCaseLawText: async () =>
-        await Promise.resolve(
-          Result.ok({
-            type: "read",
+      readDecisionText: async () =>
+        await Promise.resolve({
+          caseNumber: "25 Cdo 1234/2024",
+          court: "Nejvyšší soud",
+          ecli: null,
+          identifiers: [],
+          text: {
+            type: "shown",
             text: "Žalobce se domáhal náhrady škody za vadné plnění.",
-          }),
-        ),
+          },
+        }),
       ...(runStoredTextStatement === undefined
         ? {}
         : { runStoredTextStatement }),

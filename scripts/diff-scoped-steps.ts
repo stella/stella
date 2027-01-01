@@ -139,6 +139,9 @@ export const DIFF_SCOPED_STEPS = {
   "changed-journeys.yml:select#Select the journeys": operational(
     "Selects journeys for a report; the nightly run covers all of them.",
   ),
+  "repeat-changed-specs.yml:repeat#Select the changed specs": operational(
+    "Selects specs to repeat for a report; the browser shards give the verdict.",
+  ),
   "release.yml:resolve#Verify release source": diffComplete(
     "Checks the provenance of the commits in the release range.",
   ),
@@ -432,6 +435,9 @@ export const DIFF_SCOPED_STEPS = {
   ),
   "ci.yml:dependency-audit#Audit changed dependency resolutions": diffComplete(
     "Concerns changed resolutions; the scheduled full audit covers unchanged dependencies.",
+  ),
+  "ci.yml:windows-scripts#Analyze all tracked PowerShell scripts": fullTree(
+    "Analyzes every tracked script; the base only limits which findings fail while the guard's rollout is on changed lines.",
   ),
   "ci.yml:dependency-review#Derive dependency changes": diffComplete(
     "Concerns the dependency diff.",

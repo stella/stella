@@ -86,6 +86,10 @@ const UNPACED_GATE_TESTS = [
   "apps/api/src/handlers/case-law/decisions/dev-reparse.test.ts",
   "apps/api/src/handlers/case-law/ingestion/adapters/eu-ecj.smoke.test.ts",
   "apps/api/src/handlers/case-law/ingestion/adapters/publisher-request-gate.test.ts",
+  // Returns to its file's own gate after one test of the shared one.
+  "apps/api/src/handlers/case-law/ingestion/reconciliation-engine.db.test.ts",
+  // Fixture-only engine tests; sends no real publisher requests.
+  "apps/api/src/handlers/case-law/ingestion/reconciliation-parser-brake-engine.db.test.ts",
   "apps/api/src/tests/helpers/live-publisher-gate.test.ts",
   "packages/case-law-adapters/src/pl-tk-session.test.ts",
   "packages/case-law-adapters/src/publisher-page.property.test.ts",

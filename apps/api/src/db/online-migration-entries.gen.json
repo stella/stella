@@ -85,6 +85,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-case-law-reconciliation-items-parser-brake",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-case-law-reconciliation-items-status-values",
     "lifecycle": "pending",
     "type": "constraints"
@@ -3408,6 +3413,11 @@
   {
     "id": "repairs-case-law-population-repair",
     "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-case-law-reconciliation-items-parser-brake-validation",
+    "lifecycle": "pending",
     "type": "repairs"
   },
   {

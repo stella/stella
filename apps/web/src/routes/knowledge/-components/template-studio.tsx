@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 
 import { useHotkey } from "@tanstack/react-hotkeys";
@@ -24,6 +24,8 @@ import { isClauseSlotName, isFieldPath } from "@stll/template-conditions";
 import { BracesIcon, RepeatIcon, SplitIcon } from "@stll/ui/icons";
 import { stellaToast } from "@stll/ui/toast";
 
+import { useDocxShapeSafety } from "@/components/docx/use-docx-shape-safety";
+import { framePart } from "@/components/frame-part";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import type { BlockGestureKind } from "@/features/knowledge/views/templates/directive-kinds";
 
@@ -112,10 +114,14 @@ import {
 import { filledByForFieldMeta } from "@/routes/knowledge/-components/template-studio-suggestions";
 import { useSaveTemplateDocument } from "@/routes/knowledge/-components/use-save-template-document";
 
-const DocxEditor = lazy(async () => {
-  const m = await import("@/components/docx/app-docx-editor");
-  return { default: m.DocxEditor };
-});
+const DocxEditor = framePart(
+  async () => {
+    const m = await import("@/components/docx/app-docx-editor");
+    return { default: m.DocxEditor };
+  },
+  "inline",
+  ({ readOnly }) => (readOnly ? <TemplateDocumentPending /> : null),
+);
 
 const MAKE_FIELD_CONTEXT_ID = "make-field";
 const WRAP_IF_CONTEXT_ID = "wrap-if";
@@ -415,6 +421,7 @@ const TemplateStudioSurface = ({
   }, [patchUi, hasSelection]);
 
   const [docBuffer, setDocBuffer] = useState<ArrayBuffer | null>(null);
+  const shapesAllowed = useDocxShapeSafety(docBuffer);
   // The editor keeps the document it opened, so a saved one is not read back.
   const {
     data: loadedBuffer,
@@ -489,7 +496,7 @@ const TemplateStudioSurface = ({
   // read directives. Force the view once the document is loaded (the editor
   // mounts lazily, so poll the ref until it's available).
   useExternalSyncEffect(() => {
-    if (!docBuffer) {
+    if (!docBuffer || shapesAllowed !== true) {
       return undefined;
     }
     let raf = 0;
@@ -502,7 +509,7 @@ const TemplateStudioSurface = ({
     };
     ensure();
     return () => cancelAnimationFrame(raf);
-  }, [docBuffer]);
+  }, [docBuffer, shapesAllowed]);
 
   const setOutline = useTemplateStudioState((s) => s.setOutline);
 
@@ -1090,6 +1097,9 @@ const TemplateStudioSurface = ({
   const saveDocument = useSaveTemplateDocument(templateId);
 
   const handleSave = async (): Promise<boolean> => {
+    if (!shapesAllowed) {
+      return false;
+    }
     const editor = editorRef.current;
     if (!editor) {
       return false;
@@ -1135,7 +1145,7 @@ const TemplateStudioSurface = ({
       if (hasUnsavedEditorChanges(editor)) {
         studio.getState().markDirty();
       }
-      const bytes = await editor.save();
+      const bytes = await editor.save({ selective: false });
       if (!bytes) {
         notifyUserProblem("template-save", t("templates.saveFailed"));
         return false;
@@ -1757,8 +1767,20 @@ const TemplateStudioSurface = ({
       />
     );
   }
-  if (isLoading || !docBuffer) {
+  if (isLoading || !docBuffer || shapesAllowed === undefined) {
     return <TemplateDocumentPending />;
+  }
+
+  if (!shapesAllowed) {
+    return (
+      <DocxEditor
+        accessibleName={name}
+        documentBuffer={docBuffer}
+        mode="viewing"
+        readOnly
+        showToolbar={false}
+      />
+    );
   }
 
   return (
@@ -1767,39 +1789,37 @@ const TemplateStudioSurface = ({
           popover anchor over the doc. */}
       <div className="relative min-h-0 flex-1" ref={overlayHostRef}>
         <div className="h-full overflow-auto">
-          <Suspense fallback={null}>
-            <DocxEditor
-              ref={editorRef}
-              accessibleName={name}
-              autoOpenReviewSidebar={false}
-              className="h-full"
-              documentBuffer={docBuffer}
-              initialZoom="fit-width"
-              loadingIndicator={null}
-              onChange={handleEditorChange}
-              onEditorViewReady={handleViewReady}
-              onCustomContextAction={(id, range) => {
-                if (id === MAKE_FIELD_CONTEXT_ID) {
-                  makeField(range);
-                }
-                if (id === WRAP_IF_CONTEXT_ID) {
-                  wrapBlockWithMirrorOffer("if", range);
-                }
-                if (id === WRAP_EACH_CONTEXT_ID) {
-                  wrapBlockWithMirrorOffer("for", range);
-                }
-              }}
-              customContextMenuItems={makeFieldContextItems}
-              onSelectionChange={(state) => {
-                setHasSelection(state?.hasSelection ?? false);
-                syncSelection();
-              }}
-              onSelectionTextChange={selectionGesture.onSelectionTextChange}
-              onSlashMenuChange={slashMenu.onSlashMenuChange}
-              onSlashMenuKeyAction={slashMenu.onSlashMenuKeyAction}
-              showTemplateDirectives={showDirectives}
-            />
-          </Suspense>
+          <DocxEditor
+            ref={editorRef}
+            accessibleName={name}
+            autoOpenReviewSidebar={false}
+            className="h-full"
+            documentBuffer={docBuffer}
+            initialZoom="fit-width"
+            loadingIndicator={null}
+            onChange={handleEditorChange}
+            onEditorViewReady={handleViewReady}
+            onCustomContextAction={(id, range) => {
+              if (id === MAKE_FIELD_CONTEXT_ID) {
+                makeField(range);
+              }
+              if (id === WRAP_IF_CONTEXT_ID) {
+                wrapBlockWithMirrorOffer("if", range);
+              }
+              if (id === WRAP_EACH_CONTEXT_ID) {
+                wrapBlockWithMirrorOffer("for", range);
+              }
+            }}
+            customContextMenuItems={makeFieldContextItems}
+            onSelectionChange={(state) => {
+              setHasSelection(state?.hasSelection ?? false);
+              syncSelection();
+            }}
+            onSelectionTextChange={selectionGesture.onSelectionTextChange}
+            onSlashMenuChange={slashMenu.onSlashMenuChange}
+            onSlashMenuKeyAction={slashMenu.onSlashMenuKeyAction}
+            showTemplateDirectives={showDirectives}
+          />
         </div>
         {slashMenu.renderState !== null && (
           <TemplateStudioSlashMenu {...slashMenu.renderState} />

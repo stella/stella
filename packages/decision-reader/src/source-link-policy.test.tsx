@@ -5,8 +5,10 @@ import type { Block, Inline } from "@stll/legal-ast/document-ast";
 import { renderReaderFixture as renderToStaticMarkup } from "../tests/reader-adapters";
 import {
   BlockRenderer,
+  documentTargets,
   InlineContent,
   inlinesToPlainText,
+  ReaderDocumentTargets,
   ReaderNoteTargets,
 } from "./document-ast-text";
 import {
@@ -121,6 +123,7 @@ describe("hyperlinks a source document carries", () => {
     const html = renderToStaticMarkup(
       <InlineContent
         activeMatchIndex={-1}
+        storedBlock={undefined}
         inlines={[citedStatute(VENDOR)]}
         pieceId="p"
         ranges={[]}
@@ -139,13 +142,20 @@ describe("hyperlinks a source document carries", () => {
     };
     const render = (anchorPresentation: "document" | "embedded") =>
       renderToStaticMarkup(
-        <InlineContent
-          activeMatchIndex={-1}
-          anchorPresentation={anchorPresentation}
-          inlines={[footnoteRef]}
-          pieceId="p"
-          ranges={[]}
-        />,
+        <ReaderDocumentTargets
+          value={documentTargets([
+            { anchorId: "ppc_2", note: { type: "footnote", label: "2)" } },
+          ])}
+        >
+          <InlineContent
+            activeMatchIndex={-1}
+            storedBlock={undefined}
+            anchorPresentation={anchorPresentation}
+            inlines={[footnoteRef]}
+            pieceId="p"
+            ranges={[]}
+          />
+        </ReaderDocumentTargets>,
       );
 
     expect(render("document")).toContain('href="#ppc_2"');
@@ -162,17 +172,53 @@ describe("hyperlinks a source document carries", () => {
       children: [{ type: "text", text: "[1]" }],
     };
     const html = renderToStaticMarkup(
-      <ReaderNoteTargets value={new Map([["[1]", "fn:1"]])}>
-        <InlineContent
-          activeMatchIndex={-1}
-          inlines={[{ type: "link", href: "#printed", children: [marker] }]}
-          pieceId="p"
-          ranges={[]}
-        />
-      </ReaderNoteTargets>,
+      <ReaderDocumentTargets
+        value={documentTargets([
+          { anchorId: "printed", note: { type: "footnote", label: "[1]" } },
+        ])}
+      >
+        <ReaderNoteTargets value={new Map([["[1]", "fn:1"]])}>
+          <InlineContent
+            activeMatchIndex={-1}
+            storedBlock={undefined}
+            inlines={[{ type: "link", href: "#printed", children: [marker] }]}
+            pieceId="p"
+            ranges={[]}
+          />
+        </ReaderNoteTargets>
+      </ReaderDocumentTargets>,
     );
     expect(html).toContain('href="#printed"');
     expect(html).not.toContain('href="#fn:1"');
+  });
+
+  test("a fragment requires its own document even in a quotation", () => {
+    const content = (
+      <InlineContent
+        activeMatchIndex={-1}
+        storedBlock={undefined}
+        anchorPresentation="quoted"
+        inlines={[
+          {
+            type: "link",
+            href: "#p1",
+            children: [{ type: "text", text: "Rn. 1" }],
+          },
+        ]}
+        pieceId="p"
+        ranges={[]}
+      />
+    );
+    expect(() => renderToStaticMarkup(content)).toThrow(
+      "ReaderDocumentTargets",
+    );
+    expect(
+      renderToStaticMarkup(
+        <ReaderDocumentTargets value={documentTargets([{ anchorId: "p1" }])}>
+          {content}
+        </ReaderDocumentTargets>,
+      ),
+    ).toBe("Rn. 1");
   });
 
   test("a bare vendor URL printed in the text is not auto-linked", () => {

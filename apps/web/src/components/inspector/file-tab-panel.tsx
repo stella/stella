@@ -87,7 +87,7 @@ type FileTabPanelProps = {
   handleMinimizeFromFullView: (tab: FileTab) => void;
   handleOpenFullView: () => Promise<void>;
   handleResetZoom: (tabId: string) => void;
-  handleWheelZoom: (tabId: string, deltaY: number) => void;
+  handleWheelZoom: (tabId: string, deltaY: number, docxFit?: number) => void;
   handleZoom: (tabId: string, direction: "in" | "out") => void;
   matterOrigin: MatterOrigin | null;
   minimized: boolean;
@@ -277,8 +277,13 @@ export const FileTabPanel = ({
   const unreadable = useUnreadableDocx(tab.workspaceId, tab.entityId, tab.id);
   const selectedFacet =
     unreadable && tab.facet === "playbook" ? undefined : tab.facet;
+  // The main pane already shows the file. Keep Preview selected for the
+  // return to side view, even while the panel displays Metadata.
+  const sidepeekFacet = selectedFacet ?? "preview";
   const fullViewFacet =
-    selectedFacet ?? (readsDocumentInInspector ? "preview" : "metadata");
+    !readsDocumentInInspector && sidepeekFacet === "preview"
+      ? "metadata"
+      : sidepeekFacet;
   useFileAnonymizationPipeline({
     enabled: shouldRunFileAnonymizationPipeline({
       facet: fullViewFacet,
@@ -371,7 +376,7 @@ export const FileTabPanel = ({
   });
 
   const { canOpenFullView } = display;
-  const isPreviewFacet = (selectedFacet ?? "preview") === "preview";
+  const isPreviewFacet = sidepeekFacet === "preview";
   const isPreviewOverlayVisible =
     isPreviewFacet &&
     !isEditingNativeDocx &&
@@ -469,7 +474,6 @@ export const FileTabPanel = ({
     );
   }
 
-  const sidepeekFacet = selectedFacet ?? "preview";
   const sidepeekHeaderActions = [...sharedHeaderActions];
   if (isPreviewFacet && isMarkdownDisplay) {
     sidepeekHeaderActions.push({

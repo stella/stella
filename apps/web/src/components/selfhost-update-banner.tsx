@@ -10,7 +10,8 @@ import { FetchBoundaryError } from "@stll/errors";
 import { fetchWithTimeout } from "@stll/fetch";
 import { DAY_IN_MS } from "@stll/time";
 import { Button } from "@stll/ui/button";
-import { ExternalLinkIcon, XIcon } from "@stll/ui/icons";
+import { XIcon } from "@stll/ui/icons";
+import { LeavesAppMark } from "@stll/ui/leaves-app-mark";
 
 import { env } from "@/env";
 import { useChromeQuery } from "@/hooks/use-chrome-query";
@@ -142,7 +143,7 @@ export const SelfhostUpdateBanner = () => {
             target="_blank"
           >
             {t("selfhost.viewReleaseNotes")}
-            <ExternalLinkIcon className="size-3" />
+            <LeavesAppMark className="size-3" />
           </a>
         </span>
         <Button

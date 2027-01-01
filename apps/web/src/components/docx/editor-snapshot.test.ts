@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 
+import { createEmptyDocument } from "@stll/folio-react";
+
 import { checkpointBeforeLeave } from "./checkpoint-protocol";
-import { createDocumentRecord } from "./editor-snapshot";
+import { createDocumentRecord, writeDocumentCopy } from "./editor-snapshot";
 import { createTypingEditor } from "./editor-snapshot.test-fixtures";
 
 /** Types into an editor and takes it off the page. */
@@ -49,4 +51,115 @@ test("a second outdated recovery cannot offer a stale download on leave", async 
     () => undefined,
   );
   expect(snapshot).toBeNull();
+});
+
+test("a pasted box keeps the session on full writes even after removal", () => {
+  const record = createDocumentRecord(() => undefined);
+  const document = createEmptyDocument({ initialText: "Lease" });
+  const editor = { getDocument: () => document };
+  record.begin();
+  expect(record.canSaveSelectively(editor)).toBe(true);
+  const blocks = document.package.document.content;
+  blocks.push({
+    type: "table",
+    rows: [
+      {
+        type: "tableRow",
+        cells: [
+          {
+            type: "tableCell",
+            content: [
+              {
+                type: "paragraph",
+                content: [
+                  {
+                    type: "run",
+                    content: [
+                      {
+                        type: "shape",
+                        shape: {
+                          type: "shape",
+                          shapeType: "rect",
+                          size: { width: 100, height: 50 },
+                          textBody: { content: [] },
+                        },
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  });
+  expect(record.canSaveSelectively(editor)).toBe(false);
+  blocks.pop();
+  expect(record.canSaveSelectively(editor)).toBe(false);
+  record.end();
+  record.begin();
+  expect(record.canSaveSelectively(editor)).toBe(true);
+});
+
+test("preserved box markup in headers, footers and notes requires full writes", () => {
+  const document = createEmptyDocument({ initialText: "Lease" });
+  const check = () =>
+    createDocumentRecord(() => undefined).canSaveSelectively({
+      getDocument: () => document,
+    });
+  const content: typeof document.package.document.content = [
+    { type: "preservedBlock", xml: "<w:txbxContent/>" },
+  ];
+  document.package.headers = new Map([
+    ["rId1", { type: "header", hdrFtrType: "default", content }],
+  ]);
+  expect(check()).toBe(false);
+  delete document.package.headers;
+  document.package.footers = new Map([
+    ["rId2", { type: "footer", hdrFtrType: "default", content }],
+  ]);
+  expect(check()).toBe(false);
+  delete document.package.footers;
+  document.package.footnotes = [{ id: 1, type: "footnote", content }];
+  expect(check()).toBe(false);
+  delete document.package.footnotes;
+  document.package.endnotes = [{ id: 1, type: "endnote", content }];
+  expect(check()).toBe(false);
+  delete document.package.endnotes;
+  expect(check()).toBe(true);
+});
+
+test("an unavailable document requires a full write", () => {
+  const record = createDocumentRecord(() => undefined);
+  expect(record.canSaveSelectively({ getDocument: () => null })).toBe(false);
+});
+
+test("a copy while checking keeps the original unless the editor holds work", async () => {
+  const source = {
+    buffer: new ArrayBuffer(4),
+    shapesAllowed: undefined,
+    changed: false,
+  };
+  const written = new ArrayBuffer(8);
+  let saves = 0;
+  const editor = {
+    hasPendingChanges: () => false,
+    save: async () => {
+      saves++;
+      return written;
+    },
+  };
+  expect(await writeDocumentCopy(editor, source)).toBe(source.buffer);
+  expect(saves).toBe(0);
+  expect(await writeDocumentCopy(editor, { ...source, changed: true })).toBe(
+    written,
+  );
+  expect(
+    await writeDocumentCopy(
+      { ...editor, hasPendingChanges: () => true },
+      source,
+    ),
+  ).toBe(written);
+  expect(saves).toBe(2);
 });

@@ -246,7 +246,7 @@ const PreviewStep = ({
     <div
       className={cn(
         "rounded-md border px-2 py-1.5 text-xs leading-relaxed",
-        tone === "user" ? "bg-muted/60" : "bg-card",
+        tone === "user" ? "bg-muted" : "bg-card",
       )}
     >
       {children}

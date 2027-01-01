@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState } from "react";
+import { useRef, useState } from "react";
 // The matter vocabulary is editable. Organization entries are read-only
 // matches for the current document, never a copy of the firm catalog.
 import { useFormStatus } from "react-dom";
@@ -36,8 +36,8 @@ import {
   ChevronDownIcon as ChevronDown,
   ChevronRightIcon as ChevronRight,
   DownloadIcon as Download,
-  ExternalLinkIcon,
   HideIcon,
+  Maximize2Icon,
   RotateCcwIcon as RotateCcw,
   Trash2Icon as Trash2,
 } from "@stll/ui/icons";
@@ -91,11 +91,7 @@ import {
 import { toSafeId } from "@/lib/safe-id";
 import { documentMaskLimitMessage } from "@/lib/workspaces/queries/document-mask";
 
-const ManualRedactionSection = lazy(async () => {
-  const m =
-    await import("@/components/pdf/manual-redaction/manual-redaction-section");
-  return { default: m.ManualRedactionSection };
-});
+import { ManualRedactionSection } from "./manual-redaction-preview";
 
 /** The areas marked over the reader's pages, behind the area-marking switch. */
 const readManualRedaction = async (fieldId: string) => {
@@ -985,9 +981,7 @@ export const AnonymizationFacet = ({
         </div>
       )}
       {env.VITE_FEATURE_PDF_AREA_REDACTION && activeFieldId !== null && (
-        <Suspense fallback={null}>
-          <ManualRedactionSection fieldId={activeFieldId} />
-        </Suspense>
+        <ManualRedactionSection fieldId={activeFieldId} />
       )}
       {pipelineStatus === "error" && activeFieldId !== null && (
         <Button
@@ -1069,19 +1063,19 @@ export const AnonymizationFacet = ({
               return (
                 <Button
                   layout="wrap"
-                  className="text-muted-foreground hover:bg-muted/50 hover:text-foreground w-full gap-2.5 rounded-md px-3 py-2.5 text-sm leading-relaxed"
+                  className="text-muted-foreground hover:bg-muted-subtle hover:text-foreground w-full gap-2.5 rounded-md px-3 py-2.5 text-sm leading-relaxed"
                   onClick={onOpenFullView}
                   type="button"
                   variant="ghost"
                 >
-                  <ExternalLinkIcon className="size-4 shrink-0" />
+                  <Maximize2Icon className="size-4 shrink-0" />
                   <span>{t("inspector.anonymization.openFullViewHint")}</span>
                 </Button>
               );
             }
             return (
               <div className="text-muted-foreground flex items-start gap-2.5 rounded-md px-3 py-2.5 text-sm leading-relaxed">
-                <ExternalLinkIcon className="mt-0.5 size-4 shrink-0" />
+                <Maximize2Icon className="mt-0.5 size-4 shrink-0" />
                 <span>{t("inspector.anonymization.openFullViewHint")}</span>
               </div>
             );
@@ -1124,7 +1118,7 @@ export const AnonymizationFacet = ({
           const hitCount = matchSnapshot.countByCanonical.get(entry.canonical);
           return (
             <div
-              className="hover:bg-muted/50 flex items-center justify-between gap-2 rounded-md border px-3 py-2"
+              className="hover:bg-muted-subtle flex items-center justify-between gap-2 rounded-md border px-3 py-2"
               data-anonymization-canonical={entry.canonical}
               key={entry.id}
             >
@@ -1244,7 +1238,7 @@ export const AnonymizationFacet = ({
                   onClick={() => toggleGroup(label)}
                   variant="plain"
                 >
-                  <span className="hover:bg-muted/50 flex w-full min-w-0 items-center justify-between gap-2 rounded-md px-3 py-2">
+                  <span className="hover:bg-muted-subtle flex w-full min-w-0 items-center justify-between gap-2 rounded-md px-3 py-2">
                     <span className="flex min-w-0 items-center gap-2">
                       {isOpen ? (
                         <ChevronDown className="text-muted-foreground size-4 shrink-0" />
@@ -1266,8 +1260,8 @@ export const AnonymizationFacet = ({
                       <li
                         className={cn(
                           row.exceptions.length > 0
-                            ? "text-muted-foreground hover:bg-muted/30 flex flex-col items-start gap-1 px-3 py-1.5"
-                            : "hover:bg-muted/50 flex items-center justify-between gap-2 px-3 py-1.5",
+                            ? "text-muted-foreground hover:bg-muted-subtle flex flex-col items-start gap-1 px-3 py-1.5"
+                            : "hover:bg-muted-subtle flex items-center justify-between gap-2 px-3 py-1.5",
                         )}
                         data-anonymization-canonical={row.canonical}
                         key={row.canonical}

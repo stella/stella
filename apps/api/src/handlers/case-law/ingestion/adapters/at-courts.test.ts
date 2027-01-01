@@ -1,5 +1,7 @@
-import { describe, expect, it } from "bun:test";
+import { panic } from "better-result";
+import { describe, expect, it, spyOn } from "bun:test";
 
+import { AT_BVWG_SOURCE } from "@stll/case-law-adapters/at-bvwg";
 import {
   assembleAtRisDecision,
   AT_COURTS_SOURCE,
@@ -12,7 +14,9 @@ import {
 import { AT_RIS_HEADNOTE_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/at-courts.metadata-urls";
 import type { AtRisReadText } from "@stll/case-law-adapters/at-ris-throttle";
 import { AT_UMSE_SOURCE } from "@stll/case-law-adapters/at-umse";
+import { AT_VFGH_SOURCE } from "@stll/case-law-adapters/at-vfgh";
 import { readGatedResponseText } from "@stll/case-law-adapters/publisher-read";
+import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/ingestion-diagnostics-sink";
 import {
   decodeSourceRawEnvelope,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
@@ -230,10 +234,47 @@ const slicePageNumbers = (
 const documentRequests = (urls: readonly string[]): readonly string[] =>
   urls.filter((url) => new URL(url).pathname.startsWith("/Dokumente/"));
 
-const fixtureXml = async (): Promise<string> =>
+const rawFixtureXml = async (): Promise<string> =>
   await Bun.file(
     new URL("../parsers/__fixtures__/at-ris-jjt-1925.xml", import.meta.url),
   ).text();
+
+const stampRisXmlHeader = (
+  xml: string,
+  {
+    court = "OGH",
+    date = "15.01.2026",
+    docket = CASE_NUMBER,
+    ecli = "ECLI:AT:OGH0002:2026:0010OB00001.26A.0115.000",
+  }: {
+    court?: string;
+    date?: string;
+    docket?: string;
+    ecli?: string | null;
+  } = {},
+): string =>
+  xml
+    .replace(
+      /<absatz\b[^>]*\bct="gericht"[^>]*>[^<]*<\/absatz>/u,
+      () => `<absatz typ="erltext" ct="gericht" halign="j">${court}</absatz>`,
+    )
+    .replace(
+      /<absatz\b[^>]*\bct="entscheidungsdatum"[^>]*>[^<]*<\/absatz>/u,
+      () =>
+        `<absatz typ="erltext" ct="entscheidungsdatum" halign="j">${date}</absatz>`,
+    )
+    .replace(
+      /<absatz\b[^>]*\bct="gz"[^>]*>[^<]*<\/absatz>/u,
+      () => `<absatz typ="erltext" ct="gz" halign="j">${docket}</absatz>`,
+    )
+    .replace(/<absatz\b[^>]*\bct="ecli"[^>]*>[^<]*<\/absatz>/u, () =>
+      ecli === null
+        ? ""
+        : `<absatz typ="erltext" ct="ecli" halign="j">${ecli}</absatz>`,
+    );
+
+const fixtureXml = async (): Promise<string> =>
+  stampRisXmlHeader(await rawFixtureXml());
 
 describe("Austrian RIS adapter", () => {
   it("quarantines a rejected docket and finishes a stable RIS slice", async () => {
@@ -780,9 +821,38 @@ describe("Austrian RIS adapter", () => {
       (decision) => isRecord(decision) && decision["isListingOnly"] === true,
     ).length;
 
-    const rebuilt = listingItems.map((item) =>
-      assembleAtRisDecision(AT_COURTS_SOURCE, item, { documentXml: xml }),
-    );
+    const rebuilt = listingItems.map((item) => {
+      const judikatur = nestedValue(item, ["Data", "Metadaten", "Judikatur"]);
+      const technical = nestedValue(item, ["Data", "Metadaten", "Technisch"]);
+      const rawDate =
+        typeof judikatur["Entscheidungsdatum"] === "string"
+          ? judikatur["Entscheidungsdatum"]
+          : "2026-01-15";
+      const [year, month, day] = rawDate.split("-");
+      const gz = isRecord(judikatur["Geschaeftszahl"])
+        ? judikatur["Geschaeftszahl"]["item"]
+        : undefined;
+      let docket = CASE_NUMBER;
+      if (typeof gz === "string") {
+        docket = gz;
+      } else if (Array.isArray(gz) && typeof gz[0] === "string") {
+        docket = gz[0];
+      }
+      const court =
+        typeof technical["Organ"] === "string" ? technical["Organ"] : "OGH";
+      const ecli =
+        typeof judikatur["EuropeanCaseLawIdentifier"] === "string"
+          ? judikatur["EuropeanCaseLawIdentifier"]
+          : null;
+      return assembleAtRisDecision(AT_COURTS_SOURCE, item, {
+        documentXml: stampRisXmlHeader(xml, {
+          court,
+          date: `${day ?? "15"}.${month ?? "01"}.${year ?? "2026"}`,
+          docket,
+          ecli,
+        }),
+      });
+    });
 
     // The recording is of the defect: the publisher moved its documents to
     // another of its hosts, the crawl kept rebuilding the old address, and
@@ -980,5 +1050,457 @@ describe("Austrian RIS typed publisher read outcomes", () => {
     });
     const faultedResult = await faultedAdapter.fetchPage(null, {});
     expect(faultedResult.isErr()).toBe(true);
+  });
+});
+
+describe("Austrian RIS detail identity verification", () => {
+  const xmlFor = ({
+    courtTag = "gericht",
+    court = "OGH",
+    date = "15.01.2026",
+    docket = CASE_NUMBER,
+    ecli = "ECLI:AT:OGH0002:2026:0010OB00001.26A.0115.000",
+  }: {
+    courtTag?: "gericht" | "organ" | null;
+    court?: string | null;
+    date?: string | null;
+    docket?: string | null;
+    ecli?: string | null;
+  } = {}): string => {
+    const parts = [
+      `<?xml version="1.0" encoding="UTF-8"?><risdok><nutzdaten><abschnitt>`,
+      courtTag !== null && court !== null
+        ? `<absatz ct="${courtTag}">${court}</absatz>`
+        : "",
+      date !== null ? `<absatz ct="entscheidungsdatum">${date}</absatz>` : "",
+      docket !== null ? `<absatz ct="gz">${docket}</absatz>` : "",
+      ecli !== null ? `<absatz ct="ecli">${ecli}</absatz>` : "",
+      `<absatz ct="text">Der Oberste Gerichtshof hat in der Rechtssache entschieden.</absatz>`,
+      `</abschnitt></nutzdaten></risdok>`,
+    ];
+    return parts.join("");
+  };
+
+  it("refuses a received XML belonging to another decision in assembleAtRisDecision, keeps the raw payload, and leaks no wrong-decision facts", async () => {
+    const otherDecisionXml = await rawFixtureXml();
+    const decision = assembleAtRisDecision(AT_COURTS_SOURCE, listingItem(), {
+      documentXml: otherDecisionXml,
+    });
+
+    expect(decision.isListingOnly).toBe(true);
+    const detailStatus: unknown = decision.metadata["detailStatus"];
+    expect(detailStatus).toBe("detail-identity-mismatch");
+    expect(decision.fulltext).toBeUndefined();
+    const envelope = decodeSourceRawEnvelope(decision.sourceRaw ?? "");
+    expect(envelope?.["document-xml"]).toBe(otherDecisionXml);
+
+    // No value existing only in the wrong XML (1925 Apotheke decision) may
+    // appear anywhere in the result outside the raw envelope.
+    const withoutRaw = JSON.stringify({ ...decision, sourceRaw: undefined });
+    for (const wrongSentinel of [
+      "3Ob270/25",
+      "16.04.1925",
+      "ECLI:AT:OGH0002:1925:0030OB00270.25.0416.000",
+      "Apothekerkonzession",
+      "SZ 7/139",
+    ]) {
+      expect(withoutRaw).not.toContain(wrongSentinel);
+    }
+  });
+
+  it("refuses conflicts on day, docket, ECLI (even when court, day, and docket agree), and court without a confirming pair", () => {
+    const cases = [
+      {
+        label: "court-without-pair",
+        xml: xmlFor({ court: "OLG Wien", date: null, ecli: null }),
+      },
+      { label: "day", xml: xmlFor({ date: "16.01.2026" }) },
+      { label: "docket", xml: xmlFor({ docket: "9 Ob 99/26z", ecli: null }) },
+      {
+        label: "ecli-only-conflict",
+        xml: xmlFor({
+          ecli: "ECLI:AT:OGH0002:2026:0010OB00001.26A.0115.001",
+        }),
+      },
+    ];
+    for (const { label, xml } of cases) {
+      const decision = assembleAtRisDecision(AT_COURTS_SOURCE, listingItem(), {
+        documentXml: xml,
+      });
+      expect(decision.isListingOnly, label).toBe(true);
+      const detailStatus: unknown = decision.metadata["detailStatus"];
+      expect(detailStatus, label).toBe("detail-identity-mismatch");
+      expect(decision.fulltext, label).toBeUndefined();
+    }
+  });
+
+  it("keeps listing-only with detail-identity-missing when neither strong fact (docket or ECLI) agrees", () => {
+    const decision = assembleAtRisDecision(AT_COURTS_SOURCE, listingItem(), {
+      documentXml: xmlFor({ docket: null, ecli: null }),
+    });
+    expect(decision.isListingOnly).toBe(true);
+    const detailStatus: unknown = decision.metadata["detailStatus"];
+    expect(detailStatus).toBe("detail-identity-missing");
+    expect(decision.fulltext).toBeUndefined();
+  });
+
+  it("refuses both decisions when two valid RIS documents are swapped on live fetch while each right pair succeeds", async () => {
+    const itemA = listingItem();
+    const xmlA = await fixtureXml();
+
+    const itemB = listingItem(
+      "JJT_19250416_OGH0002_0030OB00270_2500000_000",
+      "OGH",
+    );
+    nestedValue(itemB, ["Data", "Metadaten", "Judikatur"])["Geschaeftszahl"] = {
+      item: "3Ob270/25",
+    };
+    nestedValue(itemB, ["Data", "Metadaten", "Judikatur"])[
+      "Entscheidungsdatum"
+    ] = "1925-04-16";
+    nestedValue(itemB, ["Data", "Metadaten", "Judikatur"])[
+      "EuropeanCaseLawIdentifier"
+    ] = "ECLI:AT:OGH0002:1925:0030OB00270.25.0416.000";
+    const xmlB = await rawFixtureXml();
+
+    // Correctly paired live fetch: both decisions receive text.
+    const matched = queuedRequest(
+      [listingResponse([itemA, itemB]), new Response(xmlA), new Response(xmlB)],
+      () =>
+        new Response(
+          JSON.stringify({
+            OgdSearchResult: { OgdDocumentResults: { Hits: { "#text": "0" } } },
+          }),
+        ),
+    );
+    const matchedAdapter = createAtCourtsAdapter({
+      readText: matched.readText,
+      sleep: async () => {},
+    });
+    const matchedPage = (await matchedAdapter.fetchPage(null, {})).unwrap();
+    expect(matchedPage.decisions).toHaveLength(2);
+    for (const decision of matchedPage.decisions) {
+      expect(decision.isListingOnly).not.toBe(true);
+      expect(decision.fulltext).toBeTruthy();
+    }
+
+    // Swapped live fetch (A gets B's XML, B gets A's XML): neither receives text.
+    const swapped = queuedRequest(
+      [listingResponse([itemA, itemB]), new Response(xmlB), new Response(xmlA)],
+      () =>
+        new Response(
+          JSON.stringify({
+            OgdSearchResult: { OgdDocumentResults: { Hits: { "#text": "0" } } },
+          }),
+        ),
+    );
+    const swappedAdapter = createAtCourtsAdapter({
+      readText: swapped.readText,
+      sleep: async () => {},
+    });
+    const swappedPage = (await swappedAdapter.fetchPage(null, {})).unwrap();
+    expect(swappedPage.decisions).toHaveLength(2);
+    for (const decision of swappedPage.decisions) {
+      expect(decision.isListingOnly).toBe(true);
+      const detailStatus: unknown = decision.metadata["detailStatus"];
+      expect(detailStatus).toBe("detail-identity-mismatch");
+      expect(decision.fulltext).toBeUndefined();
+    }
+  });
+
+  it("accepts court spelling differences when docket+day or ECLI agree, and handles multi-docket headnote XMLs", async () => {
+    // Missing XML ECLI is common on older RIS XMLs; docket agrees.
+    const noEcli = assembleAtRisDecision(AT_COURTS_SOURCE, listingItem(), {
+      documentXml: xmlFor({ ecli: null, docket: "1Ob1/26a" }),
+    });
+    expect(noEcli.isListingOnly).not.toBe(true);
+
+    // Joined proceedings where listing truncated closing parenthesis.
+    const joined = listingItem();
+    nestedValue(joined, ["Data", "Metadaten", "Judikatur"])["Geschaeftszahl"] =
+      { item: "7Ob535/88 (7Ob536/88" };
+    const joinedDecision = assembleAtRisDecision(AT_COURTS_SOURCE, joined, {
+      documentXml: xmlFor({
+        docket: "7Ob535/88 (7Ob536/88)",
+        ecli: null,
+      }),
+    });
+    expect(joinedDecision.isListingOnly).not.toBe(true);
+
+    // Different court spelling (LG für ZRS Graz vs LG ZRS GRAZ, or Bundesverwaltungsgericht vs BVwG)
+    // is accepted with a warning only when ECLI agrees; without ECLI a different court refuses
+    // even if docket and day agree (e.g. OLG Wien vs OLG Linz).
+    const lgGraz = listingItem(SOURCE_ID, "LG für ZRS Graz");
+    const lgWithEcli = assembleAtRisDecision(AT_COURTS_SOURCE, lgGraz, {
+      documentXml: xmlFor({ court: "LG ZRS GRAZ" }),
+    });
+    expect(lgWithEcli.isListingOnly).not.toBe(true);
+
+    const olgWien = listingItem(SOURCE_ID, "OLG Wien");
+    delete nestedValue(olgWien, ["Data", "Metadaten", "Judikatur"])[
+      "EuropeanCaseLawIdentifier"
+    ];
+    const olgLinzWithoutEcli = assembleAtRisDecision(
+      AT_COURTS_SOURCE,
+      olgWien,
+      {
+        documentXml: xmlFor({ court: "OLG Linz", ecli: null }),
+      },
+    );
+    expect(olgLinzWithoutEcli.isListingOnly).toBe(true);
+    const olgStatus: unknown = olgLinzWithoutEcli.metadata["detailStatus"];
+    expect(olgStatus).toBe("detail-identity-mismatch");
+    expect(olgLinzWithoutEcli.fulltext).toBeUndefined();
+
+    const bvwgLike = listingItem(SOURCE_ID, "Bundesverwaltungsgericht");
+    const bvwgDecision = assembleAtRisDecision(AT_COURTS_SOURCE, bvwgLike, {
+      documentXml: xmlFor({ court: "BVwG", date: null }),
+    });
+    expect(bvwgDecision.isListingOnly).not.toBe(true);
+
+    // Multi-docket Justiz headnote XML matches when listing carries one of its dockets and date.
+    const headnoteXml = await Bun.file(
+      new URL(
+        "../parsers/__fixtures__/at-ris-justiz-headnote.xml",
+        import.meta.url,
+      ),
+    ).text();
+    const headnoteListing = listingItem(
+      "JJR_19921104_OGH0002_0050ND00512_9200000_001",
+      "OGH",
+    );
+    nestedValue(headnoteListing, ["Data", "Metadaten", "Judikatur"])[
+      "Geschaeftszahl"
+    ] = { item: "10Nc22/26f" };
+    nestedValue(headnoteListing, ["Data", "Metadaten", "Judikatur"])[
+      "Entscheidungsdatum"
+    ] = "2026-08-03";
+    nestedValue(headnoteListing, ["Data", "Metadaten", "Judikatur"])[
+      "EuropeanCaseLawIdentifier"
+    ] = "ECLI:AT:OGH0002:1992:RS0047032";
+    const headnoteDecision = assembleAtRisDecision(
+      AT_COURTS_SOURCE,
+      headnoteListing,
+      { documentXml: headnoteXml },
+    );
+    expect(headnoteDecision.isListingOnly).not.toBe(true);
+  });
+
+  it("refuses non-docket shared words, boundary-less joins, partial docket lists, and headnote XMLs served for decision-text rows", async () => {
+    // 1. Two different dockets sharing only "(vereint)" or "(verb.)" (no ECLI) must not match.
+    const vereintListing = listingItem();
+    nestedValue(vereintListing, ["Data", "Metadaten", "Judikatur"])[
+      "Geschaeftszahl"
+    ] = { item: "1 Ob 1/26a (vereint)" };
+    delete nestedValue(vereintListing, ["Data", "Metadaten", "Judikatur"])[
+      "EuropeanCaseLawIdentifier"
+    ];
+    const vereintDecision = assembleAtRisDecision(
+      AT_COURTS_SOURCE,
+      vereintListing,
+      { documentXml: xmlFor({ docket: "9 Ob 99/25z (vereint)", ecli: null }) },
+    );
+    expect(vereintDecision.isListingOnly).toBe(true);
+    expect(vereintDecision.fulltext).toBeUndefined();
+
+    // 2. Listing values ["12", "34"] must not concatenate into "1234".
+    const splitListing = listingItem();
+    nestedValue(splitListing, ["Data", "Metadaten", "Judikatur"])[
+      "Geschaeftszahl"
+    ] = { item: ["12", "34"] };
+    delete nestedValue(splitListing, ["Data", "Metadaten", "Judikatur"])[
+      "EuropeanCaseLawIdentifier"
+    ];
+    const splitDecision = assembleAtRisDecision(
+      AT_COURTS_SOURCE,
+      splitListing,
+      { documentXml: xmlFor({ docket: "1234", ecli: null }) },
+    );
+    expect(splitDecision.isListingOnly).toBe(true);
+    expect(splitDecision.fulltext).toBeUndefined();
+
+    // 3. Partial multi-docket overlap ("1 Ob 1/26a; 2 Ob 2/26b" vs "2 Ob 2/26b; 3 Ob 3/26c")
+    // without day+court/ECLI corroboration must refuse.
+    const partialListing = listingItem();
+    nestedValue(partialListing, ["Data", "Metadaten", "Judikatur"])[
+      "Geschaeftszahl"
+    ] = { item: "1 Ob 1/26a; 2 Ob 2/26b" };
+    delete nestedValue(partialListing, ["Data", "Metadaten", "Judikatur"])[
+      "EuropeanCaseLawIdentifier"
+    ];
+    const partialDecision = assembleAtRisDecision(
+      AT_COURTS_SOURCE,
+      partialListing,
+      {
+        documentXml: xmlFor({
+          docket: "2 Ob 2/26b; 3 Ob 3/26c",
+          date: null,
+          ecli: null,
+        }),
+      },
+    );
+    expect(partialDecision.isListingOnly).toBe(true);
+    expect(partialDecision.fulltext).toBeUndefined();
+
+    // 4. Real VfGH headnote XML served for the VfGH decision-text listing row
+    // (same court, day, docket, AND ECLI) must be refused on document kind.
+    const vfghListingPayload: unknown = JSON.parse(
+      await Bun.file(
+        new URL("__fixtures__/at-ris-listing-vfgh.json", import.meta.url),
+      ).text(),
+    );
+    const vfghRows = nestedValue(vfghListingPayload, [
+      "OgdSearchResult",
+      "OgdDocumentResults",
+    ])["OgdDocumentReference"];
+    const vfghRow = Array.isArray(vfghRows)
+      ? vfghRows.find(
+          (row) =>
+            isRecord(row) &&
+            nestedValue(row, ["Data", "Metadaten", "Technisch"])["ID"] ===
+              "JFT_20250605_24E04438_00",
+        )
+      : undefined;
+    if (!isRecord(vfghRow)) {
+      panic("Expected VfGH listing row JFT_20250605_24E04438_00");
+    }
+    const vfghHeadnoteXml = await Bun.file(
+      new URL(
+        "../parsers/__fixtures__/at-ris-vfgh-headnote.xml",
+        import.meta.url,
+      ),
+    ).text();
+    const vfghHeadnoteAsText = assembleAtRisDecision(AT_VFGH_SOURCE, vfghRow, {
+      documentXml: vfghHeadnoteXml,
+    });
+    expect(vfghHeadnoteAsText.isListingOnly).toBe(true);
+    const vfghStatus: unknown = vfghHeadnoteAsText.metadata["detailStatus"];
+    expect(vfghStatus).toBe("detail-identity-mismatch");
+    expect(vfghHeadnoteAsText.fulltext).toBeUndefined();
+
+    // 4b. VfGH headnote XML with a heading (`ct="kopf"`) beside `ct="rechtssatz"`
+    // still classifies as headnote and refuses for a decision-text row.
+    const vfghHeadnoteWithKopf = vfghHeadnoteXml.replace(
+      'ct="rechtssatz"',
+      () => 'ct="kopf">Rubrik</absatz><absatz typ="erltext" ct="rechtssatz"',
+    );
+    const vfghKopfResult = assembleAtRisDecision(AT_VFGH_SOURCE, vfghRow, {
+      documentXml: vfghHeadnoteWithKopf,
+    });
+    expect(vfghKopfResult.isListingOnly).toBe(true);
+    const vfghKopfStatus: unknown = vfghKopfResult.metadata["detailStatus"];
+    expect(vfghKopfStatus).toBe("detail-identity-mismatch");
+    expect(vfghKopfResult.fulltext).toBeUndefined();
+
+    // 5. Real Justiz headnote XML served for a decision-text row must be refused on kind.
+    const justizHeadnoteXml = await Bun.file(
+      new URL(
+        "../parsers/__fixtures__/at-ris-justiz-headnote.xml",
+        import.meta.url,
+      ),
+    ).text();
+    const justizTextListing = listingItem(
+      "JJT_20260803_OGH0002_0100NC00022_26F0000_000",
+      "OGH",
+    );
+    nestedValue(justizTextListing, ["Data", "Metadaten", "Judikatur"])[
+      "Geschaeftszahl"
+    ] = { item: "10Nc22/26f" };
+    nestedValue(justizTextListing, ["Data", "Metadaten", "Judikatur"])[
+      "Entscheidungsdatum"
+    ] = "2026-08-03";
+    delete nestedValue(justizTextListing, ["Data", "Metadaten", "Judikatur"])[
+      "EuropeanCaseLawIdentifier"
+    ];
+    const justizHeadnoteAsText = assembleAtRisDecision(
+      AT_COURTS_SOURCE,
+      justizTextListing,
+      { documentXml: justizHeadnoteXml },
+    );
+    expect(justizHeadnoteAsText.isListingOnly).toBe(true);
+    expect(justizHeadnoteAsText.fulltext).toBeUndefined();
+
+    // 6. Docket spelling variant ("1 Ob 1/26a ua") is accepted when ECLI, day, court, and kind all agree.
+    const docketVariant = assembleAtRisDecision(
+      AT_COURTS_SOURCE,
+      listingItem(),
+      { documentXml: xmlFor({ docket: "1 Ob 1/26a ua" }) },
+    );
+    expect(docketVariant.isListingOnly).not.toBe(true);
+    expect(docketVariant.fulltext).toBeTruthy();
+
+    // 7. Unmeasured RIS source (at-bvwg) reports mismatches with mode "report-only" without refusing.
+    const bvwgListing = listingItem(
+      "BVWGT_20260115_W123_2123456_1_00",
+      "Bundesverwaltungsgericht",
+    );
+    const warnSpy = spyOn(getIngestionDiagnosticsSink(), "warn");
+    try {
+      const bvwgReportOnly = assembleAtRisDecision(
+        AT_BVWG_SOURCE,
+        bvwgListing,
+        {
+          documentXml: xmlFor({ docket: "9 Ob 99/26z", ecli: null }),
+        },
+      );
+      expect(bvwgReportOnly.isListingOnly).not.toBe(true);
+      expect(bvwgReportOnly.fulltext).toBeTruthy();
+      expect(warnSpy).toHaveBeenCalledWith(
+        "case_law.ingestion.ris_detail_identity_mismatch",
+        expect.objectContaining({
+          adapterKey: "at-bvwg",
+          sourceDocumentId: "BVWGT_20260115_W123_2123456_1_00",
+          outcome: "mismatch",
+          mode: "report-only",
+        }),
+      );
+    } finally {
+      warnSpy.mockRestore();
+    }
+  });
+
+  it("archives already-fetched headnote listing on refusal and returns all three identity failures", async () => {
+    const otherXml = await rawFixtureXml();
+    const headnoteJson = JSON.stringify({
+      OgdSearchResult: { OgdDocumentResults: { Hits: { "#text": "0" } } },
+    });
+    const single = queuedRequest(
+      [listingResponse([listingItem()]), new Response(otherXml)],
+      () => new Response(headnoteJson),
+    );
+    const singleAdapter = createAtCourtsAdapter({
+      readText: single.readText,
+      sleep: async () => {},
+    });
+    const singlePage = (await singleAdapter.fetchPage(null, {})).unwrap();
+    const refused = singlePage.decisions[0];
+    expect(refused?.isListingOnly).toBe(true);
+    const envelope = decodeSourceRawEnvelope(refused?.sourceRaw ?? "");
+    expect(envelope?.["document-xml"]).toBe(otherXml);
+    expect(envelope?.["headnote-listing"]).toBe(headnoteJson);
+
+    const threeItems = [1, 2, 3].map((n) =>
+      listingItem(`JJT_20260115_OGH0002_0010OB0000${n}_26A0000_000`),
+    );
+    const massMismatch = queuedRequest(
+      [
+        listingResponse(threeItems),
+        new Response(otherXml),
+        new Response(otherXml),
+        new Response(otherXml),
+      ],
+      () => new Response(headnoteJson),
+    );
+    const massAdapter = createAtCourtsAdapter({
+      readText: massMismatch.readText,
+      sleep: async () => {},
+    });
+    const result = await massAdapter.fetchPage(null, {});
+    const page = result.unwrap();
+    expect(page.decisions).toHaveLength(3);
+    for (const decision of page.decisions) {
+      expect(decision.identityFailure?.reason).toBe("detail-identity-mismatch");
+      expect(decision.identityFailure?.slice).toBeTruthy();
+    }
   });
 });

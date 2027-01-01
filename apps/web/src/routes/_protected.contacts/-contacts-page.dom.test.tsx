@@ -30,8 +30,9 @@ GlobalRegistrator.register({
 
 const previousFetch = globalThis.fetch;
 const testing = await import("@testing-library/react");
-const { QueryClient, QueryClientProvider, useQuery } =
+const { onlineManager, QueryClientProvider, useQuery } =
   await import("@tanstack/react-query");
+const { createAppQueryClient } = await import("@/lib/react-query");
 const router = await import("@tanstack/react-router");
 const { DialogTranslations } = await import("@/i18n/provider");
 const { IntlProvider } = await import("use-intl");
@@ -106,11 +107,15 @@ const exportsRequested: unknown[] = [];
 const availabilityRequests: URL[] = [];
 const connectorRequests: URL[] = [];
 const unexpected: string[] = [];
-const clients: InstanceType<typeof QueryClient>[] = [];
+const clients: ReturnType<typeof createAppQueryClient>[] = [];
 
 type ContactRequests = {
   auth?: (path: string) => Response;
-  create?: (body: unknown, organization: string | null) => Promise<Response>;
+  create?: (
+    body: unknown,
+    organization: string | null,
+    key: string | null,
+  ) => Promise<Response>;
   lookup?: (ico: string | null) => Promise<Response>;
   refresh?: () => Promise<void>;
 };
@@ -150,6 +155,7 @@ const serve = (
         return await requests.create(
           await request.json(),
           request.headers.get(PAGE_ORGANIZATION_HEADER),
+          request.headers.get("Idempotency-Key"),
         );
       }
       if (
@@ -219,8 +225,10 @@ afterAll(async () => {
 });
 
 const createClient = () => {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+  const client = createAppQueryClient();
+  client.setDefaultOptions({
+    ...client.getDefaultOptions(),
+    queries: { retry: false, staleTime: Infinity },
   });
   clients.push(client);
   // The owner may create contacts, so the empty list offers its first-use
@@ -878,6 +886,121 @@ test("creating a contact holds the draft and portaled choices through refusal, c
   await testing.waitFor(() => expect(firstName.isConnected).toBe(false));
   expect(sent).toHaveLength(2);
   expect(unexpected).toEqual([]);
+});
+
+test("a new contact saved without a connection keeps its form open to people and goes out only when saved again", async () => {
+  let isConnected = false;
+  let refused = 0;
+  let created = 0;
+  await openCreation({
+    create: async () => {
+      if (!isConnected) {
+        refused += 1;
+        return await Promise.reject<Response>(new TypeError("Failed to fetch"));
+      }
+      created += 1;
+      return Response.json(DVORAK);
+    },
+  });
+  const firstName = textField(messages.contacts.fields.firstName);
+  await editField(firstName, "Nina");
+  try {
+    onlineManager.setOnline(false);
+    await testing.act(async () => submitWith(firstName));
+    await testing.waitFor(() => {
+      expect(refused).toBe(1);
+      expect(firstName.closest("fieldset")?.disabled).toBe(false);
+    });
+    expect(inputValue(firstName)).toBe("Nina");
+    isConnected = true;
+    await testing.act(async () => onlineManager.setOnline(true));
+    expect(created).toBe(0);
+    await testing.act(async () => submitWith(firstName));
+    await testing.waitFor(() => expect(firstName.isConnected).toBe(false));
+    expect(created).toBe(1);
+  } finally {
+    onlineManager.setOnline(true);
+  }
+});
+
+describe("a new contact whose page is left while it saves", () => {
+  /** A server that keeps one contact per request key and answers when told. */
+  const leaveWhileSaving = async () => {
+    const answers: PromiseWithResolvers<Response>[] = [];
+    const stored = new Set<string | null>();
+    serve(BOTH, {
+      create: async (_body, _organization, key) => {
+        stored.add(key);
+        const answer = Promise.withResolvers<Response>();
+        answers.push(answer);
+        return await answer.promise;
+      },
+    });
+    const client = createClient();
+    testing.render(
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <ToastProvider closeLabel="Close notification" />
+      </IntlProvider>,
+    );
+    const firstName = () => textField(messages.contacts.fields.firstName);
+    const open = async () => {
+      const ui = await openContacts(client);
+      await testing.waitFor(() => expect(contactNames(ui).length).toBe(2));
+      await clickButton(messages.contacts.newContact);
+      return ui;
+    };
+    const save = async () => {
+      await editField(firstName(), "Nina");
+      await testing.act(async () => submitWith(firstName()));
+    };
+    const first = await open();
+    await save();
+    await testing.waitFor(() => expect(answers.length).toBe(1));
+    first.unmount();
+    return { answers, firstName, open, save, stored };
+  };
+  const isFormDisabled = (field: HTMLElement) =>
+    field.closest("fieldset")?.disabled;
+
+  afterEach(async () => {
+    await testing.act(async () => stellaToast.dismiss());
+  });
+
+  test("is not saved a second time from the form opened again, and says when it is saved", async () => {
+    const { answers, firstName, open, save, stored } = await leaveWhileSaving();
+    await open();
+    await save();
+    expect(isFormDisabled(firstName())).toBe(true);
+    expect(answers.length).toBe(1);
+    await testing.act(async () =>
+      answers.at(0)?.resolve(Response.json(KROUPA)),
+    );
+    await testing.screen.findByText(messages.success.contactCreated);
+    await testing.waitFor(() =>
+      expect(isFormDisabled(firstName())).toBe(false),
+    );
+    expect(stored.size).toBe(1);
+  });
+
+  test("is one contact when its answer was lost and it is saved again", async () => {
+    const { answers, firstName, open, save, stored } = await leaveWhileSaving();
+    await testing.act(async () =>
+      answers.at(0)?.reject(new TypeError("Failed to fetch")),
+    );
+    await testing.screen.findByText(messages.common.networkError);
+    await open();
+    await testing.waitFor(() =>
+      expect(isFormDisabled(firstName())).toBe(false),
+    );
+    await save();
+    const field = firstName();
+    await testing.waitFor(() => expect(answers.length).toBe(2));
+    expect(stored.size).toBe(1);
+    await testing.act(async () =>
+      answers.at(1)?.resolve(Response.json(KROUPA)),
+    );
+    await testing.waitFor(() => expect(field.isConnected).toBe(false));
+  });
 });
 
 test("an empty new contact asks for a name where one is typed, and makes the display name itself", async () => {

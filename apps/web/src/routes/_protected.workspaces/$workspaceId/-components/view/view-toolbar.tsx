@@ -1,4 +1,4 @@
-import type { ComponentProps, ComponentType, RefObject } from "react";
+import type { ComponentProps, RefObject } from "react";
 import { Fragment, useRef, useState } from "react";
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -47,19 +47,22 @@ import {
 } from "@stll/ui/view-toolbar";
 import { ViewToolbarChip, ViewToolbarChips } from "@stll/ui/view-toolbar-shell";
 
-import { CsvIcon, DocxIcon, XlsxIcon } from "@/components/document-icon";
+import { DocxIcon } from "@/components/document-icon";
 import { FolderExpandToggle } from "@/components/file-tree/folder-expand-toggle";
 import { FloatingSelectionBar } from "@/components/floating-selection-bar";
 import {
   QueryViewFeedback,
   SettledQueryViewFeedback,
 } from "@/components/query-view-feedback";
+import {
+  ExportFormatIcon,
+  SPREADSHEET_EXPORT_FORMATS,
+} from "@/components/table-export-formats";
 import { AiColumnSelectionAction } from "@/components/workspaces/ai-column-run-controls";
 import { BulkAddColumns } from "@/components/workspaces/bulk-add-columns";
 import { useStartWorkflow } from "@/components/workspaces/hooks/use-start-workflow";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
-import type { TranslationKey } from "@/i18n/types";
 import { sessionFetch } from "@/lib/account/session-fetch";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
@@ -73,12 +76,12 @@ import { ClientOperationError } from "@/lib/errors/client";
 import { userErrorMessage } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { getExportBaseName, getExportFileName } from "@/lib/export-download";
+import { prepareDownload } from "@/lib/files/word-download";
 import { playbooksOptions } from "@/lib/knowledge/queries";
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import type { WorkspaceProperty, WorkspaceView } from "@/lib/types";
-import { downloadFile } from "@/lib/utils";
 import { useUpdateView } from "@/lib/workspaces/mutations/views";
 import { workspaceOptions } from "@/lib/workspaces/queries";
 import {
@@ -100,6 +103,10 @@ import { RowActions } from "@/routes/_protected.workspaces/$workspaceId/-compone
 import { KanbanGroupingSettings } from "@/routes/_protected.workspaces/$workspaceId/-components/view-grouping-controls";
 import { useFilterControls } from "@/routes/_protected.workspaces/$workspaceId/-components/view-toolbar-filters";
 import { ExportReportControl } from "@/routes/_protected.workspaces/$workspaceId/-components/view/export-report-dialog";
+import {
+  autoRunNotices,
+  isPlaybookMatterRefusal,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/view/playbook-run-notice.logic";
 import { TranslateAnswersControl } from "@/routes/_protected.workspaces/$workspaceId/-components/view/translate-answers-control";
 import {
   admitsOnlyTaskKind,
@@ -564,59 +571,16 @@ export const SelectionActions = ({
 
 // -- Layout-specific controls --
 
-type TableExportFormat = "csv" | "xlsx" | "docx";
-
-// One row per downloadable format, in menu order. `separatorBefore` splits the
-// spreadsheet formats from the document formats.
 const TABLE_EXPORT_FORMATS = [
-  {
-    format: "csv",
-    icon: CsvIcon,
-    labelKey: "workspaces.views.exportCsv",
-    separatorBefore: false,
-  },
-  {
-    format: "xlsx",
-    icon: XlsxIcon,
-    labelKey: "workspaces.views.exportXlsx",
-    separatorBefore: false,
-  },
+  ...SPREADSHEET_EXPORT_FORMATS,
   {
     format: "docx",
     icon: DocxIcon,
     labelKey: "workspaces.views.exportDocxPlain",
-    separatorBefore: true,
   },
-] as const satisfies readonly {
-  format: TableExportFormat;
-  icon: ComponentType<{ className?: string }>;
-  labelKey: TranslationKey;
-  separatorBefore: boolean;
-}[];
+] as const;
 
-type ExportFormatIconProps = {
-  Icon: ComponentType<{ className?: string }>;
-  pending: boolean;
-};
-
-// The file-type icons carry their own colours, so `opacity-100` opts them out
-// of the menu's default icon dimming. The spinner is the only signal that an
-// export is running, so it is labelled rather than left aria-hidden.
-const ExportFormatIcon = ({ Icon, pending }: ExportFormatIconProps) => {
-  const t = useTranslations();
-
-  if (pending) {
-    return (
-      <Loader
-        className="size-4.5 sm:size-4"
-        label={t("common.loading")}
-        size="sm"
-      />
-    );
-  }
-
-  return <Icon className="size-4.5 opacity-100 sm:size-4" />;
-};
+type TableExportFormat = (typeof TABLE_EXPORT_FORMATS)[number]["format"];
 
 type TableExportMenuProps = {
   translate: Pick<
@@ -643,6 +607,7 @@ const TableExportMenu = ({
   const triggerRef = useRef<HTMLButtonElement>(null);
 
   const handleExport = async (format: TableExportFormat) => {
+    const offer = prepareDownload({ kind: "report", id: view.id });
     setExportingFormat(format);
     const result = await Result.tryPromise(async () => {
       const url = new URL(
@@ -694,7 +659,7 @@ const TableExportMenu = ({
       );
       return;
     }
-    downloadFile(result.value.blob, result.value.fileName);
+    await offer(result.value.blob, result.value.fileName);
   };
 
   return (
@@ -740,7 +705,7 @@ const TableExportMenu = ({
               )}
               {TABLE_EXPORT_FORMATS.map((option) => (
                 <Fragment key={option.format}>
-                  {option.separatorBefore ? <MenuSeparator /> : null}
+                  {option.format === "docx" ? <MenuSeparator /> : null}
                   <MenuItem
                     closeOnClick={false}
                     disabled={exportingFormat !== null}
@@ -874,7 +839,16 @@ const RunPlaybookControl = ({ workspaceId }: RunPlaybookControlProps) => {
 
     const response = result.value;
     if (response.error) {
-      analytics.captureError(toAPIError(response.error), {
+      const refusal = toAPIError(response.error);
+      if (isPlaybookMatterRefusal(refusal)) {
+        const title = t("workspaces.playbooks.runFailed");
+        // A type that no longer exists has no name to give a reason with.
+        notifyUserProblem("expected", title, {
+          description: refusal.message === title ? undefined : refusal.message,
+        });
+        return null;
+      }
+      analytics.captureError(refusal, {
         fingerprintKey: "RunPlaybookControl.requestRun:failure-2",
         scope: {
           type: "handler",
@@ -882,7 +856,7 @@ const RunPlaybookControl = ({ workspaceId }: RunPlaybookControlProps) => {
         },
       });
       reportFailure(
-        toAPIError(response.error),
+        refusal,
         userErrorMessage(response.error, t("common.unexpectedError")),
       );
       return null;
@@ -913,12 +887,46 @@ const RunPlaybookControl = ({ workspaceId }: RunPlaybookControlProps) => {
     if (started === null) {
       return;
     }
-    stellaToast.add({
-      type: "success",
-      title: t("workspaces.playbooks.autoRunStarted", {
-        count: started.playbooksRun,
-      }),
-    });
+    for (const notice of autoRunNotices(started)) {
+      switch (notice.type) {
+        case "started":
+          stellaToast.add({
+            type: "success",
+            title: t("workspaces.playbooks.autoRunStarted", {
+              count: notice.count,
+            }),
+          });
+          break;
+        case "refused":
+          notifyUserProblem(
+            "expected",
+            t("workspaces.playbooks.autoRunRefused", { count: notice.count }),
+            {
+              description: started.refusals
+                .map((refusal) =>
+                  t("workspaces.playbooks.autoRunRefusal", {
+                    name: refusal.playbookName,
+                    reason: userErrorMessage(
+                      { status: refusal.status, value: refusal },
+                      t("workspaces.playbooks.runFailed"),
+                    ),
+                  }),
+                )
+                .join("\n"),
+            },
+          );
+          break;
+        case "no-match":
+          stellaToast.add({
+            type: "info",
+            title: t("workspaces.playbooks.autoRunNoMatch"),
+          });
+          break;
+        default:
+          notice satisfies never;
+          panic("Unknown auto-run notice", notice);
+      }
+    }
   };
 
   const handleRun = async (playbookId: string) => {
@@ -936,8 +944,12 @@ const RunPlaybookControl = ({ workspaceId }: RunPlaybookControlProps) => {
     if (started === null) {
       return;
     }
+    const startedCount =
+      projection === "none"
+        ? started.documentRunCount
+        : started.runPropertyCount;
     stellaToast.add({
-      type: "success",
+      type: startedCount === 0 ? "info" : "success",
       title:
         projection === "none"
           ? t("workspaces.playbooks.reviewStarted", {

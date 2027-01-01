@@ -296,12 +296,16 @@ export const correspondence = p.pgTable.withRLS(
       using: sql`${currentUserOwnsCorrespondence} and ${offboardingAssigneeCheck} and ${offboardingScopeCheck}`,
       withCheck: sql`${currentUserOwnsCorrespondence} and ${table.assigneeId} is null and ${offboardingScopeCheck}`,
     }),
-    ...wsOrganizationPolicies("correspondence", {
-      columns: table,
-      references: new Map([
-        [table.sourceEntityId, { target: "entities", kind: "owned-content" }],
-      ]),
-    }),
+    ...wsOrganizationPolicies(
+      "correspondence",
+      {
+        columns: table,
+        references: new Map([
+          [table.sourceEntityId, { target: "entities", kind: "owned-content" }],
+        ]),
+      },
+      "or",
+    ),
   ],
 );
 
@@ -528,15 +532,19 @@ export const correspondenceFilers = p.pgTable.withRLS(
       using: sql`(current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.correspondence_filers'::regclass) AND filed_by_user_id = nullif(current_setting('app.correspondence_erasure_user_id', true), ''))`,
       withCheck: sql`(current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.correspondence_filers'::regclass) AND filed_by_user_id = nullif(current_setting('app.correspondence_erasure_user_id', true), '') AND id = ANY(COALESCE(NULLIF(current_setting('app.correspondence_erasure_record_ids', true), '')::uuid[], ARRAY[]::uuid[])) AND filed_by_display = '{"status":"deleted"}'::jsonb)`,
     }),
-    ...wsOrganizationPolicies("correspondence_filers", {
-      columns: table,
-      references: new Map([
-        [
-          table.correspondenceId,
-          { kind: "owned-by-parent", parent: correspondence },
-        ],
-      ]),
-    }),
+    ...wsOrganizationPolicies(
+      "correspondence_filers",
+      {
+        columns: table,
+        references: new Map([
+          [
+            table.correspondenceId,
+            { kind: "owned-by-parent", parent: correspondence },
+          ],
+        ]),
+      },
+      "or",
+    ),
   ],
 );
 
@@ -599,16 +607,20 @@ export const correspondenceAttachments = p.pgTable.withRLS(
       "correspondence_attachments_scan_check",
       sql`${table.scanVerdict} in (${valuesSql(CORRESPONDENCE_SCAN_VERDICTS)})`,
     ),
-    ...wsOrganizationPolicies("correspondence_attachments", {
-      columns: table,
-      references: new Map([
-        [table.entityId, { target: "entities", kind: "owned-content" }],
-        [
-          table.correspondenceId,
-          { kind: "owned-by-parent", parent: correspondence },
-        ],
-      ]),
-    }),
+    ...wsOrganizationPolicies(
+      "correspondence_attachments",
+      {
+        columns: table,
+        references: new Map([
+          [table.entityId, { target: "entities", kind: "owned-content" }],
+          [
+            table.correspondenceId,
+            { kind: "owned-by-parent", parent: correspondence },
+          ],
+        ]),
+      },
+      "or",
+    ),
   ],
 );
 
@@ -649,7 +661,11 @@ export const matterInboundAddresses = p.pgTable.withRLS(
     p
       .index("matter_inbound_addresses_ws_created_idx")
       .on(table.workspaceId, table.createdAt.desc()),
-    ...wsOrganizationPolicies("matter_inbound_addresses", { columns: table }),
+    ...wsOrganizationPolicies(
+      "matter_inbound_addresses",
+      { columns: table },
+      "or",
+    ),
   ],
 );
 
@@ -775,9 +791,11 @@ export const correspondenceAllowedSenderMatters = p.pgTable.withRLS(
       .index("correspondence_allowed_sender_matters_ws_sender_idx")
       .on(table.workspaceId, table.allowedSenderId),
     ...reviewResetOwnerPolicies("correspondence_allowed_sender_matters"),
-    ...wsOrganizationPolicies("correspondence_allowed_sender_matters", {
-      columns: table,
-    }),
+    ...wsOrganizationPolicies(
+      "correspondence_allowed_sender_matters",
+      { columns: table },
+      "or",
+    ),
   ],
 );
 
@@ -817,6 +835,10 @@ export const correspondenceDropLogs = p.pgTable.withRLS(
       sql`${table.reason} in (${valuesSql(CORRESPONDENCE_DROP_REASONS)})`,
     ),
     ...reviewResetOwnerPolicies("correspondence_drop_logs"),
-    ...wsOrganizationPolicies("correspondence_drop_logs", { columns: table }),
+    ...wsOrganizationPolicies(
+      "correspondence_drop_logs",
+      { columns: table },
+      "or",
+    ),
   ],
 );

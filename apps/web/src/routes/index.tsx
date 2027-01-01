@@ -6,7 +6,10 @@ import { useMountEffect } from "@stll/ui/effects";
 import { detached } from "@/lib/detached";
 import { APP_FRAME_SCOPE } from "@/routes/-app-frame-scope";
 import { loadAuthContextForRootRedirect } from "@/routes/-auth-context";
-import { redirectRouteComponent } from "@/routes/-route-pending-view";
+import {
+  redirectRouteComponent,
+  redirectTarget,
+} from "@/routes/-route-pending-view";
 
 // The root sends almost every visitor on to the chat, so while the session
 // is read it shows the chat home's pending view in the member frame; a
@@ -15,11 +18,11 @@ import { redirectRouteComponent } from "@/routes/-route-pending-view";
 // (`@/root-redirect`); this navigator serves in-app navigations to `/` and
 // servers that leave the root to the browser.
 export const Route = createFileRoute("/")({
-  staticData: { appFrame: APP_FRAME_SCOPE.none },
-  component: redirectRouteComponent({
-    navigator: RootNavigator,
-    to: WEB_ROOT_SIGNED_IN_PATH,
-  }),
+  staticData: {
+    redirectTarget: redirectTarget(WEB_ROOT_SIGNED_IN_PATH),
+    appFrame: APP_FRAME_SCOPE.none,
+  },
+  component: redirectRouteComponent({ navigator: RootNavigator }),
 });
 
 // Dispatch from a mounted component instead of throwing redirect from

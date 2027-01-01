@@ -72,7 +72,7 @@ export const ReviewCommentCard = ({
     data-slot="review-comment-card"
   >
     <ReviewAuthorAvatar
-      className="size-4 shrink-0 text-[7px]"
+      className="size-4 shrink-0 text-(length:--avatar-initials-2xs)"
       deleted={author.deleted}
       image={author.image}
       name={author.name}

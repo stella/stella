@@ -13,3 +13,7 @@ export const workspacesListKey = (activeOrganizationId: string) => [
   ...workspacesListsKey(),
   activeOrganizationId,
 ];
+
+/** The matters the sidebar lists, with what the caller may open. */
+export const workspacesNavigationRootKey = () =>
+  [...workspacesRootKey(), "navigation"] as const;

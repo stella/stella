@@ -418,3 +418,32 @@ test("overlapping pages prove every distinct publisher document on both passes",
     }
   }
 });
+
+const ACROSS_PAGES = [
+  ["a", "b"],
+  ["b", "c"],
+];
+const INSIDE_PAGE = [["a", "b", "b"], ["c"]];
+
+test.each([
+  { where: "first", listings: [ACROSS_PAGES, INSIDE_PAGE], expected: true },
+  { where: "second", listings: [INSIDE_PAGE, ACROSS_PAGES], expected: true },
+  { where: "neither", listings: [INSIDE_PAGE, INSIDE_PAGE], expected: false },
+])(
+  "a repeat on a later page is reported from either listing: $where",
+  async ({ listings, expected }) => {
+    let round = -1;
+    const result = await listWith(async ({ page }) => {
+      round += page === 0 ? 1 : 0;
+      const pages = listings[round] ?? [];
+      return await Promise.resolve({
+        totalPages: pages.length,
+        items: (pages[page] ?? []).map(documentItem),
+      });
+    });
+    expect(unwrapListing(result)).toMatchObject({
+      duplicate: 1,
+      repeatedAcrossPages: expected,
+    });
+  },
+);

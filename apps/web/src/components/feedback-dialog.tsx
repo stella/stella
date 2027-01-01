@@ -150,6 +150,19 @@ export const FeedbackDialog = ({
   </Dialog>
 );
 
+// Only signed-in members can report an error from the route error page.
+export const RouteFeedbackDialog = (
+  props: Pick<FeedbackDialogProps, "open" | "onOpenChange"> & {
+    errorReference: ErrorReference;
+  },
+) => (
+  <FeedbackDialog
+    {...props}
+    channel={FEEDBACK_CHANNELS.account}
+    source="route_error"
+  />
+);
+
 type FeedbackReportProps = {
   channel: FeedbackChannel;
   errorReference: ErrorReference | undefined;
@@ -164,6 +177,9 @@ const FeedbackReport = ({
   source,
 }: FeedbackReportProps) => {
   const t = useTranslations();
+  const hasAreaLabels = FEEDBACK_AREAS.every((area) =>
+    t.has(FEEDBACK_AREA_LABEL_KEYS[area]),
+  );
   const analytics = useAnalytics();
   const route = useLocation({ select: (location) => location.pathname });
 
@@ -297,34 +313,36 @@ const FeedbackReport = ({
               )}
             </form.Field>
 
-            <form.Field name="area">
-              {(field) => (
-                <Field name={field.name}>
-                  <FieldLabel>{t("feedback.area")}</FieldLabel>
-                  <Select
-                    {...submission.picker(field.name)}
-                    onValueChange={(value) => {
-                      if (value !== null) {
-                        field.handleChange(value);
-                      }
-                    }}
-                    value={field.state.value}
-                  >
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectPopup alignItemWithTrigger={false}>
-                      {FEEDBACK_AREAS.map((area) => (
-                        <SelectItem key={area} value={area}>
-                          {t(FEEDBACK_AREA_LABEL_KEYS[area])}
-                        </SelectItem>
-                      ))}
-                    </SelectPopup>
-                  </Select>
-                  <FieldError />
-                </Field>
-              )}
-            </form.Field>
+            {hasAreaLabels && (
+              <form.Field name="area">
+                {(field) => (
+                  <Field name={field.name}>
+                    <FieldLabel>{t("feedback.area")}</FieldLabel>
+                    <Select
+                      {...submission.picker(field.name)}
+                      onValueChange={(value) => {
+                        if (value !== null) {
+                          field.handleChange(value);
+                        }
+                      }}
+                      value={field.state.value}
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectPopup alignItemWithTrigger={false}>
+                        {FEEDBACK_AREAS.map((area) => (
+                          <SelectItem key={area} value={area}>
+                            {t(FEEDBACK_AREA_LABEL_KEYS[area])}
+                          </SelectItem>
+                        ))}
+                      </SelectPopup>
+                    </Select>
+                    <FieldError />
+                  </Field>
+                )}
+              </form.Field>
+            )}
           </div>
 
           <form.Field name="title">
@@ -434,7 +452,7 @@ const FeedbackReceipt = ({ onClose, response }: FeedbackReceiptProps) => {
         </DialogDescription>
       </DialogHeader>
       <DialogPanel className="flex flex-col gap-3">
-        <div className="border-border bg-muted/40 flex items-center justify-between gap-3 rounded-xl border p-3">
+        <div className="border-border bg-muted-subtle flex items-center justify-between gap-3 rounded-xl border p-3">
           <div className="flex min-w-0 flex-col gap-0.5">
             <span className="text-muted-foreground text-xs">
               {t("feedback.receiptLabel")}

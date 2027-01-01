@@ -19,8 +19,9 @@ export const DESKTOP_ACCOUNT_POLICY = desktopAccountPolicy;
 /**
  * The account link protocols the page and the API accept. This desktop build
  * speaks `current`; `minimum` keeps installed desktops that are older linking
- * while the release that speaks `current` is not yet published. Once a desktop
- * release with protocol 7 is published, `minimum` rises to 7 and the
+ * while the release that speaks `current` is not yet published. Protocol 7
+ * names why a link failed; protocol 8 links with an ML-DSA-65 device key. Once
+ * a desktop release with protocol 8 is published, `minimum` rises to 8 and the
  * protocol 6 handling below goes with it.
  */
 export const DESKTOP_ACCOUNT_LINK_PROTOCOL = {

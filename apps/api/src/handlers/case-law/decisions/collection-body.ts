@@ -14,7 +14,7 @@ import {
   readCzNsSbirkaPage,
 } from "@stll/case-law-parsers/cz-ns-sbirka";
 import type { CzNsSbirkaDocumentIdentity } from "@stll/case-law-parsers/cz-ns-sbirka";
-import { hasUsableAst } from "@stll/legal-ast/document-ast";
+import { hasReadableAst } from "@stll/legal-ast/document-ast";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import { caseLawCollectionBodies, caseLawSources } from "@/api/db/schema";
@@ -226,9 +226,10 @@ export const canonicalCollectionBodyContextOf = ({
   } as const;
 };
 
-type CollectionBodyReadOptions = CollectionPublicationReadOptions & {
+type CollectionBodyReadOptions = {
+  decisionId: SafeId<"caseLawDecision">;
   identity: CollectionIdentity;
-  selection?: CollectionSelection;
+  selection: CollectionSelection;
 };
 
 type LoadedCollectionSnapshot = LoadedCollectionPublication & {
@@ -290,15 +291,15 @@ const loadCollectionSnapshots = async ({
   return { status: "loaded", publications: loaded } as const;
 };
 
-/** Only retained, exact-owned objects are read; no publisher access or writes. */
+/**
+ * Only retained, exact-owned objects are read; no publisher access or writes.
+ * The caller reads the selection, so no transaction is open while the store answers.
+ */
 export const readCollectionBody = async ({
-  tx,
   decisionId,
   identity,
-  selection,
+  selection: selected,
 }: CollectionBodyReadOptions) => {
-  const selected =
-    selection ?? (await readCollectionPublications({ tx, decisionId }));
   if (selected.decisionId !== decisionId) {
     return { status: "unavailable" } as const;
   }
@@ -367,7 +368,7 @@ export const readCollectionBody = async ({
       totalCount: selected.totalCount,
     });
     const { payload } = composed.value;
-    const documentAst = hasUsableAst(payload.ast) ? payload.ast : null;
+    const documentAst = hasReadableAst(payload.ast) ? payload.ast : null;
     const fulltext = payload.text?.trim()
       ? payload.text
       : (documentAst?.blocks.map(({ plainText }) => plainText).join("\n\n") ??

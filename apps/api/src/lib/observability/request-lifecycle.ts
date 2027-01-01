@@ -153,6 +153,9 @@ const elapsedMs = (): number => {
 const answerRequestError = (error: unknown, ctx: RequestContext): Response => {
   const answer = httpFailureAnswer(error);
   const statusCode = answer.status;
+  if (answer.retryAfterSeconds !== undefined) {
+    ctx.set.headers["Retry-After"] = String(answer.retryAfterSeconds);
+  }
   const logged = shouldLogRequest(ctx.path);
   const captured = statusCode >= 500;
   const routeName = getRouteName(ctx.route);

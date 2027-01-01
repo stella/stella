@@ -233,13 +233,20 @@ export const chatKeys = {
     "runs",
     "active",
   ],
-  fileThread: (activeOrganizationId: string, key: FileChatThreadKey) => [
+  /** The chats of one document's files, of every version and column. */
+  documentFileThreads: (
+    activeOrganizationId: string,
+    key: Omit<FileChatThreadKey, "fieldId">,
+  ) => [
     ...chatKeys.all,
     activeOrganizationId,
     key.userId,
     "file-thread",
     key.workspaceId,
     key.entityId,
+  ],
+  fileThread: (activeOrganizationId: string, key: FileChatThreadKey) => [
+    ...chatKeys.documentFileThreads(activeOrganizationId, key),
     key.fieldId,
   ],
   templateThread: (
@@ -287,6 +294,12 @@ export const chatKeys = {
     userId: string,
     threadId: string,
   ) => [...chatKeys.all, activeOrganizationId, userId, "tool-grants", threadId],
+  standingToolGrants: (activeOrganizationId: string, userId: string) => [
+    ...chatKeys.all,
+    activeOrganizationId,
+    userId,
+    "standing-tool-grants",
+  ],
   limitReminder: (
     activeOrganizationId: string,
     userId: string,
@@ -617,6 +630,7 @@ export const parseChatThreadQueryKey = (
 export const CHAT_KEY_SCOPE = {
   all: "collection",
   activeRuns: "collection",
+  documentFileThreads: "collection",
   fileThread: "collection",
   templateThread: "collection",
   decisionThread: "collection",
@@ -627,6 +641,7 @@ export const CHAT_KEY_SCOPE = {
   commentLists: "collection",
   browserSiteGrants: "collection",
   agentPermissions: "collection",
+  standingToolGrants: "collection",
   browserSiteNotes: "collection",
   modelOptions: "collection",
   localRunners: "collection",

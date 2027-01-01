@@ -138,6 +138,14 @@ export const aggregateFences = () => {
       id: { id: "desktop-credential", userId: mintAuthProviderId<"user">() },
       mode: "update",
     },
+    fileChatStart: {
+      aggregate: "fileChatStart",
+      id: {
+        userId,
+        entityId: createSafeId<"entity">(),
+        propertyId: createSafeId<"property">(),
+      },
+    },
     desktopBatch: {
       aggregate: "desktopBatch",
       id: {

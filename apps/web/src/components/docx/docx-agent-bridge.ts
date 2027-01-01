@@ -96,6 +96,12 @@ export const openDocxForComments = async (
         type: "refused",
         error: "The document is read-only for this person.",
       };
+    case "olderVersion":
+      return {
+        type: "refused",
+        error:
+          "This is an older version of the document. Only the current version can be edited.",
+      };
     case "unsafe":
       return {
         type: "refused",

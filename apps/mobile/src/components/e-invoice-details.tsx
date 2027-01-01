@@ -326,6 +326,8 @@ const InvoiceDetails = ({
             accessibilityValue={{ text: payable }}
             selectable
             className="self-start"
+            // Keep the invoice amount payable at 32/37 while display titles use text-3xl.
+            style={{ fontSize: 32, lineHeight: 37 }}
             variant="display"
           >
             {payable}

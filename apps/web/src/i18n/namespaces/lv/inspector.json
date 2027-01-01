@@ -868,7 +868,7 @@
         "otherPoints": "Citi punkti",
         "partiesFailed": "Puses no dokumenta neizdevās nolasīt.",
         "place": "{at, number} no {total, number}",
-        "playbookHint": "Punkti, ko vienmēr vēlaties redzēt līgumā",
+        "playbookHint": "Punkti, ko vienmēr vēlaties redzēt dokumentā",
         "points": "{count, plural, zero {# punktu} one {# punkts} other {# punkti}}",
         "pointsFirst": "Vispirms parādīt punktus",
         "pointsLabel": "Ko prasa pārbaudes ceļvedis",

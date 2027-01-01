@@ -37,6 +37,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
 import { sourceContractForAdapter } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import { legacyTrustedUsaCourts } from "@/api/lib/case-law/decision-court-identity";
 import {
   absentDecisionTextFields,
@@ -201,13 +202,15 @@ const fixture = async (index: number) => {
     options: {
       scopedDb?: ScopedDb;
       writer?: AttachToHeldDecisionOptions["rawPayloadWriter"];
+      attachment?: HeldDecisionAttachment<string>;
     } = {},
   ) => {
     order += 1;
     const producer = role === "collection" ? collection : publisher;
     const contract = {
       ...sourceContractForAdapter(producer.adapterKey),
-      heldDecisionAttachment: role === "collection" ? declaration : null,
+      heldDecisionAttachment:
+        role === "collection" ? (options.attachment ?? declaration) : null,
     };
     return await processDecision(
       {
@@ -538,6 +541,234 @@ test("a textless re-observation cannot discard a retained collection document", 
   });
   expect(await f.parts()).toEqual(prior);
 });
+
+const pageOf = (item: RawIngestionResult, page: string) => ({
+  ...item,
+  sourceRaw: page,
+  sourceRawContentType: "text/html",
+  rawHash: page,
+});
+
+const textlessPage = (item: RawIngestionResult) =>
+  pageOf(
+    {
+      ...item,
+      metadata: {
+        collectionFixture: {
+          part: { extent: "unclassified", legalSentence: null, keywords: [] },
+        },
+      },
+      documentAst: EMPTY_AST,
+      fulltext: "",
+    },
+    "<h1>Heading</h1>",
+  );
+
+/** Leave a source's parts as they were stored before documents were kept. */
+const dropStoredDocuments = async (sourceId: SafeId<"caseLawSource">) =>
+  await db
+    .update(caseLawHeldDecisionAttachments)
+    .set({
+      documentPart: null,
+      documentBodyS3Key: null,
+      documentBodySha256: null,
+    })
+    .where(eq(caseLawHeldDecisionAttachments.sourceId, sourceId));
+
+test("a textless page cannot replace the page of a part stored without its document", async () => {
+  const f = await fixture(31);
+  await f.ingest(
+    f.input({ post: "held", ordinal: 0, text: "The held decision" }),
+    "publisher",
+  );
+  const item = pageOf(
+    f.input({ post: "part", ordinal: 1, text: "Retained section" }),
+    "<h1>Heading</h1><p>Retained section</p>",
+  );
+  await f.ingest(item);
+  await dropStoredDocuments(f.collection.id);
+  const prior = await f.parts();
+  expect(prior).toHaveLength(1);
+  expect(prior.at(0)?.sourceRawS3Key).not.toBeNull();
+  const objectCount = f.objects.size;
+
+  const outcome = await f.ingestOutcome(textlessPage(item));
+  expect(outcome.isErr() && outcome.error).toMatchObject({
+    field: UNPERSISTABLE_DECISION_FIELDS.HELD_DECISION_ATTACHMENT,
+  });
+  expect(await f.parts()).toEqual(prior);
+  expect(f.objects.size).toBe(objectCount);
+
+  // The same page read with its text still completes the part.
+  expect((await f.ingest(item)).status).toBe("complete");
+  const completed = (await f.parts()).at(0) ?? panic("Completed part absent");
+  const body =
+    f.objects.get(completed.documentBodyS3Key ?? "") ??
+    panic("Completed part has no document");
+  expect(decodeCollectionDocumentBody(body).unwrap().text).toContain(
+    "Retained section",
+  );
+});
+
+test.each([
+  { index: 34, form: "with" },
+  { index: 35, form: "without" },
+] as const)(
+  "a textless part stored $form its document stays unchanged on its own page and refuses another textless one",
+  async ({ index, form }) => {
+    const f = await fixture(index);
+    await f.ingest(
+      f.input({ post: "held", ordinal: 0, text: "The held decision" }),
+      "publisher",
+    );
+    const item = textlessPage(f.input({ post: "part", ordinal: 1, text: "" }));
+    await f.ingest(item);
+    if (form === "without") {
+      await dropStoredDocuments(f.collection.id);
+    }
+    const prior = await f.parts();
+    expect(prior).toHaveLength(1);
+    expect(prior.at(0)?.sourceRawS3Key).not.toBeNull();
+    expect(prior.at(0)?.documentBodyS3Key === null).toBe(form === "without");
+    const objectCount = f.objects.size;
+
+    expect((await f.ingestOutcome(item)).unwrap()).toMatchObject({
+      status: "complete",
+      inserted: false,
+    });
+    expect(await f.parts()).toEqual(prior);
+
+    const other = await f.ingestOutcome(
+      pageOf(item, "<h1>Heading</h1><p></p>"),
+    );
+    expect(other.isErr() && other.error).toMatchObject({
+      field: UNPERSISTABLE_DECISION_FIELDS.HELD_DECISION_ATTACHMENT,
+    });
+    expect(await f.parts()).toEqual(prior);
+    expect(f.objects.size).toBe(objectCount);
+  },
+);
+
+test("the page of a part stored with its text is refused when it reads without one", async () => {
+  const f = await fixture(36);
+  await f.ingest(
+    f.input({ post: "held", ordinal: 0, text: "The held decision" }),
+    "publisher",
+  );
+  const page = "<h1>Heading</h1><p>Retained section</p>";
+  const item = pageOf(
+    f.input({ post: "part", ordinal: 1, text: "Retained section" }),
+    page,
+  );
+  await f.ingest(item);
+  const prior = await f.parts();
+  const outcome = await f.ingestOutcome(pageOf(textlessPage(item), page));
+  expect(outcome.isErr() && outcome.error).toMatchObject({
+    field: UNPERSISTABLE_DECISION_FIELDS.HELD_DECISION_ATTACHMENT,
+  });
+  expect(await f.parts()).toEqual(prior);
+});
+
+test.each([
+  { index: 37, form: "with" },
+  { index: 38, form: "without" },
+] as const)(
+  "an unchanged textless companion part stored $form its document moves to its new host",
+  async ({ index, form }) => {
+    const f = await fixture(index);
+    const ecliOf = (n: number) => `ECLI:US:SCOTUS:2024:${String(index)}0${n}`;
+    for (const n of [1, 2]) {
+      await f.ingest(
+        {
+          ...f.input({
+            post: `held-${n}`,
+            ordinal: 0,
+            text: `The held decision ${n}`,
+            ecli: ecliOf(n),
+          }),
+          caseNumber: `24-${index}0${n}`,
+        },
+        "publisher",
+      );
+    }
+    const hosts = await db
+      .select({ id: caseLawDecisions.id, ecli: caseLawDecisions.ecli })
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.sourceId, f.publisher.id));
+    const hostOf = (n: number) =>
+      hosts.find(({ ecli }) => ecli === ecliOf(n))?.id ??
+      panic("Host was not inserted");
+    const { hostAdapterKeys, metadataKey, metadataSchema, documentPartSchema } =
+      f.declaration;
+    const attachment: HeldDecisionAttachment<string> = {
+      hostAdapterKeys,
+      metadataKey,
+      metadataSchema,
+      documentPartSchema,
+      declaredIdentifierTypes: [],
+      recordKind: "companion",
+    };
+    const itemOn = (n: number) =>
+      textlessPage(
+        f.input({ post: "part", ordinal: 1, text: "", ecli: ecliOf(n) }),
+      );
+    await f.ingest(itemOn(1), "collection", { attachment });
+    if (form === "without") {
+      await dropStoredDocuments(f.collection.id);
+    }
+    const prior = (await f.parts()).at(0) ?? panic("Attachment absent");
+    expect(prior.hostDecisionId).toBe(hostOf(1));
+
+    expect(
+      (await f.ingest(itemOn(2), "collection", { attachment })).status,
+    ).toBe("complete");
+    const parts = await f.parts();
+    expect(parts).toHaveLength(1);
+    expect(parts.at(0)?.hostDecisionId).toBe(hostOf(2));
+    expect(parts.at(0)?.sourceHash).toBe(prior.sourceHash);
+  },
+);
+
+test.each([
+  { index: 32, kind: "decision copy" },
+  { index: 33, kind: "companion" },
+] as const)(
+  "a $kind source that keeps no document parts still replaces its page with a textless one",
+  async ({ index, kind }) => {
+    const f = await fixture(index);
+    const ecli = `ECLI:US:SCOTUS:2024:30${String(index)}`;
+    await f.ingest(
+      f.input({ post: "held", ordinal: 0, text: "The held decision", ecli }),
+      "publisher",
+    );
+    const { hostAdapterKeys, metadataKey, metadataSchema } = f.declaration;
+    const shared = {
+      hostAdapterKeys,
+      metadataKey,
+      metadataSchema,
+      declaredIdentifierTypes: [],
+    };
+    const attachment: HeldDecisionAttachment<string> =
+      kind === "companion"
+        ? { ...shared, recordKind: "companion" }
+        : { ...shared, docketHeldUnderOtherDate: "park-for-review" };
+    const item = pageOf(
+      f.input({ post: "part", ordinal: 1, text: "Attached text", ecli }),
+      "<h1>Heading</h1><p>Attached text</p>",
+    );
+    await f.ingest(item, "collection", { attachment });
+    const prior = (await f.parts()).at(0) ?? panic("Attachment absent");
+    expect(prior.documentBodyS3Key).toBeNull();
+    expect(prior.sourceRawS3Key).not.toBeNull();
+    const textless = textlessPage(item);
+    expect(
+      (await f.ingest(textless, "collection", { attachment })).status,
+    ).toBe("complete");
+    const after = (await f.parts()).at(0) ?? panic("Attachment absent");
+    expect(after.sourceHash).toBe(textless.rawHash);
+    expect(after.sourceRawS3Key).not.toBe(prior.sourceRawS3Key);
+  },
+);
 
 test("approved aliases route repeated parts but changed identity preserves the historical binding", async () => {
   const f = await fixture(18);

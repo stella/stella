@@ -1,10 +1,4 @@
-import {
-  type ComponentType,
-  lazy,
-  memo,
-  type ReactNode,
-  Suspense,
-} from "react";
+import { type ComponentType, memo, type ReactNode, Suspense } from "react";
 
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
@@ -19,7 +13,9 @@ import { FileChatWarmup } from "@/components/ai-suggestions/file-chat-warmup";
 import { useUnreadableDocx } from "@/components/docx/docx-document-status-store";
 import { DocxEditorSlot } from "@/components/docx/docx-editor-host";
 import { DOCX_EDITOR_SLOT } from "@/components/docx/docx-editor-host.logic";
+import { DocxLoadingSheet } from "@/components/docx/docx-loading-sheet";
 import type { DocxReadingPosition } from "@/components/docx/docx-reading-position";
+import { framePart } from "@/components/frame-part";
 import { AudioFileViewer } from "@/components/inspector/audio-file-viewer";
 import { DocumentAiSourceBar } from "@/components/inspector/document-ai-source-bar";
 import { EmailFilingNotice } from "@/components/inspector/email-filing-notice";
@@ -38,14 +34,21 @@ import {
 import { InspectorRestoreHold } from "@/components/inspector/inspector-restore-hold";
 import type { FileTab } from "@/components/inspector/inspector-tabs-store";
 import type { LegalFilePdfView } from "@/components/inspector/legal-file-pdf-view";
+import {
+  isClickIntoText,
+  useLockedEditAttemptStore,
+} from "@/components/inspector/locked-edit-attempt";
 import { MarkdownFileViewer } from "@/components/inspector/markdown-file-viewer";
+import { OlderVersionNotice } from "@/components/inspector/older-version-notice";
 import { PlainTextFileViewer } from "@/components/inspector/plain-text-file-viewer";
+import { useIsCurrentVersion } from "@/components/inspector/shown-version";
 import type { DesktopOpenTarget } from "@/components/inspector/use-desktop-file-open";
 import type { DocxEditorBindings } from "@/components/inspector/use-docx-editor-bindings";
 import type { EmailAttachmentSelection } from "@/components/inspector/use-email-attachment-selection";
 import type { FileTabEntity } from "@/components/inspector/use-file-tab-entity";
 import type { MarkdownFileDraft } from "@/components/inspector/use-markdown-file-draft";
 import { ViewerOverlayBar } from "@/components/inspector/viewer-overlay-bar";
+import { isOfficeEditIntentKey } from "@/components/office/office-edit-intent";
 import {
   PeekPdfControls,
   PeekPdfViewer,
@@ -65,56 +68,88 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import type { PDFColorMode } from "@/lib/pdf/pdf-color-mode";
 import { useOptionalPDFStore } from "@/lib/pdf/pdf-context";
 
-const AsicFileViewer = lazy(async () => {
-  const m = await import("@/components/inspector/asic-file-viewer");
-  return { default: m.AsicFileViewer };
-});
+import { ManualRedactionPreview } from "./manual-redaction-preview";
 
-const CadesFileViewer = lazy(async () => {
-  const m = await import("@/components/inspector/cades-file-viewer");
-  return { default: m.CadesFileViewer };
-});
+const AsicFileViewer = framePart(
+  async () => {
+    const m = await import("@/components/inspector/asic-file-viewer");
+    return { default: m.AsicFileViewer };
+  },
+  "inline",
+  () => <PeekSuspenseFallback />,
+);
 
-const SignatureFileViewer = lazy(async () => {
-  const m = await import("@/components/inspector/signature-file-viewer");
-  return { default: m.SignatureFileViewer };
-});
+const CadesFileViewer = framePart(
+  async () => {
+    const m = await import("@/components/inspector/cades-file-viewer");
+    return { default: m.CadesFileViewer };
+  },
+  "inline",
+  () => <PeekSuspenseFallback />,
+);
 
-const DataBoxFileViewer = lazy(async () => {
-  const m = await import("@/features/correspondence/data-box-file-viewer");
-  return { default: m.DataBoxFileViewer };
-});
+const SignatureFileViewer = framePart(
+  async () => {
+    const m = await import("@/components/inspector/signature-file-viewer");
+    return { default: m.SignatureFileViewer };
+  },
+  "inline",
+  () => <PeekSuspenseFallback />,
+);
 
-const EInvoiceViewer = lazy(async () => {
-  const m = await import("@/components/inspector/e-invoice-viewer");
-  return { default: m.EInvoiceViewer };
-});
+const DataBoxFileViewer = framePart(
+  async () => {
+    const m = await import("@/features/correspondence/data-box-file-viewer");
+    return { default: m.DataBoxFileViewer };
+  },
+  "inline",
+  () => <PeekSuspenseFallback />,
+);
 
-const ManualRedactionPageLayer = lazy(async () => {
-  const m =
-    await import("@/components/pdf/manual-redaction/manual-redaction-page-layer");
-  return { default: m.ManualRedactionPageLayer };
-});
+const EInvoiceViewer = framePart(
+  async () => {
+    const m = await import("@/components/inspector/e-invoice-viewer");
+    return { default: m.EInvoiceViewer };
+  },
+  "inline",
+  () => <PeekSuspenseFallback />,
+);
 
-const SignedDossierViewer = lazy(async () => {
-  const m = await import("@/components/inspector/signed-dossier-viewer");
-  return { default: m.SignedDossierViewer };
-});
+const SignedDossierViewer = framePart(
+  async () => {
+    const m = await import("@/components/inspector/signed-dossier-viewer");
+    return { default: m.SignedDossierViewer };
+  },
+  "inline",
+  () => <PeekSuspenseFallback />,
+);
 
-const ZipArchiveViewer = lazy(async () => {
-  const m = await import("@/components/inspector/zip-archive-viewer");
-  return { default: m.ZipArchiveViewer };
-});
+const ZipArchiveViewer = framePart(
+  async () => {
+    const m = await import("@/components/inspector/zip-archive-viewer");
+    return { default: m.ZipArchiveViewer };
+  },
+  "inline",
+  () => <PeekSuspenseFallback />,
+);
 
-const MailboxViewer = lazy(async () => {
-  const m = await import("@/components/inspector/mailbox-viewer");
-  return { default: m.MailboxViewer };
-});
+const MailboxViewer = framePart(
+  async () => {
+    const m = await import("@/components/inspector/mailbox-viewer");
+    return { default: m.MailboxViewer };
+  },
+  "inline",
+  () => <PeekSuspenseFallback />,
+);
 
-const StructuredDocumentViewer = lazy(async () => {
-  const m = await import("@/components/inspector/structured-document-viewer");
-  return { default: m.StructuredDocumentViewer };
-});
+const StructuredDocumentViewer = framePart(
+  async () => {
+    const m = await import("@/components/inspector/structured-document-viewer");
+    return { default: m.StructuredDocumentViewer };
+  },
+  "inline",
+  () => <PeekSuspenseFallback />,
+);
 
 type LegalFileViewer = {
   Viewer: ComponentType<{
@@ -239,17 +274,28 @@ const LegalFileTabViewer = ({
       onDownload={onDownload}
       surface={surface}
     >
-      <Suspense fallback={<PeekSuspenseFallback />}>
-        <Viewer onDownload={onDownload} pdfView={pdfView} tab={tab} />
-      </Suspense>
+      <Viewer onDownload={onDownload} pdfView={pdfView} tab={tab} />
     </RecoverableViewerBoundary>
   );
 };
 
-const OfficeFileViewer = lazy(async () => {
-  const m = await import("@/components/office/office-file-viewer");
-  return { default: m.OfficeFileViewer };
-});
+const OfficePending = () => {
+  const t = useTranslations();
+  return (
+    <div className="text-muted-foreground flex min-h-0 flex-1 items-center justify-center text-sm">
+      {t("common.loading")}
+    </div>
+  );
+};
+
+const OfficeFileViewer = framePart(
+  async () => {
+    const m = await import("@/components/office/office-file-viewer");
+    return { default: m.OfficeFileViewer };
+  },
+  "inline",
+  () => <OfficePending />,
+);
 
 type GetPeekPDFColorControlOptions = {
   colorMode: PDFColorMode;
@@ -282,7 +328,7 @@ type FileTabViewerProps = {
   emailAttachments: EmailAttachmentSelection;
   entity: FileTabEntity;
   handleResetZoom: (tabId: string) => void;
-  handleWheelZoom: (tabId: string, deltaY: number) => void;
+  handleWheelZoom: (tabId: string, deltaY: number, docxFit?: number) => void;
   handleZoom: (tabId: string, direction: "in" | "out") => void;
   isEditingNativeDocx: boolean;
   isZoomOverlayVisible: boolean;
@@ -322,13 +368,11 @@ const SignatureProbe = ({
       onDownload={onDownload}
       surface="inspector-signature"
     >
-      <Suspense fallback={<PeekSuspenseFallback />}>
-        <SignatureFileViewer
-          notSignature={fallback}
-          onDownload={onDownload}
-          tab={tab}
-        />
-      </Suspense>
+      <SignatureFileViewer
+        notSignature={fallback}
+        onDownload={onDownload}
+        tab={tab}
+      />
     </RecoverableViewerBoundary>
   );
 
@@ -342,6 +386,7 @@ type DocxFilePreviewProps = Pick<
   | "tab"
 > & {
   scaleOffset: FileTabDisplayState["scaleOffset"];
+  onWheelZoom: (deltaY: number, fitZoom: number) => void;
   onResetZoom: (() => void) | undefined;
   onZoom: ((direction: "in" | "out") => void) | undefined;
 };
@@ -355,23 +400,34 @@ const DocxFilePreview = ({
   scaleOffset,
   tab,
   onResetZoom,
+  onWheelZoom,
   onZoom,
 }: DocxFilePreviewProps) => {
+  const t = useTranslations();
   const unreadable = useUnreadableDocx(tab.workspaceId, tab.entityId, tab.id);
-  const bindings = { ...docxEditor.bindings, onResetZoom, onZoom };
+  const bindings = { ...docxEditor.bindings, onResetZoom, onWheelZoom, onZoom };
   const docxDocument = {
     entityId: tab.entityId,
     fileFieldId: tab.id,
     propertyId: entity.filePropertyId ?? "",
     workspaceId: tab.workspaceId,
   };
-  const docxFallback = <PeekSuspenseFallback />;
+  const docxFallback = (
+    <div
+      aria-busy="true"
+      aria-label={t("common.loading")}
+      className="flex h-full min-h-0 w-full flex-1 flex-col"
+      role="status"
+    >
+      <DocxLoadingSheet scaleOffset={scaleOffset} />
+    </div>
+  );
   if (entity.filePropertyId === undefined) {
     // Still resolving the field's property, or the entity no longer
     // holds this field: never fall through to the PDF viewer, which has
     // nothing to draw for a DOCX.
     return entity.query.data === undefined && !entity.query.isError ? (
-      <PeekSuspenseFallback />
+      docxFallback
     ) : (
       <InspectorPdfErrorFallback />
     );
@@ -400,6 +456,68 @@ const DocxFilePreview = ({
     </>
   );
 };
+
+/** Text already typed over a version that has become older stays editable. */
+const MarkdownTabViewer = ({
+  canUpdateEntity,
+  markdown,
+  tab,
+}: Pick<FileTabViewerProps, "canUpdateEntity" | "markdown" | "tab">) => {
+  const isCurrentVersion = useIsCurrentVersion({
+    workspaceId: tab.workspaceId,
+    entityId: tab.entityId,
+    fieldId: tab.id,
+  });
+  const isLocked = !isCurrentVersion && !markdown.isDirty;
+  const report = useLockedEditAttemptStore((state) => state.report);
+  const reportAttempt = () => {
+    if (isLocked) {
+      report(tab.id);
+    }
+  };
+  return (
+    <div
+      className="contents"
+      onClickCapture={({ target }) => {
+        if (isClickIntoText(target)) {
+          reportAttempt();
+        }
+      }}
+      onKeyDownCapture={({ nativeEvent }) => {
+        if (isOfficeEditIntentKey(nativeEvent)) {
+          reportAttempt();
+        }
+      }}
+      onPasteCapture={reportAttempt}
+      role="presentation"
+    >
+      <MarkdownFileViewer
+        draft={markdown}
+        readOnly={!canUpdateEntity || isLocked}
+        tabId={tab.id}
+      />
+    </div>
+  );
+};
+
+/** What the file on screen is, said above it. */
+const FileTabNotices = ({
+  entity,
+  tab,
+}: Pick<FileTabViewerProps, "entity" | "tab">) => (
+  <>
+    <EmailFilingNotice
+      refusal={entity.query.data?.emailFilingRefusal}
+      fieldId={tab.id}
+    />
+    <OlderVersionNotice
+      entityId={tab.entityId}
+      fieldId={tab.id}
+      filePropertyId={entity.filePropertyId}
+      workspaceId={tab.workspaceId}
+    />
+  </>
+);
 
 const FileTabViewerComponent = ({
   canUpdateEntity,
@@ -436,14 +554,10 @@ const FileTabViewerComponent = ({
     onColorModeChange: onPdfColorModeChange,
   });
   const officeResetKeys = [tab.id];
-  const officeSuspenseFallback = (
-    <div className="text-muted-foreground flex min-h-0 flex-1 items-center justify-center text-sm">
-      {t("common.loading")}
-    </div>
+  const handleTabWheelZoom = useLatestCallback(
+    (deltaY: number, docxFit?: number) =>
+      handleWheelZoom(tab.id, deltaY, docxFit),
   );
-  const refusal = entity.query.data?.emailFilingRefusal;
-  const handlePdfWheelZoom = (deltaY: number) =>
-    handleWheelZoom(tab.id, deltaY);
   const handleReset = useLatestCallback(() => handleResetZoom(tab.id));
   const handleZoomDirection = useLatestCallback((direction: "in" | "out") =>
     handleZoom(tab.id, direction),
@@ -468,13 +582,20 @@ const FileTabViewerComponent = ({
       colorMode: pdfColorMode,
       onColorModeChange: onPdfColorModeChange,
     }),
-    onWheelZoom: handlePdfWheelZoom,
+    onWheelZoom: handleTabWheelZoom,
     scaleOffset,
   };
 
   const handleDownload = () => {
     detached(
       downloadTabFile({
+        target: desktopEditTarget
+          ? {
+              ...desktopEditTarget,
+              entityId: tab.entityId,
+              workspaceId: tab.workspaceId,
+            }
+          : null,
         fieldId: tab.id,
         fileName: tab.fileName,
         variant: "original",
@@ -490,6 +611,18 @@ const FileTabViewerComponent = ({
   const probeSignature = (fallback: ReactNode): ReactNode => (
     <SignatureProbe fallback={fallback} onDownload={handleDownload} tab={tab} />
   );
+
+  // Keep the floating controls inside the page area, below any marking notice.
+  const markingPreview =
+    env.VITE_FEATURE_PDF_AREA_REDACTION &&
+    (nativePreviewKind === "pdf" || nativePreviewKind === null) &&
+    entity.conversionRefusal === undefined;
+  const previewControls =
+    isZoomOverlayVisible &&
+    nativePreviewKind !== "docx" &&
+    (tab.mimeType !== PDF_MIME_TYPE || hasPages)
+      ? zoomOverlay(pdfColorControl)
+      : null;
 
   // Explicit ReactNode: a probed fallback is typed ReactNode, whose React 19
   // Promise<AwaitedReactNode> member promise-function-async would flag.
@@ -559,10 +692,10 @@ const FileTabViewerComponent = ({
         );
       case "markdown":
         return (
-          <MarkdownFileViewer
-            draft={markdown}
-            readOnly={!canUpdateEntity}
-            tabId={tab.id}
+          <MarkdownTabViewer
+            canUpdateEntity={canUpdateEntity}
+            markdown={markdown}
+            tab={tab}
           />
         );
       case "text":
@@ -576,7 +709,7 @@ const FileTabViewerComponent = ({
             area="office-file-viewer"
             errorFallback={viewerErrorFallback}
             resetKeys={officeResetKeys}
-            suspenseFallback={officeSuspenseFallback}
+            suspenseFallback={<OfficePending />}
           >
             <OfficeFileViewer
               desktopEditTarget={desktopEditTarget}
@@ -599,52 +732,59 @@ const FileTabViewerComponent = ({
             isEditingNativeDocx={isEditingNativeDocx}
             scaleOffset={scaleOffset}
             tab={tab}
+            onWheelZoom={handleTabWheelZoom}
             onResetZoom={isZoomOverlayVisible ? handleReset : undefined}
             onZoom={isZoomOverlayVisible ? handleZoomDirection : undefined}
           />
         );
       case "pdf":
       case null: {
-        const pdfViewer =
-          entity.conversionRefusal === undefined ? (
-            <PeekPdfViewer
-              pdfPageSource="portfolio"
-              activePropertyId={entity.filePropertyId ?? ""}
-              entityId={tab.entityId}
-              errorFallback={viewerErrorFallback}
+        const renderPdf = (overlay?: (pageId: string) => ReactNode) => (
+          <PeekPdfViewer
+            pdfPageSource="portfolio"
+            activePropertyId={entity.filePropertyId ?? ""}
+            entityId={tab.entityId}
+            errorFallback={viewerErrorFallback}
+            fieldId={tab.id}
+            filePurpose="display"
+            colorMode={pdfColorMode}
+            mimeType={tab.mimeType ?? undefined}
+            onDocxScrollTopChange={docxEditor.handleScrollTopChange}
+            onDownload={handleDownload}
+            onError={onViewerError}
+            onPeekNavigate={closeAll}
+            onWheelZoom={handleTabWheelZoom}
+            pdfPageOverlay={overlay}
+            scaleOffset={scaleOffset}
+            timingSurface="inspector"
+            underOverlayBar={isZoomOverlayVisible}
+            viewId={peekPdfViewId}
+            workspaceId={tab.workspaceId}
+          />
+        );
+        const renderPreview = () => {
+          if (entity.conversionRefusal !== undefined) {
+            return (
+              <ConversionRefusalFallback
+                onDownload={handleDownload}
+                refusal={entity.conversionRefusal}
+              />
+            );
+          }
+          if (!markingPreview) {
+            return renderPdf();
+          }
+          return (
+            <ManualRedactionPreview
+              key={tab.id}
+              controls={previewControls}
               fieldId={tab.id}
-              filePurpose="display"
-              colorMode={pdfColorMode}
-              mimeType={tab.mimeType ?? undefined}
-              onDocxScrollTopChange={docxEditor.handleScrollTopChange}
-              onDownload={handleDownload}
-              onError={onViewerError}
-              onPeekNavigate={closeAll}
-              onWheelZoom={handlePdfWheelZoom}
-              pdfPageOverlay={
-                env.VITE_FEATURE_PDF_AREA_REDACTION
-                  ? (pageId) => (
-                      <Suspense fallback={null}>
-                        <ManualRedactionPageLayer
-                          fieldId={tab.id}
-                          pageId={pageId}
-                        />
-                      </Suspense>
-                    )
-                  : undefined
-              }
-              scaleOffset={scaleOffset}
-              timingSurface="inspector"
-              underOverlayBar={isZoomOverlayVisible}
-              viewId={peekPdfViewId}
-              workspaceId={tab.workspaceId}
-            />
-          ) : (
-            <ConversionRefusalFallback
-              onDownload={handleDownload}
-              refusal={entity.conversionRefusal}
-            />
+            >
+              {renderPdf}
+            </ManualRedactionPreview>
           );
+        };
+        const pdfViewer = renderPreview();
         return nativePreviewKind === null
           ? probeSignature(pdfViewer)
           : pdfViewer;
@@ -658,7 +798,7 @@ const FileTabViewerComponent = ({
   return (
     <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        <EmailFilingNotice refusal={refusal} fieldId={tab.id} />
+        <FileTabNotices entity={entity} tab={tab} />
         {tab.justificationFieldId && !isEmailDisplay && !isMarkdownDisplay && (
           <Suspense
             fallback={
@@ -682,14 +822,7 @@ const FileTabViewerComponent = ({
         )}
         <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
           {fileViewer}
-          {/* Floating preview-only toolbar mounted on top of the
-              viewer body — zoom controls only. The edit-mode exit
-              (Save / Create version) lives in the tab header. */}
-          {isZoomOverlayVisible &&
-          nativePreviewKind !== "docx" &&
-          (tab.mimeType !== PDF_MIME_TYPE || hasPages)
-            ? zoomOverlay(pdfColorControl)
-            : null}
+          {!markingPreview && previewControls}
         </div>
       </div>
     </div>

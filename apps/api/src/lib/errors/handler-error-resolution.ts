@@ -8,6 +8,11 @@ import {
   actionAdmissionRefusal,
 } from "@/api/lib/errors/action-admission-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  DOCUMENT_PARSER_LIMIT_CODE,
+  isDocumentParserLimitError,
+} from "@/api/lib/file-scan/docx-parser-errors";
+import { WorkRefusal } from "@/api/lib/load/work-refusal";
 import { LimiterStoreUnavailableError } from "@/api/lib/rate-limit/store-unavailable";
 import { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
 import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
@@ -109,6 +114,57 @@ const legalHoldHandlerError = (error: unknown): HandlerError | null => {
 };
 
 /**
+ * Resolves a bounded DOCX parser limit error (`422`) or a worker-pool load
+ * refusal (`503`) directly or through transport / 500 domain wrappers, so
+ * callers that wrap unknown errors do not turn an expected refusal into a 500
+ * or a misleading 400/422.
+ */
+export const docxParserRefusalHandlerError = (
+  error: unknown,
+): HandlerError<422 | 503> | null => {
+  let candidate = error;
+  for (let depth = 0; depth <= MAX_TRANSPORT_WRAPPER_DEPTH; depth++) {
+    if (isDocumentParserLimitError(candidate)) {
+      return new HandlerError({
+        status: 422,
+        code: DOCUMENT_PARSER_LIMIT_CODE,
+        message: candidate.message,
+        retryable: false,
+        cause: candidate,
+      });
+    }
+    if (
+      WorkRefusal.is(candidate) &&
+      candidate.reason === "busy" &&
+      candidate.pool === "docx-light"
+    ) {
+      return new HandlerError({
+        status: 503,
+        code: "service_busy",
+        message:
+          "Documents are taking longer than usual. Try again in a moment.",
+        retryable: true,
+        retryAfterMs: candidate.retryAfterMs,
+        cause: candidate,
+      });
+    }
+    if (HandlerError.is(candidate) && candidate.status !== 500) {
+      break;
+    }
+    if (!(candidate instanceof Error)) {
+      return null;
+    }
+    const wrapper = candidate;
+    const cause = Result.try(() => wrapper.cause);
+    if (Result.isError(cause)) {
+      return null;
+    }
+    candidate = cause.value;
+  }
+  return null;
+};
+
+/**
  * The typed `HandlerError` an error carries, or null.
  *
  * A handler that throws a status rarely throws it here directly; it arrives
@@ -134,6 +190,10 @@ export const resolveHandlerError = (
   const archive = archiveHandlerError(error);
   if (archive !== null) {
     return archive;
+  }
+  const docxRefusal = docxParserRefusalHandlerError(error);
+  if (docxRefusal !== null) {
+    return docxRefusal;
   }
   let candidate = error;
   for (let depth = 0; depth <= MAX_TRANSPORT_WRAPPER_DEPTH; depth++) {

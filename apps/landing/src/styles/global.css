@@ -1,4 +1,8 @@
 @import "tailwindcss";
+@import "@stll/ui/soft-surface.css";
+@import "@stll/ui/shadows-theme.css";
+@import "@stll/ui/text-scale-theme.css";
+@import "@stll/ui/motion-theme.css";
 
 @source "../**/*.{astro,html,js,jsx,md,mdx,ts,tsx}";
 @source "../../../../packages/ui/src/**/*.{ts,tsx}";
@@ -26,12 +30,15 @@
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--foreground);
   --color-muted: var(--muted);
+  --color-muted-subtle: var(--muted-subtle);
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--foreground);
   --color-border: var(--border);
+  --color-border-subtle: var(--border-subtle);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-ring-soft: var(--ring-soft);
   --color-success: var(--success);
   --color-success-foreground: var(--foreground);
   --color-warning: var(--warning);
@@ -57,11 +64,14 @@
   --primary-foreground: #fafaf9;
   --secondary: rgba(0, 0, 0, 0.04);
   --muted: rgba(0, 0, 0, 0.04);
+  --muted-subtle: --alpha(var(--color-black) / 2%);
   --muted-foreground: #6b7280;
   --accent: rgba(0, 0, 0, 0.04);
   --border: rgba(0, 0, 0, 0.1);
+  --border-subtle: --alpha(var(--color-black) / 5%);
   --input: rgba(0, 0, 0, 0.12);
   --ring: rgba(0, 0, 0, 0.18);
+  --ring-soft: color-mix(in srgb, var(--ring) 24%, transparent);
   --auth-gradient-end: #a8cfe8;
   --success: #3fa674;
   --warning: #d97706;
@@ -72,6 +82,10 @@
   --terminal-foreground: #f2f1ee;
   --terminal-muted: #858b97;
   --terminal-accent: #79acd0;
+  --landing-changelog-featured-shadow: 0 24px 72px
+    color-mix(in srgb, #1c1917 7%, transparent);
+  --landing-changelog-card-shadow: 0 14px 44px
+    color-mix(in srgb, #1c1917 5%, transparent);
 }
 
 .dark {
@@ -90,15 +104,22 @@
   --primary-foreground: #1c1917;
   --secondary: rgba(255, 255, 255, 0.04);
   --muted: rgba(255, 255, 255, 0.04);
+  --muted-subtle: --alpha(var(--color-white) / 2%);
   --muted-foreground: #a8a29e;
   --accent: rgba(255, 255, 255, 0.04);
   --border: rgba(255, 255, 255, 0.08);
+  --border-subtle: --alpha(var(--color-white) / 4%);
   --input: rgba(255, 255, 255, 0.1);
   --ring: rgba(255, 255, 255, 0.16);
+  --ring-soft: color-mix(in srgb, var(--ring) 24%, transparent);
   --auth-gradient-end: #1a3a5c;
   --success: #3fa674;
   --warning: #f59e0b;
   --warning-foreground: #fcd34d;
+  --landing-changelog-featured-shadow: 0 24px 72px
+    color-mix(in srgb, var(--color-black) 36%, transparent);
+  --landing-changelog-card-shadow: 0 14px 44px
+    color-mix(in srgb, var(--color-black) 28%, transparent);
 }
 
 /* Hues the product previews, frames and illustrations draw with, the same in
@@ -113,6 +134,11 @@
   --accent-iris: #6264a7;
   --illustration-accent: #549cd1;
   --preview-window-shadow: rgb(15 23 42 / 0.5);
+  --landing-stage-shadow: 0 42px 110px -54px var(--preview-window-shadow);
+  --landing-menu-shadow: 0 24px 48px -20px
+    color-mix(in srgb, var(--color-black) 55%, transparent);
+  --landing-frame-shadow: 0 18px 42px -30px
+    color-mix(in srgb, var(--color-black) 50%, transparent);
   /* macOS window chrome drawn in the product mockups. */
   --mac-close: #ff5f57;
   --mac-maximize: #28c840;
@@ -127,10 +153,6 @@
    The landing does not import that theme: its base layer and surface tokens
    would restyle the whole site. */
 @theme inline {
-  --text-2xs: 0.6875rem;
-  --text-2xs--line-height: 1rem;
-  --text-3xs: 0.625rem;
-  --text-3xs--line-height: 0.875rem;
   --color-destructive: var(--destructive);
   --color-info: var(--info);
   --color-foreground-disabled: var(--foreground-disabled);
@@ -194,11 +216,6 @@ astro-dev-toolbar {
   display: none !important;
 }
 
-/* Shared easing for entrance and hover motion across the landing. */
-:root {
-  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
-}
-
 /* Scroll-reveal primitive. Elements with [data-reveal] fade up once
    they intersect the viewport (or immediately if above the fold).
    Stagger via inline `style="--reveal-delay: 120ms"`.
@@ -211,8 +228,8 @@ astro-dev-toolbar {
   opacity: 0;
   transform: translate3d(0, 8px, 0);
   transition:
-    opacity 600ms var(--ease-out-quint),
-    transform 600ms var(--ease-out-quint);
+    opacity 600ms var(--ease-out),
+    transform 600ms var(--ease-out);
   transition-delay: var(--reveal-delay, 0ms);
   will-change: opacity, transform;
 }

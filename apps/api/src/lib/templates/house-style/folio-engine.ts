@@ -6,6 +6,7 @@
 
 import { Result } from "better-result";
 
+import { canEditDocxShapes } from "@stll/docx-authoring/grouped-shapes";
 import { ZipArchive } from "@stll/docx-core/zip";
 import {
   analyzeDocxBlocks,
@@ -170,6 +171,17 @@ export const folioTemplatePlanEngine: TemplatePlanEngine = {
     });
   },
   apply: async ({ source, template, plan, fillerStrings }) => {
+    if (
+      !(await canEditDocxShapes(source)) ||
+      !(await canEditDocxShapes(template))
+    ) {
+      return Result.err(
+        new TemplateEngineError({
+          reason: "unsupported-content",
+          message: "This Word document can only be opened for reading.",
+        }),
+      );
+    }
     const applied = await applyTemplatePlan({
       source,
       template,

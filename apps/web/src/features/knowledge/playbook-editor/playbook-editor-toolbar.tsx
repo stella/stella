@@ -11,10 +11,19 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
-import { HistoryIcon, Trash2Icon, TriangleAlertIcon } from "@stll/ui/icons";
+import { DecisionBar } from "@stll/ui/decision-bar";
+import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
+import {
+  HistoryIcon,
+  PencilIcon,
+  Trash2Icon,
+  TriangleAlertIcon,
+} from "@stll/ui/icons";
 
 import Tooltip from "@/components/tooltip";
 import type { PaneSaveStatus } from "@/features/knowledge/playbook-editor/playbook-editor-sync.logic";
+import { PlaybookMainAction } from "@/features/knowledge/playbook-editor/playbook-main-action";
+import type { PlaybookSaveButton } from "@/features/knowledge/playbook-editor/playbook-main-action";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { PlaybookApprovalStatus } from "@/lib/knowledge/playbook-types";
 
@@ -119,17 +128,15 @@ const PaneSaveStatusContent = ({
 
 /** The save control: a Save button, or the pane's autosave status. */
 type ToolbarSave =
-  | {
-      type: "button";
-      disabled: boolean;
-      disabledReason: string;
-      loading: boolean;
-      onSave: () => void;
-    }
+  | ({ type: "button" } & PlaybookSaveButton)
   | ({ type: "autosave" } & PaneSaveStatusProps);
 
 type PlaybookEditorToolbarProps = {
   title: React.ReactNode;
+  basics: TourAttributes;
+  headerRef: React.Ref<HTMLDivElement>;
+  actionsRef: React.Ref<HTMLDivElement>;
+  onRename: (() => void) | undefined;
   details: React.ReactNode;
   isEdit: boolean;
   isDirty: boolean;
@@ -147,10 +154,16 @@ type PlaybookEditorToolbarProps = {
   busyReason: string;
   onDelete: () => void;
   save: ToolbarSave;
+  /** Checks a contract against the saved playbook, in Save's place. */
+  onCheck: (() => void) | undefined;
 };
 
 export const PlaybookEditorToolbar = ({
   title,
+  basics,
+  headerRef,
+  actionsRef,
+  onRename,
   details,
   isEdit,
   isDirty,
@@ -167,12 +180,54 @@ export const PlaybookEditorToolbar = ({
   busyReason,
   onDelete,
   save,
+  onCheck,
 }: PlaybookEditorToolbarProps) => {
   const t = useTranslations();
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <div className="min-w-0 basis-full space-y-2 @2xl:flex-1">
-        {title}
+    <div
+      ref={headerRef}
+      className="@2xl:bg-background contents @2xl:sticky @2xl:top-0 @2xl:z-10 @2xl:flex @2xl:items-start @2xl:justify-between @2xl:gap-x-3 @2xl:py-2 @3xl:grid @3xl:grid-cols-[minmax(0,1fr)_17rem] @3xl:gap-x-4"
+    >
+      <div {...basics} className="min-w-0 @2xl:flex-1">
+        <EntityActions
+          label={t("common.actions")}
+          actions={
+            isEdit
+              ? [
+                  ...(onRename
+                    ? [
+                        {
+                          label: t("common.rename"),
+                          icon: <PencilIcon />,
+                          onClick: onRename,
+                        },
+                      ]
+                    : []),
+                  {
+                    label: t("knowledge.playbooks.versions.versionHistory"),
+                    icon: <HistoryIcon />,
+                    onClick: onOpenVersionHistory,
+                  },
+                  ...(canDelete
+                    ? [
+                        {
+                          label: t("knowledge.playbooks.deletePlaybook"),
+                          icon: <Trash2Icon />,
+                          separatorBefore: true,
+                          variant: "destructive" as const,
+                          onClick: () => onDeleteOpenChange(true),
+                        },
+                      ]
+                    : []),
+                ]
+              : []
+          }
+        >
+          <div className="flex items-start gap-2 @2xl:pt-0.5">
+            {title}
+            <EntityActionsButton size="sm" />
+          </div>
+        </EntityActions>
         <div className="text-muted-foreground flex flex-wrap items-center gap-2 text-xs">
           {isEdit && (
             <>
@@ -182,24 +237,18 @@ export const PlaybookEditorToolbar = ({
           )}
           {details}
           {isDirty && save.type === "button" && (
-            <span className="text-muted-foreground text-xs">
-              {t("common.unsavedChanges")}
-            </span>
+            // Save in its place says it to the eye; words here would wrap the
+            // line on a phone and move the page at the first letter typed.
+            <span className="sr-only">{t("common.unsavedChanges")}</span>
           )}
         </div>
       </div>
-      <div className="ms-auto flex flex-wrap items-center justify-end gap-2">
+      <div
+        ref={actionsRef}
+        className="bg-background sticky top-0 z-10 flex flex-wrap items-center justify-end gap-2 py-2 @2xl:static @2xl:py-0"
+      >
         {isEdit && canDelete && (
           <AlertDialog onOpenChange={onDeleteOpenChange} open={deleteOpen}>
-            <Button
-              aria-label={t("knowledge.playbooks.deletePlaybook")}
-              onClick={() => onDeleteOpenChange(true)}
-              size="icon-sm"
-              type="button"
-              variant="ghost"
-            >
-              <Trash2Icon />
-            </Button>
             <AlertDialogPopup>
               <AlertDialogHeader>
                 <AlertDialogTitle>
@@ -210,32 +259,27 @@ export const PlaybookEditorToolbar = ({
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
-                <AlertDialogClose render={<Button variant="ghost" />}>
-                  {t("common.cancel")}
-                </AlertDialogClose>
-                <Button
-                  disabled={busy}
-                  disabledReason={busyReason}
-                  onClick={onDelete}
-                  variant="destructive"
-                >
-                  {t("common.delete")}
-                </Button>
+                <DecisionBar
+                  footer
+                  cancel={
+                    <AlertDialogClose render={<Button variant="outline" />}>
+                      {t("common.cancel")}
+                    </AlertDialogClose>
+                  }
+                  main={
+                    <Button
+                      disabled={busy}
+                      disabledReason={busyReason}
+                      onClick={onDelete}
+                      variant="destructive"
+                    >
+                      {t("common.delete")}
+                    </Button>
+                  }
+                />
               </AlertDialogFooter>
             </AlertDialogPopup>
           </AlertDialog>
-        )}
-        {isEdit && (
-          <Button
-            aria-label={t("knowledge.playbooks.versions.versionHistory")}
-            onClick={onOpenVersionHistory}
-            size="sm"
-            type="button"
-            variant="ghost"
-          >
-            <HistoryIcon />
-            <span>{t("common.history")}</span>
-          </Button>
         )}
         {isEdit && canApprove && (
           <Button
@@ -247,14 +291,13 @@ export const PlaybookEditorToolbar = ({
             }
             loading={approving}
             onClick={onApprove}
-            size="sm"
             type="button"
-            variant="ghost"
+            variant="outline"
           >
             {t("knowledge.playbooks.approval.approve")}
           </Button>
         )}
-        {save.type === "autosave" ? (
+        {save.type === "autosave" && (
           <div aria-live="polite" className="flex items-center gap-1 text-xs">
             <PaneSaveStatusContent
               onRetry={save.onRetry}
@@ -262,16 +305,13 @@ export const PlaybookEditorToolbar = ({
               status={save.status}
             />
           </div>
-        ) : (
-          <Button
-            disabled={save.disabled}
-            disabledReason={save.disabledReason}
-            loading={save.loading}
-            onClick={save.onSave}
-            type="button"
-          >
-            {t("common.save")}
-          </Button>
+        )}
+        {save.type === "button" && (
+          <PlaybookMainAction
+            onCheck={onCheck}
+            save={save}
+            unsaved={!isEdit || isDirty}
+          />
         )}
       </div>
     </div>

@@ -93,8 +93,8 @@ const quoteNotFoundMessage = (block: Block | undefined): string => {
 /** How many candidate anchors an ambiguity issue names. */
 const AMBIGUITY_ANCHORS_SHOWN = 8;
 
-// Matched the way a stored mark is found again (`reader-text-quote`), so a
-// mark an agent places is one the reader can place again after a re-parse.
+// Creation finds occurrences in the current text. Recovering a stored mark
+// after a re-parse can require more evidence than the quote alone.
 const matchesIn = (blocks: readonly Block[], quote: string) =>
   blocks.flatMap((block) =>
     readerAnchorPiecesOf(block).flatMap((piece) =>

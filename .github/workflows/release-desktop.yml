@@ -409,6 +409,7 @@ jobs:
       # short-circuit the ~5 min source compile.
       - name: Build and sign Windows artifacts
         if: matrix.os == 'windows'
+        timeout-minutes: 55
         uses: ./.github/actions/desktop-windows-build
         with:
           dry-run: "false"

@@ -1,3 +1,4 @@
+// parser-output-unchanged: explicit script policies preserve the existing treatment of both HTML tags.
 import { panic } from "better-result";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
@@ -23,6 +24,7 @@ import {
 import {
   appendTextInline,
   isExcludedHtmlTag,
+  type ScriptPolicy,
   walkInlines,
 } from "@stll/case-law-parsers/shared-inlines";
 import { pushEach } from "@stll/collections";
@@ -1161,6 +1163,7 @@ const preformatted = (nodes: readonly Inline[]): Inline[] =>
   });
 
 export const walkBody = ({
+  scripts,
   $,
   builder,
   root,
@@ -1170,12 +1173,14 @@ export const walkBody = ({
   readonly root: ParentNode;
   readonly vocabulary: BodyVocabulary;
   readonly builder: UnitBuilder;
+  readonly scripts: ScriptPolicy;
 }): WalkedBody => {
   const unknownConstructs = new Map<string, number>();
   const noteCalls = markNoteCalls(root, vocabulary);
   /** Each walked note that kept a block, by its element. */
   const noteAnchors = new Map<Element, { noteId: string; labelled: boolean }>();
   const inlineOptions = {
+    scripts,
     // Publisher links are provenance, not Stella links: their words stay.
     sanitizeHref: () => undefined,
     pageAnchor: vocabulary.pageAnchor,

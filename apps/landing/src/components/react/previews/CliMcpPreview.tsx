@@ -367,7 +367,7 @@ export const CliMcpPreview = ({
         aria-label={windowLabels.workspace}
         aria-pressed={focusedWindow === "workspace"}
         className={cn(
-          "cli-main-window mac-window group bg-card absolute start-[18.5%] top-[8%] h-[81%] w-[63%] overflow-hidden border p-0 text-start shadow-[0_42px_110px_-54px_rgba(15,23,42,.5)]",
+          "cli-main-window mac-window group bg-card absolute start-[18.5%] top-[8%] h-[81%] w-[63%] overflow-hidden border p-0 text-start shadow-(--landing-stage-shadow)",
           discover && selection?.window === "workspace" && "cli-selected",
         )}
         onPointerDown={() => activateWindow("workspace")}
@@ -436,7 +436,7 @@ export const CliMcpPreview = ({
             onPointerMove={handleDragPointerMove}
             onPointerUp={handleDragPointerUp}
           >
-            <WindowChrome label="stella Editor" />
+            <WindowChrome label="Editor" />
           </div>
           <WindowBodyLink
             className="bg-background relative h-[calc(100%-var(--mac-titlebar-height))] overflow-hidden"
@@ -494,7 +494,7 @@ export const CliMcpPreview = ({
             onPointerMove={handleDragPointerMove}
             onPointerUp={handleDragPointerUp}
           >
-            <WindowChrome label="stella CLI" />
+            <WindowChrome label="CLI" />
           </div>
 
           <WindowBodyLink
@@ -1113,27 +1113,27 @@ const getScenarioAccent = (scenario: CliScenario) =>
 
 const getSceneChromeLabel = (sceneId: ProductStorySceneId) => {
   if (sceneId === "workspace") {
-    return "stella · Project Atlas · Files";
+    return "Project Atlas · Files";
   }
   if (sceneId === "review") {
-    return "stella · Project Atlas · Table";
+    return "Project Atlas · Table";
   }
   if (sceneId === "review-citation") {
-    return "stella · Project Atlas · Table";
+    return "Project Atlas · Table";
   }
   if (sceneId === "editor") {
-    return "stella · Meridian supply · Editor";
+    return "Meridian supply · Editor";
   }
   if (sceneId === "agent") {
-    return "stella · Project Atlas · Agent";
+    return "Project Atlas · Agent";
   }
   if (sceneId === "templates") {
-    return "stella · Supply Agreement · Templates";
+    return "Supply Agreement · Templates";
   }
   if (sceneId === "template-fill") {
-    return "stella · Supply Agreement · Fill";
+    return "Supply Agreement · Fill";
   }
-  return "stella · Agent";
+  return "Agent";
 };
 
 const toPreviewWindow = (window: ProductStoryWindowId): PreviewWindow => {
@@ -1180,7 +1180,7 @@ const SessionStatus = ({ scenario }: { scenario: CliScenario }) => {
   if (scenario.type === "cli") {
     return (
       <span className="flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap">
-        <span className="text-success font-semibold">▶ stella CLI</span>
+        <span className="text-success font-semibold">▶ CLI</span>
         <span>authenticated</span>
         <span>·</span>
         <span>read-only</span>
@@ -1194,7 +1194,7 @@ const SessionStatus = ({ scenario }: { scenario: CliScenario }) => {
         ▶▶ agent
       </span>
       <span>·</span>
-      <span>stella MCP</span>
+      <span>MCP</span>
     </span>
   );
 };
@@ -1230,7 +1230,7 @@ const CLI_STYLES = `
     border-radius: inherit;
     background: var(--background);
     opacity: .1;
-    transition: opacity 320ms var(--ease-out-quint);
+    transition: opacity 320ms var(--ease-out);
   }
   .cli-window::after { background: var(--terminal-background); }
   .mac-window[aria-pressed="true"]::after { opacity: 0; }
@@ -1238,8 +1238,8 @@ const CLI_STYLES = `
     opacity: 0;
     transform: translate3d(0, 5px, 0);
     transition:
-      opacity 360ms var(--ease-out-quint),
-      transform 360ms var(--ease-out-quint);
+      opacity 360ms var(--ease-out),
+      transform 360ms var(--ease-out);
   }
   .story-step-visible {
     opacity: 1;
@@ -1363,56 +1363,93 @@ const CLI_STYLES = `
     55% { opacity: 0; filter: blur(4px); }
     to { opacity: 1; filter: blur(0); transform: translate3d(0, 0, 0) scale(1); }
   }
-  @keyframes cli-terminal-scroll-reveal {
-    from { opacity: 0; filter: blur(3px); transform: translate3d(0, 24px, 0); }
-    50% { opacity: 0; filter: blur(3px); }
-    to { opacity: 1; filter: blur(0); transform: translate3d(0, 0, 0); }
+  /* Leave room for the terminal's 17rem content floor below Teams. */
+  @media (width < 75rem) {
+    .cli-story-with-scroll-reveal .cli-window { display: none; }
   }
-  .cli-window { animation: cli-window-enter 800ms var(--ease-out-quint) 120ms backwards; }
-  .cli-client { animation: cli-side-start-reveal 760ms var(--ease-out-quint) 280ms backwards; }
+  @media (640px <= width < 58rem) {
+    .cli-story-with-scroll-reveal :is(.cli-client, .cli-response) { display: none; }
+    .cli-story-with-scroll-reveal .cli-main-window {
+      inset-inline-start: 10%;
+      width: 80%;
+      height: 90%;
+      top: 5%;
+    }
+  }
+  @media (min-width: 58rem) {
+    .cli-story-with-scroll-reveal .cli-main-window {
+      inset-inline-start: 16%;
+      top: 7%;
+      width: 68%;
+      height: 86%;
+      box-shadow: 0 18px 48px -20px var(--preview-window-shadow), 0 2px 6px rgb(0 0 0 / 5%);
+    }
+    .cli-story-with-scroll-reveal .cli-client {
+      top: 10%;
+      width: max(11rem, 17%);
+    }
+    .cli-story-with-scroll-reveal .cli-response {
+      --cli-editor-width: max(12rem, 17cqw);
+      top: 20%;
+    }
+    .cli-story-with-scroll-reveal .cli-window {
+      width: 19%;
+      bottom: 13%;
+      height: 37%;
+      box-shadow: 0 18px 40px -16px rgb(0 0 0 / 35%), 0 3px 8px rgb(0 0 0 / 10%);
+    }
+  }
+  .cli-story-with-scroll-reveal .mac-window::after {
+    opacity: 0;
+  }
+  .cli-window { animation: cli-window-enter 800ms var(--ease-out) 120ms backwards; }
+  .cli-client { animation: cli-side-start-reveal 760ms var(--ease-out) 280ms backwards; }
   .cli-command-character {
     opacity: 0;
     animation: cli-character-enter 1ms steps(1, start) forwards;
   }
-  .cli-result { animation: cli-result-enter 420ms var(--ease-out-quint) both; }
-  .cli-response { animation: cli-side-end-reveal 820ms var(--ease-out-quint) 460ms backwards; }
+  .cli-result { animation: cli-result-enter 420ms var(--ease-out) both; }
+  .cli-response { animation: cli-side-end-reveal 820ms var(--ease-out) 460ms backwards; }
   .cli-cursor { animation: cli-cursor 900ms steps(1, end) infinite; }
   @supports (animation-timeline: scroll()) {
-    /* Attio-style staging: at page load the main window stands alone,
-       larger and sitting higher; scrolling scrubs it down to its resting
-       size and position while the companions arrive one after another.
-       Timeline is ABSOLUTE scroll distance (scroll(root)), not viewport
-       entry: entry progress varies with viewport height, so on tall
-       screens companions would already be past their range at load.
-       With scroll distance, zero scroll always means hidden companions. */
+    /* Root distance keeps the opening frame independent of viewport height.
+       Animate transform so dragging via translate remains independent. */
     @keyframes cli-main-scroll-settle {
-      from { transform: translateY(-7%) scale(1.24); }
-      to { transform: translateY(0) scale(1); }
+      from { transform: translateY(-5%) scale(1.12); }
+      to { transform: none; }
     }
-    .cli-story-with-scroll-reveal .cli-main-window {
-      transform-origin: 50% 0%;
-      animation: cli-main-scroll-settle linear both;
-      animation-duration: auto;
-      animation-timeline: scroll(root);
-      animation-range: 0px 420px;
+    @keyframes cli-companion-reveal {
+      from { opacity: 0; pointer-events: none; transform: translate3d(var(--entry-x), 14px, 0) scale(.98); }
+      to { opacity: 1; transform: none; }
     }
-    .cli-story-with-scroll-reveal .cli-window {
-      animation: cli-terminal-scroll-reveal linear both;
-      animation-duration: auto;
-      animation-timeline: scroll(root);
-      animation-range: 40px 260px;
-    }
-    .cli-story-with-scroll-reveal .cli-client {
-      animation: cli-side-start-reveal linear both;
-      animation-duration: auto;
-      animation-timeline: scroll(root);
-      animation-range: 120px 380px;
-    }
-    .cli-story-with-scroll-reveal .cli-response {
-      animation: cli-side-end-reveal linear both;
-      animation-duration: auto;
-      animation-timeline: scroll(root);
-      animation-range: 200px 480px;
+    @media (min-width: 640px) and (prefers-reduced-motion: no-preference) {
+      .cli-story-with-scroll-reveal .cli-main-window {
+        transform-origin: 50% 0%;
+        animation: cli-main-scroll-settle cubic-bezier(.22, .61, .36, 1) both;
+        animation-duration: auto;
+        animation-timeline: scroll(root);
+        animation-range: 0px 420px;
+      }
+      .cli-story-with-scroll-reveal .cli-client {
+        --entry-x: -12%;
+        animation-range: 100px 320px;
+      }
+      .cli-story-with-scroll-reveal .cli-response {
+        --entry-x: 12%;
+        animation-range: 150px 390px;
+      }
+      .cli-story-with-scroll-reveal .cli-window {
+        --entry-x: -5%;
+        animation-range: 190px 450px;
+      }
+      .cli-story-with-scroll-reveal :is(.cli-client, .cli-response, .cli-window) {
+        animation-name: cli-companion-reveal;
+        animation-duration: auto;
+        animation-delay: 0s;
+        animation-timing-function: cubic-bezier(.25, .65, .35, 1);
+        animation-fill-mode: both;
+        animation-timeline: scroll(root);
+      }
     }
   }
   .nav-mega-pane .cli-window,
@@ -1497,12 +1534,6 @@ const CLI_STYLES = `
     }
     .cli-story-two-window .cli-window {
       height: 39%;
-    }
-    /* The homepage hero follows the single-focus mobile composition: keep
-       the main animated stella window and drop every companion. Other embeds
-       retain their purpose-built mobile layouts. */
-    .cli-story-with-scroll-reveal .cli-window {
-      display: none;
     }
     .cli-story-with-scroll-reveal .cli-selected {
       outline: none;

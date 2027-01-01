@@ -133,7 +133,7 @@ const comment = ({
 });
 type Row = ReturnType<typeof comment>;
 const page = (items: Row[]) =>
-  Response.json({ items, limit: 100, nextCursor: null });
+  Response.json({ items, unavailableItems: [], limit: 100, nextCursor: null });
 
 const own = comment({ id: "comment-own", body: "Check the date.", mine: true });
 const colleagues = comment({
@@ -170,7 +170,9 @@ const DecisionComments = () => {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const surface = useDecisionAnnotationSurface({
     marks: "all",
-    text: [{ anchorId: "p-2", text: "So the contract was void." }],
+    text: [
+      { kind: "body", anchorId: "p-2", text: "So the contract was void." },
+    ],
     scrollContainerRef,
     target,
   });

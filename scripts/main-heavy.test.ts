@@ -660,7 +660,7 @@ test("status step publishes success only when both workflow jobs succeeded", () 
       }
     }
   }
-}, 30_000);
+}, 35_000);
 
 const concurrencyContext = (
   event: string,

@@ -4,7 +4,6 @@ import { useTranslations } from "use-intl";
 
 import type { SkillState } from "@stll/api-contract";
 import { Button } from "@stll/ui/button";
-import { DownloadIcon } from "@stll/ui/icons";
 import { Loader } from "@stll/ui/loader";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 
@@ -14,6 +13,7 @@ import { toBrowserApiUrl } from "@/lib/api-origins";
 import { detached } from "@/lib/detached";
 import { toAPIError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { openDownload } from "@/lib/files/open-download";
 import { toSafeId } from "@/lib/safe-id";
 
 /** The package formats the export endpoint accepts. */
@@ -49,12 +49,7 @@ export const exportSkillPackage = async ({
     notifyUserError(toAPIError(response.error), failedMessage);
     return;
   }
-  const link = document.createElement("a");
-  link.href = toBrowserApiUrl(response.data.download.downloadUrl);
-  link.rel = "noopener";
-  document.body.append(link);
-  link.click();
-  link.remove();
+  openDownload(toBrowserApiUrl(response.data.download.downloadUrl));
 };
 
 type SkillExportMenuProps = {
@@ -91,20 +86,16 @@ export const SkillExportMenu = ({ skillId, state }: SkillExportMenuProps) => {
         render={
           <Button
             aria-busy={pending}
-            aria-label={label}
+            aria-label={pending ? label : undefined}
             disabled={pending}
             disabledReason={t("common.preparing")}
-            size="icon-sm"
+            size="sm"
             title={label}
-            variant="ghost"
+            variant="outline"
           />
         }
       >
-        {pending ? (
-          <Loader label={label} size="sm" />
-        ) : (
-          <DownloadIcon className="size-4" />
-        )}
+        {pending ? <Loader label={label} size="sm" /> : t("common.download")}
       </MenuTrigger>
       <MenuPopup>
         {EXPORT_FORMATS.map(([format, itemLabel]) => (

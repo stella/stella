@@ -1,3 +1,4 @@
+// parser-output-unchanged: explicit script policies preserve the existing treatment of both HTML tags.
 // parser-output-unchanged: [pl-kis] the shared PDF reader moved out of this file to pdf-bands.ts unchanged for the default reading pl-kis calls; this file keeps only the Supreme Court decision parser.
 // parser-output-unchanged: [cz-nss] the shared PDF reader moved out of this file to pdf-bands.ts unchanged for the default reading the NSS document reader calls; this file keeps only the Supreme Court decision parser.
 // parser-output-unchanged: [pl-sn] the decision reader is the one that was in this file; the PDF reader it calls moved unchanged to pdf-bands.ts.
@@ -68,7 +69,7 @@ export const parsePlSnDecisionPdf = async (
     sourceUrl: input.sourceUrl,
     documentUrl: input.documentUrl,
     content: pdfParagraphsToHtml(paragraphs),
-    superscripts: true,
+    scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
     footnoteIds: lines.flatMap((line) =>
       line.type === "text" && line.footnote !== undefined
         ? [line.footnote.noteId]

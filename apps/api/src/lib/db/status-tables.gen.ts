@@ -421,6 +421,7 @@ export const ENUM_COLUMNS = {
   ],
   case_law_provision_repair_cursors: ["name"],
   case_law_provision_scope_transitions: ["action"],
+  case_law_reconciliation_items: ["parser_brake_reason"],
   case_law_reconciliation_walk_pages: ["pass"],
   case_law_removal_reconciliation_items: ["kind"],
   case_law_replay_audit_events: ["action"],

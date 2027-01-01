@@ -25,7 +25,7 @@ const createInstructedInvoice = createSafeHandler(
     idempotency: { type: "replay" },
     moneyResponse: createdInvoiceMoneyResponse,
     description:
-      "Save a single-matter domestic CZK draft requesting cash or card. Review the method and acknowledge that XML export is unavailable. Neither a payment nor bank details are recorded. Review invoices.get before issuing with finalize_with_payment_instruction.",
+      "Save a single-matter domestic CZK draft requesting cash or card. Review the method. Set xml to unavailable to acknowledge that some XML formats cannot preserve the payment method or reference. Neither a payment nor bank details are recorded. Review invoices.get before issuing with finalize_with_payment_instruction.",
     permissions: withBillingRead({ invoice: ["create"] }),
     accountAccess: ACCOUNT_ACCESS.sandbox,
     featureAccess: { featureId: "time-billing", type: "required" },

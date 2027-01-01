@@ -46,7 +46,8 @@ tools() {
 }
 if ((${#shell_files[@]})); then
   tools shell "${2:-}"
-  shellcheck "${shell_files[@]}"
+  # -x reads the file that a `shellcheck source=` directive names.
+  shellcheck -x "${shell_files[@]}"
   shfmt -i 2 -ci -d "${shell_files[@]}"
 fi
 if ((${#swift_files[@]})); then

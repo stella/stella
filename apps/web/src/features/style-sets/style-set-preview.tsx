@@ -1,4 +1,3 @@
-import { lazy, Suspense } from "react";
 import type { ReactNode } from "react";
 
 import { useQuery } from "@tanstack/react-query";
@@ -6,9 +5,11 @@ import { useTranslations } from "use-intl";
 
 import { useDebouncedValue } from "@stll/ui/effects";
 
+import { framePart } from "@/components/frame-part";
+
 import "@stll/folio-react/editor.css";
 
-import { DocxLoadingShell } from "@/components/docx/docx-loading-shell";
+import { DocxLoadingSheet } from "@/components/docx/docx-loading-sheet";
 import type { StyleSetEditorSettings } from "@/features/style-sets/style-set-editor-types";
 import {
   type StyleSetPreviewContent,
@@ -16,10 +17,14 @@ import {
   type StyleSetPreviewSource,
 } from "@/features/style-sets/style-set-queries";
 
-const DocxEditor = lazy(async () => {
-  const module = await import("@/components/docx/app-docx-editor");
-  return { default: module.DocxEditor };
-});
+const DocxEditor = framePart(
+  async () => {
+    const module = await import("@/components/docx/app-docx-editor");
+    return { default: module.DocxEditor };
+  },
+  "inline",
+  () => <DocxLoadingSheet />,
+);
 
 const PREVIEW_DEBOUNCE_MS = 250;
 
@@ -70,35 +75,33 @@ export const StyleSetPreview = ({
       </div>
     );
   } else if (preview.data === undefined) {
-    previewResult = <DocxLoadingShell />;
+    previewResult = <DocxLoadingSheet />;
   } else {
     previewResult = (
-      <Suspense fallback={<DocxLoadingShell />}>
-        <DocxEditor
-          accessibleName={t("styleSets.editor.previewDocument")}
-          autoOpenReviewSidebar={false}
-          className="folio-docx-preview h-full"
-          documentBuffer={preview.data}
-          enableWheelZoom={false}
-          initialZoom="fit-width"
-          loadingIndicator={<DocxLoadingShell />}
-          mode="viewing"
-          preserveDocumentWhileLoading
-          readOnly
-          showHeaderFooterEditing={false}
-          showPrintButton={false}
-          showReviewControls={false}
-          showToolbar={false}
-          showZoomControl={false}
-        />
-      </Suspense>
+      <DocxEditor
+        accessibleName={t("styleSets.editor.previewDocument")}
+        autoOpenReviewSidebar={false}
+        className="folio-docx-preview h-full"
+        documentBuffer={preview.data}
+        enableWheelZoom={false}
+        initialZoom="fit-width"
+        loadingIndicator={<DocxLoadingSheet />}
+        mode="viewing"
+        preserveDocumentWhileLoading
+        readOnly
+        showHeaderFooterEditing={false}
+        showPrintButton={false}
+        showReviewControls={false}
+        showToolbar={false}
+        showZoomControl={false}
+      />
     );
   }
 
   return (
     <section
       aria-label={t("common.preview")}
-      className="bg-muted/48 flex min-h-0 overflow-hidden"
+      className="bg-muted-subtle flex min-h-0 overflow-hidden"
     >
       {previewResult}
     </section>

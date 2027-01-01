@@ -1,5 +1,17 @@
 # @stll/html
 
+## 0.6.0
+
+### Minor Changes
+
+- [#13805](https://github.com/stella/stella/pull/13805) [`05cb85b`](https://github.com/stella/stella/commit/05cb85b9cd6671fa1f2ea8f5b6623dd57655e3d0) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Export `ELEMENT_NAMES` from `@stll/html/stray-marks`: every element name the tag checks know.
+
+## 0.5.0
+
+### Minor Changes
+
+- [#13779](https://github.com/stella/stella/pull/13779) [`f597cd1`](https://github.com/stella/stella/commit/f597cd17db2099068f1a18f8cb5e4369cc3fe083) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Export `isHtmlTagAt` and `hasHtmlTags` from `@stll/html/stray-marks`: whether a `<` opens a real tag, and whether a text holds any element.
+
 ## 0.4.0
 
 ### Minor Changes

@@ -4,7 +4,11 @@ import { ok } from "node:assert";
 import { createFormatter } from "use-intl/core";
 
 import { CAPABILITY_REQUEST_HEADER } from "@stll/api-contract/capability-request";
-import type { InvoiceReport } from "@stll/api-contract/invoice-report";
+import {
+  type BlockedInvoiceDocument,
+  INVOICE_XML_REVIEW_ACCEPT,
+  type InvoiceReport,
+} from "@stll/api-contract/invoice-report";
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -60,10 +64,43 @@ const failures = [
   { title: "wrong basis", basis: "supply" as const },
 ];
 
+const affected = [
+  {
+    invoiceId: "019ccc01-1111-7ee1-8555-123456789011",
+    workspaceId: "019ccc01-1111-7ee1-8555-123456789021",
+    documentType: "invoice",
+    sellerName: "Alfa s.r.o.",
+    reason: "reference",
+    number: "001",
+  },
+  {
+    invoiceId: "019ccc01-1111-7ee1-8555-123456789012",
+    workspaceId: "019ccc01-1111-7ee1-8555-123456789022",
+    documentType: "invoice",
+    sellerName: "Beta s.r.o.",
+    reason: "reference",
+    number: "001",
+  },
+] as const satisfies readonly BlockedInvoiceDocument[];
+
 async function checkReport(
   failure: (typeof failures)[number],
   confirmXml = false,
+  affectedInvoices?: readonly BlockedInvoiceDocument[],
 ) {
+  const router = await import("@tanstack/react-router");
+  const root = router.createRootRoute();
+  const invoice = router.createRoute({
+    getParentRoute: () => root,
+    path: "/workspaces/$workspaceId/invoices/$invoiceId",
+    component: () => null,
+  });
+  const appRouter = router.createRouter({
+    routeTree: root.addChildren([invoice]),
+    history: router.createMemoryHistory({ initialEntries: ["/"] }),
+    isServer: false,
+  });
+  await appRouter.load();
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -79,12 +116,22 @@ async function checkReport(
         expect(request.headers.get(CAPABILITY_REQUEST_HEADER)).toBe(
           "invoice-reports.monthly.export",
         );
+        if (confirmXml) {
+          expect(request.headers.get("Accept")).toBe(INVOICE_XML_REVIEW_ACCEPT);
+        } else {
+          expect(request.headers.get("Accept")).not.toBe(
+            INVOICE_XML_REVIEW_ACCEPT,
+          );
+        }
         exports.push(await request.json());
         if (confirmXml && exports.length === 1) {
           return Response.json(
             {
               code: "invoice_report_import_unsupported",
-              blockedInvoiceNumbers: ["INV-C", "INV-T"],
+              blockedInvoiceNumbers: affectedInvoices?.map(
+                (row) => row.number,
+              ) ?? ["INV-C", "INV-T"],
+              blockedInvoiceDocuments: affectedInvoices,
               message: "XML unavailable",
             },
             { status: 409 },
@@ -193,25 +240,27 @@ async function checkReport(
     render(
       <QueryClientProvider client={client}>
         <IntlProvider locale="en" messages={messages} timeZone="UTC">
-          <FormattingProvider locale="en-GB" timeZone="UTC">
-            <AuthenticatedUserProvider
-              user={{
-                id: "billing-member",
-                activeOrganizationId: "firm-1",
-                email: "member@example.test",
-                image: null,
-                name: "Member",
-                preferredName: null,
-                timezoneId: "UTC",
-                wordEditShortcut: null,
-              }}
-            >
-              <MonthlyReportDialog
-                grant={ownerGrant(BILLING_MATTER_READ_PERMISSION)}
-                onClose={() => undefined}
-              />
-            </AuthenticatedUserProvider>
-          </FormattingProvider>
+          <router.RouterContextProvider router={appRouter}>
+            <FormattingProvider locale="en-GB" timeZone="UTC">
+              <AuthenticatedUserProvider
+                user={{
+                  id: "billing-member",
+                  activeOrganizationId: "firm-1",
+                  email: "member@example.test",
+                  image: null,
+                  name: "Member",
+                  preferredName: null,
+                  timezoneId: "UTC",
+                  wordEditShortcut: null,
+                }}
+              >
+                <MonthlyReportDialog
+                  grant={ownerGrant(BILLING_MATTER_READ_PERMISSION)}
+                  onClose={() => undefined}
+                />
+              </AuthenticatedUserProvider>
+            </FormattingProvider>
+          </router.RouterContextProvider>
         </IntlProvider>
       </QueryClientProvider>,
     );
@@ -327,16 +376,50 @@ async function checkReport(
         fireEvent.pointerDown(option, { button: 0, pointerType: "mouse" });
         fireEvent.click(option, { button: 0, detail: 1 });
       });
-      fireEvent.click(
-        screen.getByRole("button", {
-          name: messages.billing.accountant.download,
-        }),
-      );
+      const download = screen.getByRole("button", {
+        name: messages.billing.accountant.download,
+      });
+      await act(async () => {
+        download.focus();
+        fireEvent.click(download);
+      });
       const refusal = await screen.findByRole("dialog", {
         name: messages.billing.invoiceComposer.xmlBlocked,
       });
-      expect(refusal.textContent).toContain("INV-C");
-      expect(refusal.textContent).toContain("INV-T");
+      expect(refusal.textContent).toContain("entire monthly ZIP");
+      expect(refusal.textContent).toContain(
+        messages.billing.accountant.noImport,
+      );
+      if (affectedInvoices) {
+        const links = within(refusal).queryAllByRole("link");
+        expect(links.map((link) => link.getAttribute("href"))).toEqual(
+          affectedInvoices.map(
+            ({ workspaceId, invoiceId }) =>
+              `/workspaces/${workspaceId}/invoices/${invoiceId}`,
+          ),
+        );
+        for (const [index, document] of affectedInvoices.entries()) {
+          const link = links.at(index);
+          ok(link);
+          expect(link.closest("li")?.textContent).toContain(
+            document.reason === "number"
+              ? messages.billing.invoiceComposer.xmlNumber
+              : messages.billing.invoiceComposer.xmlReference,
+          );
+          expect(link.textContent).toContain(
+            document.documentType === "credit_note"
+              ? messages.billing.numberSeries.creditNote
+              : messages.billing.numberSeries.invoice,
+          );
+          expect(link.textContent).toContain(document.number);
+          if (document.sellerName) {
+            expect(link.textContent).toContain(document.sellerName);
+          }
+        }
+      } else {
+        expect(refusal.textContent).toContain("INV-C");
+        expect(refusal.textContent).toContain("INV-T");
+      }
       expect(click).not.toHaveBeenCalled();
       expect(exports).toEqual([
         {
@@ -392,4 +475,26 @@ for (const failure of failures) {
 
 test("a refused XML archive shows every affected invoice without a download", async () => {
   await checkReport({ title: "wrong month", priorMonth: true }, true);
+});
+
+test("a refused month distinguishes two sellers whose invoices are both 001", async () => {
+  await checkReport({ title: "wrong month", priorMonth: true }, true, affected);
+});
+
+test("identical seller names and missing sellers retain exact invoice links", async () => {
+  await checkReport({ title: "wrong month", priorMonth: true }, true, [
+    affected[0],
+    {
+      ...affected[1],
+      documentType: "credit_note",
+      sellerName: affected[0].sellerName,
+    },
+    {
+      ...affected[1],
+      sellerName: null,
+      reason: "number",
+      number: "INV-2026-001-0045",
+      invoiceId: "019ccc01-1111-7ee1-8555-123456789013",
+    },
+  ]);
 });

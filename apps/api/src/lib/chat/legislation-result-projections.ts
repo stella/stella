@@ -12,7 +12,10 @@ import {
   LEGISLATION_WINDOW_DISPOSITIONS,
 } from "@stll/api-contract/legislation-expression";
 import { LEGISLATION_DOCUMENT_STATUSES } from "@stll/api-contract/legislation-status";
-import { statedUntilSchema } from "@stll/api-contract/provision-wording-on-day";
+import {
+  exclusiveEndSchema,
+  statedUntilSchema,
+} from "@stll/api-contract/provision-wording-on-day";
 import { PUBLIC_COUNTRY_UNAVAILABLE_CODE } from "@stll/api-contract/public-country-capability";
 import type { TextGapKind } from "@stll/legal-ast/inline";
 import type { GoverningWordingPosition } from "@stll/legal-ast/provision-preview";
@@ -241,7 +244,7 @@ export const READ_STATUTE_PROVISIONS_PROJECTION = v.strictObject({
           nextTextCursor: v.nullable(passthroughId()),
           truncated: v.boolean(),
           versionValidFrom: v.nullable(v.string()),
-          versionValidTo: v.nullable(v.string()),
+          versionValidTo: exclusiveEndSchema,
           ...statuteExpressionLabel,
         }),
       ),
@@ -318,7 +321,7 @@ const statuteProvisionVersion = {
   documentId: passthroughId(),
   resourceName: passthroughId(),
   versionValidFrom: v.nullable(v.string()),
-  versionValidTo: v.nullable(v.string()),
+  versionValidTo: exclusiveEndSchema,
   ...provisionDocumentStatus,
   ...statuteExpressionLabel,
 } as const;

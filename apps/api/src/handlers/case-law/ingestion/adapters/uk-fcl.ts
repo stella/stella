@@ -1,3 +1,4 @@
+// parser-output-unchanged: the adapter definition is imported from its own module; parsed output is unchanged.
 // parser-output-unchanged: [uk-fcl] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: Atom feed checks retain the existing entry projection and document parser.
 // parser-output-unchanged: [uk-fcl] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
@@ -26,7 +27,6 @@ import {
 import { adapterCatch } from "@stll/case-law-adapters/utils";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 import {
-  defineSourceAdapter,
   excludedSourceSurface,
   PUBLISHER_REQUEST,
   SOURCE_TOTAL_PROBE_FAILURE,
@@ -42,6 +42,7 @@ import type {
   SourceSurfaceDisposition,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
+import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import { load } from "@stll/html";
 import { readCappedBytes } from "@stll/skills/streaming";
 import { Temporal } from "@stll/time";

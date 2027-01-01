@@ -1,10 +1,10 @@
-import { panic, Result } from "better-result";
-import { eq, sql } from "drizzle-orm";
+import { Result } from "better-result";
 import * as v from "valibot";
 
-import { fileChatThreads } from "@/api/db/schema";
 import {
+  detachFileChats,
   type FileThreadLookupInput,
+  lockFileChatStart,
   lockFileChatThreadMapping,
 } from "@/api/handlers/chat/file-thread-mapping";
 import {
@@ -13,7 +13,6 @@ import {
 } from "@/api/handlers/chat/file-thread-shared";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
-import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { PG_ERROR } from "@/api/lib/pg-error";
@@ -36,6 +35,7 @@ const config = {
   permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: { type: "internal", reason: "assistant_chat" },
+  aggregateMutation: { type: "aggregate", aggregates: ["fileChatStart"] },
   body: resolveFileThreadBodySchema,
 } satisfies WorkspaceHandlerConfig;
 
@@ -62,10 +62,10 @@ const resolveFileThread = createSafeHandler(
     const txResult = await safeDb(async (tx) => {
       const webResearch = await loadWebResearchMode(tx, input.organizationId);
 
-      // One indexed read both fences the unique mapping slot and resolves its
-      // thread. The left join deliberately preserves a visible mapping whose
-      // historical thread is hidden by chat-thread RLS, so that branch can
-      // detach it without issuing a second lookup.
+      await lockFileChatStart(tx, input);
+      // The left join deliberately preserves a visible mapping whose historical
+      // thread is hidden by chat-thread RLS, so that branch can tell it from a
+      // file without a chat.
       const mapping = await lockFileChatThreadMapping(tx, input);
       const existing = mapping?.thread;
 
@@ -87,28 +87,11 @@ const resolveFileThread = createSafeHandler(
       }
 
       if (mapping !== undefined) {
-        // Keep the inaccessible historical thread and its link intact, but
-        // detach the link. The file's one mapping slot can then point to a new
-        // B-scoped thread that the current user may actually open.
-        const detached = await tx
-          .update(fileChatThreads)
-          .set({ detachedAt: sql`now()` })
-          .where(eq(fileChatThreads.id, mapping.id))
-          .returning({ id: fileChatThreads.id });
-        if (detached.length === 0) {
-          return panic("A locked file chat link was not detached");
-        }
-        await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.UPDATE,
-          resourceType: AUDIT_RESOURCE_TYPE.CHAT_THREAD,
-          resourceId: mapping.mappedChatThreadId,
-          workspaceId: input.workspaceId,
-          metadata: {
-            entityId: input.entityId,
-            fieldId: input.fieldId,
-            reason: "replace_inaccessible_file_chat_thread",
-          },
-        });
+        // A readable chat comes first, so none of the file's chats is. Keep the
+        // inaccessible historical threads and their links intact, but detach
+        // the links. The file can then point to a new B-scoped thread that the
+        // current user may actually open.
+        await detachFileChats(tx, input, recordAuditEvent);
       }
 
       return await createFileChatThread({

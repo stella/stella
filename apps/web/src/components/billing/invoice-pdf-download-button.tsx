@@ -54,7 +54,7 @@ export const useInvoicePdfDownload = ({
     mutationFn: async () => {
       const { downloadUrl, fileName } = await requestPdf();
       const file = await fetchDeliveredFile(downloadUrl);
-      return file.map((blob) => downloadFile(blob, fileName));
+      return file.map((blob) => downloadFile(blob, fileName, "non-word"));
     },
     onSuccess: (saved) => {
       if (Result.isError(saved)) {

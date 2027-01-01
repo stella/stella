@@ -108,7 +108,9 @@ type MemoryAttributionItemProps = {
   reference: ChatMemoryAttributionRef;
 };
 
-const MemoryAttributionItem = ({ reference }: MemoryAttributionItemProps) => {
+export const MemoryAttributionItem = ({
+  reference,
+}: MemoryAttributionItemProps) => {
   const t = useTranslations("chat.memoryAttribution");
   const rootT = useTranslations();
   const commonT = useTranslations("common");
@@ -286,6 +288,7 @@ const MemoryAttributionItem = ({ reference }: MemoryAttributionItemProps) => {
         }}
         onOpenChange={setConfirmForgetOpen}
         open={confirmForgetOpen}
+        phrase="in-label"
         title={rootT("memory.deleteTitle")}
       />
     </div>

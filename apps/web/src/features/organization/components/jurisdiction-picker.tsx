@@ -154,7 +154,7 @@ export const JurisdictionPicker = ({
           return (
             <div
               className={cn(
-                "border-border/70 flex items-center gap-2 border-b px-2 py-1.5 last:border-b-0",
+                "border-border flex items-center gap-2 border-b px-2 py-1.5 last:border-b-0",
                 isSelected && "bg-accent text-foreground",
               )}
               key={country.code}

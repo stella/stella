@@ -868,7 +868,7 @@
         "otherPoints": "Ďalšie body",
         "partiesFailed": "Strany sa z dokumentu nepodarilo načítať.",
         "place": "{at, number} z {total, number}",
-        "playbookHint": "Body, ktoré chcete mať v zmluve vždy",
+        "playbookHint": "Body, ktoré chcete mať v dokumente vždy",
         "points": "{count, plural, one {# bod} few {# body} many {# bodu} other {# bodov}}",
         "pointsFirst": "Najprv zobraziť body",
         "pointsLabel": "Čo požaduje playbook",

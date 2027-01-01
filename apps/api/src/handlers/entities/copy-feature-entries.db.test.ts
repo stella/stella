@@ -63,6 +63,11 @@ testState.beforeAll(async () => {
     system: true,
     kinds: ["document"],
   });
+  // Both matters have the column of the notes, so a move asks nothing.
+  await testDb
+    .update(properties)
+    .set({ name: "Note" })
+    .where(inArray(properties.id, [ids.propertyA1, ids.propertyA2]));
   testState.setConfig("FEATURE_LEGAL_LISTS", true);
   testState.setConfig("API_FEATURE_ACCESS_GRANTS", {
     [LEGAL_LISTS_FEATURE_ID]: [

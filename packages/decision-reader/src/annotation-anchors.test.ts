@@ -335,3 +335,34 @@ describe("annotation anchors", () => {
     );
   });
 });
+
+test("a projection repair keeps marks on the same occurrence in the inlines", () => {
+  const text = "Text A a B s právom. Text.";
+  const mark = {
+    blockAnchorId: "p-1",
+    color: "yellow",
+    endOffset: text.lastIndexOf("Text") + 4,
+    id: "019b0121-9dd7-7000-8000-0000000000b1",
+    kind: "highlight",
+    quote: "Text",
+    startOffset: text.lastIndexOf("Text"),
+    style: "highlight",
+  } as const satisfies AnnotationAnchorSource;
+  for (const plainText of [text.replace("A a B s", "AaBs"), text]) {
+    const anchors = buildAnnotationAnchors(
+      [mark],
+      [
+        {
+          type: "paragraph",
+          id: "p-1",
+          anchorId: mark.blockAnchorId,
+          inlines: [{ type: "text", text }],
+          plainText,
+        },
+      ],
+    );
+    expect(anchors["p-1"]).toMatchObject([
+      { start: mark.startOffset, end: mark.endOffset },
+    ]);
+  }
+});

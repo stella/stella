@@ -13,6 +13,7 @@ import os from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
+import { MATTER_VISIBILITY } from "@stll/api-contract/matter-visibility";
 import { sha256Base64Url } from "@stll/sha256/bun";
 import { createTestState } from "@stll/test-state";
 
@@ -46,7 +47,8 @@ testState.setConfig("PUBLIC_URL", PUBLIC_URL);
 
 const { eq, and } = await import("drizzle-orm");
 const { decodeJwt } = await import("jose");
-const { account, oauthConsent, session } = await import("@/api/db/auth-schema");
+const { account, oauthConsent, session, user } =
+  await import("@/api/db/auth-schema");
 const { linkCompanyAccount } =
   await import("@/api/tests/helpers/sso-identity-provider");
 const { resolveRequestAuth } = await import("@/api/lib/auth");
@@ -64,8 +66,15 @@ const { initAgentAuthTestDb, releaseAgentAuthTestDb } =
   await import("@/api/tests/helpers/mock-agent-auth-db");
 const { signInHuman } = await import("@/api/tests/helpers/human-session");
 const { rootDb } = await import("@/api/db/root");
-const { chatMessages, chatThreads, workspaceMembers, workspaces } =
-  await import("@/api/db/schema");
+const {
+  chatMessages,
+  chatThreads,
+  entities,
+  entityVersions,
+  unsavedDocumentCopies,
+  workspaceMembers,
+  workspaces,
+} = await import("@/api/db/schema");
 const { toPersistedChatMessageContentV3 } =
   await import("@/api/handlers/chat/chat-message-parts");
 const { upsertChatThreadSearchDocument } =
@@ -777,6 +786,180 @@ describe("stella mobile client document", () => {
       clientIdHost: "stella-api.example.com",
       client: { type: "verified", brand: "stella_ios" },
     });
+  });
+
+  test("the app asks whose text ends with a matter, then deletes it, as the person may", async () => {
+    const AUTHOR = "Markéta Dvorská";
+    const owner = await signInWithOrganization("mobile-delete@example.test");
+    const organizationId = toSafeId<"organization">(owner.organizationId);
+    const join = async (role: "member" | "external") => {
+      const browser = await signInHuman(`mobile-delete-${role}@example.test`);
+      await getAuth().api.addMember({
+        body: { organizationId, userId: browser.userId, role },
+        headers: owner.headers(),
+      });
+      await browser.setActiveOrganization(organizationId);
+      return browser;
+    };
+    const outsideTheMatter = await join("member");
+    const mayNotDelete = await join("external");
+    const stranger = await signInWithOrganization(
+      "mobile-delete-stranger@example.test",
+    );
+
+    const workspaceId = createSafeId<"workspace">();
+    const entityId = createSafeId<"entity">();
+    const versionId = createSafeId<"entityVersion">();
+    await rootDb.transaction(async (tx) => {
+      await tx.insert(workspaces).values({
+        id: workspaceId,
+        organizationId,
+        name: "Harbour lease",
+        reference: workspaceId,
+        visibility: MATTER_VISIBILITY.assignedOnly,
+      });
+      await tx.insert(workspaceMembers).values([
+        { workspaceId, userId: owner.userId },
+        { workspaceId, userId: mayNotDelete.userId },
+      ]);
+    });
+    await rootDb
+      .insert(entities)
+      .values({ id: entityId, workspaceId, kind: "document", name: "Lease" });
+    await rootDb
+      .insert(entityVersions)
+      .values({ id: versionId, entityId, workspaceId, versionNumber: 1 });
+    await rootDb
+      .update(user)
+      .set({ name: AUTHOR })
+      .where(eq(user.id, outsideTheMatter.userId));
+    await rootDb.insert(unsavedDocumentCopies).values({
+      id: createSafeId<"unsavedDocumentCopy">(),
+      workspaceId,
+      entityId,
+      sessionId: createSafeId<"desktopEditSession">(),
+      propertyId: createSafeId<"property">(),
+      // Written before its author left the matter.
+      createdBy: outsideTheMatter.userId,
+      fileName: "Lease.docx",
+      revision: 1,
+      format: "docx",
+      fileId: createSafeId<"userFile">(),
+      sizeBytes: 8,
+      sha256Hex: "c".repeat(64),
+    });
+
+    const askAs = async (
+      credential: Record<string, string>,
+      ending: Record<string, unknown>,
+    ) =>
+      await serveInProcess(
+        new URL(`/v1/entities/${workspaceId}/ending-text`, SERVER_URL),
+        {
+          method: "POST",
+          headers: { ...credential, "content-type": "application/json" },
+          body: JSON.stringify(ending),
+        },
+      );
+    const ask = async (token: string) =>
+      await askAs(bearer(token), { type: "matter" });
+    const remove = async (token: string, confirmedUnsavedText?: string) =>
+      await serveInProcess(
+        new URL(`/v1/workspaces/${workspaceId}`, SERVER_URL),
+        {
+          method: "DELETE",
+          headers: {
+            ...bearer(token),
+            ...(confirmedUnsavedText === undefined
+              ? {}
+              : { "content-type": "application/json" }),
+          },
+          ...(confirmedUnsavedText === undefined
+            ? {}
+            : { body: JSON.stringify({ confirmedUnsavedText }) }),
+        },
+      );
+    const matters = async () =>
+      (
+        await rootDb
+          .select({ id: workspaces.id })
+          .from(workspaces)
+          .where(eq(workspaces.id, workspaceId))
+      ).length;
+
+    const { access } = await mobileSignIn(owner);
+    const asked = await ask(access.token);
+    expect(asked.status).toBe(200);
+    const { endingText } = v.parse(
+      v.object({
+        endingText: v.looseObject({
+          confirmation: v.pipe(v.string(), v.minLength(1)),
+          lost: v.looseObject({ names: v.array(v.string()) }),
+        }),
+      }),
+      await asked.json(),
+    );
+    expect(endingText.lost.names).toEqual([AUTHOR]);
+
+    // Neither route opens without the scope, whoever the person is.
+    const readOnly = await mobileSignIn(owner, [
+      ...MOBILE_IDENTITY_SCOPES,
+      "stella:read",
+    ]);
+    for (const response of [
+      await ask(readOnly.access.token),
+      await remove(readOnly.access.token, endingText.confirmation),
+    ]) {
+      expect(response.status).toBe(403);
+      expect(response.headers.get("www-authenticate")).toBe(
+        'Bearer error="insufficient_scope"',
+      );
+    }
+
+    // Outside the matter nobody learns that it holds text, or whose.
+    for (const browser of [outsideTheMatter, stranger]) {
+      // db-await-in-loop: two people sign in one after the other.
+      const { access: theirs } = await mobileSignIn(browser);
+      for (const response of [
+        await ask(theirs.token),
+        await remove(theirs.token, endingText.confirmation),
+      ]) {
+        expect(response.status).toBe(404);
+        const body = await response.text();
+        expect(body).not.toContain(AUTHOR);
+        expect(body).not.toContain("Lease");
+      }
+    }
+
+    // On the matter, but without the right to delete: the question, about
+    // anything in it, is refused like the deletion, in the browser as well.
+    const { access: external } = await mobileSignIn(mayNotDelete);
+    for (const credential of [
+      bearer(external.token),
+      { cookie: mayNotDelete.cookieHeader() },
+    ]) {
+      for (const ending of [
+        { type: "matter" },
+        { type: "items", entityIds: [entityId] },
+        { type: "version", versionId },
+      ]) {
+        // db-await-in-loop: one request after the other, as a person asks.
+        const response = await askAs(credential, ending);
+        expect(response.status).toBe(403);
+        expect(await response.text()).not.toContain(AUTHOR);
+      }
+    }
+    expect((await remove(external.token, endingText.confirmation)).status).toBe(
+      403,
+    );
+    expect(await matters()).toBe(1);
+
+    expect((await remove(access.token)).status).toBe(409);
+    expect(await matters()).toBe(1);
+    expect((await remove(access.token, endingText.confirmation)).status).toBe(
+      200,
+    );
+    expect(await matters()).toBe(0);
   });
 
   test("disconnecting the app ends REST access and its open event stream", async () => {

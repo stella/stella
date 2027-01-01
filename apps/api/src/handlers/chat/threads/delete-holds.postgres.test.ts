@@ -264,6 +264,7 @@ const removeMatter: Removal = async (db, data) => {
       organizationId: data.organizationId,
       workspaceId: data.matterId,
       recordAuditEvent: async () => {},
+      unpublishedText: { type: "ask", confirmed: undefined },
     },
     {
       database: {

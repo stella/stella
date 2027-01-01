@@ -6,6 +6,7 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -161,20 +162,27 @@ const AddMemberDialogBody = ({
         {picker}
       </DialogPanel>
       <DialogFooter>
-        <DialogClose render={<Button variant="outline" />}>
-          {t("common.cancel")}
-        </DialogClose>
-        <Button
-          disabled={selectedUserId === null || busy}
-          disabledReason={
-            busy
-              ? t("workspaces.members.addingMember")
-              : t("workspaces.members.selectMemberToAdd")
+        <DecisionBar
+          footer
+          cancel={
+            <DialogClose render={<Button variant="outline" />}>
+              {t("common.cancel")}
+            </DialogClose>
           }
-          onClick={handleSubmit}
-        >
-          {t("workspaces.members.addMember")}
-        </Button>
+          main={
+            <Button
+              disabled={selectedUserId === null || busy}
+              disabledReason={
+                busy
+                  ? t("workspaces.members.addingMember")
+                  : t("workspaces.members.selectMemberToAdd")
+              }
+              onClick={handleSubmit}
+            >
+              {t("workspaces.members.addMember")}
+            </Button>
+          }
+        />
       </DialogFooter>
     </>
   );

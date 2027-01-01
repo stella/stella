@@ -44,7 +44,7 @@ void mock.module("react-native-svg", () => ({
 
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
-const { BackIcon, DisclosureIcon, OnwardIcon } =
+const { BackIcon, DisclosureIcon, LeavesAppMark, OnwardIcon } =
   await import("@/components/direction-icons");
 
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
@@ -81,6 +81,7 @@ test.each([
     const onward = await shown(<OnwardIcon />);
     expect(turnOf(onward)).toBe(turned);
     expect(turnOf(await shown(<BackIcon />))).toBe(turned);
+    expect(turnOf(await shown(<LeavesAppMark />))).toBe(turned);
     expect(await shown(<DisclosureIcon open={false} />)).toBe(onward);
     // Down is down in every language.
     expect(turnOf(await shown(<DisclosureIcon open />))).toBe("1");

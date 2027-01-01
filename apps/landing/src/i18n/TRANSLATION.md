@@ -43,16 +43,10 @@ triplet ("Your matters. Your stack. Your terms.") needs an equally punchy
 native triplet, not a literal gloss. When an English pun cannot carry over
 ("work that matters"), translate the meaning and drop the pun.
 
-The failure mode to watch for is the beat-by-beat calque that happens to be
-grammatical: `story.title`'s "One matter. Every part of the work." was once
-rendered cs "Jeden spis. Každá část práce." — every word correct, and no
-native would write it. The maintainer rejected it, and rejected the closer
-"Celá práce." too. The settled rendering re-tells the section's arc instead:
-cs "Jeden spis. Od podkladů po odpověď." (from source material to answer),
-fr "Des pièces à la réponse.", hu "Az iratoktól a válaszig.". When a short
-headline resists translation twice, stop translating it and write the claim
-a native marketer would make; matching the section's actual content beats
-matching the English syntax.
+For example, the English `story.title` describes how all the work on a
+matter stays together. The Czech “Vše ke spisu na jednom místě.” puts the
+emphasis on where to find that work. “Jeden spis” puts the emphasis on the
+number of matters and can suggest a limit.
 
 Recurring calque families the quality passes keep removing — check for them
 whenever a string is touched:
@@ -391,8 +385,8 @@ language actually uses for putting a tool to productive work (cs/sk
 _zapojit_, de _einsetzen_, pl _zaprzęgnąć_, lt _pasitelkti_, hu _munkába
 állítani_, et _tööle panema_), never a literal gloss of "put to work". The
 abbreviation for AI follows the catalog's established choice — cs, sk, hu,
-lv, pl `AI`; de `KI`; es, fr, pt-BR `IA`; lt `DI`; ar الذكاء الاصطناعي — so
-the hero and `home.ctaTitle` name the technology identically.
+lv, pl `AI`; de `KI`; es, fr, pt-BR `IA`; lt `DI`; ar الذكاء الاصطناعي — wherever the
+term appears. The closing invitation focuses on getting started with a matter.
 
 ## Meta strings are length-budgeted
 

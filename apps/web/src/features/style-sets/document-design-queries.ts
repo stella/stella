@@ -90,6 +90,33 @@ export const designPreviewOptions = ({
     },
   );
 
+/** The organization's saved designs and letterheads, for its own members. */
+export const documentDesignsOptions = ({
+  organizationId,
+  userId,
+}: {
+  organizationId: string;
+  userId: string;
+}) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: organizationSettingsKeys.documentDesigns({
+        organizationId,
+        userId,
+      }),
+      queryFn: async ({ signal }) =>
+        unwrapApiResponse(
+          await api["organization-settings"]["document-designs"].get({
+            fetch: { signal },
+          }),
+        ),
+    }),
+    {
+      resources: [RESOURCE_TYPE.ORGANIZATION],
+      scope: { type: "organization", organizationId, userId },
+    },
+  );
+
 type Removal = { type: "design" | "letterhead"; id: string };
 type Change =
   | { type: "save"; name: string; options: DesignOptions; isDefault: boolean }
@@ -108,29 +135,11 @@ export const useDocumentDesigns = () => {
     roleView.type === "items" &&
     isInternalMemberRole(roleView.items);
   const canEdit = usePermissions({ organizationSettings: ["update"] });
-  const queryKey = organizationSettingsKeys.documentDesigns({
-    organizationId,
-    userId,
+  const query = useQuery({
+    ...documentDesignsOptions({ organizationId, userId }),
+    enabled: canRead,
+    refetchOnMount: "always",
   });
-  const query = useQuery(
-    resourceQueryOptions(
-      queryOptions({
-        queryKey,
-        queryFn: async ({ signal }) =>
-          unwrapApiResponse(
-            await api["organization-settings"]["document-designs"].get({
-              fetch: { signal },
-            }),
-          ),
-        enabled: canRead,
-        refetchOnMount: "always",
-      }),
-      {
-        resources: [RESOURCE_TYPE.ORGANIZATION],
-        scope: { type: "organization", organizationId, userId },
-      },
-    ),
-  );
   const view = queryView(query);
   useQueryViewError(view, "useDocumentDesigns:catalog");
   const catalog = canRead && view.type === "items" ? view.items : null;
@@ -143,6 +152,9 @@ export const useDocumentDesigns = () => {
     roleView,
     view,
     canManage: canRead && canEdit,
+    /** Nothing was read yet; `pending` also waits for what is read again. */
+    opening:
+      roleView.type === "pending" || (canRead && view.type === "pending"),
     pending:
       roleView.type === "pending" ||
       (canRead &&

@@ -3,6 +3,7 @@ import { expectTypeOf } from "bun:test";
 import type { ApiClient } from "@stll/api-client";
 import type { FeedbackSubmitResponse } from "@stll/api-contract/feedback";
 import type { GeneratedVisualPage } from "@stll/api-contract/generated-visual";
+import type { BlockedInvoiceDocument } from "@stll/api-contract/invoice-report";
 import type { LegalResolveResponse } from "@stll/api-contract/legal-resolve";
 import type {
   BrowserOperations,
@@ -123,14 +124,28 @@ type AddedTextAuthors = { own: boolean; names: string[]; others: number };
 // The optional refusal fields added since the release. A tab still on the
 // release ignores them and shows the refusal's message.
 type AddedRefusalFields = {
+  existingInvoice?: { workspaceId: string; invoiceId: string };
+  blockedInvoiceDocuments?: BlockedInvoiceDocument[];
   blockedInvoiceNumbers?: string[];
   providerRefusals?: ProviderDiagnostic[];
+  playbookType?: { current: string; columns?: string };
   creditLimit?: {
     line: "changed" | "last";
     netAmountMinor: number;
     currency: string;
   };
   taskLinks?: { count: number };
+  droppedColumns?:
+    | {
+        type: "values";
+        confirmation: string;
+        columns: { columnName: string; documents: number }[];
+      }
+    | ({ type: "files" } & {
+        count: number;
+        files: { columnName: string; documentName: string; fileName: string }[];
+      });
+  optionsInUse?: { option: string; columns: string[] }[];
   unsavedText?: AddedUnsavedText;
   endingText?: {
     confirmation: string;

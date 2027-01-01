@@ -274,6 +274,11 @@ test.each([
   async (activeLegal) => {
     availabilityReads = 0;
     const queryClient = await mountReader(activeLegal);
+    // On the first visit the dock reserves its space immediately, even
+    // while the conversation is being registered and its code is loading.
+    const dock =
+      '[data-slot="docked-chat-composer"] [data-slot="composer-frame"]';
+    expect(document.querySelector(dock)).not.toBeNull();
     // Nothing above the reader provides the gate or the editor, so the only
     // availability read is the one the overlay host makes for itself, and the
     // composer below registers with the host's own editor. Without either the
@@ -285,6 +290,7 @@ test.each([
     expect(screen.queryByText(messages.common.somethingWentWrong)).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
     const composer = await screen.findByRole("textbox");
+    expect(composer.closest(dock)).not.toBeNull();
     if (!("editor" in composer) || !(composer.editor instanceof Editor)) {
       panic("Expected the reader overlay's mounted TipTap composer");
     }
@@ -471,6 +477,15 @@ test("a question the failed AI check held back goes after a retry, and again onl
 });
 
 test("two composers on one conversation send a question the server refuses once", async () => {
+  // Visit a different statute first so the two readers mount with the chat
+  // code already present, even when this test runs alone.
+  const previous = await mountReader({
+    ...CIVIL_CODE,
+    documentId: "other-act",
+  });
+  await screen.findByRole("textbox");
+  cleanup();
+  previous.clear();
   const queryClient = await mountReader(CIVIL_CODE, ["act", "provision"]);
   await waitFor(() => expect(screen.queryAllByRole("textbox").length).toBe(2));
   const asked = await askInItsChat(FIRST_QUESTION);

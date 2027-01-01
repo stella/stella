@@ -126,7 +126,7 @@ type ChatImageAttachmentProps = {
 };
 
 const CHAT_IMAGE_SIZE_PX = 128;
-const CHAT_IMAGE_CLASS = "border-border/80 max-h-32 rounded-xl border";
+const CHAT_IMAGE_CLASS = "border-border max-h-32 rounded-xl border";
 
 /** The thumbnail drawn in the preview trigger: the picture, or a box of its
  * size while its link is on its way (with the blur drawn in it), or the
@@ -370,7 +370,7 @@ export const ChatThumbnailCard = ({
 
   return (
     <div
-      className="bg-muted/50 border-border/80 group relative size-20 shrink-0 overflow-hidden rounded-xl border"
+      className="bg-muted-subtle border-border group relative size-20 shrink-0 overflow-hidden rounded-xl border"
       data-attachment-thumbnail-card={kind}
     >
       <ThumbnailCardTrigger filename={filename} open={triggerOpen}>

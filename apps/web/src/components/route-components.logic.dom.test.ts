@@ -11,8 +11,10 @@ import {
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { browserStorage } from "@/lib/account/browser-storage";
 import { APIError } from "@/lib/errors/api";
 import { AuthClientError } from "@/lib/errors/auth";
+import { installPreloadErrorRecovery } from "@/lib/preload-error-recovery";
 import { CriticalQueryTimeoutError } from "@/lib/react-query";
 
 import {
@@ -35,6 +37,8 @@ afterAll(async () => {
 });
 
 afterEach(() => {
+  window.history.replaceState(null, "", "/");
+  browserStorage("session")?.clear();
   mock.restore();
 });
 
@@ -80,6 +84,39 @@ describe("route error recovery", () => {
 
     await recovery;
     expect(actions).toEqual(["record", "retry"]);
+  });
+
+  test("trying again on an outdated page loads the new build, also after a change", async () => {
+    spyOn(globalThis, "fetch").mockResolvedValue(
+      Response.json({ commit: "newer-build" }),
+    );
+    const reload = spyOn(window.location, "reload").mockImplementation(
+      () => undefined,
+    );
+    const actions: string[] = [];
+    installPreloadErrorRecovery();
+    window.history.replaceState(null, "", "/changed-page");
+    window.dispatchEvent(
+      Object.defineProperty(new Event("input"), "isTrusted", { value: true }),
+    );
+
+    await recoverRouteError({
+      error: new TypeError(
+        "Failed to fetch dynamically imported module: https://example.test/chunk.js",
+      ),
+      recordRetryStarted: async (recovery) => {
+        actions.push(recovery);
+      },
+      reloadPage: () => {
+        actions.push("reload");
+      },
+      retryRoute: () => {
+        actions.push("retry");
+      },
+    });
+
+    expect(actions).toEqual(["reload-page"]);
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 
   test("keeps ordinary route errors on the in-app retry path", async () => {

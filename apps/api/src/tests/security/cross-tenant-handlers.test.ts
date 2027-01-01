@@ -7284,6 +7284,7 @@ function waitingCallInputIsolationCases(): IsolationCase[] {
   const read = async (context: TestHandlerContext) =>
     await runHandler(getWaitingCallInput, context, {
       params: { threadId: chatTurnThreadB, toolCallId },
+      query: {},
     });
   const shared = {
     arrange: async () => {

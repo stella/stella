@@ -403,6 +403,8 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "scripts/generated-artifacts.ts",
   ],
   "ci-checks-rest/Test marketing recording verification guard": [
+    "packages/scripts/src/git-objects.ts",
+    "packages/scripts/src/git-tracked-paths.ts",
     "scripts/check-marketing-recordings.test.ts",
     "scripts/check-marketing-recordings.ts",
     "scripts/product-media.ts",
@@ -452,6 +454,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
   ],
   "ci-checks-rest/Test maintenance release preparation": [
     "packages/property-testing/src/pinned-seeds.ts",
+    "packages/scripts/src/git-objects.ts",
     "scripts/check-desktop-support-floor.ts",
     "scripts/check-marketing-recordings.ts",
     "scripts/check-release-queue-history.ts",

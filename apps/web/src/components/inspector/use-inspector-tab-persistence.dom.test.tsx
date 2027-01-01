@@ -114,6 +114,20 @@ describe("reserving the inspector pane while tabs restore", () => {
     expect(minimized).toBe(false);
   });
 
+  test("reserves the saved pane from the first render of a known owner", () => {
+    persistOpenChat();
+    assignUserStorage(scope.userId);
+    // What each render sees, the ones no frame is painted from included.
+    const standsOpen: boolean[] = [];
+    renderHook(() => {
+      const isReserved = useInspectorTabPersistence(scope);
+      const holdsTabs = useInspectorTabsStore(({ tabs }) => tabs.length > 0);
+      standsOpen.push(isReserved || holdsTabs);
+    });
+    expect(useInspectorTabsStore.getState().tabs).toHaveLength(1);
+    expect(new Set(standsOpen)).toEqual(new Set([true]));
+  });
+
   test("both frames agree on a restore an earlier page load never settled", () => {
     persistOpenChat();
     // This page load restores the tab and marks the restore as unsettled.
@@ -146,4 +160,47 @@ describe("reserving the inspector pane while tabs restore", () => {
     expect(result.current).toBe(false);
     expect(loadingFrameReservesPane()).toBe(false);
   });
+});
+
+test("a reload on another member page restores the signal view but leaves the Tools tab behind", async () => {
+  await import("./workspace-inspector-views");
+  const { getInspectorView } = await import("./view-registry");
+  assignUserStorage(scope.userId);
+  const first = renderHook(() => useInspectorTabPersistence(scope));
+  const signalId = "signal-1";
+  const id = "inbox-signal:signal-1";
+  act(() => {
+    const { openView } = useInspectorTabsStore.getState();
+    openView({
+      type: "inbox-signal",
+      id,
+      label: "Signal",
+      payload: { signalId },
+    });
+    openView({
+      type: "tool-detail",
+      id: "tool-detail:skill:review",
+      label: "Review",
+      ownerRouteId: "/knowledge/tools",
+      payload: {
+        kind: "skill",
+        slug: "review",
+        organizationId: scope.organizationId,
+        iconHint: { icon: null, iconUrl: null },
+      },
+    });
+  });
+  expect(useInspectorTabsStore.getState().tabs).toHaveLength(2);
+  first.unmount();
+  startNewPageLoadForTest();
+  useInspectorTabsStore.setState({ tabs: [], activeId: null });
+  renderHook(() => useInspectorTabPersistence(scope));
+  const { tabs } = useInspectorTabsStore.getState();
+  expect(tabs.map((tab) => tab.id)).toEqual([id]);
+  const signal =
+    tabs.find((tab) => tab.type === "view") ??
+    panic("Expected a restored signal");
+  const registration = getInspectorView(signal.viewType);
+  expect(registration?.validate(signal.payload)).toBe(true);
+  expect(registration?.render).toBeFunction();
 });

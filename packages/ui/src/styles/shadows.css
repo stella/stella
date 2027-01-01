@@ -1,0 +1,43 @@
+/* Shared surface shadows and thin control edges for `@stll/ui`.
+   Plain CSS (internal): imported by `soft-surface.css` by relative path so
+   every host that loads `theme.css` or `@stll/ui/soft-surface.css` gets these
+   variables once without Tailwind or React.
+
+   The host defines `--color-black` and `--color-white`.
+
+   - `--elevation-float` (`shadow-float`): floating bars and soft surfaces.
+   - `--elevation-popup` (`shadow-popup`): dialogs, sheets, menus, selects,
+     comboboxes, popovers, preview cards, color pickers and toasts.
+   - `--surface-edge-y`, `--surface-edge-color`, `--surface-edge-alpha`
+     (`before:shadow-edge`): the 1px thin edge on controls and frames (bottom
+     in light, top highlight in dark). The utility resolves the `var()` on the
+     element itself, so overriding `--surface-edge-alpha` on `::before` works
+     without leaking to children.
+   - `--surface-edge-inset` (`inset-shadow-edge`): the 1px inner sheen on
+     primary buttons, swapped to `--surface-edge-inset-pressed` while pressed. */
+@layer base {
+  :root {
+    --elevation-float:
+      0 1px 2px color-mix(in srgb, var(--color-black) 5%, transparent),
+      0 6px 20px color-mix(in srgb, var(--color-black) 8%, transparent);
+    --elevation-popup:
+      0 10px 15px -3px color-mix(in srgb, var(--color-black) 5%, transparent),
+      0 4px 6px -4px color-mix(in srgb, var(--color-black) 5%, transparent);
+    --surface-edge-y: 1px;
+    --surface-edge-color: var(--color-black);
+    --surface-edge-alpha: 4%;
+    --surface-edge-inset: inset 0 1px
+      color-mix(in srgb, var(--color-white) 16%, transparent);
+    --surface-edge-inset-pressed: 0 1px
+      color-mix(in srgb, var(--color-black) 8%, transparent);
+  }
+
+  .dark {
+    --elevation-float:
+      0 1px 2px color-mix(in srgb, var(--color-black) 20%, transparent),
+      0 6px 20px color-mix(in srgb, var(--color-black) 30%, transparent);
+    --surface-edge-y: -1px;
+    --surface-edge-color: var(--color-white);
+    --surface-edge-alpha: 6%;
+  }
+}

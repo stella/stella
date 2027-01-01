@@ -28,7 +28,7 @@ const NOW = new Date("2026-10-06T12:00:00.000Z");
 const PROOF_URL = "https://api.example.test/v1/desktop-account/renew";
 const CREDENTIAL = `stella_dr_${"1".repeat(128)}`;
 const deviceFixture = async () => {
-  const keys = await generateKeyPair("ES256", { extractable: true });
+  const keys = await generateKeyPair("ML-DSA-65", { extractable: true });
   const jwk = await exportJWK(keys.publicKey);
   const thumbprint = await calculateJwkThumbprint(jwk);
   const proof = async (
@@ -42,7 +42,7 @@ const deviceFixture = async () => {
       jti,
       ath: sha256Base64Url(CREDENTIAL),
     })
-      .setProtectedHeader({ typ: "dpop+jwt", alg: "ES256", jwk })
+      .setProtectedHeader({ typ: "dpop+jwt", alg: "ML-DSA-65", jwk })
       .sign(keys.privateKey);
     const verified = await VerifiedDesktopDeviceProof.verify({
       request: new Request(PROOF_URL, {

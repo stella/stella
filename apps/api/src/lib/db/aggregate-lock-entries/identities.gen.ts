@@ -31,6 +31,7 @@ import type { Identity as EntityIdentity } from "./entity";
 import type { Identity as EntityVersionIdentity } from "./entityVersion";
 import type { Identity as ExpenseCapacityIdentity } from "./expenseCapacity";
 import type { Identity as FieldIdentity } from "./field";
+import type { Identity as FileChatStartIdentity } from "./fileChatStart";
 import type { Identity as FileComparisonCapacityIdentity } from "./fileComparisonCapacity";
 import type { Identity as FolioCollabRoomIdentity } from "./folioCollabRoom";
 import type { Identity as InvoiceSendCapacityIdentity } from "./invoiceSendCapacity";
@@ -103,6 +104,7 @@ export type AggregateIdentities = {
   "entityVersion": EntityVersionIdentity;
   "expenseCapacity": ExpenseCapacityIdentity;
   "field": FieldIdentity;
+  "fileChatStart": FileChatStartIdentity;
   "fileComparisonCapacity": FileComparisonCapacityIdentity;
   "folioCollabRoom": FolioCollabRoomIdentity;
   "invoiceSendCapacity": InvoiceSendCapacityIdentity;

@@ -277,7 +277,7 @@ export const MemberCombobox = ({
             <SearchIcon />
           ) : (
             <UserIdentityAvatar
-              className="text-3xs size-5"
+              className="text-3xs -ms-0.5 size-4"
               image={selectedMember.image}
               name={getDisplayName(selectedMember.name, selectedMember.email)}
             />
@@ -291,7 +291,7 @@ export const MemberCombobox = ({
             switch (item.type) {
               case "none":
                 return (
-                  <ComboboxItem key={item.key} value={item}>
+                  <ComboboxItem data-unassigned="" key={item.key} value={item}>
                     <span className="text-muted-foreground">{item.label}</span>
                   </ComboboxItem>
                 );

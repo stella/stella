@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
@@ -102,7 +102,7 @@ const checkpoint = async () =>
       .limit(1)
   ).at(0);
 
-beforeAll(async () => {
+beforeEach(async () => {
   client = await createTestPglite();
   db = drizzle({ client });
   await db.insert(caseLawSources).values({
@@ -161,15 +161,13 @@ beforeAll(async () => {
   ]);
 });
 
-afterAll(async () => {
+afterEach(async () => {
   await client.close();
 });
 
 /**
  * A decision as production holds it from before a rule change: data no
- * writer has touched since, standing beside a generation an earlier test
- * registered. The seeding guard stands aside for the fixture only; the
- * backfill's own writes stay guarded.
+ * writer has touched since. Only the fixture bypasses the seeding guard.
  */
 const standUpDecision = async (
   values: typeof caseLawDecisions.$inferInsert,
@@ -316,7 +314,13 @@ test("resumes committed pages and converges to an exact replay-safe projection",
   expect(checkpointAfterReplay).toEqual(checkpointBeforeReplay);
 });
 
+const completeBackfill = async () => {
+  await runDecisionIdentifierBackfill(rootDb(), { batchSize: 1 });
+  expect((await checkpoint())?.completedAt).toBeInstanceOf(Date);
+};
+
 test("a completion receipt does not hide later projection drift", async () => {
+  await completeBackfill();
   await db
     .update(caseLawCitations)
     .set({
@@ -432,6 +436,7 @@ test("an identifier rewrite reconciles the decision's projection", async () => {
 });
 
 test("a completed backfill re-derives identifiers a key rule change moved", async () => {
+  await completeBackfill();
   // Production state before the Hungarian reporter key: the listed case
   // number keyed verbatim, closing dot included. The current rule keys it
   // without, so a completed receipt must not stand over the stale row.

@@ -1,6 +1,8 @@
 import { panic, Result } from "better-result";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import type { ReadDecisionTextFields } from "@stll/api-contract/case-law-text-field";
+import { decisionBodyContent } from "@stll/decision-reader/reader-text-pieces.logic";
 import { headingPathsByAnchor } from "@stll/legal-ast";
 import { courtParagraphNumber } from "@stll/legal-ast/court-paragraph-number";
 import {
@@ -10,6 +12,8 @@ import {
 } from "@stll/legal-ast/document-ast";
 
 import { corpusBlockTextProjection } from "@/api/lib/case-law/corpus-plain-text";
+import { parseCachedDecisionAst } from "@/api/lib/case-law/decision-ast-normalization";
+import { resolvedDecisionBodyOf } from "@/api/lib/case-law/decision-body-payload";
 import {
   resolveTextWindowBounds,
   toPlainCorpusText,
@@ -199,6 +203,72 @@ export const decisionEditions = (ast: DocumentAst) => {
     }),
   ];
   return { primary, primaryText, text, parts };
+};
+
+type DecisionBodyTextRead = {
+  documentAst: unknown;
+  fulltext: string | null;
+  textFields: ReadDecisionTextFields;
+};
+
+/** Keep AST text behavior while including the reader's plaintext fallback. */
+export const decisionBodyText = (read: DecisionBodyTextRead) => {
+  const resolved = resolvedDecisionBodyOf(read);
+  const ast = resolved?.ast ?? parseCachedDecisionAst(read.documentAst);
+  if (ast === null || ast.blocks.length === 0) {
+    return { blocks: null, text: read.fulltext, editions: null };
+  }
+  const editions = decisionEditions(ast);
+  if (editions) {
+    return { blocks: ast.blocks, text: editions.text, editions };
+  }
+  const projection =
+    resolved?.projection ??
+    decisionBodyContent({
+      ast,
+      fulltext: read.fulltext,
+      textFields: read.textFields,
+    });
+  // An AST with no printed text already used the plaintext source, page
+  // boundaries and outline behavior. Keep that existing response shape.
+  if (projection.content.type === "fulltext") {
+    const previousText = toPlainCorpusText({
+      blocks: ast.blocks,
+      fulltext: null,
+    });
+    if (previousText === null || previousText.length === 0) {
+      return { blocks: null, text: read.fulltext, editions: null };
+    }
+  }
+  const parsedBlocks = ast.blocks;
+  const selectedBlocks =
+    projection.content.type === "fulltext"
+      ? [...ast.blocks, ...projection.fulltextBlocks]
+      : parsedBlocks;
+  const astText = toPlainCorpusText({ blocks: selectedBlocks, fulltext: null });
+  const blocks = astText !== null && astText.length > 0 ? selectedBlocks : null;
+  return {
+    blocks,
+    text: blocks === null ? read.fulltext : astText,
+    editions: null,
+  };
+};
+
+/**
+ * The same body in the words the search index holds: no paragraph signs and
+ * no note labels, so a hit's own excerpt is found in it.
+ */
+export const decisionIndexText = (read: DecisionBodyTextRead): string => {
+  const { blocks, editions, text } = decisionBodyText(read);
+  if (blocks === null) {
+    return text ?? "";
+  }
+  return (editions?.parts ?? [{ blocks }])
+    .flatMap((part) =>
+      part.blocks.map(corpusBlockTextProjection(part.blocks, "index")),
+    )
+    .filter((blockText) => blockText.length > 0)
+    .join("\n\n");
 };
 
 type DecisionOutlineOptions = {

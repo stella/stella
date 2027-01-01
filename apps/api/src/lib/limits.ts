@@ -49,6 +49,7 @@ import { DAY_IN_MS } from "@stll/time";
 
 import type { envPublicCorpus } from "@/api/env-public-corpus";
 import { SITEMAP_RANGE_ROWS_CEILING } from "@/api/lib/case-law/sitemap-shard-budget";
+import { REQUEST_WORK_LIMIT_MS } from "@/api/lib/load/request-time-limits";
 import {
   API_RATE_LIMITS,
   MCP_RATE_LIMITS,
@@ -504,6 +505,17 @@ export const LIMITS = {
    * cold index costs the request this much rather than its whole budget.
    */
   caseLawProvisionScopeStatementBudgetMs: 1500,
+  /**
+   * The withdrawal status read of a list a person waits for. Past it the list
+   * is answered with its decision text hidden.
+   */
+  caseLawWithdrawalStatusListBudgetMs: 2000,
+  /**
+   * The same read with its wait for a connection. Longer than the statement
+   * limit, so a statement that runs too long is reported as itself and not as
+   * a spent budget.
+   */
+  caseLawWithdrawalStatusListWaitMs: 2500,
   /** Physical citation rows examined by one correlated provision probe. */
   caseLawProvisionLinkProbeMax: 128,
   /**
@@ -736,10 +748,10 @@ export const LIMITS = {
   /** Wall-clock ceiling for one document-processing object-storage read. */
   documentProcessingObjectReadTimeoutMs: 30_000,
   /** Wall-clock ceiling (ms) for the live DOCX-to-Markdown read path in
-   *  `read_content_across_matters`: the S3 file fetch plus the in-process
-   *  folio conversion of a single document. Mirrors `extractionTimeoutMs`'s
-   *  budget for the same class of work (one document-sized file). */
-  docxMarkdownConversionTimeoutMs: 30_000,
+   *  `read_content_across_matters`: derived from `REQUEST_WORK_LIMIT_MS` (55 s)
+   *  minus 5 s for loading the file from object storage, so interactive reads
+   *  always answer before the 60 s edge response limit. */
+  docxMarkdownConversionTimeoutMs: REQUEST_WORK_LIMIT_MS - 5000,
   /** Bounded process-local Markdown and session-redacted window sources. */
   mcpWindowTextCacheMaxBytes: 64 * 1024 * 1024,
   mcpWindowAnonymizationCacheMaxBytes: 64 * 1024 * 1024,
@@ -1259,6 +1271,39 @@ export const LIMITS = {
   /** Resident memory of one script process: the engine's own memory ceiling
    *  plus the runtime around it. */
   chatScriptWorkerRssMaxBytes: 256 * 1024 * 1024,
+  /** Shared resident-memory ceiling for bounded DOCX parser child workers in
+   *  one API process (1 persistent light worker at a time in Part 1). */
+  childWorkerRssBudgetBytes: 768 * 1024 * 1024,
+  /** Single-document DOCX parser worker (persistent light lane): 1 child at a
+   *  time, soft-recycled above 256 MiB after a call completes, idle-recycled
+   *  after 60 s. All Part 1 tuning constants live here in one place.
+   *
+   *  Prod API task memory budget (4,096 MiB total, environments/production/main.tf):
+   *    1,024 MiB gotenberg + 1,024 MiB file-derivative-worker + 2,048 MiB API
+   *    container (API process ~600 MiB derived from 7-day prod whole-task peak
+   *    39.2% = 1,605 MiB incl. sidecars; verified against API-container-only
+   *    CloudWatch peak before release) + 768 MiB light child = 3,412 MiB < 4,096 MiB.
+   *
+   *  Web client retry patience: react-query retries queries up to 3 times
+   *  (15 s server wait x (1 + 3 retries) + 3 x 1 s Retry-After = 63 s > 45 s
+   *  longest single reading operation). Mutations are intentionally not
+   *  auto-retried (react-query.ts): a POST waits 15 s once and returns 503
+   *  `service_busy` while preserving what the user typed. */
+  docxLightInteractiveMaxWaitMs: 15_000,
+  /** Shared interactive deadline (queue + worker start + reading), derived
+   *  from `REQUEST_WORK_LIMIT_MS` (55 s) minus 5 s room for loading the file:
+   *  reading gets `min(45 s, remaining)`. Background keeps 60 s + 45 s. */
+  docxLightInteractiveTotalDeadlineMs: REQUEST_WORK_LIMIT_MS - 5000,
+  docxLightBackgroundMaxWaitMs: 60_000,
+  docxLightInteractiveMaxWaiters: 32,
+  docxLightBackgroundMaxWaiters: 128,
+  docxLightTimeoutMs: 45_000,
+  docxLightOpenCheckTimeoutMs: 30_000,
+  docxLightOpenCheckTimeoutTtlMs: 3 * 60_000,
+  docxLightWorkerRssMaxBytes: 768 * 1024 * 1024,
+  docxLightWorkerSoftRecycleRssBytes: 256 * 1024 * 1024,
+  docxLightWorkerIdleMs: 60_000,
+  docxLightMaxOutputBytes: 64 * 1024 * 1024,
   /** Max distinct footer parts one DOCX stamp operation may update. */
   docxStampFooterPartsMax: 64,
   /** Max org-wide custom blacklist terms for anonymization. */

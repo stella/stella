@@ -27,6 +27,8 @@ const { act, cleanup, fireEvent, render, screen, waitFor } =
 const { InspectorTabHeader } = await import("./inspector-tab-header");
 const { fileTabHeaderActions, getFileTabHeaderProps } =
   await import("./file-tab-header");
+const { InspectorTabHeaderPending } =
+  await import("./inspector-tab-header-frame");
 const { useFileTabRename } = await import("./use-file-tab-rename");
 const { useInspectorTabsStore } = await import("./inspector-tabs-store");
 const { AuthenticatedUserProvider } =
@@ -98,7 +100,7 @@ const FileHeader = () => {
   );
 };
 
-const mount = () => {
+const mount = (pending = false) => {
   const client = new QueryClient({
     defaultOptions: { mutations: { retry: false }, queries: { retry: false } },
   });
@@ -118,7 +120,7 @@ const mount = () => {
           }}
         >
           <FormattingProvider locale="en" timeZone="UTC">
-            <FileHeader />
+            {pending ? <InspectorTabHeaderPending /> : <FileHeader />}
           </FormattingProvider>
         </AuthenticatedUserProvider>
       </IntlProvider>
@@ -150,13 +152,50 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => cleanup());
   renamedTo.length = 0;
-  useInspectorTabsStore.setState({ tabs: [], activeId: null });
+  useInspectorTabsStore.setState({
+    tabs: [],
+    activeId: null,
+    reviveSuggestion: null,
+  });
 });
 
 afterAll(async () => {
   globalThis.fetch = originalFetch;
   await unregisterDomEnvironment();
 });
+
+test.each([true, false])(
+  "phone navigation offers only available destinations (pending %s)",
+  async (pending) => {
+    mount(pending);
+    const switcher = () =>
+      document.querySelector('[data-slot="inspector-tab-switcher"]');
+    expect(
+      screen.getByRole("button", { name: englishMessages.common.back }),
+    ).toBeTruthy();
+    expect(switcher()).toBeNull();
+    const other: FileTab = {
+      ...letter,
+      id: "another",
+      entityId: "second",
+      metadataLane: "expanded",
+    };
+    await act(async () => {
+      useInspectorTabsStore.getState().openFile(other);
+    });
+    expect(switcher()?.textContent).toBe("2");
+    await act(async () => {
+      useInspectorTabsStore
+        .getState()
+        .closeTab(other.id, { suggestRevive: true });
+    });
+    expect(switcher()?.textContent).toBe("1");
+    await act(async () => {
+      useInspectorTabsStore.getState().clearReviveSuggestion();
+    });
+    expect(switcher()).toBeNull();
+  },
+);
 
 describe("renaming a file from the inspector header", () => {
   test("gives the base name the whole row and keeps the extension fixed", () => {
@@ -174,10 +213,7 @@ describe("renaming a file from the inspector header", () => {
       screen
         .getAllByRole("button")
         .map((button) => button.getAttribute("aria-label")),
-    ).toEqual([
-      englishMessages.common.back,
-      englishMessages.inspector.openTabs.replace("{count, number}", () => "1"),
-    ]);
+    ).toEqual([englishMessages.common.back]);
   });
 
   test("Enter commits the base name with the extension re-attached", async () => {

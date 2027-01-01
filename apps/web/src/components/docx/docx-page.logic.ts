@@ -3,12 +3,21 @@ import type {
   FIT_TO_WIDTH_PADDING_PX,
 } from "@stll/folio-core/paged-layout/fitWidthZoom";
 
-// The full Letter page at 96 DPI (8.5 × 11 inches). Callers fitting the whole page
+// The full width of a Letter page at 96 DPI (8.5 inches). Callers fitting the whole page
 // — margins included — divide their available width by DOCX_PAGE_WIDTH instead of
-// the text area, so the page sits centred rather than overflowing its side margins;
-// the loading sheet sizes its placeholder page from both dimensions.
+// the text area, so the page sits centred rather than overflowing its side margins.
 export const DOCX_PAGE_WIDTH = 816;
-export const DOCX_PAGE_HEIGHT = 1056;
+/**
+ * The shape of a page that is not read yet: an A4 sheet, which most filed
+ * documents are. Fitted to a width, every paper is as wide.
+ */
+export const DOCX_PENDING_PAGE_ASPECT_RATIO = "210 / 297";
+/** The room the editor's viewport keeps above the first page, at 100%. */
+export const DOCX_PAGE_TOP_SPACE = 24;
+
+/** The zoom range a document preview allows. */
+export const DOCX_MIN_ZOOM = 0.25;
+export const DOCX_MAX_ZOOM = 2;
 
 // Folio's fit-width constants, held here by value so a loading view drawn
 // before any editor code loads can use them; `satisfies` against Folio's
@@ -28,3 +37,12 @@ const EDITOR_FIT_MAX_ZOOM = 1 satisfies typeof FIT_TO_WIDTH_MAX_ZOOM;
 export const DOCX_EDITOR_FIT_PAGE_WIDTH_CSS = `min(${String(
   EDITOR_FIT_MAX_ZOOM * DOCX_PAGE_WIDTH,
 )}px, calc(100cqw - ${String(EDITOR_FIT_PADDING_PX)}px))`;
+
+/**
+ * The same page width with the reader's zoom nudge added, held to the zoom
+ * range the preview allows, as `useDocxFitZoom` adds and holds it.
+ */
+export const docxPageWidthCss = (scaleOffset: number): string =>
+  scaleOffset === 0
+    ? DOCX_EDITOR_FIT_PAGE_WIDTH_CSS
+    : `clamp(${String(DOCX_MIN_ZOOM * DOCX_PAGE_WIDTH)}px, calc(${DOCX_EDITOR_FIT_PAGE_WIDTH_CSS} + ${String(scaleOffset * DOCX_PAGE_WIDTH)}px), ${String(DOCX_MAX_ZOOM * DOCX_PAGE_WIDTH)}px)`;

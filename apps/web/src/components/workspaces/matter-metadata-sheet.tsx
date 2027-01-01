@@ -10,8 +10,7 @@ import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
 import { resolveReferenceEdit } from "@stll/api-contract/matter-reference-edit";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
-import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
-import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -33,18 +32,19 @@ import { MatterNumberHint } from "@/components/matter-number-hint";
 import { DocumentNamingSection } from "@/components/workspaces/document-naming-section";
 import { InfoSoudSection } from "@/components/workspaces/infosoud-section";
 import { LeadSection } from "@/components/workspaces/lead-section";
+import { MatterDeletionDialog } from "@/components/workspaces/matter-deletion-dialog";
 import { MATTER_INFO_ICON_SLOT_CLASS } from "@/components/workspaces/matter-info-layout";
 import { MembersSection } from "@/components/workspaces/members-section";
 import { PartiesSection } from "@/components/workspaces/parties-section";
 import { ReferenceChangeConfirmation } from "@/components/workspaces/reference-change-confirmation";
 import { VisibilitySection } from "@/components/workspaces/visibility-section";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useUnsavedField } from "@/hooks/use-unsaved-field";
 import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { detached } from "@/lib/detached";
-import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
+import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import {
-  useDeleteWorkspace,
   useDuplicateWorkspace,
   useUpdateWorkspace,
 } from "@/lib/workspaces/mutations";
@@ -128,7 +128,6 @@ const MatterMetadataForm = ({
   const [referenceConfirmation, setReferenceConfirmation] =
     useState<ReferenceConfirmation>({ status: "closed" });
 
-  const deleteWorkspace = useDeleteWorkspace({ errorOwner: "dialog" });
   const duplicateWorkspace = useDuplicateWorkspace();
   const canCreateWorkspace = usePermissions({ workspace: ["create"] });
   const canDeleteWorkspace = usePermissions({ workspace: ["delete"] });
@@ -151,6 +150,26 @@ const MatterMetadataForm = ({
     return false;
   });
 
+  // Only what was typed is compared: a stored value may have spaces around it.
+  const newName = nameDraft?.trim() ?? "";
+  const isNameChanged = newName !== "" && newName !== workspace.name;
+  const trackName = useUnsavedField(isNameChanged ? newName : null);
+  const referenceEdit = resolveReferenceEdit({
+    currentReference: workspace.reference,
+    nextReference: referenceDraft ?? "",
+    stampedVersionCount: workspace.stampedVersionCount,
+  });
+  const trackReference = useUnsavedField(
+    referenceEdit.type === "discard" ? null : referenceEdit.reference,
+  );
+  /** Whether the server stored it; the hook above says why it did not. */
+  const store = async (update: Parameters<typeof updateWorkspace.mutate>[0]) =>
+    Result.isOk(
+      await Result.tryPromise(
+        async () => await updateWorkspace.mutateAsync(update),
+      ),
+    );
+
   const handleSaveName = () => {
     setNameError(null);
     if (escapedNameRef.current) {
@@ -159,45 +178,44 @@ const MatterMetadataForm = ({
       return;
     }
 
-    const trimmed = nameValue.trim();
-    if (!trimmed || trimmed === workspace.name) {
+    if (!isNameChanged) {
       setNameDraft(null);
       return;
     }
 
-    updateWorkspace.mutate(
-      {
+    const save = async () => {
+      const isStored = await store({
         workspaceId,
-        update: { type: "name", value: trimmed },
-      },
-      {
-        onSuccess: () => {
-          setNameDraft(null);
-        },
-      },
-    );
+        update: { type: "name", value: newName },
+      });
+      if (isStored) {
+        setNameDraft(null);
+      }
+      return isStored;
+    };
+    detached(trackName(save), "matter-metadata-sheet.name");
   };
 
   const saveReference = (reference: string) => {
     setReferenceError(null);
 
-    updateWorkspace.mutate(
-      {
+    const save = async () => {
+      const isStored = await store({
         workspaceId,
         update: { type: "reference", value: reference },
-      },
-      {
-        onSuccess: () => {
-          setReferenceDraft(null);
-          detached(
-            queryClient.invalidateQueries({
-              queryKey: workspacesKeys.byId(workspaceId),
-            }),
-            "matter-metadata-sheet.invalidate",
-          );
-        },
-      },
-    );
+      });
+      if (isStored) {
+        setReferenceDraft(null);
+        detached(
+          queryClient.invalidateQueries({
+            queryKey: workspacesKeys.byId(workspaceId),
+          }),
+          "matter-metadata-sheet.invalidate",
+        );
+      }
+      return isStored;
+    };
+    detached(trackReference(save), "matter-metadata-sheet.reference");
   };
 
   const revertReference = () => {
@@ -206,13 +224,7 @@ const MatterMetadataForm = ({
   };
 
   const handleSaveReference = () => {
-    const edit = resolveReferenceEdit({
-      currentReference: workspace.reference,
-      nextReference: referenceValue,
-      stampedVersionCount: workspace.stampedVersionCount,
-    });
-
-    switch (edit.type) {
+    switch (referenceEdit.type) {
       case "discard":
         revertReference();
         return;
@@ -220,16 +232,16 @@ const MatterMetadataForm = ({
         setReferenceError(null);
         setReferenceConfirmation({
           status: "confirming",
-          newReference: edit.reference,
+          newReference: referenceEdit.reference,
           workspaceId,
         });
         return;
       case "save":
-        saveReference(edit.reference);
+        saveReference(referenceEdit.reference);
         return;
       default:
-        edit satisfies never;
-        panic(`Unhandled reference edit: ${String(edit)}`);
+        referenceEdit satisfies never;
+        panic(`Unhandled reference edit: ${String(referenceEdit)}`);
     }
   };
 
@@ -249,38 +261,10 @@ const MatterMetadataForm = ({
     saveReference(referenceConfirmation.newReference);
   };
 
-  const handleDeleteWorkspace =
-    async (): Promise<DestructiveConfirmOutcome> => {
-      if (deleteWorkspace.isPending) {
-        return "keep-open";
-      }
-
-      const toastId = stellaToast.add({
-        title: t("workspaces.deletingWorkspace"),
-        type: "loading",
-      });
-
-      await deleteWorkspace.mutateAsync(
-        { workspaceId },
-        {
-          onError: () => stellaToast.close(toastId),
-          onSuccess: () => {
-            detached(
-              (async () => {
-                stellaToast.update(toastId, {
-                  title: t("success.workspaceDeletedSuccessfully"),
-                  type: "success",
-                });
-                onDeleted?.();
-                await navigate({ to: "/workspaces" });
-              })(),
-              "matter-metadata-sheet.update",
-            );
-          },
-        },
-      );
-      return "done";
-    };
+  const handleDeleted = () => {
+    onDeleted?.();
+    detached(navigate({ to: "/workspaces" }), "matter-metadata-sheet.deleted");
+  };
 
   const handleDuplicateWorkspace = () => {
     if (
@@ -481,12 +465,7 @@ const MatterMetadataForm = ({
         {/* Parties */}
         <PartiesSection workspaceId={workspaceId} />
 
-        {/* The actions run edge to edge, so their coarse-pointer touch
-            reach (`TOUCH_TARGET_CLASS`) lies past the sheet's sides, where
-            no tap lands, and would widen the scroller above into a sideways
-            scroll. Clipping the inline axis alone leaves their reach above
-            and below. */}
-        <div className="mt-auto overflow-x-clip">
+        <div className="mt-auto">
           {/* Actions */}
           {canCreateWorkspace && (
             <div className="flex flex-col">
@@ -519,8 +498,6 @@ const MatterMetadataForm = ({
           {canDeleteWorkspace && (
             <Button
               className="block w-full shrink-0"
-              disabled={deleteWorkspace.isPending}
-              disabledReason={t("workspaces.deletingWorkspace")}
               onClick={() => setDeleteDialogOpen(true)}
               variant="plain"
             >
@@ -557,15 +534,22 @@ const MatterMetadataForm = ({
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <DialogClose render={<Button variant="outline" />}>
-              {t("common.cancel")}
-            </DialogClose>
-            <Button
-              loading={duplicateWorkspace.isPending}
-              onClick={handleDuplicateWorkspace}
-            >
-              {t("common.duplicate")}
-            </Button>
+            <DecisionBar
+              footer
+              cancel={
+                <DialogClose render={<Button variant="outline" />}>
+                  {t("common.cancel")}
+                </DialogClose>
+              }
+              main={
+                <Button
+                  loading={duplicateWorkspace.isPending}
+                  onClick={handleDuplicateWorkspace}
+                >
+                  {t("common.duplicate")}
+                </Button>
+              }
+            />
           </DialogFooter>
         </DialogPopup>
       </Dialog>
@@ -579,20 +563,11 @@ const MatterMetadataForm = ({
             stampedVersionCount={workspace.stampedVersionCount}
           />
         )}
-      <DestructiveConfirmDialog
-        cancelLabel={t("common.cancel")}
-        confirmLabel={t("common.delete")}
-        confirmation={workspace.name}
-        description={t("workspaces.deleteWorkspaceConfirmDescription")}
-        describeFailure={(error) =>
-          describeUserError(error, t("errors.actionFailed"))
-        }
-        inputLabel={t("common.typeNameToConfirm")}
-        loading={deleteWorkspace.isPending}
-        onConfirm={handleDeleteWorkspace}
+      <MatterDeletionDialog
+        matter={{ id: workspaceId, name: workspace.name }}
+        onDeleted={handleDeleted}
         onOpenChange={setDeleteDialogOpen}
         open={deleteDialogOpen}
-        title={t("workspaces.deleteWorkspace")}
       />
     </>
   );

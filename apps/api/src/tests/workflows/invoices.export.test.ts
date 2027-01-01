@@ -64,7 +64,7 @@ testWriteWorkflow(
             source: {
               type: "stored",
               workspaceId,
-              requiredWorkspaceIds: [],
+              requiredWorkspaceIds: [workspaceId],
               keyspace: "exports",
               keyPrefix: `exports/${organizationId}/${workspaceId}/invoices/`,
             },

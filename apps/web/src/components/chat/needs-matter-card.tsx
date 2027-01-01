@@ -14,7 +14,6 @@ import {
   ArrowRightIcon,
   CheckIcon,
   DownloadIcon,
-  ExternalLinkIcon,
   FilePlusIcon,
 } from "@stll/ui/icons";
 import { Loader } from "@stll/ui/loader";
@@ -188,7 +187,7 @@ export const NeedsMatterCard = ({
   };
 
   return (
-    <div className="border-border bg-muted/30 my-1 rounded-lg border text-sm">
+    <div className="border-border bg-muted-subtle my-1 rounded-lg border text-sm">
       <div className="flex items-center gap-2 px-3 py-2">
         <FilePlusIcon className="text-muted-foreground size-4 shrink-0" />
         <span className="font-medium">
@@ -249,7 +248,7 @@ const DocumentPreview = ({ name, source }: DocumentPreviewProps) => {
   }
 
   return (
-    <div className="border-border/50 flex gap-3 border-t px-3 py-3">
+    <div className="border-border-subtle flex gap-3 border-t px-3 py-3">
       <DocumentThumbnail />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         {fileName && (
@@ -276,7 +275,7 @@ const DocumentPreview = ({ name, source }: DocumentPreviewProps) => {
 };
 
 const DocumentThumbnail = () => (
-  <div className="bg-background border-border/60 flex h-16 w-12 shrink-0 items-center justify-center rounded-sm border shadow-sm">
+  <div className="bg-background border-border-subtle flex h-16 w-12 shrink-0 items-center justify-center rounded-sm border shadow-sm">
     <DocumentIcon
       className="size-9"
       fileName="document.docx"
@@ -432,7 +431,7 @@ const MatterPickerSection = ({
 
   return (
     <>
-      <div className="border-border/50 space-y-2 border-t px-3 py-3">
+      <div className="border-border-subtle space-y-2 border-t px-3 py-3">
         <p className="text-xs">{t("chat.createDocument.pickMatterPrompt")}</p>
 
         <SearchField
@@ -545,7 +544,7 @@ const MatterPickerSection = ({
       </div>
 
       {control}
-      <div className="border-border/50 flex items-center justify-end gap-2 border-t px-3 py-2">
+      <div className="border-border-subtle flex items-center justify-end gap-2 border-t px-3 py-2">
         <Button
           disabled={disabledReason !== null || isSubmitting || isDownloading}
           disabledReason={
@@ -625,14 +624,11 @@ const CreatedSuccessCard = ({ output, onOpen }: CreatedSuccessCardProps) => {
           </span>
         )}
       </div>
-      {canOpen && (
-        <ExternalLinkIcon className="text-muted-foreground size-3.5 shrink-0" />
-      )}
     </>
   );
 
   return (
-    <div className="border-border bg-muted/40 my-1 rounded-lg border text-sm">
+    <div className="border-border bg-muted-subtle my-1 rounded-lg border text-sm">
       <div className="flex items-center gap-2 px-3 py-2">
         <FilePlusIcon className="text-muted-foreground size-4 shrink-0" />
         <span className="font-medium">{t("chat.createDocument.created")}</span>
@@ -646,12 +642,12 @@ const CreatedSuccessCard = ({ output, onOpen }: CreatedSuccessCardProps) => {
           }}
           variant="plain"
         >
-          <span className="border-border/50 hover:bg-muted/60 flex w-full items-center gap-3 border-t px-3 py-3">
+          <span className="border-border-subtle hover:bg-muted flex w-full items-center gap-3 border-t px-3 py-3">
             {body}
           </span>
         </Button>
       ) : (
-        <div className="border-border/50 flex w-full items-center gap-3 border-t px-3 py-3 text-start">
+        <div className="border-border-subtle flex w-full items-center gap-3 border-t px-3 py-3 text-start">
           {body}
         </div>
       )}
@@ -662,14 +658,14 @@ const CreatedSuccessCard = ({ output, onOpen }: CreatedSuccessCardProps) => {
 const CreatedFailureCard = ({ message }: { message: string }) => {
   const t = useTranslations();
   return (
-    <div className="border-border bg-muted/30 my-1 rounded-lg border text-sm">
+    <div className="border-border bg-muted-subtle my-1 rounded-lg border text-sm">
       <div className="flex items-center gap-2 px-3 py-2">
         <FilePlusIcon className="text-muted-foreground size-4 shrink-0" />
         <span className="font-medium">
           {t("chat.createDocument.failedHeader")}
         </span>
       </div>
-      <p className="border-border/50 text-muted-foreground border-t px-3 py-3 text-xs">
+      <p className="border-border-subtle text-muted-foreground border-t px-3 py-3 text-xs">
         {message}
       </p>
     </div>

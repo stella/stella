@@ -37,13 +37,9 @@ import { Field, FieldLabel } from "@stll/ui/field";
 import { FIELD_TRIGGER_CLASS_NAME } from "@stll/ui/field-trigger";
 import { Form } from "@stll/ui/form";
 import { Heading } from "@stll/ui/heading";
-import {
-  CaseLawIcon,
-  ChevronRightIcon,
-  ExternalLinkIcon,
-  SearchIcon,
-} from "@stll/ui/icons";
+import { CaseLawIcon, ChevronRightIcon, SearchIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
+import { LeavesAppMark } from "@stll/ui/leaves-app-mark";
 import { cn } from "@stll/ui/lib/utils";
 import {
   Pagination,
@@ -409,7 +405,7 @@ const ResultTableRow = ({
                   />
                 }
               >
-                <ExternalLinkIcon />
+                <LeavesAppMark />
               </TooltipTrigger>
               <TooltipPopup>{t("openOriginalSource")}</TooltipPopup>
             </Tooltip>
@@ -455,7 +451,7 @@ const ResultsTable = ({
       case SEARCH_PAGE_END.COMPLETE:
         return (
           <div
-            className="bg-muted/40 flex flex-col items-center gap-3 rounded-xl px-6 py-12 text-center"
+            className="bg-muted-subtle flex flex-col items-center gap-3 rounded-xl px-6 py-12 text-center"
             role="status"
           >
             <SearchIcon className="text-muted-foreground size-6" />

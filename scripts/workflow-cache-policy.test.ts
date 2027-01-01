@@ -899,3 +899,23 @@ test("scoped store saves are non-fatal in-step saves, and containers cannot rest
     ),
   );
 });
+
+// Git does not compare stored files with their names again, so what users get is
+// always built from a fresh download.
+test("only checking workflows start from the stored checkout copy", () => {
+  const root = new URL("../.github/", import.meta.url);
+  const holding = (text: string) =>
+    readdirSync(root, { recursive: true, encoding: "utf-8" })
+      .filter((file) => /\.ya?ml$/u.test(file))
+      .filter((file) =>
+        readFileSync(new URL(file, root), "utf-8").includes(text),
+      )
+      .toSorted();
+  expect(holding("stored-copy:")).toEqual([
+    "workflows/ci.yml",
+    "workflows/query-perf.yml",
+  ]);
+  expect(holding("partial-clone-store@")).toEqual([
+    "workflows/checkout-store.yml",
+  ]);
+});

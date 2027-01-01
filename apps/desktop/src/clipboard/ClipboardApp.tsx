@@ -32,6 +32,7 @@ import { getUiLocaleDirection, isUiLocale } from "@stll/locales";
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { ContextMenu } from "@stll/ui/context-menu";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DIALOG_MOBILE_LAYOUT,
@@ -119,7 +120,7 @@ import { cn } from "@stll/ui/utils";
 import { RegistrySearch } from "../registry/RegistrySearch";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import type { DisconnectStep } from "../shared/disconnect-step";
-import { useDictationAvailability } from "../shared/use-dictation-availability";
+import { useDictationOffer } from "../shared/use-dictation-availability";
 import {
   describeError,
   DESKTOP_TELEMETRY_ERROR_CODES,
@@ -238,6 +239,7 @@ import type {
 } from "./clipboard-types";
 import { ClipboardCardFooter, ClipboardCardFrame } from "./ClipboardCardFrame";
 import { ClipboardCardPreview } from "./ClipboardCardPreview";
+import { ClipboardDictateButton } from "./ClipboardDictateButton";
 import {
   ClipboardGroupDialogBody,
   useClipboardGroupDialogFrame,
@@ -576,7 +578,7 @@ const ClipboardFormatShortcuts = ({
   const t = useTranslations("clipboard");
   return (
     <div
-      className="bg-background/90 text-muted-foreground ring-foreground/8 text-3xs absolute inset-x-3 bottom-15 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 rounded-lg p-1 leading-4 shadow-sm ring-1 backdrop-blur-md"
+      className="soft-surface text-muted-foreground text-3xs absolute inset-x-3 bottom-15 flex flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 rounded-lg p-1 leading-4"
       data-clipboard-format-shortcuts=""
     >
       <Button
@@ -1076,11 +1078,10 @@ const DialogShell = ({
       open
     >
       <DialogPopup
-        backdropClassName="bg-background/50 backdrop-blur-xl"
         mobileLayout={DIALOG_MOBILE_LAYOUT.centered}
         // The Clips window is often a short, wide strip: there the dialog
         // takes width instead of scrolling its content.
-        className="bg-popover/92 max-w-sm rounded-[26px] border-0 shadow-2xl backdrop-blur-3xl [@media(max-height:30rem)]:max-w-xl"
+        className="max-w-sm rounded-[26px] border-0 shadow-2xl [@media(max-height:30rem)]:max-w-xl"
         showCloseButton={false}
         viewportClassName="grid-rows-[1fr_auto_1fr] px-5 py-3"
       >
@@ -1098,17 +1099,26 @@ const DialogShell = ({
           </DialogHeader>
           <DialogPanel className="p-5 pt-4">{children}</DialogPanel>
           <DialogFooter className="px-5 pb-5" variant="bare">
-            <DialogClose render={<Button type="button" variant="ghost" />}>
-              {t("cancel")}
-            </DialogClose>
-            <Button
-              disabled={submitDisabled}
-              disabledReason={t("enterGroupName")}
-              type="submit"
-              variant={destructive ? "destructive" : "default"}
-            >
-              {submitLabel}
-            </Button>
+            <DecisionBar
+              footer
+              cancel={
+                <DialogClose
+                  render={<Button type="button" variant="outline" />}
+                >
+                  {t("cancel")}
+                </DialogClose>
+              }
+              main={
+                <Button
+                  disabled={submitDisabled}
+                  disabledReason={t("enterGroupName")}
+                  type="submit"
+                  variant={destructive ? "destructive" : "default"}
+                >
+                  {submitLabel}
+                </Button>
+              }
+            />
           </DialogFooter>
         </Form>
       </DialogPopup>
@@ -1234,7 +1244,7 @@ const ClipboardDialog = ({
         >
           <DialogPopup
             mobileLayout={DIALOG_MOBILE_LAYOUT.centered}
-            className="bg-popover/92 max-w-none border-0 shadow-2xl backdrop-blur-3xl has-[[role=alert]:not(:empty)]:mt-4"
+            className="max-w-none border-0 shadow-2xl has-[[role=alert]:not(:empty)]:mt-4"
             showCloseButton={false}
             viewportClassName="grid-rows-[1fr_auto_1fr]"
           >
@@ -1537,9 +1547,8 @@ const ClipboardApp = () => {
   const locale = useLocale();
   const tTranscribe = useTranslations("transcribe");
   const tAction = useTranslations("shortcut.action");
-  const dictationAvailability = useDictationAvailability(
-    DESKTOP_TELEMETRY_WINDOWS.clipboard,
-  );
+  const { availability: dictationAvailability, key: dictationKey } =
+    useDictationOffer(DESKTOP_TELEMETRY_WINDOWS.clipboard);
   const railDirection = isUiLocale(locale)
     ? getUiLocaleDirection(locale)
     : "ltr";
@@ -1921,8 +1930,8 @@ const ClipboardApp = () => {
     window: railWindow,
   });
 
-  const requestHide = () => {
-    void invoke("clipboard_hide").catch((error: unknown) => {
+  const leaveWindow = (command: "clipboard_dictate" | "clipboard_hide") => {
+    void invoke(command).catch((error: unknown) => {
       reportDesktopError({
         code: DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
         detail: describeError(error),
@@ -1932,6 +1941,7 @@ const ClipboardApp = () => {
       setError({ message: t("errorUpdateHistory"), source: "operation" });
     });
   };
+  const requestHide = () => leaveWindow("clipboard_hide");
 
   const prepareNextOpen = () => {
     if (connectionFlowRef.current === "signIn") {
@@ -2649,7 +2659,10 @@ const ClipboardApp = () => {
       footer.querySelectorAll<HTMLElement>(
         "button:not([disabled]):not([aria-disabled='true']):not([data-clipboard-scope]):not([data-clipboard-search-options]), a[href], input:not([disabled])",
       ),
-    ).filter((control) => !control.closest("[inert]"));
+    ).filter(
+      (control) =>
+        !control.closest("[inert]") && control.getClientRects().length > 0,
+    );
     const control = target.closest<HTMLElement>("button, a, input");
     const index = control ? controls.indexOf(control) : -1;
     const nextIndex = index + (railAction === "next" ? 1 : -1);
@@ -3703,6 +3716,13 @@ const ClipboardApp = () => {
                 </nav>
               </div>
               <div className="flex shrink-0 items-center gap-0.5 justify-self-end">
+                {dictationKey === null ? null : (
+                  <ClipboardDictateButton
+                    crowded={selectionLabel !== null || deletionShown}
+                    dictationKey={dictationKey}
+                    onDictate={() => leaveWindow("clipboard_dictate")}
+                  />
+                )}
                 <Menu>
                   <MenuTrigger
                     render={

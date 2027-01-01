@@ -52,8 +52,9 @@ Object.assign(document, {
 const React = await import("react");
 const { act, cleanup, fireEvent, render, waitFor } =
   await import("@testing-library/react");
-const { onlineManager, QueryClient, QueryClientProvider } =
+const { onlineManager, QueryClientProvider } =
   await import("@tanstack/react-query");
+const { createAppQueryClient } = await import("@/lib/react-query");
 const { IntlProvider, useTranslations } = await import("use-intl");
 const { useInspectorTabsStore } = await import("./inspector-tabs-store");
 const originalFetch = globalThis.fetch;
@@ -72,6 +73,7 @@ const entityAnswer = () =>
     kind: "document",
     name: "original.md",
     currentVersionId: toSafeId<"entityVersion">("their-version"),
+    currentVersionNumber: 1,
     currentVersionCreatedAt: "2026-01-01T00:00:00.000Z",
     currentVersionReference: null,
     extractionFileFieldId: null,
@@ -225,11 +227,10 @@ const Inspector = () => {
 
 const mount = async () => {
   useInspectorTabsStore.getState().openFile(fileTab);
-  const client = new QueryClient({
-    defaultOptions: {
-      queries: { retry: false, staleTime: Infinity },
-      mutations: { retry: false },
-    },
+  const client = createAppQueryClient();
+  client.setDefaultOptions({
+    ...client.getDefaultOptions(),
+    queries: { retry: false, staleTime: Infinity },
   });
   client.setQueryData(
     filesKeys.textByFieldId({ workspaceId: "matter", fieldId: "field" }),
@@ -324,7 +325,7 @@ const startTransport = async () => {
  * Answer the pending publication, then wait for the panel the new version
  * mounts: it has no editor until its text query has loaded the new field.
  */
-const publish = async (client: InstanceType<typeof QueryClient>) => {
+const publish = async (client: ReturnType<typeof createAppQueryClient>) => {
   const request = requests.at(0);
   if (!request) {
     throw new TypeError("Expected a publication request");
@@ -800,8 +801,8 @@ test("a save without a connection is sent at once instead of waiting", async () 
 });
 
 const askToLeave = (answer: LeaveAnswer) => {
-  const ask = mock(async (question: LeaveQuestion) => {
-    expect(question.isAtRisk()).toBe(true);
+  const ask = mock(async ({ readRisk }: LeaveQuestion) => {
+    expect(readRisk()).not.toBeNull();
     return await Promise.resolve(answer);
   });
   const unregister = registerOpenWorkQuestion({
@@ -882,7 +883,7 @@ test("a session change asks about a text whose save never answers", async () => 
   try {
     const change = mock(async () => await Promise.resolve("changed"));
     expect(await settleBeforeSessionChange(change)).toEqual({ type: "stayed" });
-    expect(ask.mock.calls.map(([{ risk }]) => risk)).toEqual([
+    expect(ask.mock.calls.map(([{ readRisk }]) => readRisk())).toEqual([
       "unfinished-work",
     ]);
     expect(change).not.toHaveBeenCalled();

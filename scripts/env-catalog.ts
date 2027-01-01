@@ -250,6 +250,7 @@ const INTERNAL_SERVER_KEYS = new Set([
   "STELLA_CLIENT_ADDRESS_HEADER",
   "STELLA_COLLAB_PORT",
   "STELLA_COMMIT_SHA",
+  "STELLA_DOCX_PARSER_IN_PROCESS",
   "STELLA_TRUSTED_PROXY_CIDRS",
   "STELLA_USAGE_POLICY_SEEDS",
   "STELLA_VERSION",
@@ -1173,6 +1174,7 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   APNS_TEAM_ID: ENV_CREDENTIAL_KIND.notCredential,
   APNS_PRIVATE_KEY: ENV_CREDENTIAL_KIND.credential,
   STELLA_COMMIT_SHA: ENV_CREDENTIAL_KIND.notCredential,
+  STELLA_DOCX_PARSER_IN_PROCESS: ENV_CREDENTIAL_KIND.notCredential,
   STELLA_ORIGIN_VERIFY_SECRET: ENV_CREDENTIAL_KIND.credential,
   STELLA_ORIGIN_VERIFY_SECRET_PREVIOUS: ENV_CREDENTIAL_KIND.credential,
   STELLA_SIGNUP_RATE_LIMIT_IP_SOURCE: ENV_CREDENTIAL_KIND.notCredential,
@@ -1627,6 +1629,9 @@ export const DEPLOYMENT_ENV_KEYS = new Set([
 ]);
 
 export const TOOLING_ENV_KEYS = new Set([
+  // publisher-refusal-hold.postgres.test.ts names the source its fresh
+  // process crawls.
+  "CRAWL_TEST_SOURCE",
   "STELLA_RUN_SHARED_POSTGRES_TESTS",
   // packages/scripts/src/agent-local-runner.ts hands the desktop runner's
   // stand-in (apps/desktop/src-tauri/src/desktop_runner/stand_in.rs) the
@@ -1679,6 +1684,8 @@ export const TOOLING_ENV_KEYS = new Set([
   "STELLA_MCP_TOKEN",
   // The skill folder the fake harness CLIs' `reads_skill` scenario touches.
   "FAKE_SKILL_PATH",
+  // The settings the fake Codex reports in effect, in place of those asked.
+  "FAKE_CODEX_IN_EFFECT",
   // The pause between a paced fake Codex scenario's outputs.
   "FAKE_CODEX_PACE_MS",
   // The profile acknowledged by the fixture app server.
@@ -2240,6 +2247,8 @@ export const TOOLING_ENV_KEYS = new Set([
   "STELLA_TEST_TEMPLATE_DATABASE",
   "STELLA_TEST_OMIT_ASSET",
   "STELLA_TEST_RELEASE_NUMBERS",
+  // The desktop browser suite's typeface rules, from its setup to its workers.
+  "STELLA_TEST_TYPEFACE_RULES",
   "STELLA_UPDATE_PLAN_CONTRACTS",
   "STORED_AGENT_TEST_CREDENTIAL",
   "STORED_AGENT_TEST_VALUE",
@@ -2353,6 +2362,7 @@ export const AMBIENT_ENV_KEYS = new Set([
   // Cargo's home; env-dependency-readers.ts reads cited crates from its registry.
   "CARGO_HOME",
   "CARGO_CFG_TARGET_ARCH",
+  "CARGO_CFG_TARGET_ENV",
   "CARGO_CFG_TARGET_OS",
   "CARGO_MANIFEST_DIR",
   "CARGO_PKG_VERSION",

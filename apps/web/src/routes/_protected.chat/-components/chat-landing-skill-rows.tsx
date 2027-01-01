@@ -3,6 +3,7 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { LandingEmpty, LandingItemText } from "@stll/ui/landing";
+import { SkillMark } from "@stll/ui/skill-mark";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import type {
@@ -81,10 +82,11 @@ const SuggestedSkillRow = ({ onSelect, skill }: SuggestedSkillRowProps) => (
     >
       {/* The landing row's inset, gap and hover tint, so the row lines up and
           lights like the matter and thread links beside it. */}
-      <span className="group-hover/row:bg-accent/50 flex w-full items-center gap-3 rounded-md px-2 py-1.5">
+      <span className="group-hover/row:bg-muted-subtle flex w-full items-center gap-3 rounded-md px-2 py-1.5">
         <span className="min-w-0 flex-1">
           <LandingItemText
             hint={false}
+            icon={<SkillMark icon={skill.icon} size={16} />}
             meta={skill.description}
             title={skill.name}
           />

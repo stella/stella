@@ -1,3 +1,4 @@
+// parser-output-unchanged: explicit script policies preserve the existing treatment of both HTML tags.
 // parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 /**
@@ -19,6 +20,7 @@ import { sanitizeUrl } from "@stll/case-law-parsers/sanitize-url";
 import {
   isExcludedHtmlTag,
   ownTableRows,
+  type ScriptPolicy,
   walkInlines,
 } from "@stll/case-law-parsers/shared-inlines";
 import { pushEach } from "@stll/collections";
@@ -369,6 +371,7 @@ const resolveFragments = (
 };
 
 type BuildState = {
+  scripts: ScriptPolicy;
   $: cheerio.CheerioAPI;
   baseUrl: string;
   footnotes: Footnotes;
@@ -441,6 +444,7 @@ const inlinesOf = (
   prepareFragmentLinks(state, nodes, context);
   return collapseHtmlWhitespace(
     walkInlines(state.$, nodes, {
+      scripts: state.scripts,
       sanitizeHref: resolvedHref(state.baseUrl),
     }),
   );
@@ -776,6 +780,7 @@ const resolveBlockFragments = (
 };
 
 type BuildHtmlDocumentAstOptions = {
+  scripts: ScriptPolicy;
   html: string;
   /** CSS selector of the element holding the document text. */
   contentRoot: string;
@@ -786,6 +791,7 @@ type BuildHtmlDocumentAstOptions = {
 };
 
 export const buildHtmlDocumentAst = ({
+  scripts,
   baseUrl,
   contentRoot,
   html,
@@ -803,6 +809,7 @@ export const buildHtmlDocumentAst = ({
     );
   }
   const state: BuildState = {
+    scripts,
     $,
     baseUrl,
     footnotes: findFootnotes($, $(rootElement)),

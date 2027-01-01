@@ -11,8 +11,14 @@ import {
 } from "@stll/db-load-gate/health";
 import { Temporal } from "@stll/time";
 
+import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
+
 import { envBaseServerSchema } from "../../env-base-schema";
-import { EbsBalanceReadError } from "./ebs-balance-reader";
+import {
+  createEbsBalanceReader,
+  EbsBalanceReadError,
+  type GetMetricDataInput,
+} from "./ebs-balance-reader";
 import {
   createEbsReaderCache,
   createEbsSignalReader,
@@ -483,4 +489,42 @@ test("unknown startup is cached without synthesizing a datapoint and raw reader 
   }
   expect(requests).toBe(5);
   expect(configurations).toHaveLength(4);
+});
+
+test("a shared provider requests a fresh interval after the first scheduler run ends", async () => {
+  const first = Date.parse("2026-12-01T10:00:00Z");
+  const hour = 3_600_000;
+  let time = first;
+  const intervals: GetMetricDataInput[] = [];
+  const shared = createEbsReaderCache({
+    clock: () => time,
+    createReader: (options) =>
+      createEbsBalanceReader({
+        ...options,
+        client: {
+          send: async ({ input }) => {
+            intervals.push(input);
+            return {};
+          },
+        },
+      }),
+  });
+  const forRun = (claimedAt: number) =>
+    shared({
+      instanceIdentifier: "scheduler",
+      timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+      maxStalenessMs: 600_000,
+      clock: () => claimedAt,
+    });
+  await forRun(time)();
+  time += hour;
+  await forRun(time)();
+  expect(
+    intervals.map(({ StartTime, EndTime }) => [StartTime, EndTime]),
+  ).toEqual(
+    [first, first + hour].map((end) => [
+      new Date(end - 900_000),
+      new Date(end),
+    ]),
+  );
 });

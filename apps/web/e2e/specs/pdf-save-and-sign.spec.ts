@@ -14,6 +14,7 @@ import {
   readEntity,
 } from "../helpers/docx";
 import { apiJson, respond } from "../helpers/route-mock";
+import { openSavedView } from "../helpers/saved-views";
 import {
   isNon2xxStatus,
   networkRequestLabel,
@@ -30,9 +31,12 @@ import {
 } from "../helpers/workspace";
 
 const FILE_NAME = "save-and-sign.pdf";
+const OTHER_FILE_NAME = "another-file.pdf";
 const SIGN_LABEL = "Sign with stella desktop";
 const PLACEMENT_LABEL = "Sign PDF";
 const HANDOFF_ROUTE = "**/v1/entities/*/pdf-signing-handoffs";
+const SESSION_ID = "90123344-5566-7788-9900-aabbccddeeff";
+const CANCEL_ROUTE = `**/v1/entities/*/pdf-signing-sessions/${SESSION_ID}/cancel`;
 
 type HandoffBody = {
   entityId: string;
@@ -104,11 +108,49 @@ const releaseHandoff = async (route: Route) => {
     apiJson("v1/entities/:workspaceId/pdf-signing-handoffs", "post", {
       deepLinkUrl: "stella://pdf-sign/open?handoff=e2e",
       expiresAt: new Date(Date.now() + 60_000).toISOString(),
-      sessionId: toSafeId<"pdfSigningSession">(
-        "90123344-5566-7788-9900-aabbccddeeff",
-      ),
+      sessionId: toSafeId<"pdfSigningSession">(SESSION_ID),
     }),
   );
+};
+
+/** Counts openings of the desktop app, which leave the page's URL as it is. */
+const watchSigning = async (page: Page) => {
+  const signing = { cancels: 0, launches: 0 };
+  page.on("request", (request) => {
+    if (request.url().startsWith("stella://")) {
+      signing.launches += 1;
+    }
+  });
+  await page.route(CANCEL_ROUTE, async (route) => {
+    signing.cancels += 1;
+    await respond(
+      route,
+      apiJson(
+        "v1/entities/:workspaceId/pdf-signing-sessions/:sessionId/cancel",
+        "post",
+        {
+          closeReason: "user_cancelled",
+          expiresAt: "2026-01-01T00:00:00.000Z",
+          finalizedVersionId: null,
+          finalizedVersionNumber: null,
+          status: "cancelled",
+        },
+      ),
+    );
+  });
+  return signing;
+};
+
+/** The page either opens the app or cancels, so a cancel settles the count. */
+const expectSigningCancelled = async (
+  page: Page,
+  signing: Awaited<ReturnType<typeof watchSigning>>,
+) => {
+  await expect.poll(() => signing.cancels + signing.launches).toBe(1);
+  expect(signing).toEqual({ cancels: 1, launches: 0 });
+  await expect(
+    page.getByText("Signing cancelled", { exact: true }),
+  ).toBeVisible();
 };
 
 const viewerSignControl = (page: Page) =>
@@ -358,18 +400,63 @@ test.describe("PDF save and sign on the document route", () => {
     await placeAndConfirm(page);
     await expect.poll(() => handoffs.routes.length).toBe(1);
 
+    const signing = await watchSigning(page);
     await page.getByRole("tab", { name: "Version history" }).click();
+    // The answer arrives right after the click, while v2 can still be drawn.
     await page.getByRole("button", { name: "v1" }).click();
+    await releaseHandoff(handoffs.routes[0] ?? panic("Handoff route missing"));
+
+    await expectSigningCancelled(page, signing);
     await expect(page).toHaveURL(
       new RegExp(`field=${originalFieldId}(?:&|$)`, "u"),
     );
-    await releaseHandoff(handoffs.routes[0] ?? panic("Handoff route missing"));
-
-    await expect.poll(() => handoffs.requests.length).toBe(1);
+    expect(handoffs.requests).toHaveLength(1);
     await expect(
       page.getByRole("group", { name: PLACEMENT_LABEL }),
     ).toBeHidden();
-    expect(page.url()).not.toContain("stella://");
+  });
+
+  test("opening another file in the side panel revokes a held handoff", async ({
+    page,
+    request,
+  }) => {
+    const testWorkspace = workspace ?? panic("Test workspace was not created");
+    await openDocument(page, request);
+    await apiUploadDocx(
+      request,
+      testWorkspace.id,
+      testWorkspace.filePropertyId,
+      {
+        name: OTHER_FILE_NAME,
+        mimeType: PDF_MIME_TYPE,
+        buffer: buildMultiPagePdf(),
+      },
+    );
+    await page.goto(`/workspaces/${testWorkspace.id}/${testWorkspace.viewId}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await openSavedView(page, "Table", {
+      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS,
+    });
+    const fileButton = (name: string) =>
+      page
+        .locator('[data-slot="workspace-grid-cell"]')
+        .getByRole("button", { exact: true, name });
+    await fileButton(FILE_NAME).click();
+
+    const handoffs = await holdHandoffs(page);
+    await page
+      .locator('[data-slot="inspector-dock"]')
+      .getByRole("button", { name: SIGN_LABEL })
+      .click();
+    await placeAndConfirm(page);
+    await expect.poll(() => handoffs.routes.length).toBe(1);
+
+    const signing = await watchSigning(page);
+    await fileButton(OTHER_FILE_NAME).click();
+    await releaseHandoff(handoffs.routes[0] ?? panic("Handoff route missing"));
+
+    await expectSigningCancelled(page, signing);
   });
 
   test("clean sign hands off the open version", async ({ page, request }) => {

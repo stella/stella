@@ -1,8 +1,11 @@
-//! Device possession proofs use one P-256 key per Keychain account lifecycle.
+//! Device possession proofs use one key per Keychain account lifecycle. New
+//! keys are ML-DSA-65 (FIPS 204, RFC 9964). A P-256 key an earlier app linked
+//! with keeps signing ES256 until that link ends, so an update never breaks it.
+use aws_lc_rs::signature::{KeyPair as _, ML_DSA_65_SIGNING, PqdsaKeyPair};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use ring::{
   rand::SystemRandom,
-  signature::{ECDSA_P256_SHA256_FIXED_SIGNING, KeyPair},
+  signature::{ECDSA_P256_SHA256_FIXED_SIGNING, KeyPair as _},
 };
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -14,62 +17,118 @@ pub(crate) const RECONNECT: &str =
   "Desktop device key is unavailable; disconnect and reconnect the desktop account";
 
 #[derive(Clone, Default)]
+pub(crate) struct DeviceKey(Option<Arc<SigningKey>>);
+
 #[expect(
   clippy::disallowed_types,
-  reason = "external-protocol: RFC 9449 DPoP proofs, which the stella API accepts only as ES256"
+  reason = "external-protocol: RFC 9449 DPoP proofs of links the stella API holds for a P-256 key"
 )]
-pub(crate) struct DeviceKey(Option<Arc<ring::signature::EcdsaKeyPair>>);
+enum SigningKey {
+  MlDsa65(PqdsaKeyPair),
+  P256(ring::signature::EcdsaKeyPair),
+}
 
+// RFC 7638 hashes the members in this order, without `alg` for an EC key.
 #[derive(Serialize)]
-struct PublicJwk {
-  crv: &'static str,
-  kty: &'static str,
-  x: String,
-  y: String,
+#[serde(untagged)]
+enum PublicJwk {
+  MlDsa65 {
+    alg: &'static str,
+    kty: &'static str,
+    #[serde(rename = "pub")]
+    public: String,
+  },
+  P256 {
+    crv: &'static str,
+    kty: &'static str,
+    x: String,
+    y: String,
+  },
+}
+
+impl SigningKey {
+  fn algorithm(&self) -> &'static str {
+    match self {
+      Self::MlDsa65(_) => "ML-DSA-65",
+      Self::P256(_) => "ES256",
+    }
+  }
+
+  fn public_jwk(&self) -> PublicJwk {
+    match self {
+      Self::MlDsa65(key) => PublicJwk::MlDsa65 {
+        alg: "ML-DSA-65",
+        kty: "AKP",
+        public: URL_SAFE_NO_PAD.encode(key.public_key().as_ref()),
+      },
+      Self::P256(key) => {
+        let public = key.public_key().as_ref();
+        PublicJwk::P256 {
+          crv: "P-256",
+          kty: "EC",
+          x: URL_SAFE_NO_PAD.encode(&public[1..33]),
+          y: URL_SAFE_NO_PAD.encode(&public[33..65]),
+        }
+      }
+    }
+  }
+
+  fn sign(&self, message: &[u8]) -> Result<Vec<u8>, String> {
+    match self {
+      Self::MlDsa65(key) => {
+        let mut signature = vec![0; key.algorithm().signature_len()];
+        let length = key
+          .sign(message, &mut signature)
+          .map_err(with_cause_logged("Could not sign desktop device proof"))?;
+        signature.truncate(length);
+        Ok(signature)
+      }
+      Self::P256(key) => key
+        .sign(&SystemRandom::new(), message)
+        .map(|signature| signature.as_ref().to_vec())
+        .map_err(with_cause_logged("Could not sign desktop device proof")),
+    }
+  }
 }
 
 impl DeviceKey {
   #[expect(
     clippy::disallowed_types,
-    reason = "external-protocol: RFC 9449 DPoP proofs, which the stella API accepts only as ES256"
+    reason = "external-protocol: RFC 9449 DPoP proofs of links the stella API holds for a P-256 key"
   )]
   pub(crate) fn from_pkcs8(value: &[u8]) -> Result<Self, String> {
-    ring::signature::EcdsaKeyPair::from_pkcs8(
-      &ECDSA_P256_SHA256_FIXED_SIGNING,
-      value,
-      &SystemRandom::new(),
-    )
-    .map(|key| Self(Some(Arc::new(key))))
-    .map_err(with_cause_logged(RECONNECT))
+    // PKCS8 names its algorithm, so a key reads as one type or as neither.
+    let key = match PqdsaKeyPair::from_pkcs8(&ML_DSA_65_SIGNING, value) {
+      Ok(key) => SigningKey::MlDsa65(key),
+      Err(_) => ring::signature::EcdsaKeyPair::from_pkcs8(
+        &ECDSA_P256_SHA256_FIXED_SIGNING,
+        value,
+        &SystemRandom::new(),
+      )
+      .map(SigningKey::P256)
+      .map_err(with_cause_logged(RECONNECT))?,
+    };
+    Ok(Self(Some(Arc::new(key))))
   }
 
-  #[expect(
-    clippy::disallowed_types,
-    reason = "external-protocol: RFC 9449 DPoP proofs, which the stella API accepts only as ES256"
-  )]
   pub(crate) fn generate() -> Result<zeroize::Zeroizing<Vec<u8>>, String> {
-    ring::signature::EcdsaKeyPair::generate_pkcs8(
-      &ECDSA_P256_SHA256_FIXED_SIGNING,
-      &SystemRandom::new(),
-    )
-    .map(|key| zeroize::Zeroizing::new(key.as_ref().to_vec()))
-    .map_err(with_cause_logged("Could not create desktop device key"))
+    PqdsaKeyPair::generate(&ML_DSA_65_SIGNING)
+      .and_then(|key| key.to_pkcs8v1())
+      .map(|key| zeroize::Zeroizing::new(key.as_ref().to_vec()))
+      .map_err(with_cause_logged("Could not create desktop device key"))
   }
 
-  fn public_jwk(&self) -> Result<PublicJwk, String> {
-    let key = self.0.as_ref().ok_or(RECONNECT)?;
-    let public = key.public_key().as_ref();
-    Ok(PublicJwk {
-      crv: "P-256",
-      kty: "EC",
-      x: URL_SAFE_NO_PAD.encode(&public[1..33]),
-      y: URL_SAFE_NO_PAD.encode(&public[33..65]),
-    })
+  fn signing_key(&self) -> Result<&SigningKey, String> {
+    Ok(self.0.as_deref().ok_or(RECONNECT)?)
+  }
+
+  /// Whether this key may start a link. A P-256 key only keeps the one it has.
+  fn starts_links(&self) -> bool {
+    matches!(self.0.as_deref(), Some(SigningKey::MlDsa65(_)))
   }
 
   pub(crate) fn thumbprint(&self) -> Result<String, String> {
-    // RFC 7638 lexicographic member order is preserved by PublicJwk.
-    let canonical = serde_json::to_vec(&self.public_jwk()?)
+    let canonical = serde_json::to_vec(&self.signing_key()?.public_jwk())
       .map_err(json_cause_logged("Could not encode desktop device key"))?;
     Ok(URL_SAFE_NO_PAD.encode(Sha256::digest(canonical)))
   }
@@ -80,9 +139,10 @@ impl DeviceKey {
     bearer: Option<&str>,
     nonce: Option<&str>,
   ) -> Result<String, String> {
-    let key = self.0.as_ref().ok_or(RECONNECT)?;
-    let header =
-      serde_json::json!({"typ":"dpop+jwt", "alg":"ES256", "jwk":self.public_jwk()?});
+    let key = self.signing_key()?;
+    let header = serde_json::json!({
+      "typ":"dpop+jwt", "alg":key.algorithm(), "jwk":key.public_jwk()
+    });
     let mut url = request.url().clone();
     url.set_query(None);
     url.set_fragment(None);
@@ -104,12 +164,10 @@ impl DeviceKey {
         .map_err(json_cause_logged("Could not encode desktop device proof"))
     };
     let signing_input = format!("{}.{}", encode(&header)?, encode(&payload)?);
-    let signature = key
-      .sign(&SystemRandom::new(), signing_input.as_bytes())
-      .map_err(with_cause_logged("Could not sign desktop device proof"))?;
+    let signature = key.sign(signing_input.as_bytes())?;
     Ok(format!(
       "{signing_input}.{}",
-      URL_SAFE_NO_PAD.encode(signature.as_ref())
+      URL_SAFE_NO_PAD.encode(signature)
     ))
   }
 
@@ -170,7 +228,8 @@ async fn prepare_with(
 ) -> Result<DeviceKey, String> {
   if let Some(value) = storage.load().await? {
     match decode_key(&value) {
-      Ok(key) => return Ok(key),
+      Ok(key) if has_link || key.starts_links() => return Ok(key),
+      Ok(_) => storage.clear().await?,
       Err(error) if has_link => return Err(error),
       Err(_) => storage.clear().await?,
     }
@@ -252,6 +311,7 @@ pub(crate) mod tests {
   use crate::http_client::{
     DesktopHttpClient, HttpClientOptions, device_proof_request,
   };
+  use aws_lc_rs::signature::ML_DSA_65;
   use ring::signature::ECDSA_P256_SHA256_FIXED;
 
   #[derive(Default)]
@@ -332,6 +392,62 @@ pub(crate) mod tests {
       required_from(&storage).await.unwrap().thumbprint().unwrap(),
       switched
     );
+  }
+
+  #[expect(
+    clippy::disallowed_types,
+    reason = "external-protocol: the P-256 key an earlier app linked with"
+  )]
+  fn p256_key() -> zeroize::Zeroizing<String> {
+    let pkcs8 = ring::signature::EcdsaKeyPair::generate_pkcs8(
+      &ECDSA_P256_SHA256_FIXED_SIGNING,
+      &SystemRandom::new(),
+    )
+    .unwrap();
+    zeroize::Zeroizing::new(URL_SAFE_NO_PAD.encode(pkcs8.as_ref()))
+  }
+
+  #[tokio::test]
+  async fn a_linked_p256_key_keeps_signing_and_an_unlinked_one_is_replaced() {
+    let mut storage = MemoryStorage {
+      value: Some(p256_key()),
+      ..MemoryStorage::default()
+    };
+    let linked = required_from(&storage).await.unwrap();
+    let jkt = linked.thumbprint().unwrap();
+    let client = DesktopHttpClient::new(HttpClientOptions::default()).unwrap();
+    let proof_algorithm = |key: &DeviceKey| {
+      let request = device_proof_request(
+        client.post("https://example.test/v1/desktop"),
+        key,
+        Some("account"),
+        None,
+      )
+      .unwrap()
+      .build();
+      verify_request(&request, &key.thumbprint().unwrap(), Some("account"), None);
+      let proof = request.headers()["dpop"].to_str().unwrap();
+      let header = URL_SAFE_NO_PAD
+        .decode(proof.split('.').next().unwrap())
+        .unwrap();
+      serde_json::from_slice::<serde_json::Value>(&header).unwrap()["alg"].clone()
+    };
+    assert_eq!(proof_algorithm(&linked), "ES256");
+
+    let kept = prepare_with(&mut storage, true).await.unwrap();
+    assert_eq!(kept.thumbprint().unwrap(), jkt);
+    assert_eq!(storage.writes, 0);
+
+    let first = prepare_with(&mut storage, false).await.unwrap();
+    assert_eq!(proof_algorithm(&first), "ML-DSA-65");
+    assert_ne!(first.thumbprint().unwrap(), jkt);
+    assert_eq!(storage.writes, 1);
+  }
+
+  #[test]
+  fn every_new_key_is_ml_dsa_65() {
+    assert!(DeviceKey::fixture().starts_links());
+    assert!(FreshDeviceKey::generate().unwrap().key().starts_links());
   }
 
   #[tokio::test]
@@ -462,7 +578,7 @@ pub(crate) mod tests {
 
   #[expect(
     clippy::disallowed_types,
-    reason = "external-protocol: RFC 9449 DPoP proofs, which the stella API accepts only as ES256"
+    reason = "external-protocol: checks RFC 9449 DPoP proofs as the stella API does"
   )]
   pub(crate) fn verify_request(
     request: &reqwest::Request,
@@ -473,33 +589,45 @@ pub(crate) mod tests {
     let proof = request.headers()["dpop"].to_str().unwrap();
     let parts: Vec<_> = proof.split('.').collect();
     assert_eq!(parts.len(), 3);
-    let header: serde_json::Value =
-      serde_json::from_slice(&URL_SAFE_NO_PAD.decode(parts[0]).unwrap()).unwrap();
-    let claims: serde_json::Value =
-      serde_json::from_slice(&URL_SAFE_NO_PAD.decode(parts[1]).unwrap()).unwrap();
+    let decode = |value: &str| URL_SAFE_NO_PAD.decode(value).unwrap();
+    let header: serde_json::Value = serde_json::from_slice(&decode(parts[0])).unwrap();
+    let claims: serde_json::Value = serde_json::from_slice(&decode(parts[1])).unwrap();
     assert_eq!(header["typ"], "dpop+jwt");
-    assert_eq!(header["alg"], "ES256");
     let jwk = &header["jwk"];
-    assert_eq!(jwk.as_object().unwrap().len(), 4);
-    assert_eq!(jwk["crv"], "P-256");
-    assert_eq!(jwk["kty"], "EC");
-    let canonical = format!(
-      "{{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"{}\",\"y\":\"{}\"}}",
-      jwk["x"].as_str().unwrap(),
-      jwk["y"].as_str().unwrap()
-    );
+    let member = |name: &str| jwk[name].as_str().unwrap();
+    let message = format!("{}.{}", parts[0], parts[1]);
+    let signature = decode(parts[2]);
+    let canonical = match header["alg"].as_str().unwrap() {
+      "ML-DSA-65" => {
+        assert_eq!(jwk.as_object().unwrap().len(), 3);
+        aws_lc_rs::signature::UnparsedPublicKey::new(&ML_DSA_65, decode(member("pub")))
+          .verify(message.as_bytes(), &signature)
+          .unwrap();
+        format!(
+          "{{\"alg\":\"ML-DSA-65\",\"kty\":\"AKP\",\"pub\":\"{}\"}}",
+          member("pub")
+        )
+      }
+      "ES256" => {
+        assert_eq!(jwk.as_object().unwrap().len(), 4);
+        let mut public = vec![4];
+        public.extend(decode(member("x")));
+        public.extend(decode(member("y")));
+        ring::signature::UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, public)
+          .verify(message.as_bytes(), &signature)
+          .unwrap();
+        format!(
+          "{{\"crv\":\"P-256\",\"kty\":\"EC\",\"x\":\"{}\",\"y\":\"{}\"}}",
+          member("x"),
+          member("y")
+        )
+      }
+      other => panic!("unexpected proof algorithm {other}"),
+    };
     assert_eq!(
       URL_SAFE_NO_PAD.encode(Sha256::digest(canonical)),
       expected_jkt
     );
-    let mut public = vec![4];
-    public.extend(URL_SAFE_NO_PAD.decode(jwk["x"].as_str().unwrap()).unwrap());
-    public.extend(URL_SAFE_NO_PAD.decode(jwk["y"].as_str().unwrap()).unwrap());
-    let signature = URL_SAFE_NO_PAD.decode(parts[2]).unwrap();
-    assert_eq!(signature.len(), 64);
-    ring::signature::UnparsedPublicKey::new(&ECDSA_P256_SHA256_FIXED, public)
-      .verify(format!("{}.{}", parts[0], parts[1]).as_bytes(), &signature)
-      .unwrap();
     assert_eq!(claims["htm"], request.method().as_str());
     let mut url = request.url().clone();
     url.set_query(None);

@@ -30674,7 +30674,7 @@
       "version": "0.8.4"
     },
     {
-      "bom-ref": "pkg:cargo/zbus@5.19.0",
+      "bom-ref": "pkg:cargo/zbus@5.19.2",
       "evidence": {
         "identity": [
           {
@@ -30695,7 +30695,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "5db4be7c075cb421e4b7ee645541604239bd243ba7c357511f4ff3a74b555907"
+          "content": "ab2f4ff70bd33dde7eeb4f4cc8d227d919fdbb45227c26ea72e4e343fb9ffd7b"
         }
       ],
       "licenses": [
@@ -30712,12 +30712,12 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/zbus@5.19.0",
+      "purl": "pkg:cargo/zbus@5.19.2",
       "type": "library",
-      "version": "5.19.0"
+      "version": "5.19.2"
     },
     {
-      "bom-ref": "pkg:cargo/zbus@6.9.0",
+      "bom-ref": "pkg:cargo/zbus@6.10.0",
       "evidence": {
         "identity": [
           {
@@ -30738,7 +30738,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "e4adc72f1c326825fe21d3f56b348c70f0c300910f33154204b9b661f0803142"
+          "content": "864b30029321e952c93213b115aa6d5f66380f0ae60d2b754acabcf5917cec74"
         }
       ],
       "licenses": [
@@ -30755,9 +30755,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/zbus@6.9.0",
+      "purl": "pkg:cargo/zbus@6.10.0",
       "type": "library",
-      "version": "6.9.0"
+      "version": "6.10.0"
     },
     {
       "bom-ref": "pkg:cargo/zbus-secret-service-keyring-store@2.0.0",
@@ -30808,7 +30808,7 @@
       "version": "2.0.0"
     },
     {
-      "bom-ref": "pkg:cargo/zbus_macros@5.19.0",
+      "bom-ref": "pkg:cargo/zbus_macros@5.19.2",
       "evidence": {
         "identity": [
           {
@@ -30829,7 +30829,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "2990635d09ade6df1868f72f8cac69a876a90981e8bd3c40b1be413f8dc88f40"
+          "content": "c7c03dd632319a517712c52b4839b3ea69b4fe702dc4d695886db808dc5307bd"
         }
       ],
       "licenses": [
@@ -30846,12 +30846,12 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/zbus_macros@5.19.0",
+      "purl": "pkg:cargo/zbus_macros@5.19.2",
       "type": "library",
-      "version": "5.19.0"
+      "version": "5.19.2"
     },
     {
-      "bom-ref": "pkg:cargo/zbus_macros@6.9.0",
+      "bom-ref": "pkg:cargo/zbus_macros@6.10.0",
       "evidence": {
         "identity": [
           {
@@ -30872,7 +30872,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "20a1d9475002d1c9c4384c132dc115c530a26780472885d271202e1c7366e375"
+          "content": "f55c0c0c70a7ac72d0d9ce68feec806e52223157877989ec2ad2367500962b99"
         }
       ],
       "licenses": [
@@ -30889,9 +30889,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/zbus_macros@6.9.0",
+      "purl": "pkg:cargo/zbus_macros@6.10.0",
       "type": "library",
-      "version": "6.9.0"
+      "version": "6.10.0"
     },
     {
       "bom-ref": "pkg:cargo/zbus_names@4.3.5",
@@ -30937,7 +30937,7 @@
       "version": "4.3.5"
     },
     {
-      "bom-ref": "pkg:cargo/zbus_utils@6.2.0",
+      "bom-ref": "pkg:cargo/zbus_utils@6.2.1",
       "evidence": {
         "identity": [
           {
@@ -30958,7 +30958,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "7b180774785a9d3ae6695dbf0d0baac91eb4facef62f7be0007d3e3965d86fc6"
+          "content": "a7e8e49bed430910cae6500b5908ba2ed2cecdcf7a1a545a28cf0b7b31bc7434"
         }
       ],
       "licenses": [
@@ -30975,9 +30975,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/zbus_utils@6.2.0",
+      "purl": "pkg:cargo/zbus_utils@6.2.1",
       "type": "library",
-      "version": "6.2.0"
+      "version": "6.2.1"
     },
     {
       "bom-ref": "pkg:cargo/zcheapstr@1.4.0",
@@ -31655,6 +31655,49 @@
       "version": "0.2.5"
     },
     {
+      "bom-ref": "pkg:cargo/zruntime@0.3.0",
+      "evidence": {
+        "identity": [
+          {
+            "concludedValue": "Cargo.lock",
+            "confidence": 0.6,
+            "field": "purl",
+            "methods": [
+              {
+                "confidence": 0.6,
+                "technique": "manifest-analysis",
+                "value": "Cargo.lock"
+              }
+            ]
+          }
+        ]
+      },
+      "group": "",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "1b214ddfea2e1470ce2df7c276e778b459c2b5421da8d5164e30b19ebb8d3a9b"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ],
+      "name": "zruntime",
+      "properties": [
+        {
+          "name": "SrcFile",
+          "value": "Cargo.lock"
+        }
+      ],
+      "purl": "pkg:cargo/zruntime@0.3.0",
+      "type": "library",
+      "version": "0.3.0"
+    },
+    {
       "bom-ref": "pkg:cargo/zune-core@0.5.4",
       "evidence": {
         "identity": [
@@ -31761,7 +31804,7 @@
       "version": "0.5.15"
     },
     {
-      "bom-ref": "pkg:cargo/zvariant@5.15.1",
+      "bom-ref": "pkg:cargo/zvariant@5.15.2",
       "evidence": {
         "identity": [
           {
@@ -31782,7 +31825,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "80bf6d6cd6a4b601acb64cfb8284cdc643fcfa75ef26ae3c46ec8aa4e8a1fbb7"
+          "content": "e00fd8728c81d48b67a05acc60dae50faeefd3e22affd54593d1012f6d766346"
         }
       ],
       "licenses": [
@@ -31799,9 +31842,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/zvariant@5.15.1",
+      "purl": "pkg:cargo/zvariant@5.15.2",
       "type": "library",
-      "version": "5.15.1"
+      "version": "5.15.2"
     },
     {
       "bom-ref": "pkg:cargo/zvariant_derive@5.15.1",
@@ -31847,7 +31890,7 @@
       "version": "5.15.1"
     },
     {
-      "bom-ref": "pkg:cargo/zvariant_utils@4.2.0",
+      "bom-ref": "pkg:cargo/zvariant_utils@4.2.1",
       "evidence": {
         "identity": [
           {
@@ -31868,7 +31911,7 @@
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "bad0294361a320b694a328460dc73add56c306150f5cb6bfafc44446120008a3"
+          "content": "4ffb822eb6f6c1e6270fb5b36ed350e44ac6ae864ac333f9e055d72007b507da"
         }
       ],
       "licenses": [
@@ -31885,9 +31928,9 @@
           "value": "Cargo.lock"
         }
       ],
-      "purl": "pkg:cargo/zvariant_utils@4.2.0",
+      "purl": "pkg:cargo/zvariant_utils@4.2.1",
       "type": "library",
-      "version": "4.2.0"
+      "version": "4.2.1"
     }
   ],
   "dependencies": [
@@ -34008,7 +34051,7 @@
         "pkg:cargo/mac-notification-sys@0.6.16",
         "pkg:cargo/serde@1.0.230",
         "pkg:cargo/tauri-winrt-notification@0.8.1",
-        "pkg:cargo/zbus@6.9.0"
+        "pkg:cargo/zbus@6.10.0"
       ],
       "ref": "pkg:cargo/notify-rust@4.19.0"
     },
@@ -34964,7 +35007,7 @@
         "pkg:cargo/num@0.4.3",
         "pkg:cargo/serde@1.0.230",
         "pkg:cargo/sha2@0.11.3",
-        "pkg:cargo/zbus@6.9.0",
+        "pkg:cargo/zbus@6.10.0",
         "pkg:cargo/zruntime@0.2.5"
       ],
       "ref": "pkg:cargo/secret-service@6.0.0"
@@ -35890,7 +35933,7 @@
         "pkg:cargo/thiserror@2.0.21",
         "pkg:cargo/time@0.3.55",
         "pkg:cargo/url@2.5.9",
-        "pkg:cargo/zbus@5.19.0"
+        "pkg:cargo/zbus@5.19.2"
       ],
       "ref": "pkg:cargo/tauri-plugin-notification@2.8.1"
     },
@@ -35909,7 +35952,7 @@
         "pkg:cargo/thiserror@2.0.21",
         "pkg:cargo/url@2.5.9",
         "pkg:cargo/windows@0.62.2",
-        "pkg:cargo/zbus@5.19.0"
+        "pkg:cargo/zbus@5.19.2"
       ],
       "ref": "pkg:cargo/tauri-plugin-opener@2.7.3"
     },
@@ -35923,7 +35966,7 @@
         "pkg:cargo/tokio@1.55.0",
         "pkg:cargo/tracing@0.1.45",
         "pkg:cargo/windows-sys@0.61.2",
-        "pkg:cargo/zbus@5.19.0"
+        "pkg:cargo/zbus@5.19.2"
       ],
       "ref": "pkg:cargo/tauri-plugin-single-instance@2.5.5"
     },
@@ -37022,19 +37065,19 @@
         "pkg:cargo/uuid@1.30.0",
         "pkg:cargo/windows-sys@0.101.0",
         "pkg:cargo/winnow@1.0.5",
-        "pkg:cargo/zbus_macros@6.9.0",
-        "pkg:cargo/zbus_utils@6.2.0",
+        "pkg:cargo/zbus_macros@6.10.0",
+        "pkg:cargo/zbus_utils@6.2.1",
         "pkg:cargo/zcheapstr@1.4.0",
         "pkg:cargo/zocket@0.2.1",
-        "pkg:cargo/zruntime@0.2.5"
+        "pkg:cargo/zruntime@0.3.0"
       ],
-      "ref": "pkg:cargo/zbus@6.9.0"
+      "ref": "pkg:cargo/zbus@6.10.0"
     },
     {
       "dependsOn": [
         "pkg:cargo/keyring-core@1.1.0",
         "pkg:cargo/secret-service@6.0.0",
-        "pkg:cargo/zbus@6.9.0"
+        "pkg:cargo/zbus@6.10.0"
       ],
       "ref": "pkg:cargo/zbus-secret-service-keyring-store@2.0.0"
     },
@@ -37043,15 +37086,15 @@
         "pkg:cargo/proc-macro2@1.0.107",
         "pkg:cargo/quote@1.0.47",
         "pkg:cargo/syn@3.0.10",
-        "pkg:cargo/zbus_utils@6.2.0"
+        "pkg:cargo/zbus_utils@6.2.1"
       ],
-      "ref": "pkg:cargo/zbus_macros@6.9.0"
+      "ref": "pkg:cargo/zbus_macros@6.10.0"
     },
     {
       "dependsOn": [
         "pkg:cargo/serde@1.0.230",
         "pkg:cargo/winnow@1.0.5",
-        "pkg:cargo/zvariant@5.15.1"
+        "pkg:cargo/zvariant@5.15.2"
       ],
       "ref": "pkg:cargo/zbus_names@4.3.5"
     },
@@ -37063,7 +37106,7 @@
         "pkg:cargo/syn@3.0.10",
         "pkg:cargo/winnow@1.0.5"
       ],
-      "ref": "pkg:cargo/zbus_utils@6.2.0"
+      "ref": "pkg:cargo/zbus_utils@6.2.1"
     },
     {
       "dependsOn": [
@@ -37175,11 +37218,10 @@
         "pkg:cargo/futures-core@0.3.34",
         "pkg:cargo/futures-io@0.3.34",
         "pkg:cargo/libc@0.2.192",
-        "pkg:cargo/tracing@0.1.45",
-        "pkg:cargo/windows-sys@0.61.2",
+        "pkg:cargo/windows-sys@0.101.0",
         "pkg:cargo/zocket@0.2.1"
       ],
-      "ref": "pkg:cargo/zruntime@0.2.5"
+      "ref": "pkg:cargo/zruntime@0.3.0"
     },
     {
       "dependsOn": [],
@@ -37199,9 +37241,9 @@
         "pkg:cargo/winnow@1.0.5",
         "pkg:cargo/zcheapstr@1.4.0",
         "pkg:cargo/zvariant_derive@5.15.1",
-        "pkg:cargo/zvariant_utils@4.2.0"
+        "pkg:cargo/zvariant_utils@4.2.1"
       ],
-      "ref": "pkg:cargo/zvariant@5.15.1"
+      "ref": "pkg:cargo/zvariant@5.15.2"
     },
     {
       "dependsOn": [
@@ -37209,7 +37251,7 @@
         "pkg:cargo/proc-macro2@1.0.107",
         "pkg:cargo/quote@1.0.47",
         "pkg:cargo/syn@3.0.10",
-        "pkg:cargo/zvariant_utils@4.2.0"
+        "pkg:cargo/zvariant_utils@4.2.1"
       ],
       "ref": "pkg:cargo/zvariant_derive@5.15.1"
     },
@@ -37221,7 +37263,7 @@
         "pkg:cargo/syn@3.0.10",
         "pkg:cargo/winnow@1.0.5"
       ],
-      "ref": "pkg:cargo/zvariant_utils@4.2.0"
+      "ref": "pkg:cargo/zvariant_utils@4.2.1"
     }
   ],
   "metadata": {

@@ -1,10 +1,12 @@
+// parser-output-unchanged: The listing window ends on its last day; each decision is parsed as before.
+// parser-output-unchanged: Publisher holds affect request timing and refused reads only.
 // parser-output-unchanged: Naming the transport bytes before their existing checked read preserves each parsed response.
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import {
   type PublisherPageEvidence,
-  readPublisherBytesPage,
+  readLivePublisherPage,
 } from "@stll/case-law-adapters/publisher-page";
 import {
   readBodyBytes,
@@ -137,7 +139,8 @@ export const readHudoc = async <TValue>(
   if (outcome.type !== "present") {
     return panic("A HUDOC body was read without a response");
   }
-  const checked = readPublisherBytesPage({
+  const checked = await readLivePublisherPage({
+    signal,
     adapterKey: ECHR_KEY,
     cursor: null,
     headers: outcome.value.headers,
@@ -181,11 +184,13 @@ type ListingCoordinates = {
   start: number;
   length: number;
 };
+/** The publisher compares dates by day and includes the day either bound
+ * names, whatever the operator, so the upper bound is the window's last day. */
 const queryUrl = ({ window, start, length }: ListingCoordinates): URL => {
   const query =
     window === undefined
       ? `${HUDOC_SCOPE} AND (languageisocode="ENG" OR languageisocode="FRE")`
-      : `${HUDOC_SCOPE} AND (languageisocode="${window.language}") AND (kpdate>="${window.from.toString()}T00:00:00.0Z" AND kpdate<"${window.to.add({ days: 1 }).toString()}T00:00:00.0Z")`;
+      : `${HUDOC_SCOPE} AND (languageisocode="${window.language}") AND (kpdate>="${window.from.toString()}T00:00:00.0Z" AND kpdate<="${window.to.toString()}T00:00:00.0Z")`;
   const url = new URL(HUDOC_QUERY_PATH, HUDOC_ORIGIN);
   url.search = new URLSearchParams({
     query,

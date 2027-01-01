@@ -18,6 +18,7 @@ import {
   selfHostedProfiles,
   TOOL_PACKAGES,
 } from "./check-ci-runner-tools";
+import { SCRIPT_TEST_TIMEOUT_MS } from "./script-test-timeout";
 import { workflowJobSteps } from "./workflow-steps";
 
 type FixtureOptions = { jobs: unknown; files?: Record<string, string> };
@@ -901,7 +902,9 @@ test("the CI owner runs the portable guard without depending on a dependency ins
   const run = String(step?.["run"]);
   const condition = String(step?.["if"]);
   expect(run).toContain("bun scripts/check-ci-runner-tools.ts . stella/stella");
-  expect(run).toContain("bun test scripts/check-ci-runner-tools.test.ts");
+  expect(run).toContain(
+    `bun test --timeout ${SCRIPT_TEST_TIMEOUT_MS} scripts/check-ci-runner-tools.test.ts`,
+  );
   expect(condition).toContain("steps.checkout.outcome == 'success'");
   expect(condition).not.toContain("package_checks_required");
   expect(step).not.toHaveProperty("continue-on-error");

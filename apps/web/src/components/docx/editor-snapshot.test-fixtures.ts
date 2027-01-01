@@ -6,6 +6,7 @@ import type {
 
 /** A record nothing asks: the test looks at the checkpoints alone. */
 export const UNWATCHED: SnapshotRecord = {
+  canSaveSelectively: () => true,
   holdsUnsavedWork: () => false,
   markStored: () => undefined,
   markUnsaved: () => undefined,

@@ -1,0 +1,38 @@
+[
+  {
+    "source": "sk-nss-index",
+    "parserVersion": 2,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "sk-nss-index",
+    "parserVersion": 3,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "sk-nss-index",
+    "parserVersion": 4,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "sk-nss-index",
+    "parserVersion": 5,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "sk-nss-index",
+    "parserVersion": 6,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "sk-nss-index",
+    "parserVersion": 7,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  }
+]

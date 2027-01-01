@@ -250,6 +250,7 @@ const startDeletion = ({
       actorUserId: ids.userId,
       organizationId: ids.organizationId,
       recordAuditEvent: async () => {},
+      unpublishedText: { type: "ask", confirmed: undefined },
       workspaceId: ids.sourceWorkspaceId,
     },
     {

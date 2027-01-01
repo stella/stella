@@ -5,7 +5,10 @@ import {
   apiDateSchema,
 } from "@stll/api-contract/api-date";
 import { wordingDateSchema } from "@stll/api-contract/legal-resolve";
-import { LEGISLATION_WINDOW_DISPOSITION_BASIS_VALUES } from "@stll/api-contract/legislation-expression";
+import {
+  EXCLUSIVE_END_DESCRIPTION,
+  LEGISLATION_WINDOW_DISPOSITION_BASIS_VALUES,
+} from "@stll/api-contract/legislation-expression";
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
 import { LEGISLATION_SEARCH_MATCH_TYPES } from "@stll/api-contract/search";
 import {
@@ -88,14 +91,22 @@ export const searchLegislationSuccessResponseSchema = v.object({
       language: boundedString(textBytes.language),
       documentType: nullableBoundedString(textBytes.documentType),
       status: boundedString(textBytes.status),
-      claimCutoff: v.optional(boundedString(textBytes.versionValidTo)),
+      claimCutoff: v.optional(
+        v.pipe(
+          boundedString(textBytes.versionValidTo),
+          v.description(EXCLUSIVE_END_DESCRIPTION),
+        ),
+      ),
       windowDispositionBasis: v.optional(
         v.nullable(v.picklist(LEGISLATION_WINDOW_DISPOSITION_BASIS_VALUES)),
       ),
       effectiveDate: nullableBoundedString(textBytes.effectiveDate),
       wordingCheck: wordingDateSchema,
       versionValidFrom: nullableBoundedString(textBytes.versionValidFrom),
-      versionValidTo: nullableBoundedString(textBytes.versionValidTo),
+      versionValidTo: v.pipe(
+        nullableBoundedString(textBytes.versionValidTo),
+        v.description(EXCLUSIVE_END_DESCRIPTION),
+      ),
       sourceUrl: nullableBoundedString(textBytes.sourceUrl),
       headline: nullableBoundedString(textBytes.headline),
       score: v.number(),

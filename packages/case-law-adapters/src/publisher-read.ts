@@ -1,3 +1,4 @@
+// parser-output-unchanged: The gate receives refusal scope while the reader returns the same accepted bytes.
 // parser-output-unchanged: a refusal of one document is scoped to that document; a served body reads as before.
 // parser-output-unchanged: Page bodies decode the same bytes as before and add their wire byte count for failure evidence only.
 // parser-output-unchanged: Count the existing capped reader's chunks for failure evidence without altering its accepted bytes.
@@ -296,24 +297,20 @@ export const readPageResponseBytes = async (
 
 const sharedGateRead = (
   url: string | URL,
-  {
-    acceptRedirect,
-    refusalScope = "document",
-    refusalMode,
-    ...init
-  }: PublisherReadInit,
+  { acceptRedirect, refusalScope, refusalMode, ...init }: PublisherReadInit,
 ): GatedReadOptions => ({
   request: async () =>
     // oxlint-disable-next-line require-safe-outbound-target/require-safe-outbound-target -- the publisher read boundary: the lint rule checks each target where readPublisher, readPublisherBytes or readPublisherText is called
     await fetchPublisher(url, {
       ...init,
+      refusalScope,
       refusalMode: refusalMode ?? "stop-rate-limit",
     }),
   signal: init.signal ?? undefined,
   refusalScope:
     init.fetchStage === "document" && refusalScope === "source"
       ? "document"
-      : refusalScope,
+      : (refusalScope ?? "document"),
   acceptRedirect,
 });
 

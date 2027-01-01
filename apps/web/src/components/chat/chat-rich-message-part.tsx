@@ -1,4 +1,4 @@
-import { createElement, lazy, Suspense, useState } from "react";
+import { createElement, useState } from "react";
 import type { PropsWithChildren } from "react";
 
 import { panic } from "better-result";
@@ -42,6 +42,7 @@ import {
   stellaAppToolResult,
 } from "@/components/chat/stella-mcp-app-bridge";
 import { uiResourceRenderer } from "@/components/chat/ui-resource-renderer";
+import { framePart } from "@/components/frame-part";
 import { useTheme } from "@/components/theme-provider";
 import { useMessageLocale } from "@/i18n/message-locale";
 import { useAnalytics } from "@/lib/analytics/provider";
@@ -70,16 +71,25 @@ export type RichChatPart = Extract<
 type MediaChatPart = Extract<RichChatPart, { type: "audio" | "video" }>;
 type UiResourcePart = Extract<RichChatPart, { type: "ui-resource" }>;
 
-const LazyAppRenderer = lazy(async () => {
-  const { McpAppRenderer } = await import("@/components/chat/mcp-app-renderer");
-  return { default: McpAppRenderer };
-});
+const LazyAppRenderer = framePart(
+  async () => {
+    const { McpAppRenderer } =
+      await import("@/components/chat/mcp-app-renderer");
+    return { default: McpAppRenderer };
+  },
+  "inline",
+  () => <RichContentStatus loading />,
+);
 
-const LazyGeneratedVisual = lazy(async () => {
-  const { GeneratedVisual } =
-    await import("@/components/chat/generated-visual");
-  return { default: GeneratedVisual };
-});
+const LazyGeneratedVisual = framePart(
+  async () => {
+    const { GeneratedVisual } =
+      await import("@/components/chat/generated-visual");
+    return { default: GeneratedVisual };
+  },
+  "inline",
+  () => <RichContentStatus loading />,
+);
 
 export const isRichChatPart = (part: ChatPart): part is RichChatPart =>
   part.type === "audio" || part.type === "video" || part.type === "ui-resource";
@@ -209,7 +219,7 @@ const RichContentStatus = ({ loading = false }: { loading?: boolean }) => {
   return (
     <div
       aria-busy={loading || undefined}
-      className="bg-muted/40 text-muted-foreground rounded-md border px-3 py-2 text-sm"
+      className="bg-muted-subtle text-muted-foreground rounded-md border px-3 py-2 text-sm"
     >
       {t(loading ? "chat.richContentLoading" : "chat.richContentUnavailable")}
     </div>
@@ -320,16 +330,14 @@ const McpAppFrame = ({
         fallback={<RichContentStatus />}
         key={`${toolCallId}:${uri}`}
       >
-        <Suspense fallback={<RichContentStatus loading />}>
-          <LazyAppRenderer
-            html={html}
-            sandboxUrl={sandboxUrl}
-            frameTitle={frameTitle}
-            fallback={<RichContentStatus />}
-            onError={reportFrameFailure}
-            bridge={bridge}
-          />
-        </Suspense>
+        <LazyAppRenderer
+          html={html}
+          sandboxUrl={sandboxUrl}
+          frameTitle={frameTitle}
+          fallback={<RichContentStatus />}
+          onError={reportFrameFailure}
+          bridge={bridge}
+        />
       </ChatRenderErrorBoundary>
     </div>
   );
@@ -669,13 +677,11 @@ export const ChatRichMessagePart = ({
               surface="chat-rich-content"
               fallback={<RichContentStatus />}
             >
-              <Suspense fallback={<RichContentStatus loading />}>
-                <LazyGeneratedVisual
-                  part={part}
-                  organizationId={organizationId}
-                  threadRef={threadRef}
-                />
-              </Suspense>
+              <LazyGeneratedVisual
+                part={part}
+                organizationId={organizationId}
+                threadRef={threadRef}
+              />
             </ChatRenderErrorBoundary>
           );
         case null:

@@ -7,17 +7,20 @@
  * whole point. Moving the container with `Node.append` keeps the ProseMirror
  * view, the edit session, the collaboration room and the chat overlay alive —
  * Folio holds no iframe or shadow root and binds its observers to its own
- * refs. The host restores focus and the place on the page after the move.
+ * refs. The host restores focus, the place on the page and the place in the
+ * chat after the move.
  */
 
 import { useState } from "react";
-import type { ReactNode } from "react";
+import type { ComponentProps, ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
+import { restoreThreadScroll } from "@/components/ai-suggestions/use-thread-scroll";
 import { DocxBrowserEditor } from "@/components/docx/docx-browser-editor";
 import { InspectorPdfErrorFallback } from "@/components/inspector/inspector-pdf-error-fallback";
+import { useIsOlderVersion } from "@/components/inspector/shown-version";
 import { FloatingZoomControls } from "@/components/inspector/zoom-controls";
 import {
   CHAT_SURFACE_PRESENCE,
@@ -58,6 +61,21 @@ const createHostContainer = () => {
   container.className = "flex h-full w-full min-w-0 flex-col";
   container.dataset["docxEditorHost"] = "";
   return container;
+};
+
+/** The editor of either slot: only the document's current version is edited. */
+const CurrentVersionEditor = ({
+  canUnlock,
+  ...props
+}: Omit<ComponentProps<typeof DocxBrowserEditor>, "isOlderVersion">) => {
+  const isOlderVersion = useIsOlderVersion(props);
+  return (
+    <DocxBrowserEditor
+      {...props}
+      canUnlock={canUnlock && !isOlderVersion}
+      isOlderVersion={isOlderVersion}
+    />
+  );
 };
 
 export const HostedDocxEditor = ({ hostKey }: { hostKey: string }) => {
@@ -132,7 +150,7 @@ export const HostedDocxEditor = ({ hostKey }: { hostKey: string }) => {
   return createPortal(
     <ChatSurfacePresenceContext value={presence}>
       <DocxReadingPlaceContext value={place}>
-        <DocxBrowserEditor
+        <CurrentVersionEditor
           actionBarControls={
             claim.slot === DOCX_EDITOR_SLOT.main ? (
               <DocxEditorActionBarOutlet hostKey={hostKey} />
@@ -156,7 +174,6 @@ export const HostedDocxEditor = ({ hostKey }: { hostKey: string }) => {
           errorFallback={ERROR_FALLBACK_BY_SLOT[claim.slot]}
           fieldId={file.fileFieldId}
           isEditing={claim.isEditing}
-          onBlockedUnlock={bindings.onBlockedUnlock}
           onClose={bindings.onClose}
           onCompatibilityChange={bindings.onCompatibilityChange}
           onError={bindings.onError}
@@ -164,6 +181,7 @@ export const HostedDocxEditor = ({ hostKey }: { hostKey: string }) => {
           onScrollTopChange={remember}
           onUnlockedChange={bindings.onUnlockedChange}
           propertyId={file.propertyId}
+          onWheelZoom={bindings.onWheelZoom}
           scaleOffset={claim.scaleOffset}
           showActionBar={claim.slot === DOCX_EDITOR_SLOT.main}
           surface={claim.surface}
@@ -185,5 +203,6 @@ const moveHostedEditor = (container: HTMLElement, target: HTMLElement) => {
 
   target.append(container);
 
+  restoreThreadScroll(container);
   refocus?.focus({ preventScroll: true });
 };

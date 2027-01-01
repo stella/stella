@@ -74,7 +74,7 @@ const ChatThreadGone = ({ onNewChat, threadRef }: ChatThreadGoneProps) => {
     >
       <p className="text-sm text-pretty">{t("chat.noLongerAvailable")}</p>
       {draftText.length > 0 && (
-        <div className="bg-muted/50 w-full rounded-lg border p-3 text-start">
+        <div className="bg-muted-subtle w-full rounded-lg border p-3 text-start">
           <ScrollArea axis="vertical" className="max-h-40">
             <pre className="text-foreground font-sans text-sm wrap-break-word whitespace-pre-wrap select-text">
               {draftText}
@@ -89,7 +89,7 @@ const ChatThreadGone = ({ onNewChat, threadRef }: ChatThreadGoneProps) => {
         <Button
           className="max-w-full"
           key={id}
-          onClick={() => downloadFile(file, filename)}
+          onClick={() => downloadFile(file, filename, "user-attachment")}
           size="xs"
           variant="outline"
         >

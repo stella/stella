@@ -7,6 +7,7 @@ import { useTranslations } from "use-intl";
 import { documentReferenceBase, refiledStamp } from "@stll/api-contract";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogDescription,
@@ -26,6 +27,7 @@ import {
   SelectValue,
 } from "@stll/ui/select";
 
+import { DocumentIcon } from "@/components/document-icon";
 import { detached } from "@/lib/detached";
 import type { ReferenceUploadAction } from "@/lib/files/document-reference";
 import {
@@ -199,24 +201,31 @@ const DocumentReferenceUploadDialogBody = ({
         </DialogPanel>
 
         <DialogFooter>
-          <Button
-            disabled={isSending}
-            disabledReason={t("workspaces.files.uploading")}
-            onClick={cancel}
-            variant="ghost"
-          >
-            {t("common.cancel")}
-          </Button>
-          <Button
-            disabled={isSending}
-            disabledReason={t("workspaces.files.uploading")}
-            loading={isSending}
-            onClick={() =>
-              detached(confirm(), "document-reference-upload.confirm")
+          <DecisionBar
+            footer
+            cancel={
+              <Button
+                disabled={isSending}
+                disabledReason={t("workspaces.files.uploading")}
+                onClick={cancel}
+                variant="outline"
+              >
+                {t("common.cancel")}
+              </Button>
             }
-          >
-            {t("common.uploadFiles")}
-          </Button>
+            main={
+              <Button
+                disabled={isSending}
+                disabledReason={t("workspaces.files.uploading")}
+                loading={isSending}
+                onClick={() =>
+                  detached(confirm(), "document-reference-upload.confirm")
+                }
+              >
+                {t("common.uploadFiles")}
+              </Button>
+            }
+          />
         </DialogFooter>
       </DialogPopup>
     </Dialog>
@@ -247,7 +256,12 @@ const ReferencedFileRow = ({
 
   return (
     <div className="flex flex-col gap-2 rounded-lg border p-3">
-      <span className="text-sm font-medium">
+      <span className="flex items-center gap-2 text-sm font-medium">
+        <DocumentIcon
+          className="size-4 shrink-0"
+          fileName={file.name}
+          mimeType={file.type}
+        />
         <BidiText>{file.name}</BidiText>
       </span>
       <span className="text-muted-foreground text-xs">

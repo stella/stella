@@ -24,6 +24,7 @@ import {
   CommandItem,
   CommandList,
 } from "@stll/ui/command";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
@@ -569,18 +570,25 @@ const AddFactForm = ({
         </div>
       </SheetPanel>
       <SheetFooter>
-        <Button
-          disabled={pending}
-          disabledReason={t("common.saving")}
-          onClick={onCancel}
-          type="button"
-          variant="ghost"
-        >
-          {t("common.cancel")}
-        </Button>
-        <Button loading={pending} type="submit">
-          {t("avt.gap.sheet.submit")}
-        </Button>
+        <DecisionBar
+          footer
+          cancel={
+            <Button
+              disabled={pending}
+              disabledReason={t("common.saving")}
+              onClick={onCancel}
+              type="button"
+              variant="outline"
+            >
+              {t("common.cancel")}
+            </Button>
+          }
+          main={
+            <Button loading={pending} type="submit">
+              {t("avt.gap.sheet.submit")}
+            </Button>
+          }
+        />
       </SheetFooter>
     </Form>
   );
@@ -815,7 +823,7 @@ export const RecheckSummary = ({ recheck, state }: RecheckSummaryProps) => {
   );
   const original = recheck.original.verdict.state;
   return (
-    <div className="bg-muted/60 flex flex-col gap-1.5 rounded-md p-3">
+    <div className="bg-muted flex flex-col gap-1.5 rounded-md p-3">
       <p className="text-muted-foreground flex items-start gap-1.5 text-xs leading-relaxed">
         <RefreshCwIcon
           aria-hidden="true"

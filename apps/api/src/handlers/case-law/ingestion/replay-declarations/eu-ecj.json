@@ -1,0 +1,87 @@
+[
+  {
+    "source": "eu-ecj",
+    "parserVersion": 27,
+    "type": "no-stored-row-effect",
+    "reason": "unchanged-derived-output",
+    "explanation": "Dependency patch tracking advances for @tanstack/ai. The only value-import path reaches EventType in the desktop runner wire schema through the database schema and transaction timeout infrastructure; no parser invokes the patched chat, message, stream or error code. Parser content and derived fields are unchanged; no stored-row replay is needed."
+  },
+  {
+    "source": "eu-ecj",
+    "parserVersion": 28,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "eu-ecj",
+    "parserVersion": 29,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "eu-ecj",
+    "parserVersion": 30,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "eu-ecj",
+    "parserVersion": 31,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "eu-ecj",
+    "parserVersion": 34,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "eu-ecj",
+    "parserVersion": 35,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "eu-ecj",
+    "parserVersion": 36,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "eu-ecj",
+    "parserVersion": 37,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "eu-ecj",
+    "parserVersion": 38,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "eu-ecj",
+    "parserVersion": 39,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "eu-ecj",
+    "parserVersion": 40,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "eu-ecj",
+    "parserVersion": 41,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  },
+  {
+    "source": "eu-ecj",
+    "parserVersion": 42,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-document-objects-dry-run"
+  }
+]

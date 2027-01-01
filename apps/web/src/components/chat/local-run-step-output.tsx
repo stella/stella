@@ -96,7 +96,7 @@ const StoredStepImage = ({ file, name }: { file: ApiFile; name: string }) => {
       return (
         <img
           alt={name}
-          className="border-border/50 max-h-96 max-w-full rounded-sm border object-contain"
+          className="border-border-subtle max-h-96 max-w-full rounded-sm border object-contain"
           onError={view.onError}
           src={view.src}
         />

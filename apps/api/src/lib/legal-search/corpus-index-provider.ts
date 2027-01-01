@@ -49,6 +49,7 @@ import { caseLawCorpusQueryFields } from "@/api/lib/legal-search/corpus-index-re
 import { markCorpusFragment } from "@/api/lib/legal-search/corpus-passage-highlight";
 import {
   caseLawCorpusQuery,
+  corpusExcerptTokens,
   tokenizeCorpusFreeText,
 } from "@/api/lib/legal-search/corpus-query";
 import {
@@ -505,7 +506,7 @@ const searchResult = async (
 
   // The reader's own words, not the expanded query: an expansion term is a
   // reason a document ranks, not a word the reader asked to see marked.
-  const snippetTokens = tokenizeCorpusFreeText(query.query);
+  const snippetTokens = corpusExcerptTokens(query.query);
 
   const searchPage = await readCorpusIndexSearchPage({
     hitDispositions,

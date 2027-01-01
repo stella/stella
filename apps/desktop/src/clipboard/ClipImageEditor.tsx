@@ -4,6 +4,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { useFormatter, useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { ColorPickerContent } from "@stll/ui/color-picker";
+import { DirectionalIcon } from "@stll/ui/directional-icon";
 import {
   useExternalSyncEffect,
   useLatestCallback,
@@ -35,10 +37,13 @@ import {
 } from "../telemetry/desktop-telemetry";
 import {
   addMarkupStep,
+  DEFAULT_COLORS,
   drawCropVeil,
   drawMarkup,
+  HIGHLIGHT_COLORS,
   isMarkupTool,
-  MARK_COLOR,
+  MARK_COLORS,
+  markColor,
   markTextFont,
   markTextSize,
   MARKUP_TOOLS,
@@ -48,6 +53,7 @@ import {
   undoMarkup,
 } from "./clip-markup";
 import type {
+  MarkColor,
   MarkupHistory,
   MarkupPoint,
   MarkupRect,
@@ -75,12 +81,14 @@ const TOOL_ICONS = {
 
 /** On-screen pixels a drag must cover, so a stray click draws nothing. */
 const MINIMUM_DRAG_PX = 4;
+const CUSTOM_COLOR_POPUP = '[data-slot="color-picker-custom-popup"]';
 
 /**
  * A drag in progress. What it draws already goes into the history after `base`,
  * so a save before the release keeps every mark on show.
  */
 type Drag = {
+  color: MarkColor;
   base: MarkupHistory;
   pointerId: number;
   points: readonly [MarkupPoint, ...MarkupPoint[]];
@@ -109,7 +117,16 @@ const loadClipImage = async (id: string) => {
 
 type MarkupPointerEvent = React.PointerEvent<HTMLCanvasElement>;
 
-type MarkupToolbarProps = {
+type TextFocusProps = {
+  paletteRef: React.RefObject<HTMLFieldSetElement | null>;
+  textRef: React.RefObject<HTMLInputElement | null>;
+};
+
+type MarkupToolbarProps = TextFocusProps & {
+  palette: typeof MARK_COLORS | typeof HIGHLIGHT_COLORS;
+  lastValue: string | null;
+  color: MarkColor;
+  onColorChange: (color: MarkColor) => void;
   copyText: React.ReactNode;
   history: MarkupHistory;
   item: Extract<ClipboardItem, { type: "image" }>;
@@ -122,6 +139,12 @@ type MarkupToolbarProps = {
 };
 
 const MarkupToolbar = ({
+  color,
+  lastValue,
+  palette,
+  textRef,
+  paletteRef,
+  onColorChange,
   copyText,
   history,
   item,
@@ -147,8 +170,9 @@ const MarkupToolbar = ({
   const savingReason = phase === "saving" ? t("savingChanges") : undefined;
 
   return (
-    <div className="@container flex shrink-0 items-center gap-2">
+    <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1">
       <ToggleGroup<MarkupTool>
+        appearance="strip"
         aria-label={t("markupTools")}
         disabled={toolbarDisabled}
         onValueChange={([next]) => {
@@ -179,56 +203,98 @@ const MarkupToolbar = ({
           );
         })}
       </ToggleGroup>
-      <div className="text-muted-foreground ms-auto flex items-center gap-2 text-xs whitespace-nowrap tabular-nums">
-        <bdi>
-          {t("imageDimensions", {
-            height: formatter.number(shown.height),
-            width: formatter.number(shown.width),
-          })}
-        </bdi>
-        {history.steps.length === 0 ? (
-          <>
-            <span aria-hidden="true">·</span>
-            <bdi>
-              {t("imageSize", {
-                size: formatFileSize(item.byteSize, formatter),
-              })}
-            </bdi>
-          </>
-        ) : null}
-      </div>
-      <div className="flex items-center gap-1">
-        {copyText}
-        <Button
-          aria-label={tAction("undo")}
-          disabled={toolbarDisabled || history.steps.length === 0}
-          disabledReason={savingReason ?? t("nothingToUndo")}
-          onClick={() => onChange(undoMarkup(history))}
-          size="icon-sm"
-          title={tAction("undo")}
-          type="button"
-          variant="ghost"
-        >
-          <Undo2Icon aria-hidden="true" className="size-4" />
-        </Button>
-        <Button
-          aria-label={tAction("redo")}
-          disabled={toolbarDisabled || history.undone.length === 0}
-          disabledReason={savingReason ?? t("nothingToRedo")}
-          onClick={() => onChange(redoMarkup(history))}
-          size="icon-sm"
-          title={tAction("redo")}
-          type="button"
-          variant="ghost"
-        >
-          <Redo2Icon aria-hidden="true" className="size-4" />
-        </Button>
+      <fieldset
+        aria-label={t("markupColor")}
+        className={cn(
+          "shrink-0 max-[880px]:ms-auto",
+          (tool === "crop" || tool === "redact") && "invisible",
+        )}
+        disabled={toolbarDisabled}
+        ref={paletteRef}
+      >
+        <ColorPickerContent
+          key={phase}
+          presentation="inline"
+          size="sm"
+          custom={{
+            lastValue,
+            finalFocus: textRef,
+            area: t("colorArea"),
+            areaValue: ({ brightness, saturation }) =>
+              t("colorAreaValue", { brightness, saturation }),
+            customHex: t("customHexColor"),
+            hue: t("hue"),
+            more: t("customColor"),
+          }}
+          presets={palette.map(({ label, color: preset }) => ({
+            label: t(label),
+            value: preset.slice(1).toUpperCase(),
+          }))}
+          value={color.slice(1).toUpperCase()}
+          onSelect={(value) => onColorChange(markColor(`#${value}`))}
+        />
+      </fieldset>
+      <div className="ms-auto flex items-center gap-2 max-[880px]:basis-full max-[880px]:justify-between">
+        <div className="text-muted-foreground flex items-center gap-2 text-xs whitespace-nowrap tabular-nums">
+          <bdi>
+            {t("imageDimensions", {
+              height: formatter.number(shown.height),
+              width: formatter.number(shown.width),
+            })}
+          </bdi>
+          {history.steps.length === 0 ? (
+            <>
+              <span aria-hidden="true">·</span>
+              <bdi>
+                {t("imageSize", {
+                  size: formatFileSize(item.byteSize, formatter),
+                })}
+              </bdi>
+            </>
+          ) : null}
+        </div>
+        <div className="flex items-center gap-1">
+          {copyText}
+          <Button
+            aria-label={tAction("undo")}
+            disabled={toolbarDisabled || history.steps.length === 0}
+            disabledReason={savingReason ?? t("nothingToUndo")}
+            onClick={() => onChange(undoMarkup(history))}
+            size="icon-sm"
+            title={tAction("undo")}
+            type="button"
+            variant="ghost"
+          >
+            <DirectionalIcon
+              icon={Undo2Icon}
+              aria-hidden="true"
+              className="size-4"
+            />
+          </Button>
+          <Button
+            aria-label={tAction("redo")}
+            disabled={toolbarDisabled || history.undone.length === 0}
+            disabledReason={savingReason ?? t("nothingToRedo")}
+            onClick={() => onChange(redoMarkup(history))}
+            size="icon-sm"
+            title={tAction("redo")}
+            type="button"
+            variant="ghost"
+          >
+            <DirectionalIcon
+              icon={Redo2Icon}
+              aria-hidden="true"
+              className="size-4"
+            />
+          </Button>
+        </div>
       </div>
     </div>
   );
 };
 
-type MarkupTextFieldProps = {
+type MarkupTextFieldProps = TextFocusProps & {
+  color: MarkColor;
   disabled: boolean;
   fontSize: number;
   left: number;
@@ -241,6 +307,9 @@ type MarkupTextFieldProps = {
 
 /** Text typed in place, at the size and colour it is saved with. */
 const MarkupTextField = ({
+  paletteRef,
+  textRef,
+  color,
   disabled,
   fontSize,
   left,
@@ -251,11 +320,45 @@ const MarkupTextField = ({
   value,
 }: MarkupTextFieldProps) => {
   const t = useTranslations("clipboard");
+  // The field and the portalled picker edit one draft. WebKit can blur
+  // both before focus returns to the text, so finish on the next target.
+  const finishOutside = useLatestCallback(({ target }: Event) => {
+    if (
+      target instanceof Element &&
+      target !== textRef.current &&
+      !target.closest(CUSTOM_COLOR_POPUP) &&
+      !paletteRef.current?.contains(target) &&
+      !target.closest("[data-base-ui-focus-guard]")
+    ) {
+      onDone();
+    }
+  });
+  useMountEffect(() => {
+    // Keep the text caret when the mouse picks a preset. WebKit otherwise
+    // moves focus out of the editor before the swatch receives its click.
+    const keepCaret = (event: MouseEvent) => {
+      if (
+        event.target instanceof Node &&
+        paletteRef.current?.contains(event.target)
+      ) {
+        event.preventDefault();
+      }
+    };
+    document.addEventListener("mousedown", keepCaret);
+    document.addEventListener("focusin", finishOutside);
+    document.addEventListener("pointerdown", finishOutside);
+    return () => {
+      document.removeEventListener("mousedown", keepCaret);
+      document.removeEventListener("focusin", finishOutside);
+      document.removeEventListener("pointerdown", finishOutside);
+    };
+  });
+
   return (
     <div
       className="absolute flex -translate-y-1/2"
       style={{
-        color: MARK_COLOR,
+        color,
         font: markTextFont(fontSize),
         left,
         maxWidth: `calc(100% - ${left}px)`,
@@ -269,13 +372,16 @@ const MarkupTextField = ({
         autoFocus
         disabled={disabled}
         inline
-        onBlur={onDone}
+        ref={textRef}
         onChange={(event) => onChange(event.currentTarget.value)}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing) {
             return;
           }
-          if (event.key === "Escape") {
+          if (event.key === "Tab" && event.shiftKey) {
+            event.preventDefault();
+            paletteRef.current?.querySelector("button")?.focus();
+          } else if (event.key === "Escape") {
             // Only the text goes; the window stays open.
             event.stopPropagation();
             onCancel();
@@ -296,6 +402,29 @@ const MarkupTextField = ({
   );
 };
 
+const useMarkupColors = (tool: MarkupTool) => {
+  const [colors, setColors] = useState(DEFAULT_COLORS);
+  const [custom, setCustom] = useState<{
+    ink: string | null;
+    highlight: string | null;
+  }>({ ink: null, highlight: null });
+  const channel = tool === "highlight" ? "highlight" : "ink";
+  const palette = channel === "highlight" ? HIGHLIGHT_COLORS : MARK_COLORS;
+  const select = (next: MarkColor) => {
+    setColors({ ...colors, [channel]: next });
+    if (!palette.some(({ color }) => color === next)) {
+      setCustom({ ...custom, [channel]: next.slice(1).toUpperCase() });
+    }
+  };
+  return {
+    palette,
+    color: colors[channel],
+    ink: colors.ink,
+    lastValue: custom[channel],
+    select,
+  };
+};
+
 export const ClipImageEditor = ({
   disabled,
   history,
@@ -306,11 +435,28 @@ export const ClipImageEditor = ({
   const t = useTranslations("clipboard");
   const [image, setImage] = useState<ImageBitmap | null>(null);
   const [tool, setTool] = useState<MarkupTool>("arrow");
+  const { color, ink, lastValue, palette, select } = useMarkupColors(tool);
+  const paletteRef = useRef<HTMLFieldSetElement>(null);
+  const textRef = useRef<HTMLInputElement>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [typing, setTyping] = useState<Typing | null>(null);
   const [stage, setStage] = useState<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageSize = useElementSize(stage);
+
+  const updateText = ({ at, base, text }: Typing, textColor: MarkColor) => {
+    setTyping({ at, base, text });
+    onChange(
+      text.trim() === ""
+        ? base
+        : addMarkupStep(base, {
+            type: "text",
+            at,
+            color: textColor,
+            text,
+          }),
+    );
+  };
 
   const ready = useLatestCallback(onReady);
   useExternalSyncEffect(() => {
@@ -348,18 +494,20 @@ export const ClipImageEditor = ({
   const { steps } = settled;
   const frame = image === null ? null : markupFrame(settled, image);
   // A small snippet keeps its own size rather than blurring up to the window.
+  const shown = frame ?? item;
   const displayScale =
-    frame === null || stageSize === null
+    stageSize === null
       ? 0
       : Math.min(
-          stageSize.width / frame.width,
-          stageSize.height / frame.height,
+          stageSize.width / shown.width,
+          stageSize.height / shown.height,
           1,
         );
-  const dragStep = ({ points, tool: dragTool }: Drag) =>
+  const dragStep = ({ color: dragColor, points, tool: dragTool }: Drag) =>
     frame === null || displayScale === 0 || dragTool === "text"
       ? null
       : stepFromDrag({
+          color: dragColor,
           frame,
           minimum: MINIMUM_DRAG_PX / displayScale,
           points,
@@ -407,6 +555,7 @@ export const ClipImageEditor = ({
       return;
     }
     event.preventDefault();
+    setTyping(null);
     onChange(event.shiftKey ? redoMarkup(history) : undoMarkup(history));
   });
   useMountEffect(() => {
@@ -432,6 +581,20 @@ export const ClipImageEditor = ({
   return (
     <>
       <MarkupToolbar
+        color={color}
+        palette={palette}
+        lastValue={lastValue}
+        textRef={textRef}
+        paletteRef={paletteRef}
+        onColorChange={(next) => {
+          if (disabled) {
+            return;
+          }
+          select(next);
+          if (typing !== null) {
+            updateText(typing, next);
+          }
+        }}
         copyText={
           CAN_READ_IMAGE_TEXT ? (
             <ImageTextButton
@@ -451,21 +614,25 @@ export const ClipImageEditor = ({
         onChange={onChange}
         onToolChange={setTool}
         phase={phase}
-        shown={frame ?? item}
+        shown={shown}
         tool={tool}
       />
-      <div className="bg-muted/60 ring-border relative min-h-56 flex-1 rounded-3xl p-4 ring-1 ring-inset">
+      <div className="relative min-h-40 flex-1">
         {/* Out of the flow, with one cell of its own size: whatever it holds
             fits the space it has instead of running over the row below. */}
         <div
-          className="absolute inset-4 grid grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] place-items-center"
+          className="absolute inset-0 grid grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] place-items-center"
           ref={setStage}
         >
           {frame === null ? (
             <ClipboardImagePreview
+              className="outline-foreground/25"
               alt={item.name ?? t("image")}
               id={item.id}
-              maxSize={item}
+              maxSize={{
+                width: shown.width * displayScale,
+                height: shown.height * displayScale,
+              }}
               showRetry
               surface="editor"
             />
@@ -479,7 +646,7 @@ export const ClipImageEditor = ({
             >
               <canvas
                 aria-label={item.name ?? t("image")}
-                className="size-full cursor-crosshair touch-none shadow-sm outline outline-black/6"
+                className="outline-foreground/25 size-full cursor-crosshair touch-none outline"
                 onPointerCancel={() => {
                   if (drag !== null && !disabled) {
                     onChange(drag.base);
@@ -495,6 +662,7 @@ export const ClipImageEditor = ({
                     event.currentTarget.setPointerCapture(event.pointerId);
                     setDrag({
                       base: history,
+                      color,
                       pointerId: event.pointerId,
                       points: [imagePoint(event, frame)],
                       tool,
@@ -508,6 +676,7 @@ export const ClipImageEditor = ({
                     }
                     const next: Drag = {
                       base: drag.base,
+                      color: drag.color,
                       pointerId: drag.pointerId,
                       points: [...drag.points, imagePoint(event, frame)],
                       tool: drag.tool,
@@ -541,6 +710,9 @@ export const ClipImageEditor = ({
               />
               {typing === null ? null : (
                 <MarkupTextField
+                  color={ink}
+                  paletteRef={paletteRef}
+                  textRef={textRef}
                   disabled={disabled}
                   fontSize={markTextSize(item) * displayScale}
                   left={(typing.at.x - frame.x) * displayScale}
@@ -549,16 +721,7 @@ export const ClipImageEditor = ({
                     setTyping(null);
                   }}
                   onChange={(text) => {
-                    setTyping({ at: typing.at, base: typing.base, text });
-                    onChange(
-                      text.trim() === ""
-                        ? typing.base
-                        : addMarkupStep(typing.base, {
-                            type: "text",
-                            at: typing.at,
-                            text,
-                          }),
-                    );
+                    updateText({ ...typing, text }, ink);
                   }}
                   onDone={() => setTyping(null)}
                   top={(typing.at.y - frame.y) * displayScale}

@@ -24,6 +24,7 @@ import {
 import { Badge } from "@stll/ui/badge";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { InfoIcon, LogOutIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { stellaToast } from "@stll/ui/toast";
@@ -206,7 +207,7 @@ export const LeaveChatThreadDialog = ({
           </AlertDialogDescription>
         </AlertDialogHeader>
         {draftText.length > 0 && (
-          <div className="bg-muted/50 mx-6 rounded-lg border p-3 text-start">
+          <div className="bg-muted-subtle mx-6 rounded-lg border p-3 text-start">
             <ScrollArea axis="vertical" className="max-h-32">
               <pre className="text-foreground font-sans text-sm wrap-break-word whitespace-pre-wrap select-text">
                 {draftText}
@@ -218,25 +219,32 @@ export const LeaveChatThreadDialog = ({
           </div>
         )}
         <AlertDialogFooter>
-          <AlertDialogClose
-            disabled={leave.isPending}
-            render={
-              <Button
+          <DecisionBar
+            footer
+            cancel={
+              <AlertDialogClose
                 disabled={leave.isPending}
-                disabledReason={t("chat.share.leaving")}
-                variant="ghost"
-              />
+                render={
+                  <Button
+                    disabled={leave.isPending}
+                    disabledReason={t("chat.share.leaving")}
+                    variant="outline"
+                  />
+                }
+              >
+                {t("common.cancel")}
+              </AlertDialogClose>
             }
-          >
-            {t("common.cancel")}
-          </AlertDialogClose>
-          <Button
-            loading={leave.isPending}
-            onClick={confirm}
-            variant="destructive"
-          >
-            {t("chat.share.leave")}
-          </Button>
+            main={
+              <Button
+                loading={leave.isPending}
+                onClick={confirm}
+                variant="destructive"
+              >
+                {t("chat.share.leave")}
+              </Button>
+            }
+          />
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>

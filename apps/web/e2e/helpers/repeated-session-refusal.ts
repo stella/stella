@@ -383,7 +383,21 @@ export const watchPageRefusals = (
     };
     const organizationId = organizations[sent.index];
     if (organizationId === undefined || started() <= sent.index) {
-      unexpected.push(requestOf(response));
+      // Named for the reader only: a page that sends an earlier organization by
+      // mistake must stay unexpected.
+      const named = organizations.indexOf(
+        response.request().headers()[PAGE_ORGANIZATION_HEADER] ?? "",
+      );
+      unexpected.push(
+        [
+          requestOf(response),
+          named === -1
+            ? "names no organization the page leaves"
+            : `names organization ${named + 1} the page leaves`,
+          `counted after ${sent.index} of ${started()} started switches`,
+          `sent by document ${sent.document} of ${documents}`,
+        ].join(", "),
+      );
       return;
     }
     refused.push({
@@ -396,6 +410,9 @@ export const watchPageRefusals = (
   return {
     unexpected,
     checkRefusals: async (postReads: ReadonlySet<string>) => {
+      // First: such a read also leaves its console line over, which does not
+      // say that no switch explains it.
+      expect(unexpected, "refused reads no switch explains").toEqual([]);
       checkRefusals(refused, { tab: "document", postReads });
       for (const { response, body, document } of refused) {
         const { pathname } = new URL(response.url());
@@ -444,13 +461,20 @@ export const watchOwnSwitches = (
     () => started,
     () => navigated,
   );
+  // The page changes its address before it loads the next document, and may
+  // still read in between: only the load itself ends it.
+  let isLoading = false;
   page.on("request", (request) => {
     if (request.method() === "POST" && request.url() === activate) {
       started += 1;
     }
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+      isLoading = true;
+    }
   });
   page.on("framenavigated", (frame) => {
-    if (frame === page.mainFrame()) {
+    if (frame === page.mainFrame() && isLoading) {
+      isLoading = false;
       navigated = started;
     }
   });

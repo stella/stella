@@ -257,7 +257,7 @@ export const declareStatuteSearchNavigationCases = (
         expect(document.body.textContent).toContain("Something went wrong");
         expect(searchInput()).not.toBeNull();
         expect(button("Filters")).not.toBeNull();
-        expect(document.body.textContent).toContain("Page 1");
+        expect(button("View")).not.toBeNull();
       });
       expect(
         runtime.caughtErrors.some((error) =>

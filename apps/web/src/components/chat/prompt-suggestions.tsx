@@ -1,6 +1,7 @@
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { SkillMark } from "@stll/ui/skill-mark";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
@@ -41,7 +42,14 @@ export const PromptSuggestions = ({
               onClick={() => onSelect(prompt)}
               variant="plain"
             >
-              <span className="group-hover:bg-muted/50 flex w-full gap-3 py-3 text-start">
+              <span className="group-hover:bg-muted-subtle flex w-full gap-3 py-3 text-start">
+                {prompt.type === "skill" && (
+                  <SkillMark
+                    className="mt-0.5"
+                    icon={prompt.skill.icon}
+                    size={20}
+                  />
+                )}
                 <span className="min-w-0 flex-1">
                   <span className="text-foreground block text-sm leading-5 font-medium">
                     {name}

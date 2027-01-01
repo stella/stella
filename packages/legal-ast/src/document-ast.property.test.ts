@@ -14,12 +14,16 @@ import * as fc from "fast-check";
 
 import { assertProperty, propertySeed } from "@stll/property-testing";
 
+import { publishedSpacing } from "../../text-normalize/tests/published-spacing.js";
 import { replacedBlockAnchorsOf } from "./anchor-redirects.js";
 import { normalizeCaseLawDecisionAst } from "./case-law-normalize.js";
 import type { ReporterCitationIdentifier } from "./decision-identifier.js";
 import {
+  APPARATUS_ROLES,
   CitationDocument,
   documentParts,
+  hasReadableAst,
+  isDocumentAst,
   normalizeEditionHyphens,
   omitDerivablePlainText,
   parseDocumentAst,
@@ -503,6 +507,44 @@ const documentAst: fc.Arbitrary<DocumentAst> = fc
     }),
   );
 
+test("every permutation of a valid document without footnote blocks remains readable", async () => {
+  // The generator omits footnote blocks. Shuffling can join separate groups
+  // with the same note id but different labels, which must still fail validation.
+  const permutations = fc
+    .tuple(documentAst, fc.constantFrom(...APPARATUS_ROLES))
+    .chain(([ast, role]) => {
+      const head: Block = {
+        type: "paragraph",
+        id: "head",
+        anchorId: "head",
+        role,
+        inlines: [],
+        plainText: "",
+      };
+      const body: Block = {
+        type: "paragraph",
+        id: "body",
+        anchorId: "body",
+        inlines: [],
+        plainText: "",
+      };
+      const blocks = [head, body, ...ast.blocks];
+      return fc
+        .shuffledSubarray(blocks, { minLength: blocks.length })
+        .map((shuffled) => ({
+          original: { ...ast, blocks },
+          shuffled: { ...ast, blocks: shuffled },
+        }));
+    });
+  await assertProperty(
+    "every permutation of a valid document without footnote blocks remains readable",
+    fc.property(permutations, ({ original, shuffled }) => {
+      expect(isDocumentAst(original)).toBe(true);
+      expect(hasReadableAst(shuffled)).toBe(true);
+    }),
+  );
+});
+
 describe("wire round trip (properties)", () => {
   /**
    * Dropping a rebuildable `plainText` is lossless only while every kind
@@ -546,4 +588,77 @@ describe("wire round trip (properties)", () => {
       { numRuns: 200, seed: propertySeed() },
     );
   });
+});
+
+test("raw inline projection removes only gaps removed by the published projection", async () => {
+  const gap = fc.constantFrom(
+    " ",
+    "  ",
+    "\u00a0",
+    "\u202f",
+    "\u2009",
+    "\t",
+    "\n",
+    " \t\n",
+  );
+  const raw = fc.oneof(
+    fc.constant("Súd\u00a0s a dnes  r u š í"),
+    fc
+      .array(
+        fc.tuple(
+          fc.constantFrom(
+            "Súd",
+            "s a",
+            "r u š í",
+            "x y z q",
+            "v y z ý v a",
+            "j e p o v i n n ý",
+            "U Z N E S E N I E",
+            "o d k l a d á a",
+            "j e",
+            "dnes",
+            "a",
+            "b",
+            "c",
+            "d",
+          ),
+          gap,
+        ),
+        { minLength: 1, maxLength: 20 },
+      )
+      .map((parts) => parts.flat().join("")),
+  );
+  const boundaries = (value: string) => {
+    const offsets = new Set<number>();
+    let count = 0;
+    for (const char of value.trim()) {
+      if (/\s/u.test(char)) {
+        offsets.add(count);
+      } else {
+        count++;
+      }
+    }
+    return offsets;
+  };
+  await assertProperty(
+    "raw inline projection removes only gaps removed by the published projection",
+    fc.property(raw, (text) => {
+      const rawInlines = [{ type: "text", text }] as const;
+      const published = projectPlainText(rawInlines, "published");
+      expect(published).toBe(
+        publishedSpacing(
+          text
+            .replaceAll("\u00a0", " ")
+            .replaceAll(/(?<![ \t])[ \t]+\n/gu, "\n")
+            .trim(),
+        ),
+      );
+      const current = projectPlainText(rawInlines);
+      expect(current.replaceAll(/\s/gu, "")).toBe(text.replaceAll(/\s/gu, ""));
+      expect(boundaries(published).isSubsetOf(boundaries(current))).toBe(true);
+    }),
+  );
+  expect(
+    projectPlainText([{ type: "text", text: "Súd r u\u00a0š í rozsudok" }]),
+  ).toBe("Súd ruší rozsudok");
 });

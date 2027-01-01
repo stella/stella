@@ -7590,6 +7590,8 @@
         "column:public.legislation_sources.id:SELECT:GRANTOR:census_admin:GRANTABLE:false",
         "function:public.case_law_citation_host_queued(host uuid):EXECUTE:EFFECTIVE",
         "function:public.case_law_citation_host_queued(host uuid):EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
+        "function:public.stella_database_load_indicators(target_relation regclass):EXECUTE:EFFECTIVE",
+        "function:public.stella_database_load_indicators(target_relation regclass):EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
         "schema:public:USAGE:GRANTOR:pg_database_owner:GRANTABLE:false",
         "table:public.case_law_citations:POLICY:case_law_analysis_reader_read",
         "table:public.case_law_citations:POLICY:case_law_global_access",

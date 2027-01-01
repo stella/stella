@@ -250,6 +250,17 @@ test("technical details stay searchable and the setup action names SCIM", async 
   await waitFor(() => expect(issuer.closest("[hidden]") === null).toBe(true));
 });
 
+test("the sign-in test opens stella's own sign-in page and says it is a new tab", async () => {
+  await mount();
+  const link = await screen.findByRole("link", {
+    name: "Test sign-in Open in new tab",
+  });
+  expect(link.getAttribute("href")).toBe(
+    "https://app.example.test/auth?sso=sso_saml_example",
+  );
+  expect(link.getAttribute("target")).toBe("_blank");
+});
+
 test("the full sign-in requirement is visible and describes the choice before confirmation", async () => {
   await mount(SETTINGS);
   const choice = await screen.findByRole("radio", {
@@ -479,6 +490,28 @@ test("required SSO with another provider offers no return by email code", async 
   expect(dialog.textContent).not.toContain(copy.providerRemovalCode);
 });
 
+test("a provider whose name is only spaces counts as one without a name", async () => {
+  const provider = SETTINGS.providers.at(0) ?? panic("no provider");
+  serve(() => Response.json({}));
+  await mount({
+    ...SETTINGS,
+    providers: [{ ...provider, displayName: "  " }],
+  });
+  fireEvent.click(
+    await screen.findByRole("button", { name: messages.common.delete }),
+  );
+  const dialog = await screen.findByRole("alertdialog");
+  expect(dialog.textContent).toContain(
+    t("settings.organization.sso.active.removeProviderTitle", {
+      name: isolatedText(provider.providerId),
+    }),
+  );
+  const fields = within(dialog).queryAllByRole("textbox", {
+    name: t("common.typeWordsToConfirm", { words: messages.common.remove }),
+  });
+  expect(fields.length).toBe(1);
+});
+
 test("removing a provider members still need says to make SSO an option first", async () => {
   const provider = SETTINGS.providers.at(0) ?? panic("no provider");
   serve(() =>
@@ -501,20 +534,30 @@ test("removing a provider members still need says to make SSO an option first", 
     }),
   );
   expect(dialog.textContent).toContain(
-    t("admin.deleteTypeToConfirm", { name: isolatedText(provider.providerId) }),
+    t("settings.organization.sso.active.removeProviderTitle", {
+      name: isolatedText(provider.providerId),
+    }),
   );
   expect(dialog.textContent).toContain("example.test");
   expect(changed).toEqual([]);
-  fireEvent.change(within(dialog).getByRole("textbox"), {
-    target: { value: isolatedText(provider.providerId) },
+  // It has no name, and an id is nothing to type: the app's own word is.
+  const field = within(dialog).getByRole("textbox", {
+    name: t("common.typeWordsToConfirm", { words: messages.common.remove }),
   });
+  fireEvent.change(field, { target: { value: provider.providerId } });
   expect(
     isDisabledControl(
-      within(dialog).getByRole("button", { name: messages.common.delete }),
+      within(dialog).getByRole("button", { name: messages.common.remove }),
+    ),
+  ).toBe(true);
+  fireEvent.change(field, { target: { value: messages.common.remove } });
+  expect(
+    isDisabledControl(
+      within(dialog).getByRole("button", { name: messages.common.remove }),
     ),
   ).toBe(false);
   fireEvent.click(
-    within(dialog).getByRole("button", { name: messages.common.delete }),
+    within(dialog).getByRole("button", { name: messages.common.remove }),
   );
 
   expect(

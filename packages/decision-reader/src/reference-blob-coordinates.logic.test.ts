@@ -134,7 +134,7 @@ test("blob coordinates use the normalized dark piece-local projection", () => {
   );
 });
 
-test("lifted headnotes have the same digest wherever the source AST filed them", async () => {
+test("moving a headnote below the ruling changes the display digest", async () => {
   const text = "Právní věta z dokumentu.";
   const headnote = {
     type: "paragraph",
@@ -151,7 +151,8 @@ test("lifted headnotes have the same digest wherever the source AST filed them",
   const a = displayOf({ ...decision(), documentAst: first });
   const b = displayOf({ ...decision(), documentAst: last });
   expect(a.pieces.at(0)?.pieceId).toBe("anchor-headnote");
-  expect(await digestOf(a)).toBe(await digestOf(b));
+  expect(b.pieces.at(-1)?.pieceId).toBe("anchor-headnote");
+  expect(await digestOf(a)).not.toBe(await digestOf(b));
 });
 
 test("metadata and body order invalidate display while date only changes context", async () => {

@@ -146,7 +146,9 @@ export const LocalRunQuestionCard = ({
     <div
       className={cn(
         "my-1 rounded-lg border text-sm",
-        isDone ? "bg-muted/40 border-transparent" : "border-border bg-muted/30",
+        isDone
+          ? "bg-muted-subtle border-transparent"
+          : "border-border bg-muted-subtle",
       )}
       data-local-run-question={pause.interruptId}
     >
@@ -167,7 +169,7 @@ export const LocalRunQuestionCard = ({
         {/* One child: the card's sections are divided by their own borders,
             so the form's gap between children would open a seam. */}
         <div>
-          <div className="border-border/50 border-t px-3 py-3">
+          <div className="border-border-subtle border-t px-3 py-3">
             <Steps lang={formattingLocale} markerStyle={markerStyle}>
               {questions.map((question, questionIndex) => {
                 const draft = draftOf(question);
@@ -332,7 +334,7 @@ export const LocalRunQuestionCard = ({
           </div>
 
           {!isDone && (
-            <div className="border-border/50 border-t px-3 py-2">
+            <div className="border-border-subtle border-t px-3 py-2">
               <div className="flex items-center gap-2">
                 <Button
                   disabled={!canSubmit}
@@ -396,13 +398,13 @@ export const LocalRunAnsweredQuestions = ({
   const formattingLocale = useFormattingLocale();
   const markerStyle = useStepsMarkerStyle();
   return (
-    <div className="bg-muted/40 my-1 rounded-lg border border-transparent text-sm">
+    <div className="bg-muted-subtle my-1 rounded-lg border border-transparent text-sm">
       <div className="flex items-center gap-2 px-3 py-2">
         <HelpCircleIcon className="text-muted-foreground size-4 shrink-0" />
         <span className="font-medium">{t("chat.tool.ask-user")}</span>
         <CheckIcon className="text-success ms-auto size-3.5 shrink-0" />
       </div>
-      <div className="border-border/50 border-t px-3 py-3">
+      <div className="border-border-subtle border-t px-3 py-3">
         <Steps lang={formattingLocale} markerStyle={markerStyle}>
           {answered.map(({ answers, question }) => (
             <Step key={question.id}>

@@ -1,11 +1,13 @@
+import { useState } from "react";
 import type { ReactNode } from "react";
 
+import type { QueryClient } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 
 import type { CorrespondenceHandlingState } from "@stll/api-contract/correspondence";
 import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
 import { Heading } from "@stll/ui/heading";
-import { ChevronDownIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { Skeleton } from "@stll/ui/skeleton";
 import { cn } from "@stll/ui/utils";
@@ -61,6 +63,11 @@ export const CorrespondenceDetailActions = ({
   <div className="flex w-full min-w-0 items-center justify-between gap-1 sm:w-auto max-sm:[&_button]:px-2 max-sm:[&_button]:text-xs [&>div]:min-w-0">
     {children}
   </div>
+);
+
+/** Who handles the message, before the matter's members are read. */
+export const CorrespondenceAssigneePending = () => (
+  <Skeleton className="h-9 w-full rounded-lg sm:h-8 sm:w-52 pointer-coarse:min-h-11" />
 );
 
 /** Closing a new message is the page's next step; reopening one is not. */
@@ -166,7 +173,7 @@ const CorrespondencePendingBody = ({
         )}
         <ButtonFace className="-ms-2.5 self-start" size="sm" variant="muted">
           <PendingText id="common.details" />
-          <ChevronDownIcon />
+          <DisclosureChevron open={false} />
         </ButtonFace>
       </CorrespondenceHead>
       {channel !== "data_box" && (
@@ -179,6 +186,78 @@ const CorrespondencePendingBody = ({
         </CorrespondenceBody>
       )}
     </>
+  );
+};
+
+type CorrespondencePendingViewProps = {
+  canUpdate: boolean;
+  summary: CachedCorrespondenceSummary | null;
+};
+
+const CorrespondencePendingView = ({
+  canUpdate,
+  summary,
+}: CorrespondencePendingViewProps) => (
+  <CorrespondenceDetailShell
+    actions={
+      <CorrespondenceDetailActions>
+        <CorrespondenceAssigneePending />
+        {canUpdate && (
+          <ButtonFace
+            size="sm"
+            variant={HANDLING_BUTTON_VARIANT[summary?.handlingState ?? "new"]}
+          >
+            {summary === null ? (
+              <FaceLabelPending className="w-20" />
+            ) : (
+              <PendingText
+                barClassName="w-20"
+                id={handlingActionLabelKey(summary.handlingState)}
+              />
+            )}
+          </ButtonFace>
+        )}
+      </CorrespondenceDetailActions>
+    }
+    bar={
+      <span className="text-muted-foreground flex items-center gap-2 text-sm">
+        <PageBackIcon />
+        <PendingText id="correspondence.allMessages" />
+      </span>
+    }
+    title={
+      summary === null || summary.subject === "" ? (
+        <FaceLabelPending className="w-48" />
+      ) : (
+        <bdi dir="auto">{summary.subject}</bdi>
+      )
+    }
+  >
+    <CorrespondencePendingBody summary={summary} />
+  </CorrespondenceDetailShell>
+);
+
+type CachedPendingViewProps = {
+  cache: QueryClient;
+  correspondenceId: string;
+  workspaceId: string;
+};
+
+/** What was known when the view was first drawn stays until the page is here:
+ *  a subject read meanwhile may take more lines than its bar. */
+const CachedPendingView = ({
+  cache,
+  correspondenceId,
+  workspaceId,
+}: CachedPendingViewProps) => {
+  const [summary] = useState(() =>
+    cachedCorrespondenceSummary(cache, { correspondenceId, workspaceId }),
+  );
+  return (
+    <CorrespondencePendingView
+      canUpdate={cachedRoleGrants(cache, { workspace: ["update"] })}
+      summary={summary}
+    />
   );
 };
 
@@ -197,52 +276,20 @@ const CorrespondenceDetailPendingView = () => {
     }),
   });
   const cache = usePendingCache();
-  const summary =
+  if (
     cache === null ||
     correspondenceId === undefined ||
     workspaceId === undefined
-      ? null
-      : cachedCorrespondenceSummary(cache, { correspondenceId, workspaceId });
-  const canUpdate =
-    cache !== null && cachedRoleGrants(cache, { workspace: ["update"] });
+  ) {
+    return <CorrespondencePendingView canUpdate={false} summary={null} />;
+  }
   return (
-    <CorrespondenceDetailShell
-      actions={
-        <CorrespondenceDetailActions>
-          <Skeleton className="h-9 w-full rounded-lg sm:h-8 sm:w-52" />
-          {canUpdate && (
-            <ButtonFace
-              size="default"
-              variant={HANDLING_BUTTON_VARIANT[summary?.handlingState ?? "new"]}
-            >
-              {summary === null ? (
-                <FaceLabelPending className="w-20" />
-              ) : (
-                <PendingText
-                  barClassName="w-20"
-                  id={handlingActionLabelKey(summary.handlingState)}
-                />
-              )}
-            </ButtonFace>
-          )}
-        </CorrespondenceDetailActions>
-      }
-      bar={
-        <span className="text-muted-foreground flex items-center gap-2 text-sm">
-          <PageBackIcon />
-          <PendingText id="correspondence.allMessages" />
-        </span>
-      }
-      title={
-        summary === null || summary.subject === "" ? (
-          <FaceLabelPending className="w-48" />
-        ) : (
-          <bdi dir="auto">{summary.subject}</bdi>
-        )
-      }
-    >
-      <CorrespondencePendingBody summary={summary} />
-    </CorrespondenceDetailShell>
+    <CachedPendingView
+      cache={cache}
+      correspondenceId={correspondenceId}
+      key={correspondenceId}
+      workspaceId={workspaceId}
+    />
   );
 };
 

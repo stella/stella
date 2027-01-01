@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 
 import { isolatedText } from "@stll/api-contract/display-name";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -321,18 +322,25 @@ const GrantRow = ({
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <DialogClose render={<Button variant="outline" />}>
-            {t("common.cancel")}
-          </DialogClose>
-          <Button
-            loading={disconnect.isPending}
-            onClick={() => {
-              disconnect.mutate();
-            }}
-            variant="destructive"
-          >
-            {t("common.removeAccess")}
-          </Button>
+          <DecisionBar
+            footer
+            cancel={
+              <DialogClose render={<Button variant="outline" />}>
+                {t("common.cancel")}
+              </DialogClose>
+            }
+            main={
+              <Button
+                loading={disconnect.isPending}
+                onClick={() => {
+                  disconnect.mutate();
+                }}
+                variant="destructive"
+              >
+                {t("common.removeAccess")}
+              </Button>
+            }
+          />
         </DialogFooter>
       </DialogPopup>
     </Dialog>

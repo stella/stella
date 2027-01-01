@@ -53,14 +53,16 @@ export const TEST_OTHER_TREE_DOCUMENT_PATH = `/workspaces/${TEST_MATTER_ID}/${TE
  * the `$viewId` route and its document, the matter pages at the same depth
  * that name no view (reports, correspondence), and a page outside any matter.
  * `Shell` renders above every page, as app chrome does; `ViewPage` is the
- * `$viewId` page.
+ * `$viewId` page. Each navigation loads until `loadPage` settles.
  */
 export const createMatterViewTestRouter = async (
   initialEntry: string,
   Shell: ComponentType,
   ViewPage: RouteComponent = Outlet,
+  loadPage = async () => await Promise.resolve(),
 ) => {
   const root = createRootRoute({
+    beforeLoad: loadPage,
     component: () => (
       <>
         <Shell />

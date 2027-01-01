@@ -507,6 +507,8 @@ const deleteMatters = async (scope: ResetScope) => {
         actorUserId: userId,
         organizationId,
         recordAuditEvent: scope.recorderFor(matter.id),
+        // The reset empties the whole organization; nobody is there to ask.
+        unpublishedText: { type: "endWithoutAsking" },
         workspaceId: matter.id,
       },
       {

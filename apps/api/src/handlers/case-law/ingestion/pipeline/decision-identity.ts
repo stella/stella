@@ -18,6 +18,7 @@ import {
   STATED_ECLI_IDENTITY,
   type StatedEcliIdentity,
 } from "@stll/case-law-ingestion-core/adapter-manifest";
+import { decisionFieldUpdate } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 // parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 import { pushEach } from "@stll/collections";
@@ -35,6 +36,16 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { normalizeDecisionIdentifier } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import {
+  attachmentBindingTx,
+  checkRulingWriteTx,
+  type PublisherHostCheck,
+  replacedDecisionState,
+} from "@/api/handlers/case-law/ingestion/pipeline/decision-row-snapshot";
+import {
+  applySourceDatePolicy,
+  type SourceDatePolicy,
+} from "@/api/handlers/case-law/ingestion/pipeline/source-date-policy";
+import {
   DECISION_DATE_OUT_OF_BOUNDS,
   DECISION_DOCKET_NOT_CANONICAL,
   DECISION_ECLI_IDENTITY_AMBIGUOUS,
@@ -45,10 +56,12 @@ import {
   MAX_LOGGED_DECISION_DATE_LENGTH,
   MAX_LOGGED_DOCKET_LENGTH,
   MAX_SOURCE_IDENTITY_CANDIDATES,
+  withdrawalEndFor,
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type {
   DecisionInputProvenance,
   ForeignOwnedDecision,
+  OwnWithdrawalEnd,
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { planSupplementComposition } from "@/api/handlers/case-law/ingestion/supplement-composition";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -97,6 +110,7 @@ const ecliComparisonKey = (ecli: string): string | undefined =>
 /** The adapter's observation, sanitized, and the publisher identities it names. */
 export type ObservedDecision = {
   observed: IngestionResult;
+  printedCaseNumber: string;
   /**
    * The decision date the row is written with: the observed date, null when
    * a stated date was unusable, undefined when none was stated.
@@ -252,12 +266,11 @@ export const readObservedDecision = ({
   };
   report?.(observed);
   const docket = observedDocketOf(input);
+  const printedCaseNumber = input.caseNumber.replace(DANGEROUS_CHARS, "");
   const legacyCaseNumbers = [
     ...new Set([
       observed.caseNumber,
-      ...(docket.type === "trimmed"
-        ? [input.caseNumber.replace(DANGEROUS_CHARS, "")]
-        : []),
+      ...(docket.type === "trimmed" ? [printedCaseNumber] : []),
       ...(input.legacyCaseNumber === undefined
         ? []
         : [input.legacyCaseNumber.replace(DANGEROUS_CHARS, "")]),
@@ -270,7 +283,9 @@ export const readObservedDecision = ({
   // unusable one clears the column rather than leaving in place the value it
   // was meant to replace, and an unstated one leaves the row as it is.
   const persistedDecisionDate =
-    rejectedDecisionDate === undefined ? observed.decisionDate : null;
+    rejectedDecisionDate === undefined
+      ? decisionFieldUpdate(observed, "decisionDate")
+      : null;
   const exactSourceIdentityCandidates = (() => {
     if (!observed.sourceDocumentId) {
       return [];
@@ -308,6 +323,7 @@ export const readObservedDecision = ({
   }
   return Result.ok({
     observed,
+    printedCaseNumber,
     storageIdentity: storageIdentity.value,
     persistedDecisionDate,
     exactSourceIdentityCandidates,
@@ -365,6 +381,7 @@ const IDENTITY_COLUMNS = {
   sourceRawS3Key: true,
   sourceRawContentType: true,
   sourceUrl: true,
+  documentUrl: true,
   // The versions of the citations and reviews the row holds, so a write
   // that derives neither can say they are behind.
   citationExtractionVersion: true,
@@ -539,6 +556,56 @@ export type IdentityRow = Extract<
   Awaited<ReturnType<typeof findIdentityRowTx>>,
   { type: "found" }
 >["row"];
+
+/** What closes a stored row to an input. */
+type RowClosure = Pick<IdentityRow, "id" | "redactedAt" | "textWithdrawnToken">;
+
+/**
+ * A row this attempt writes nothing to, before any raw or payload write: a
+ * redacted one, or a withdrawn one when the input was rebuilt from stored
+ * bytes and carries no end its owner built for that withdrawal. A document
+ * read from the publisher may still be written onto a withdrawn row, which
+ * stays withdrawn (`OwnWithdrawalEnd`).
+ */
+export const rowClosedToInput = (
+  existing: RowClosure | undefined,
+  input: DecisionInputProvenance,
+  endsWithdrawal: OwnWithdrawalEnd | undefined,
+): boolean => {
+  if (existing === undefined) {
+    return false;
+  }
+  if (existing.redactedAt !== null) {
+    return true;
+  }
+  const withdrawn = existing.textWithdrawnToken;
+  if (withdrawn === null) {
+    return false;
+  }
+  const end = withdrawalEndFor(endsWithdrawal, existing.id);
+  switch (end.type) {
+    case "own-mark":
+      // Tokens read in the same database: equal text is the same instant, and
+      // any mismatch only closes the row, which the row write's guard repeats.
+      return withdrawn !== end.since;
+    case "none":
+      return input.type !== "observation";
+    default:
+      end satisfies never;
+      return panic("Unhandled withdrawal end");
+  }
+};
+
+/** What closes a decision the caller has locked. */
+export const readLockedRowClosureTx = async (
+  tx: Transaction,
+  decisionId: SafeId<"caseLawDecision">,
+): Promise<RowClosure | undefined> =>
+  await tx.query.caseLawDecisions.findFirst({
+    where: { id: { eq: decisionId } },
+    columns: { id: true, redactedAt: true },
+    extras: { textWithdrawnToken: IDENTITY_EXTRAS.textWithdrawnToken },
+  });
 
 type SettledRowMatch = { type: "none" } | { type: "found"; row: IdentityRow };
 
@@ -797,7 +864,7 @@ export const findFallbackDecisionTx = async (
     orderBy: metadataOnly ? { redactedAt: "asc" } : {},
     // The whole identity row: the one that matches is returned as read, so
     // the row lock is compared with what the match was decided on.
-    columns: { ...IDENTITY_COLUMNS, documentUrl: true },
+    columns: IDENTITY_COLUMNS,
     extras: {
       ...IDENTITY_EXTRAS,
       judges: (table) =>
@@ -1256,6 +1323,7 @@ const foreignOwnedDecision = (
 export const DECISION_IDENTITY_OUTCOME = {
   /** The observation writes its own source's decision or a new one. */
   RESOLVED: "resolved",
+  HELD_CONFLICT: "held-conflict",
   /** The observation's identity names a decision another source owns. */
   FOREIGN_OWNER,
   /**
@@ -1530,12 +1598,19 @@ const isRetiredTwinTx = async (
 };
 
 type ResolveDecisionIdentityOptions = ObservedDecision & {
+  hostCheck?: PublisherHostCheck | undefined;
+  dateContext?: {
+    policy: SourceDatePolicy | undefined;
+    provenance: DecisionInputProvenance;
+  };
   sourceId: SafeId<"caseLawSource">;
   statedEcliIdentity: StatedEcliIdentity;
   /** The id a decision nothing stored yet is inserted under. */
   proposedDecisionId: SafeId<"caseLawDecision">;
   /** The stored decision a re-parse writes, when the input is one. */
   storedDecisionId?: SafeId<"caseLawDecision"> | undefined;
+  /** Set only by a withdrawal's own owner (`OwnWithdrawalEnd`). */
+  endsWithdrawal?: OwnWithdrawalEnd | undefined;
   /** Stored-raw replay fence: only set for input provenance `"stored"`. */
   storedFence?: StoredInputFence | undefined;
 };
@@ -1875,6 +1950,66 @@ const bindCanonicalSourceDocumentIdTx = async (
     );
 };
 
+// A publisher binding commits before payload preparation. Check the locked
+// host here as well as at refresh, before reserving even an alias.
+const checkAttachedRulingTx = async (
+  tx: Transaction,
+  existing: RowClosure,
+  options: ResolveDecisionIdentityOptions,
+) => {
+  const { id } = existing;
+  const {
+    exactSourceIdentityCandidates,
+    printedCaseNumber,
+    storedFence,
+    sourceId,
+    dateContext,
+    endsWithdrawal,
+  } = options;
+  // A row closed to this input has no write to protect it from: what closed
+  // it settles the input, which must not be kept as a conflict.
+  if (
+    exactSourceIdentityCandidates.length === 0 ||
+    rowClosedToInput(
+      existing,
+      dateContext?.provenance ?? { type: "observation" },
+      endsWithdrawal,
+    )
+  ) {
+    return "ordinary" as const;
+  }
+  const binding = await attachmentBindingTx(
+    tx,
+    eq(caseLawDecisions.id, id),
+    options.observed.sourceDocumentId,
+  );
+  if (!binding) {
+    return "ordinary" as const;
+  }
+  const stored = await replacedDecisionState(tx, id);
+  if (!stored) {
+    return panic("Locked decision disappeared during identity resolution");
+  }
+  const observation = dateContext
+    ? applySourceDatePolicy({
+        ...dateContext,
+        storedDate: stored.decisionDate,
+        observation: options,
+      })
+    : options;
+  return await checkRulingWriteTx(tx, {
+    id,
+    binding,
+    stored,
+    incoming: observation.observed,
+    check: options.hostCheck && { ...options.hostCheck, observation },
+    sourceId,
+    printedCaseNumber,
+    decisionDate: observation.persistedDecisionDate,
+    replayCaseNumber: storedFence?.replayCaseNumber,
+  });
+};
+
 /**
  * Decide which decision this observation writes, and reserve its publisher
  * identities for it, in one transaction.
@@ -1966,6 +2101,7 @@ const resolveDecisionIdentityOnceTx = async (
         decisionId: existing?.id ?? storedFence.decisionId,
         persistedSourceDocumentId: existing?.sourceDocumentId ?? undefined,
         composition: null,
+        ruling: "ordinary" as const,
         ecliIdentity: { type: "not-applicable" as const },
       };
     }
@@ -1984,6 +2120,16 @@ const resolveDecisionIdentityOnceTx = async (
   // A protected re-read owns no publisher identities. Even a failed attempt
   // must leave the canonical id and its reservations untouched.
   const protectedReplacement = storedFence?.replacement;
+  const ruling =
+    existing && protectedReplacement === undefined
+      ? await checkAttachedRulingTx(tx, existing, options)
+      : "ordinary";
+  if (ruling === "conflict") {
+    return {
+      type: DECISION_IDENTITY_OUTCOME.HELD_CONFLICT,
+      decisionId,
+    } as const;
+  }
   if (protectedReplacement === undefined) {
     if (
       existing &&
@@ -2028,6 +2174,7 @@ const resolveDecisionIdentityOnceTx = async (
     decisionId,
     persistedSourceDocumentId,
     composition,
+    ruling,
     ecliIdentity,
   };
 };

@@ -3,9 +3,11 @@ import type { PropsWithChildren } from "react";
 import { IntlProvider, useTranslations } from "use-intl";
 
 import { DialogProvider } from "@stll/ui/dialog-context";
+import type { DialogCopyProps } from "@stll/ui/dialog-context";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { MatterIconLocaleProvider } from "@stll/ui/matter-icon";
 
+import { CopyControl } from "@/components/copy-control";
 import { PendingTextIntlScope } from "@/components/pending-text";
 import { registerOpenWork } from "@/hooks/open-work";
 import { registerTypedText } from "@/hooks/typed-text";
@@ -37,6 +39,9 @@ const holdDirtyForm = () => {
   };
 };
 
+// The dialog says how it looks: this module loads with every page.
+const renderCopy = (props: DialogCopyProps) => <CopyControl {...props} />;
+
 export const DialogTranslations = ({ children }: PropsWithChildren) => {
   const t = useTranslations();
   return (
@@ -47,6 +52,7 @@ export const DialogTranslations = ({ children }: PropsWithChildren) => {
         unsavedChanges: t("common.unsavedChangesEscape"),
         unsavedChangesClose: t("common.unsavedChangesClose"),
       }}
+      renderCopy={renderCopy}
     >
       {children}
     </DialogProvider>

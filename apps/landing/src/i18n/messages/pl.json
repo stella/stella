@@ -4,6 +4,45 @@
     "light": "Jasny",
     "toggle": "Zmień motyw"
   },
+  "apps": {
+    "agreement": "Umowa dostawy",
+    "chatgptBody": "Wyszukaj orzecznictwo dotyczące klauzuli o doręczeniach w umowie i przeczytaj orzeczenia.",
+    "claudeBody": "Sprawdź nadchodzące terminy i znajdź dokumenty potrzebne do dotrzymania każdego z nich.",
+    "close": "Zamknij",
+    "codeBody": "Wyszukaj wytyczne organów nadzoru i pogrupuj je według organu, który je wydał.",
+    "codePrompt": "Znajdź wytyczne dotyczące przechowywania dokumentacji pracowniczej.",
+    "codexBody": "Używaj tego samego zapytania do wyszukiwania nietypowych postanowień w zbiorach dokumentów.",
+    "codexPrompt": "Wymień umowy w projekcie Atlas z okresem wypowiedzenia dłuższym niż 30 dni.",
+    "connect": "Połącz z aplikacją {app}",
+    "consent": "Wyślij wniosek o zgodę · wt.",
+    "copilotBody": "Spróbuj przygotować zawiadomienie dla dostawcy na podstawie szablonu ze sprawy i danych z rejestru przedsiębiorców.",
+    "copilotPrompt": "Przygotuj zawiadomienie dla dostawcy. Użyj naszego szablonu i adresu siedziby z rejestru.",
+    "copilotSetup": "Konfiguracja w Copilot Studio",
+    "days": "45 dni",
+    "deadlines": "Jakie terminy przypadają w tym tygodniu w projekcie Atlas?",
+    "desktopBody": "Korzystaj z subskrypcji ChatGPT lub Claude w aplikacji stella. Zużycie wlicza się do limitu Twojego planu.",
+    "desktopSetup": "W aplikacji stella desktop otwórz Ustawienia → AI → Subskrypcje AI. Wybierz ChatGPT lub Claude Code i zaloguj się zgodnie z instrukcjami.",
+    "distribution": "Umowa dystrybucyjna",
+    "explore": "Poznaj CLI i MCP",
+    "grouped": "Pogrupowano według organu",
+    "how": "Jak połączyć",
+    "inside": "AI w aplikacji stella",
+    "intro": "Korzystaj z subskrypcji w aplikacji stella desktop lub połącz aplikację stella ze swoim narzędziem AI. Pracuj z plikami, terminami i szablonami sprawy oraz z orzecznictwem, przepisami i danymi z rejestrów przedsiębiorców.",
+    "next": "Następna aplikacja",
+    "outside": "stella w Twoich narzędziach AI",
+    "permissions": "W ramach swoich uprawnień w aplikacji stella decydujesz, co udostępniasz każdej aplikacji. Przykłady mają charakter poglądowy.",
+    "previous": "Poprzednia aplikacja",
+    "register": "Rejestr przedsiębiorców",
+    "related": "Powiązane orzeczenia",
+    "reply": "Sprawdź odpowiedź dostawcy · pt.",
+    "rulings": "Znajdź orzeczenia dotyczące klauzuli o doręczeniach w naszej umowie dostawy.",
+    "signIn": "Zaloguj się",
+    "signedIn": "Zalogowano",
+    "sources": "Dołączono linki do źródeł",
+    "subscriptions": "Subskrypcje AI",
+    "template": "Szablon zawiadomienia",
+    "title": "Twoja AI i aplikacja stella."
+  },
   "askAi": {
     "copy": "Kopiuj prompt",
     "label": "Zapytaj AI o aplikację stella"
@@ -44,7 +83,7 @@
     "title": "Zaprzęgnij AI do każdej sprawy."
   },
   "home": {
-    "ctaTitle": "Wprowadź AI do Twojej praktyki prawniczej."
+    "ctaTitle": "Zacznij od jednej sprawy."
   },
   "mcpProof": {
     "contextBody": "Przenieś zatwierdzone sprawy i dane prawne do Claude lub dowolnego klienta zgodnego z MCP.",

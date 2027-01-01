@@ -4,13 +4,19 @@ import {
   optionalSearchStringSchema,
   routeSearchSchema,
 } from "@/route-search-params";
-import { redirectRouteComponent } from "@/routes/-route-pending-view";
+import {
+  redirectRouteComponent,
+  redirectTarget,
+} from "@/routes/-route-pending-view";
 import { routePresentation } from "@/routes/-route-presentation";
 import { useDefaultWorkspaceViewRedirect } from "@/routes/_protected.workspaces/$workspaceId/-default-view-redirect";
 
 // While it resolves the matter's first view it shows that view's pending view.
 export const Route = createFileRoute("/_protected/workspaces/$workspaceId/")({
-  staticData: { presentation: routePresentation({ type: "inherit" }) },
+  staticData: {
+    redirectTarget: redirectTarget("/workspaces/$workspaceId/$viewId"),
+    presentation: routePresentation({ type: "inherit" }),
+  },
   validateSearch: routeSearchSchema({
     task: optionalSearchStringSchema(),
     comment: optionalSearchStringSchema(),
@@ -37,10 +43,7 @@ export const Route = createFileRoute("/_protected/workspaces/$workspaceId/")({
     loaderDeps.task,
     loaderDeps.comment,
   ],
-  component: redirectRouteComponent({
-    navigator: WorkspaceIndexNavigator,
-    to: "/workspaces/$workspaceId/$viewId",
-  }),
+  component: redirectRouteComponent({ navigator: WorkspaceIndexNavigator }),
 });
 
 function WorkspaceIndexNavigator() {

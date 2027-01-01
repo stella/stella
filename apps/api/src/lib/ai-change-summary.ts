@@ -53,6 +53,8 @@ type SummarizeVersionDiffOptions = {
   organizationId: SafeId<"organization">;
   admission: ModelDispatchAdmission;
   aiAnalytics: ReturnType<typeof createTanStackAIAnalyticsCallbacks>;
+  abortSignal?: AbortSignal | undefined;
+  deadlineMs?: number | undefined;
 };
 
 /**
@@ -68,6 +70,8 @@ export const summarizeVersionDiff = async ({
   organizationId,
   admission,
   aiAnalytics,
+  abortSignal,
+  deadlineMs,
 }: SummarizeVersionDiffOptions): Promise<{
   summary: string;
   execution: AIExecutionRecord;
@@ -97,7 +101,11 @@ export const summarizeVersionDiff = async ({
         documentPrompt`Diff between the previous and the new version ("+ " added, "- " removed, "@@" unchanged lines elided):\n\n${diffText}` satisfies DocumentPrompt,
       outputSchema: changeSummarySchema,
       serviceTier: "standard",
-      deadlineMs: SUMMARY_TIMEOUT_MS,
+      abortSignal,
+      deadlineMs:
+        deadlineMs === undefined
+          ? SUMMARY_TIMEOUT_MS
+          : Math.min(SUMMARY_TIMEOUT_MS, deadlineMs),
     },
     {
       generateObject: async (cloud) =>

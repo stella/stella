@@ -935,7 +935,7 @@ describe("public corpus statement budgets", () => {
           ({ message }) => message === "mcp.public_read.admission_degraded",
         ),
       ).toHaveLength(1);
-      expect(analytics.exceptions()).toHaveLength(1);
+      expect(analytics.exceptions()).toHaveLength(0);
     } finally {
       analytics.restore();
       logs.restore();

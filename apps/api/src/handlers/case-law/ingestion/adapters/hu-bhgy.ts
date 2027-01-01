@@ -1,3 +1,5 @@
+// parser-output-unchanged: [hu-bhgy] DOCX reads route through the bounded parser brake and propagate brake refusals; parsed decision output is unchanged.
+// parser-output-unchanged: the adapter definition is imported from its own module; parsed output is unchanged.
 // parser-output-unchanged: [hu-bhgy] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: the MIME type constants moved to their shared owner with the same values; parsed output is unchanged.
@@ -46,7 +48,6 @@ import {
 } from "@stll/case-law-ingestion-core/case-law-consts";
 import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/ingestion-diagnostics-sink";
 import {
-  defineSourceAdapter,
   EMPTY_AST,
   encodeSourceRawEnvelope,
   excludedSourceSurface,
@@ -82,6 +83,7 @@ import { ITEM_BUILD_FAILURE_KIND } from "@stll/case-law-ingestion-core/item-buil
 import type { ItemBuildFailure } from "@stll/case-law-ingestion-core/item-build-failure";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
+import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import {
   huBhgyHeaderLabelsOf,
   parseHuBhgyDecision,
@@ -145,6 +147,10 @@ import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { sha256Hex as hashContent } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
+import {
+  isCourtDocxBrakeError,
+  parseCourtDocxWithBrake,
+} from "@/api/handlers/case-law/ingestion/pipeline/docx-parser-brake-scope";
 import { arrayOrEmpty } from "@/api/lib/array";
 // parser-output-unchanged: Census court evidence is carried beside listing identity and payload; parsed decisions and persisted reconciliation keys are unchanged.
 import { observedCensusCourt } from "@/api/lib/case-law/census-listing-identity";
@@ -156,7 +162,6 @@ import {
 } from "@/api/lib/case-law/decision-text";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
-import { parseScannedDocx } from "@/api/lib/file-scan/document-parsers";
 import { publisherDocument } from "@/api/lib/file-scan/publisher-document";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -805,11 +810,12 @@ const decisionIdentifiers = (
  */
 const readHuBhgyDocument = async (
   document: DecisionDocument,
+  signal?: AbortSignal,
 ): Promise<FolioDocument> => {
   if (document.contentType === RTF_MIME_TYPE) {
     return readRtf(document.bytes);
   }
-  return await parseScannedDocx(
+  return await parseCourtDocxWithBrake(
     publisherDocument({
       bytes: document.bytes,
       mimeType: DOCX_MIME_TYPE,
@@ -820,6 +826,7 @@ const readHuBhgyDocument = async (
       detectVariables: false,
       preloadFonts: false,
     },
+    signal,
   );
 };
 
@@ -842,6 +849,7 @@ export type AssembleHuBhgyOptions = {
   row: HuBhgyRow;
   document: DecisionDocument | undefined;
   rawParts: SourceRawParts;
+  signal?: AbortSignal | undefined;
 };
 
 /**
@@ -855,6 +863,7 @@ export const assembleHuBhgyDecision = async ({
   document,
   rawParts,
   row,
+  signal,
 }: AssembleHuBhgyOptions): Promise<HuBhgyBuildResult> => {
   const { IndexId } = row;
   const caseNumber = row.Azonosito;
@@ -882,7 +891,7 @@ export const assembleHuBhgyDecision = async ({
       : await Result.tryPromise({
           try: async () =>
             parseHuBhgyDecision({
-              document: await readHuBhgyDocument(document),
+              document: await readHuBhgyDocument(document, signal),
               listedCaseNumber: caseNumber,
               listedDecisionYear: row.HatarozatEve,
               court,
@@ -891,13 +900,21 @@ export const assembleHuBhgyDecision = async ({
               documentId: IndexId,
               statutes: statutes.map(({ raw }) => raw),
             }),
-          catch: errorTag,
+          catch: (cause) => {
+            if (isCourtDocxBrakeError(cause)) {
+              return { brake: true as const, cause };
+            }
+            return { brake: false as const, tag: errorTag(cause) };
+          },
         });
   if (parsed !== null && Result.isError(parsed)) {
+    if (parsed.error.brake) {
+      return await Promise.reject(parsed.error.cause);
+    }
     logDocumentParseFailure({
       adapterKey: ADAPTER_KEYS.HU_BHGY,
       caseNumber,
-      error: parsed.error,
+      error: parsed.error.tag,
     });
   }
   const read = parsed !== null && Result.isOk(parsed) ? parsed.value : null;
@@ -1065,6 +1082,7 @@ const buildHuBhgyDecision = async ({
         row: normalized,
         document: fetched.document,
         rawParts: huBhgyRawPartsOf(row, fetched.document),
+        signal,
       });
     case "unread": {
       const listed = await assembleHuBhgyDecision({

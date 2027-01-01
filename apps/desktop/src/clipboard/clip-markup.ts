@@ -24,11 +24,41 @@ export type MarkupTool = (typeof MARKUP_TOOLS)[number];
 export const isMarkupTool = (value: unknown): value is MarkupTool =>
   MARKUP_TOOLS.some((tool) => tool === value);
 
+// These pixels belong to the saved picture and stay fixed across themes.
+export type MarkColor = string & { readonly __brand: "MarkColor" };
+
+const isMarkColor = (value: string): value is MarkColor =>
+  /^#[\da-f]{6}$/u.test(value);
+
+export const markColor = (value: string) => {
+  const hex = value.toLowerCase();
+  return isMarkColor(hex) ? hex : panic("Invalid picture ink");
+};
+
+const RED = markColor("#e5484d");
+const YELLOW = markColor("#ffe45c");
+export const MARK_COLORS = [
+  { label: "markupRed", color: RED },
+  { label: "markupBlue", color: markColor("#398bd0") },
+  { label: "markupYellow", color: YELLOW },
+  { label: "markupBlack", color: markColor("#000000") },
+  { label: "markupWhite", color: markColor("#ffffff") },
+] as const;
+export const HIGHLIGHT_COLORS = [
+  { label: "markupYellow", color: YELLOW },
+  { label: "markupLightBlue", color: markColor("#a9d8fb") },
+  { label: "markupPink", color: markColor("#f9becf") },
+] as const;
+export const DEFAULT_COLORS = { ink: RED, highlight: YELLOW };
+
 export type Mark =
-  | { type: "arrow"; from: MarkupPoint; to: MarkupPoint }
-  | { type: "draw"; points: readonly MarkupPoint[] }
-  | { type: "text"; at: MarkupPoint; text: string }
-  | { type: "box" | "highlight" | "redact"; rect: MarkupRect };
+  | { type: "redact"; rect: MarkupRect }
+  | ({ color: MarkColor } & (
+      | { type: "arrow"; from: MarkupPoint; to: MarkupPoint }
+      | { type: "draw"; points: readonly MarkupPoint[] }
+      | { type: "text"; at: MarkupPoint; text: string }
+      | { type: "box" | "highlight"; rect: MarkupRect }
+    ));
 
 export type MarkupStep = { type: "crop"; rect: MarkupRect } | Mark;
 
@@ -83,6 +113,7 @@ const clampToFrame = (
 });
 
 type StepFromDragOptions = {
+  color: MarkColor;
   /** Text is typed, not dragged. */
   tool: Exclude<MarkupTool, "text">;
   /** Where the pointer went, from press to now. */
@@ -94,6 +125,7 @@ type StepFromDragOptions = {
 
 /** What a drag draws, kept inside the frame; null while it is too small. */
 export const stepFromDrag = ({
+  color,
   frame,
   minimum,
   points,
@@ -107,13 +139,13 @@ export const stepFromDrag = ({
     return line.some(
       ({ x, y }) => Math.hypot(x - from.x, y - from.y) >= minimum,
     )
-      ? { type: "draw", points: line }
+      ? { type: "draw", color, points: line }
       : null;
   }
   if (tool === "arrow") {
     return Math.hypot(to.x - from.x, to.y - from.y) < minimum
       ? null
-      : { type: "arrow", from, to };
+      : { type: "arrow", color, from, to };
   }
   // Whole pixels, outwards: a redacted edge must not blend with what it covers.
   const x = Math.floor(Math.min(from.x, to.x));
@@ -124,13 +156,15 @@ export const stepFromDrag = ({
     width: Math.ceil(Math.max(from.x, to.x)) - x,
     height: Math.ceil(Math.max(from.y, to.y)) - y,
   };
-  return rect.width < minimum || rect.height < minimum
-    ? null
-    : { type: tool, rect };
+  if (rect.width < minimum || rect.height < minimum) {
+    return null;
+  }
+  if (tool === "crop" || tool === "redact") {
+    return { type: tool, rect };
+  }
+  return { type: tool, rect, color };
 };
 
-export const MARK_COLOR = "#e5484d";
-const HIGHLIGHT_COLOR = "#ffe45c";
 const REDACT_COLOR = "#111111";
 
 /** Lines keep one visual weight on a small snippet and a full-screen capture. */
@@ -152,7 +186,6 @@ const drawLine = (
   points: readonly MarkupPoint[],
   lineWidth: number,
 ) => {
-  context.strokeStyle = MARK_COLOR;
   context.lineCap = "round";
   context.lineJoin = "round";
   context.lineWidth = lineWidth;
@@ -186,8 +219,6 @@ const drawArrow = (
   context.save();
   context.translate(to.x, to.y);
   context.rotate(angle);
-  context.fillStyle = MARK_COLOR;
-  context.strokeStyle = MARK_COLOR;
   context.lineCap = "round";
   context.lineWidth = lineWidth;
   context.beginPath();
@@ -209,6 +240,10 @@ const drawMark = (
   size: ImageSize,
 ) => {
   const lineWidth = markLineWidth(size);
+  if (mark.type !== "redact") {
+    context.fillStyle = mark.color;
+    context.strokeStyle = mark.color;
+  }
   switch (mark.type) {
     case "arrow":
       drawArrow(context, mark, lineWidth);
@@ -218,7 +253,6 @@ const drawMark = (
       return;
     case "text":
       context.direction = STARTS_RTL.test(mark.text) ? "rtl" : "ltr";
-      context.fillStyle = MARK_COLOR;
       context.font = markTextFont(markTextSize(size));
       context.textAlign = "left";
       context.textBaseline = "middle";
@@ -226,7 +260,6 @@ const drawMark = (
       return;
     case "box": {
       const { height, width, x, y } = mark.rect;
-      context.strokeStyle = MARK_COLOR;
       context.lineJoin = "round";
       context.lineWidth = lineWidth;
       context.strokeRect(x, y, width, height);
@@ -237,7 +270,6 @@ const drawMark = (
       context.save();
       // Multiply tints the paper and leaves dark text as dark as it was.
       context.globalCompositeOperation = "multiply";
-      context.fillStyle = HIGHLIGHT_COLOR;
       context.fillRect(x, y, width, height);
       context.restore();
       return;

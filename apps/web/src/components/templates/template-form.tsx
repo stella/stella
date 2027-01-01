@@ -16,6 +16,7 @@ import {
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogFooter,
@@ -123,9 +124,9 @@ import {
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { fetchStorageArrayBuffer } from "@/lib/files/storage-fetch";
+import { prepareDownload } from "@/lib/files/word-download";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { toSafeId } from "@/lib/safe-id";
-import { downloadFile } from "@/lib/utils";
 import type { ChangedEntities } from "@/lib/workspace-realtime";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { resolveCanonicalDocumentDestinationQuery } from "@/lib/workspaces/resolve-document-destination-query";
@@ -701,7 +702,7 @@ const DateQuickChips = ({ onPick }: { onPick: (iso: string) => void }) => {
           onClick={() => onPick(chip.iso())}
           variant="plain"
         >
-          <span className="bg-accent text-accent-foreground hover:bg-accent/80 block rounded-md px-1.5 py-0.5 text-xs font-medium">
+          <span className="bg-accent text-accent-foreground hover:bg-muted-subtle block rounded-md px-1.5 py-0.5 text-xs font-medium">
             {chip.label}
           </span>
         </Button>
@@ -2002,6 +2003,10 @@ export const TemplateForm = ({
         return;
       }
 
+      const offer = prepareDownload({
+        kind: "template",
+        id: templateId ?? file.name,
+      });
       const action: SubmitAction =
         format === "pdf" ? "downloadPdf" : "downloadDocx";
       if (!skipEmptyGate && !confirmEmptyFields(action, values)) {
@@ -2056,10 +2061,14 @@ export const TemplateForm = ({
         signal: AbortSignal.timeout(FILL_DOWNLOAD_TIMEOUT_MS),
         purpose: "download",
       });
-      downloadFile(
-        new Blob([bytes], { type: download.contentType }),
-        download.fileName,
-      );
+      if (
+        !(await offer(
+          new Blob([bytes], { type: download.contentType }),
+          download.fileName,
+        ))
+      ) {
+        return;
+      }
 
       const ranOnTitle = ranOnText(tAi, fillRanOnLine(ranOn));
       if (ranOnTitle !== undefined) {
@@ -2450,7 +2459,7 @@ export const TemplateForm = ({
     if (action === "moveToMatter") {
       return t("templates.moveToMatterAnyway");
     }
-    return t("templates.downloadAnyway");
+    return t("common.downloadAnyway");
   };
 
   // Keep one live visibility projection for both the rendered inputs and the
@@ -2738,25 +2747,32 @@ export const TemplateForm = ({
               />
             </DialogPanel>
             <DialogFooter>
-              <Button
-                onClick={() => setMatterDialogOpen(false)}
-                variant="ghost"
-              >
-                {t("common.cancel")}
-              </Button>
-              <Button
-                disabled={matterTarget === null || waiting}
-                disabledReason={chooseMatterDisabledReason}
-                onClick={submission.action(async () => {
-                  if (matterTarget !== null) {
-                    await fillToMatter(matterTarget);
-                  }
-                })}
-              >
-                {loading
-                  ? t("templates.generating")
-                  : t("templates.createDocument")}
-              </Button>
+              <DecisionBar
+                footer
+                cancel={
+                  <Button
+                    onClick={() => setMatterDialogOpen(false)}
+                    variant="outline"
+                  >
+                    {t("common.cancel")}
+                  </Button>
+                }
+                main={
+                  <Button
+                    disabled={matterTarget === null || waiting}
+                    disabledReason={chooseMatterDisabledReason}
+                    onClick={submission.action(async () => {
+                      if (matterTarget !== null) {
+                        await fillToMatter(matterTarget);
+                      }
+                    })}
+                  >
+                    {loading
+                      ? t("templates.generating")
+                      : t("templates.createDocument")}
+                  </Button>
+                }
+              />
             </DialogFooter>
           </BlockingFields>
         </DialogPopup>

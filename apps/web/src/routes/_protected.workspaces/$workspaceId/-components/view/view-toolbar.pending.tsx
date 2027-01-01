@@ -98,7 +98,7 @@ export const INTERNAL_DATE_OPTIONS = [
   },
   {
     id: "_updated-at",
-    labelKey: "common.lastUpdated",
+    labelKey: "common.edited",
   },
 ] as const satisfies readonly { id: string; labelKey: PendingTextKey }[];
 

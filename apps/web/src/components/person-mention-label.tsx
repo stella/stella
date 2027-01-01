@@ -1,5 +1,6 @@
 import { cn } from "@stll/ui/utils";
 
+import { PERSON_MENTION_AVATAR_BOX_CLASS } from "@/components/person-mention-label.pending";
 import { UserIdentity } from "@/components/user-avatar";
 import type { PersonMention } from "@/lib/types";
 
@@ -12,7 +13,7 @@ type PersonMentionLabelProps = {
 export const PersonMentionLabel = ({
   mention,
   className,
-  avatarClassName = "size-5 shrink-0 text-[8px]",
+  avatarClassName,
 }: PersonMentionLabelProps) => {
   const isDeleted =
     mention.deletedAt !== null && mention.deletedAt !== undefined;
@@ -20,15 +21,17 @@ export const PersonMentionLabel = ({
   return (
     <UserIdentity
       as="span"
-      avatarClassName={avatarClassName}
+      avatarClassName={cn(
+        avatarClassName ?? [
+          PERSON_MENTION_AVATAR_BOX_CLASS,
+          "text-(length:--avatar-initials-xs)",
+        ],
+      )}
       deleted={isDeleted}
       image={mention.image}
       name={mention.name}
       nameClassName="text-inherit font-normal"
       {...(className === undefined ? {} : { className: cn(className) })}
-      {...(mention.hideAvatar === undefined
-        ? {}
-        : { hideAvatar: mention.hideAvatar })}
     />
   );
 };

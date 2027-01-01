@@ -16,6 +16,7 @@ import type {
   IngestionResult,
   StoredRawReparseInput,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { READ_OUTCOME_METADATA_KEY } from "@stll/case-law-ingestion-core/read-outcome";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex } from "@stll/sha256/bun";
@@ -286,6 +287,43 @@ describe("ÚOHS stored document replay", () => {
         status: "metadata-only",
       });
     }
+  });
+
+  test("a record with one stored and one refused document is metadata-only and never refetches", async () => {
+    const listed =
+      parseCzUohsListing(CZ_UOHS_SYNTHETIC_LISTING).at(0) ??
+      panic("Missing test record");
+    const [stored, refused] = ["stored.pdf", "refused.pdf"].map(
+      (name) =>
+        `https://uohs.gov.cz/download/sbirky_rozhodnuti/dokumenty/${name}`,
+    );
+    testFetchState.set(
+      asFetchMock(async (input: string | URL | Request) =>
+        (input instanceof Request ? input.url : input.toString()) === refused
+          ? new Response("refused", { status: 403 })
+          : new Response(czUohsSyntheticPdf()),
+      ),
+    );
+    const decision = await buildCzUohsDecision({
+      ...listed,
+      dokument: [
+        { typ: "Digitální objekt", url: stored ?? panic("A stored address") },
+        { typ: "Digitální objekt", url: refused ?? panic("A refused address") },
+      ],
+    });
+    expect(decision.fulltext).toBeString();
+    expect(decision.metadata).toMatchObject({
+      [READ_OUTCOME_METADATA_KEY]: { type: "refused" },
+    });
+    expect(Object.keys(decision.sourceRawObjects ?? {})).toEqual(["document"]);
+
+    rejectPublisherReads();
+    expect(await reparse(replayInput(decision))).toMatchObject({
+      type: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.INCOMPLETE_METADATA,
+      status: "metadata-only",
+      detail: "the stored record has no document object for document-1",
+    });
   });
 });
 

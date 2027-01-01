@@ -4,6 +4,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { LEGAL_HOLD_ACTIVE } from "@stll/api-contract/legal-holds";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { markdownToStellaDocx } from "@stll/docx-authoring/markdown";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 import { createTestClock } from "@stll/test-kit";
@@ -20,6 +21,7 @@ import {
   organizationFileUsage,
   unsavedDocumentCopies,
   workspaceMembers,
+  workspaces,
 } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import type { Transaction } from "@/api/db/types";
@@ -29,6 +31,7 @@ import { deleteEntitiesHandler } from "@/api/handlers/entities/delete";
 import type readEndingText from "@/api/handlers/entities/ending-text/get";
 import readEntity from "@/api/handlers/entities/get";
 import openDesktopEditSession from "@/api/handlers/entities/open-desktop-edit-session";
+import { deleteWorkspaceHandler } from "@/api/handlers/workspaces/delete";
 import { isHttpStatusResponse } from "@/api/http/status";
 import { deleteDesktopEditSessionsAndHandoffs } from "@/api/lib/account-deletion-steps";
 import { runInProcessScope } from "@/api/lib/async-context/context-stores";
@@ -621,6 +624,23 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
     expect((await rows()).map(({ revision }) => revision)).toEqual([1]);
   });
 
+  test("a matter closed during the upload is a clear no", async () => {
+    const { colleagueId, f, keep, rows, store } = fixture;
+    const held = store.holdNext({ method: "PUT", keyIncludes: "/" });
+    const keeping = keep(colleagueId, copyId(), 1, first);
+    await held.reached;
+    try {
+      await rootDb
+        .update(workspaces)
+        .set({ status: WORKSPACE_STATUS.archived })
+        .where(eq(workspaces.id, f.workspaceId));
+    } finally {
+      held.release();
+    }
+    expect(await keeping).toBe(409);
+    expect(await rows()).toEqual([]);
+  });
+
   test("a file whose row never came is recorded for removal", async () => {
     const { colleagueId, keep, leaveMatter, rows, store } = fixture;
     // The access ends while the file is on its way.
@@ -884,6 +904,49 @@ describe.skipIf(!enabled)("unsaved copies (PostgreSQL)", () => {
 
     expect(Result.isOk(deleted)).toBe(true);
     expect(await Promise.all(late)).toEqual([404]);
+    expect(await rows()).toEqual([]);
+    expect(
+      [...store.objects.keys()].filter((key) => !objects.has(key)),
+    ).toEqual([]);
+  });
+
+  test("no copy slips in between the question and the deletion of its matter", async () => {
+    const { author, colleagueId, f, keep, rows, store } = fixture;
+    const objects = new Set(store.objects.keys());
+    const late: Promise<number>[] = [];
+    const deleted = await Result.gen(() =>
+      deleteWorkspaceHandler({
+        actorUserId: author,
+        organizationId: f.organizationId,
+        workspaceId: f.workspaceId,
+        confirmedUnsavedText: undefined,
+        // The deletion has asked, found nothing, and still holds its locks.
+        recordAuditEvent: async (holder) => {
+          if (late.length > 0) {
+            return;
+          }
+          late.push(
+            runInProcessScope(
+              async () => await keep(colleagueId, copyId(), 1, first),
+            ),
+          );
+          await waitForExternalState({
+            description: "the copy waits for the deletion",
+            read: async () =>
+              (await countHeldLockWaiters(
+                async (text) =>
+                  await holder
+                    .select({ waiters: sql<number>`held.waiters` })
+                    .from(sql`(${sql.raw(text)}) AS held`),
+              )) > 0,
+          });
+        },
+      }),
+    );
+
+    expect(Result.isOk(deleted)).toBe(true);
+    // A clear no, so that the editor offers the text as a download.
+    expect(await Promise.all(late)).toEqual([409]);
     expect(await rows()).toEqual([]);
     expect(
       [...store.objects.keys()].filter((key) => !objects.has(key)),

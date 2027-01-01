@@ -1318,7 +1318,9 @@ fn a_run_start_the_holder_finds_invalid_fails_that_run_and_no_other() {
   let fixture = Fixture::new();
   with_children(async {
     let sidecar = fixture.sidecar();
-    let mut running = sidecar.start_run(run_start("wait")).unwrap();
+    let start = run_start("wait");
+    let run_id = start.run_id.clone();
+    let mut running = sidecar.start_run(start).unwrap();
     let _first = next(&mut running).await;
     let mut refused = sidecar.start_run(run_start("refuse-invalid")).unwrap();
     assert_eq!(finish(&mut refused).await, vec![ended(RunOutcome::Failed)]);
@@ -1330,6 +1332,11 @@ fn a_run_start_the_holder_finds_invalid_fails_that_run_and_no_other() {
         ..
       })
     ));
+    sidecar.cancel(&run_id).unwrap();
+    assert_eq!(
+      finish(&mut running).await,
+      vec![ended(RunOutcome::Cancelled)]
+    );
     assert_eq!(sidecar.shutdown().await, Shutdown::Ended);
   });
 }
@@ -1932,7 +1939,7 @@ mod stand_in {
     model: String,
     last: u32,
     finished: bool,
-    kept: Vec<(u32, String)>,
+    kept: Vec<(u32, Value)>,
     /// The model of a run that waits for its process grant.
     waiting: Option<String>,
     /// The process reported for a grant, until the run finishes.
@@ -2064,10 +2071,7 @@ mod stand_in {
           "mode": mode,
           "runs": runs,
         });
-        writer
-          .write_all(format!("{hello}\n").as_bytes())
-          .await
-          .unwrap();
+        send(&mut writer, &hello).await.unwrap();
         if let Some(mut previous) = held.current.take() {
           let _closed = previous.writer.shutdown().await;
         }
@@ -2094,12 +2098,21 @@ mod stand_in {
     }
   }
 
-  async fn write(held: &mut State, line: &str) {
+  /// Every message the stand-in sends goes through here, as one line.
+  async fn send(writer: &mut OwnedWriteHalf, message: &Value) -> std::io::Result<()> {
+    writer.write_all(format!("{message}\n").as_bytes()).await
+  }
+
+  async fn write(held: &mut State, message: &Value) {
     if let Some(current) = held.current.as_mut() {
-      let _written = current
-        .writer
-        .write_all(format!("{line}\n").as_bytes())
-        .await;
+      let _written = send(&mut current.writer, message).await;
+    }
+  }
+
+  /// A line that is not JSON, which ends the connection for the supervisor.
+  async fn write_garbage(held: &mut State) {
+    if let Some(current) = held.current.as_mut() {
+      let _written = current.writer.write_all(b"not json\n").await;
     }
   }
 
@@ -2118,23 +2131,17 @@ mod stand_in {
         "messageType": message_type,
         "runId": run_id,
       });
-      let _written = connection
-        .writer
-        .write_all(format!("{rejected}\n").as_bytes())
-        .await;
+      let _written = send(&mut connection.writer, &rejected).await;
       return;
     };
-    for (seq, line) in &run.kept {
+    for (seq, message) in &run.kept {
       if u64::from(*seq) > after {
-        let _written = connection.writer.write_all(line.as_bytes()).await;
+        let _written = send(&mut connection.writer, message).await;
       }
     }
     if let Some(pid) = run.process {
       let process = json!({ "type": "harness.process", "id": run_id, "pid": pid });
-      let _written = connection
-        .writer
-        .write_all(format!("{process}\n").as_bytes())
-        .await;
+      let _written = send(&mut connection.writer, &process).await;
     }
     connection.attached.insert(run_id);
   }
@@ -2150,14 +2157,13 @@ mod stand_in {
     if message["type"] == "run.finished" {
       run.process = None;
     }
-    let line = format!("{message}\n");
-    run.kept.push((run.last, line.clone()));
     if let Some(current) = current
       .as_mut()
       .filter(|current| current.attached.contains(run_id))
     {
-      let _written = current.writer.write_all(line.as_bytes()).await;
+      let _written = send(&mut current.writer, &message).await;
     }
+    run.kept.push((run.last, message));
   }
 
   /// A run's end; a completed one names where its turn ended, as a holder's
@@ -2195,7 +2201,7 @@ mod stand_in {
       "summary": "Deletes a file",
     });
     match model {
-      "garbage" => write(held, "not json").await,
+      "garbage" => write_garbage(held).await,
       "wait" | "interruptible" | "flood-later" | "ask" => {
         emit(held, run_id, event).await
       }
@@ -2218,13 +2224,13 @@ mod stand_in {
       }
       "background-wait" => {
         let count = json!({ "type": "background.tasks", "runId": run_id, "count": 2 });
-        write(held, &count.to_string()).await;
+        write(held, &count).await;
         emit(held, run_id, event).await;
       }
       "background-crash" => {
         emit(held, run_id, event).await;
         let count = json!({ "type": "background.tasks", "runId": run_id, "count": 2 });
-        write(held, &count.to_string()).await;
+        write(held, &count).await;
         std::process::exit(3);
       }
       "session-lost-late" => {
@@ -2240,7 +2246,7 @@ mod stand_in {
           "runId": run_id,
           "reason": "session_not_saved",
         });
-        write(held, &lost.to_string()).await;
+        write(held, &lost).await;
       }
       _ => {
         emit(held, run_id, event).await;
@@ -2268,13 +2274,13 @@ mod stand_in {
       "harness": harness,
       "outcome": outcome,
     });
-    write(held, &probed.to_string()).await;
+    write(held, &probed).await;
   }
 
   async fn report_process(held: &mut State, id: &str) {
     let process =
       json!({ "type": "harness.process", "id": id, "pid": std::process::id() });
-    write(held, &process.to_string()).await;
+    write(held, &process).await;
   }
 
   async fn command(held: &mut State, message: &Value) {
@@ -2290,7 +2296,7 @@ mod stand_in {
             "messageType": "run.start",
             "runId": (model == "refuse-invalid").then_some(run_id.as_str()),
           });
-          write(held, &format!("{rejected}\n")).await;
+          write(held, &rejected).await;
           return;
         }
         held.runs.insert(
@@ -2410,7 +2416,7 @@ mod stand_in {
       }
       "background.stop" => {
         let count = json!({ "type": "background.tasks", "runId": run_id, "count": 0 });
-        write(held, &count.to_string()).await;
+        write(held, &count).await;
       }
       "folder.restore" => {
         let request_id = message["requestId"].as_str().unwrap_or_default().to_owned();
@@ -2420,7 +2426,7 @@ mod stand_in {
             "requestId": request_id,
             "outcome": "restored",
           });
-          write(held, &format!("{restored}\n")).await;
+          write(held, &restored).await;
         }
       }
       "dictation.cool" => {
@@ -2431,13 +2437,13 @@ mod stand_in {
             "messageType": "dictation.cool",
             "runId": null,
           });
-          write(held, &rejected.to_string()).await;
+          write(held, &rejected).await;
         } else if !held.log.with_file_name(NEVER_COOLED).exists() {
           let cooled = json!({
             "type": "dictation.cooled",
             "requestId": message["requestId"],
           });
-          write(held, &cooled.to_string()).await;
+          write(held, &cooled).await;
         }
       }
       "dictation.clean_up" => {
@@ -2452,7 +2458,7 @@ mod stand_in {
               "messageType": "dictation.clean_up",
               "runId": null,
             });
-            write(held, &rejected.to_string()).await;
+            write(held, &rejected).await;
           }
           _ => {
             let cleaned = json!({
@@ -2463,7 +2469,7 @@ mod stand_in {
                 "segments": [{ "type": "text", "text": transcript, "bold": false }],
               },
             });
-            write(held, &cleaned.to_string()).await;
+            write(held, &cleaned).await;
           }
         }
       }
@@ -2479,7 +2485,7 @@ mod stand_in {
       "ack" => {
         let through = message["seq"].as_u64().unwrap_or_default();
         if let Some(run) = held.runs.get_mut(&run_id) {
-          run.kept.retain(|(seq, _line)| u64::from(*seq) > through);
+          run.kept.retain(|(seq, _message)| u64::from(*seq) > through);
           if run.finished && run.kept.is_empty() {
             held.runs.remove(&run_id);
           }

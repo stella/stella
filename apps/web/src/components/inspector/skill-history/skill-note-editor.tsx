@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 import { MarkdownHybridEditor } from "@stll/markdown-editor";
 import type {
   MarkdownHighlightPlace,
+  MarkdownHybridEditorHandle,
   MarkdownHybridEditorProps,
   MarkdownSelection,
 } from "@stll/markdown-editor";
@@ -13,6 +14,7 @@ import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { AddCommentIcon } from "@stll/ui/icons";
 import { ScrollArea } from "@stll/ui/scroll-area";
+import { cn } from "@stll/ui/utils";
 
 import { isUnderDialog } from "@/components/page-escape";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
@@ -57,7 +59,8 @@ const anchorOver = (host: HTMLElement, rect: DOMRect) =>
 type SkillNoteEditorProps = {
   Editor?: typeof MarkdownHybridEditor;
   comments: readonly SkillCommentRow[];
-  editor: MarkdownHybridEditorProps;
+  editor: Omit<MarkdownHybridEditorProps, "ref">;
+  visible?: boolean;
   onSave: (note: PublishedRange & { body: string }) => CommentWrite;
   /** The note the reader has opened, shown beside its passage. */
   opened?: Omit<OpenedNoteProps, "place"> | null;
@@ -74,6 +77,7 @@ type SkillNoteEditorProps = {
  */
 export const SkillNoteEditor = ({
   Editor = MarkdownHybridEditor,
+  visible = true,
   comments,
   editor,
   onSave,
@@ -82,6 +86,19 @@ export const SkillNoteEditor = ({
   skillId,
   writable,
 }: SkillNoteEditorProps) => {
+  const handle = useRef<MarkdownHybridEditorHandle>(null);
+  const [ready, setReady] = useState(false);
+  const passage = visible ? opened?.note.anchorText : undefined;
+  // A mounted editor in a hidden tab cannot measure a passage to scroll to.
+  useExternalSyncEffect(() => {
+    const current = handle.current;
+    if (ready && current && passage !== undefined) {
+      const match = findPassage(current.currentMarkdown(), passage);
+      if (match.type === "once") {
+        current.revealRange(match);
+      }
+    }
+  }, [ready, passage]);
   const t = useTranslations();
   const [selection, setSelection] = useState<
     (Selected & Pick<MarkdownSelection, "clear" | "host">) | null
@@ -148,6 +165,11 @@ export const SkillNoteEditor = ({
     <>
       <Editor
         {...editor}
+        ref={handle}
+        onReady={() => {
+          setReady(true);
+          editor.onReady?.();
+        }}
         findHighlights={noteHighlights(
           comments,
           draft?.text ?? opened?.note.anchorText ?? null,
@@ -165,7 +187,7 @@ export const SkillNoteEditor = ({
         }}
         onRangeSelection={writable ? select : undefined}
       />
-      {opened !== null && passagePlace !== null && bar === null && (
+      {visible && opened !== null && passagePlace !== null && bar === null && (
         <OpenedNote key={opened.note.id} place={passagePlace} {...opened} />
       )}
       {bar !== null && (
@@ -173,20 +195,22 @@ export const SkillNoteEditor = ({
           anchorRect={bar.anchorRect}
           ariaLabel={t("common.note")}
           boundaryRect={bar.boundaryRect}
-          className="reader-chrome"
+          className={cn("reader-chrome", !visible && "hidden")}
           doc={bar.doc}
           onAttach={(element) => {
             toolbar.current = element;
           }}
         >
           {draft === null ? (
-            <NoteAction
-              key={bar.text}
-              onStart={(range) => setDraft({ ...bar, ...range })}
-              passage={bar.text}
-              publishedRevisionId={publishedRevisionId}
-              skillId={skillId}
-            />
+            visible && (
+              <NoteAction
+                key={bar.text}
+                onStart={(range) => setDraft({ ...bar, ...range })}
+                passage={bar.text}
+                publishedRevisionId={publishedRevisionId}
+                skillId={skillId}
+              />
+            )
           ) : (
             <div className="w-72">
               <SelectionCommentComposer
@@ -237,6 +261,12 @@ const OpenedNote = ({ actions, note, onClose, place }: OpenedNoteProps) => {
   useExternalSyncEffect(() => {
     // A click, not the press: a finger that scrolls the text closes nothing.
     const click = (event: Event) => {
+      if (
+        event.target instanceof Element &&
+        event.target.closest('[data-slot="skill-page-tools"] [role="tab"]')
+      ) {
+        return;
+      }
       // Deleting asks in a dialog of its own, outside the card.
       if (!owns(event) && !isUnderDialog(card.current)) {
         close();

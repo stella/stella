@@ -98,7 +98,7 @@ const withIntl = (node: ReactNode) => (
 const navRowCount = (container: HTMLElement) =>
   [
     ...container.querySelectorAll(
-      ".bg-muted\\/30 span, .bg-muted\\/30 .lucide-search",
+      ".bg-muted-subtle span, .bg-muted-subtle .lucide-search",
     ),
   ].filter(
     (element) =>
@@ -290,7 +290,7 @@ describe("the account pages' pending views", () => {
       view.getByText(messages.settings.account.datesAndNumbers),
     ).toBeDefined();
   });
-  test("notifications: every listed kind once, in order, with its three channels, then this browser", () => {
+  test("notifications: every listed kind once, in order, with its three channels, and nothing under them yet", () => {
     const listed = listedNotificationKinds({ inbox: env.VITE_FEATURE_INBOX });
     const view = testing.render(
       withIntl(
@@ -313,9 +313,7 @@ describe("the account pages' pending views", () => {
     for (const label of Object.values(NOTIFICATION_CHANNEL_LABELS)) {
       expect(text).toContain(messageAt(label));
     }
-    expect(
-      view.getAllByRole("heading", { hidden: true }).at(-1)?.textContent,
-    ).toBe(messages.notifications.preferences.thisBrowser);
+    expect(text).not.toContain(messages.notifications.preferences.thisBrowser);
     expect(
       view.container.querySelectorAll('[data-slot="checkbox-face"]').length,
     ).toBe(listed.length * Object.keys(NOTIFICATION_CHANNEL_LABELS).length);

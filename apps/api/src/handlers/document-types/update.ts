@@ -3,6 +3,11 @@ import { and, eq } from "drizzle-orm";
 
 import { documentTypes } from "@/api/db/schema";
 import {
+  documentTypeNameTaken,
+  isSameDocumentTypeName,
+  lockDocumentTypeNames,
+} from "@/api/handlers/document-types/names";
+import {
   documentTypeParamsSchema,
   updateDocumentTypeBodySchema,
 } from "@/api/handlers/document-types/schema";
@@ -16,7 +21,8 @@ const config = {
   contract: "patch",
   description:
     "Rename one document type. Only the label changes: the key is immutable, " +
-    "and the display order is set through document-types.reorder.",
+    "and the display order is set through document-types.reorder. Refused " +
+    "when another document type has the name.",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.standard,
   mcp: {
@@ -41,17 +47,24 @@ const updateDocumentType = createSafeRootHandler(
       );
     }
 
-    const updated = yield* Result.await(
+    const outcome = yield* Result.await(
       safeDb(async (tx) => {
-        const existing = await tx.query.documentTypes.findFirst({
-          where: {
-            id: { eq: params.documentTypeId },
-            organizationId: { eq: organizationId },
-          },
-          columns: { id: true, label: true },
-        });
+        const types = await lockDocumentTypeNames(tx, organizationId);
+        const existing = types.find(({ id }) => id === params.documentTypeId);
         if (!existing) {
-          return null;
+          return { type: "not-found" } as const;
+        }
+        // Saving the name a type already has stays possible, also where an
+        // older type shares it.
+        if (
+          label !== existing.label &&
+          types.some(
+            (type) =>
+              type.id !== existing.id &&
+              isSameDocumentTypeName(type.label, label),
+          )
+        ) {
+          return { type: "name-taken" } as const;
         }
 
         const row = (
@@ -82,17 +95,23 @@ const updateDocumentType = createSafeRootHandler(
           changes: { label: { old: existing.label, new: label } },
         });
 
-        return row;
+        return { type: "renamed", row } as const;
       }),
     );
 
-    if (!updated) {
-      return Result.err(
-        new HandlerError({ status: 404, message: "Document type not found" }),
-      );
+    switch (outcome.type) {
+      case "not-found":
+        return Result.err(
+          new HandlerError({ status: 404, message: "Document type not found" }),
+        );
+      case "name-taken":
+        return Result.err(documentTypeNameTaken());
+      case "renamed":
+        return Result.ok(outcome.row);
+      default:
+        outcome satisfies never;
+        return panic("Unhandled document type outcome", outcome);
     }
-
-    return Result.ok(updated);
   },
 );
 

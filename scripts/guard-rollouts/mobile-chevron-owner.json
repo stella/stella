@@ -1,0 +1,18 @@
+{
+  "id": "mobile-chevron-owner",
+  "rules": ["mobile-chevron-owner/mobile-chevron-owner"],
+  "type": "full",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "mobile-chevron-owner/mobile-chevron-owner",
+    "apps/mobile/src"
+  ]
+}

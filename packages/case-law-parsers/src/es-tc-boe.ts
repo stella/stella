@@ -58,6 +58,11 @@ const SOURCE_SYSTEM = "es-tc-boe";
 const COURT = ECLI_COURT_REGISTRY.ES.TC.name;
 const BOE_ID = /\bBOE-[AT]-\d{4}-\d+\b/gu;
 const RULING_TYPES = ["sentencia", "auto", "declaración"] as const;
+const RULING_ABBREVIATIONS: Record<string, (typeof RULING_TYPES)[number]> = {
+  stc: "sentencia",
+  atc: "auto",
+  dtc: "declaración",
+};
 const CORRECTION = "corrección de errores";
 const OTHER_RULING = "otro";
 const CORRECTION_HEADINGS = [
@@ -66,8 +71,13 @@ const CORRECTION_HEADINGS = [
 ] as const;
 const softJoined = (text: string) =>
   text.replaceAll(PUBLISHER_BREAK.LINE, () => PUBLISHER_BREAK.SPACE);
+const CHAMBER_HEADING =
+  /^(?:pleno|sala\s+(?:primera|segunda)|secci[óo]n\s+(?:primera|segunda|tercera|cuarta))\.\s+/iu;
 const isCorrectionHeading = (title: string) => {
-  const heading = title.trimStart().toLocaleLowerCase("es");
+  const heading = title
+    .trimStart()
+    .replace(CHAMBER_HEADING, "")
+    .toLocaleLowerCase("es");
   return CORRECTION_HEADINGS.some(
     (prefix) =>
       heading.startsWith(prefix.toLocaleLowerCase("es")) &&
@@ -82,15 +92,10 @@ const correctionLabel = (source: string) => {
   const [firstId] = source.matchAll(BOE_ID);
   return CORRECTION_LABEL.exec(source.slice(0, firstId?.index));
 };
-const RULING_NAME = RULING_TYPES.join("|");
-const RULING = new RegExp(
-  String.raw`\b(?<type>${RULING_NAME})\s+(?:(?:núm\.\s*)?(?<number>\d+\/\d{4})\b|(?=de\s+\d))`,
-  "iu",
-);
-const PRINTED_DATE = new RegExp(
-  String.raw`(?:,\s*|(?:${RULING_NAME})\s+)de\s+(?<day>\d{1,2})\s+de\s+(?<month>\p{L}+)\s+de\s+(?<year>\d{4})`,
-  "iu",
-);
+const RULING_NAME = [
+  ...RULING_TYPES,
+  ...Object.keys(RULING_ABBREVIATIONS),
+].join("|");
 const SPANISH_MONTHS = [
   "enero",
   "febrero",
@@ -105,23 +110,60 @@ const SPANISH_MONTHS = [
   "noviembre",
   "diciembre",
 ];
+// Anchor to sentence start so a cited ruling mid-sentence ("Contra Auto 45...")
+// cannot steal the court's own type, docket or date; capture the printed date
+// in the same clause so a bare number never borrows a year from another act.
+const PRINTED_DATE = String.raw`de\s+(?<day>\d{1,2})\s+de\s+(?<month>\p{L}+)(?:\s+de\s+(?<year>\d{4}))?`;
+const PRINTED_DATE_RE = new RegExp(String.raw`\b${PRINTED_DATE}`, "iu");
+const OWN_RULING_START = new RegExp(
+  String.raw`(?:^|\.\s+|(?:pleno|sala\s+(?:primera|segunda)|secci[óo]n\s+(?:primera|segunda|tercera|cuarta)):\s+)(?<type>${RULING_NAME})\b`,
+  "iu",
+);
+const RULING_CLAUSE_RE = new RegExp(
+  String.raw`^(?:(?:(?:núm\.|número)\s*)?(?<joined>\d+\s+y\s+\d+)(?:(?:,\s*|\s+)${PRINTED_DATE})?|(?:(?:núm\.|número)\s*)?(?<number>\d+\/\d{4})\b(?:(?:,\s*|\s+)${PRINTED_DATE})?|(?:(?:núm\.|número)\s*)?(?<bare>\d+)(?:,\s*|\s+)${PRINTED_DATE}|(?<unnumbered>${PRINTED_DATE})$)`,
+  "iu",
+);
+// Case-sensitive split: stops at ". Recurso" / ". Auto" without breaking "No. 205" or "n.º 205".
+const SENTENCE_BREAK = /\.\s+\p{Lu}/u;
+const FALLBACK_RULING = new RegExp(
+  String.raw`\b(?<type>${RULING_TYPES.join("|")})\s+(?:(?:(?:núm\.|número)\s*)?(?<number>\d+\/\d{4})\b(?:(?:,\s*|\s+)${PRINTED_DATE})?|${PRINTED_DATE})`,
+  "iu",
+);
 
-const readDecisionDate = (analysis: string, title: string) => {
+const parseIsoDate = (
+  day: string | undefined,
+  month: string | undefined,
+  year: string | undefined,
+) => {
+  if (!day || !month || !year) {
+    return null;
+  }
+  const iso = `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
+  return parsePlainDate(iso) === null ? null : iso;
+};
+
+const readDecisionDate = (
+  analysis: string,
+  clauseGroups: Record<string, string | undefined> | undefined,
+) => {
   const numeric =
     /Fecha de disposición:\s*(?<day>\d{2})\/(?<month>\d{2})\/(?<year>\d{4})/iu.exec(
       analysis,
     )?.groups;
-  const printed = PRINTED_DATE.exec(title)?.groups;
-  const day = numeric?.["day"] ?? printed?.["day"];
-  const year = numeric?.["year"] ?? printed?.["year"];
-  if (!day || !year) {
+  if (numeric) {
+    return parseIsoDate(numeric["day"], numeric["month"], numeric["year"]);
+  }
+  const monthIndex = SPANISH_MONTHS.indexOf(
+    clauseGroups?.["month"]?.toLowerCase() ?? "",
+  );
+  if (monthIndex === -1) {
     return null;
   }
-  const month =
-    numeric?.["month"] ??
-    String(SPANISH_MONTHS.indexOf(printed?.["month"]?.toLowerCase() ?? "") + 1);
-  const iso = `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
-  return parsePlainDate(iso) === null ? null : iso;
+  return parseIsoDate(
+    clauseGroups?.["day"],
+    String(monthIndex + 1),
+    clauseGroups?.["year"],
+  );
 };
 
 const PUBLICATION_ROLE = {
@@ -152,6 +194,46 @@ const publicationRole = ({
     : ({ type: PUBLICATION_ROLE.decision } as const);
 };
 
+const matchRulingClause = (title: string) => {
+  const ownStart = OWN_RULING_START.exec(title);
+  if (ownStart?.groups !== undefined) {
+    const type = ownStart.groups["type"]?.toLowerCase();
+    const ownClause = (
+      title
+        .slice(ownStart.index + ownStart[0].length)
+        .split(SENTENCE_BREAK, 1)[0] ?? ""
+    )
+      .trim()
+      .replace(/\.$/u, "");
+    const clause = RULING_CLAUSE_RE.exec(ownClause)?.groups;
+    if (clause !== undefined) {
+      return {
+        type,
+        number: clause["number"],
+        bare: clause["bare"],
+        dateGroups: clause,
+        // "Unnumbered" is proven only when the date is the end of the ruling's own clause.
+        allowsProceedingFallback: clause["unnumbered"] !== undefined,
+      };
+    }
+    return {
+      type,
+      number: undefined,
+      bare: undefined,
+      dateGroups: PRINTED_DATE_RE.exec(ownClause)?.groups,
+      allowsProceedingFallback: false,
+    };
+  }
+  const fallback = FALLBACK_RULING.exec(title)?.groups;
+  return {
+    type: fallback?.["type"]?.toLowerCase(),
+    number: fallback?.["number"],
+    bare: undefined,
+    dateGroups: fallback,
+    allowsProceedingFallback: true,
+  };
+};
+
 // A correction often repeats the complete title of its target.
 type RulingInput = {
   role: ReturnType<typeof publicationRole>;
@@ -175,19 +257,28 @@ const readBoeRuling = ({
       ecli: null,
     } as const;
   }
-  const groups = RULING.exec(title)?.groups;
-  const type = groups?.["type"]?.toLowerCase();
+  const matched = matchRulingClause(title);
+  const decisionDate = readDecisionDate(analysis, matched.dateGroups);
+  const bareDocket =
+    matched.bare !== undefined && decisionDate !== null
+      ? `${matched.bare}/${decisionDate.slice(0, 4)}`
+      : null;
+  const proceedingDocket = matched.allowsProceedingFallback
+    ? (/\bn\.?º\.?\s*(?<number>\d+\/(?:\d{2}|\d{4}))\b/iu.exec(title)?.groups?.[
+        "number"
+      ] ?? null)
+    : null;
 
   return {
     role,
-    kind: RULING_TYPES.find((name) => name === type) ?? OTHER_RULING,
-    docket:
-      groups?.["number"] ??
-      /\bn\.?º\.?\s*(?<number>\d+\/(?:\d{2}|\d{4}))\b/iu.exec(title)?.groups?.[
-        "number"
-      ] ??
-      null,
-    decisionDate: readDecisionDate(analysis, title),
+    kind:
+      RULING_TYPES.find((name) => name === matched.type) ??
+      (matched.type === undefined
+        ? undefined
+        : RULING_ABBREVIATIONS[matched.type]) ??
+      OTHER_RULING,
+    docket: matched.number ?? bareDocket ?? proceedingDocket,
+    decisionDate,
     ecli: /^ECLI:ES:TC:\d{4}:[\w.]+(?=\s|$)/u.exec(text)?.[0] ?? null,
   } as const;
 };

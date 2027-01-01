@@ -83,6 +83,10 @@ runs:
         Add-Content $env:GITHUB_PATH $ninja
         Add-Content $env:GITHUB_PATH $llvm
 
+    - name: Install the installer tools
+      shell: bash
+      run: bash .github/actions/desktop-windows-build/bundler-tools.sh
+
     - name: Build Windows desktop artifacts
       shell: bash
       working-directory: apps/desktop
@@ -90,6 +94,10 @@ runs:
         # The caller fetches the locked crates through scripts/retry.sh
         # first; the build itself never reaches the registry.
         CARGO_NET_OFFLINE: "true"
+        # A dry run fails here when a Tauri update asks for other tools than
+        # bundler-tools.sh installs, instead of downloading them unretried. A
+        # release may build an older checkout, so it can still fetch its own.
+        TAURI_BUNDLER_TOOLS_GITHUB_MIRROR: ${{ inputs.dry-run == 'true' && 'https://update-bundler-tools-sh.invalid' || '' }}
         SIGNTOOL_PATH: ${{ steps.signtool.outputs.path }}
         # SPA origins the shipped distribution build trusts at runtime.
         # Read at compile time by config.rs via option_env!(); builds

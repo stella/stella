@@ -24,6 +24,7 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { CheckCheckIcon } from "@stll/ui/icons";
 
 import type { ReviewChange } from "@/components/ai-suggestions/review-bar.logic";
@@ -151,26 +152,33 @@ export const AcceptAllButton = ({
             </ul>
           </AlertDialogPanel>
           <AlertDialogFooter>
-            <Button
-              onClick={() => setConfirmOpen(false)}
-              size="sm"
-              variant="outline"
-            >
-              {t("common.cancel")}
-            </Button>
-            <Button
-              disabled={isAccepting}
-              disabledReason={t("docxReview.acceptingChanges")}
-              onClick={() => {
-                setConfirmOpen(false);
-                runAccept();
-              }}
-              size="sm"
-              variant="default"
-            >
-              <CheckCheckIcon className="me-1 size-3.5" />
-              {t("docxReview.acceptAll")}
-            </Button>
+            <DecisionBar
+              footer
+              cancel={
+                <Button
+                  onClick={() => setConfirmOpen(false)}
+                  size="sm"
+                  variant="outline"
+                >
+                  {t("common.cancel")}
+                </Button>
+              }
+              main={
+                <Button
+                  disabled={isAccepting}
+                  disabledReason={t("docxReview.acceptingChanges")}
+                  onClick={() => {
+                    setConfirmOpen(false);
+                    runAccept();
+                  }}
+                  size="sm"
+                  variant="default"
+                >
+                  <CheckCheckIcon className="me-1 size-3.5" />
+                  {t("docxReview.acceptAll")}
+                </Button>
+              }
+            />
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>

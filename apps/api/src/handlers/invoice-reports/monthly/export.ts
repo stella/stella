@@ -16,7 +16,15 @@ import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { auditedPresignDownload } from "@/api/lib/audited-download";
 import { ownerSyntheticSessionAuthorityReader } from "@/api/lib/auth";
 import { buildAccountantArchive } from "@/api/lib/billing/accountant-archive";
-import { invoiceAccountingRecords } from "@/api/lib/billing/invoice-export-records";
+import {
+  holdInvoiceExportAccess,
+  invoiceExportUnavailable,
+} from "@/api/lib/billing/invoice-export-access";
+import {
+  exportOriginalOf,
+  invoiceAccountingRecords,
+  invoiceExportWorkspaceId,
+} from "@/api/lib/billing/invoice-export-records";
 import { paidAmountOf } from "@/api/lib/billing/invoice-payments";
 import {
   invoiceDocumentError,
@@ -28,7 +36,6 @@ import {
   invoiceXmlConflicts,
   invoiceXmlRefusal,
 } from "@/api/lib/billing/invoice-xml-review";
-import { holdMemberAccessOnTx } from "@/api/lib/db/member-access-hold";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { deliverFile } from "@/api/lib/file-delivery/delivery";
 import { extractLangFromRequest } from "@/api/lib/locale";
@@ -117,22 +124,42 @@ const exportMonthlyInvoiceReport = createSafeRootHandler(
     );
     const { report, loaded, documents } = yield* result;
     yield* validatePreview(report, body.revision);
-    const matters = [...loaded.matters.keys()];
-    const conflicts = invoiceXmlConflicts(body.format, [...documents.values()]);
+    const matters = loaded.requiredWorkspaceIds;
+    if (matters === null) {
+      return Result.err(invoiceExportUnavailable("report"));
+    }
+    const access = {
+      organizationId,
+      userId: user.id,
+      memberRole,
+      workspaceIds: matters,
+    };
+    const conflicts = invoiceXmlConflicts(
+      body.format,
+      [...documents.values()],
+      loaded,
+    );
     if (conflicts.length > 0) {
       const refusal = yield* Result.await(
         safeDb(
           async (tx) =>
             await invoiceXmlRefusal(tx, {
               conflicts,
-              organizationId,
-              userId: user.id,
-              memberRole,
-              workspaceIds: matters,
+              sellers: loaded.sellers,
+              request,
+              ...access,
             }),
         ),
       );
       return Result.err(refusal);
+    }
+    const allowed = yield* Result.await(
+      safeDb(
+        async (tx) => await holdInvoiceExportAccess(tx, access, "prepare"),
+      ),
+    );
+    if (!allowed) {
+      return Result.err(invoiceExportUnavailable("report"));
     }
     const records =
       body.format === "none"
@@ -149,8 +176,7 @@ const exportMonthlyInvoiceReport = createSafeRootHandler(
         lang: extractLangFromRequest(request) === "cs" ? "cs" : "en",
         renderPdf: async (id) => {
           const invoice = documents.get(id) ?? panic("Report document missing");
-          const workspaceId =
-            invoice.workspaceId ?? invoice.lines.at(0)?.workspaceId;
+          const workspaceId = invoiceExportWorkspaceId(invoice);
           const matter = workspaceId && loaded.matters.get(workspaceId);
           if (workspaceId === undefined || !matter) {
             return Result.err(
@@ -169,11 +195,7 @@ const exportMonthlyInvoiceReport = createSafeRootHandler(
               invoice.sellerProfileId === null
                 ? null
                 : (loaded.sellers.get(invoice.sellerProfileId) ?? null),
-            originalNumber:
-              invoice.originalInvoiceId === null
-                ? null
-                : (loaded.originals.get(invoice.originalInvoiceId)?.number ??
-                  null),
+            originalNumber: exportOriginalOf(loaded, invoice)?.number ?? null,
           };
           const error = invoiceDocumentError(source);
           if (error) {
@@ -213,20 +235,7 @@ const exportMonthlyInvoiceReport = createSafeRootHandler(
     );
     const downloadUrl = yield* Result.await(
       safeDb(async (tx) => {
-        const access = await holdMemberAccessOnTx(tx, {
-          organizationId,
-          userId: user.id,
-          workspaceIds: matters,
-          permission: {
-            authority: memberRole,
-            required: BILLING_MATTER_READ_PERMISSION,
-          },
-        });
-        if (
-          !matters.length ||
-          access.type !== "held" ||
-          access.workspaceIds.length !== matters.length
-        ) {
+        if (!(await holdInvoiceExportAccess(tx, access, "deliver"))) {
           return null;
         }
         return await auditedPresignDownload({
@@ -253,13 +262,7 @@ const exportMonthlyInvoiceReport = createSafeRootHandler(
       }),
     );
     if (downloadUrl === null) {
-      return Result.err(
-        new HandlerError({
-          status: 404,
-          code: "not_found",
-          message: "Report unavailable",
-        }),
-      );
+      return Result.err(invoiceExportUnavailable("report"));
     }
     return Result.ok(
       yield* Result.await(

@@ -53,13 +53,18 @@
   border: 1px solid var(--stella-guide-border);
   border-radius: var(--stella-guide-radius);
   box-shadow: 0 10px 30px
-    color-mix(in srgb, var(--stella-guide-text) 18%, transparent);
+    color-mix(in srgb, var(--color-neutral-900) 18%, transparent);
+}
+
+.dark .driver-popover.stella-guide-popover {
+  box-shadow: 0 10px 30px
+    color-mix(in srgb, var(--color-black) 45%, transparent);
 }
 
 .stella-guide-popover .driver-popover-title {
   flex: 0 0 auto;
   padding-inline-end: 2.5rem;
-  font-size: 1.125rem;
+  font-size: var(--text-lg);
   font-weight: 600;
   line-height: 1.4;
   color: var(--stella-guide-text);
@@ -70,7 +75,7 @@
   min-block-size: 0;
   overflow-y: auto;
   margin-block-start: 0.5rem;
-  font-size: 0.9375rem;
+  font-size: var(--text-sm);
   line-height: 1.55;
   color: var(--stella-guide-text);
 }
@@ -78,7 +83,7 @@
 /* The "when would I reach for this?" line the engine appends under the body. */
 .stella-guide-popover .stella-guide-when {
   margin-block-start: 0.625rem;
-  font-size: 0.875rem;
+  font-size: var(--text-sm);
   line-height: 1.5;
   color: var(--stella-guide-muted);
 }
@@ -103,7 +108,7 @@
 .stella-guide-popover .driver-popover-progress-text {
   grid-row: 1;
   grid-column: 1;
-  font-size: 0.8125rem;
+  font-size: var(--text-desc);
   color: var(--stella-guide-muted);
 }
 
@@ -125,7 +130,7 @@
   box-sizing: border-box;
   padding: 0.75rem 1.25rem;
   font-family: inherit;
-  font-size: 0.9375rem;
+  font-size: var(--text-sm);
   font-weight: 600;
   line-height: 1.25;
   text-align: center;
@@ -185,7 +190,7 @@
 
 .stella-guide-popover .driver-popover-close-btn::before {
   content: "×";
-  font-size: 1.5rem;
+  font-size: var(--text-2xl);
 }
 
 .stella-guide-popover .driver-popover-close-btn:hover,

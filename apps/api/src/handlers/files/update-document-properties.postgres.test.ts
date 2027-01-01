@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { once } from "node:events";
 import { createServer } from "node:http";
 
@@ -10,9 +10,17 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import { deferred, settledWithin, useFakeTimers } from "@stll/test-kit";
 
 import { rootDb } from "@/api/db/root";
-import { auditLogs, entities, entityVersions, fields } from "@/api/db/schema";
+import {
+  auditLogs,
+  desktopEditSessions,
+  entities,
+  entityVersions,
+  fields,
+} from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
 import { HttpStatusResponse } from "@/api/http/status";
+import { createSafeId } from "@/api/lib/branded-types";
+import { hashDesktopEditSessionToken } from "@/api/lib/desktop-edit-sessions";
 import { createFileKey } from "@/api/lib/files/utils";
 import {
   configureS3ForTesting,
@@ -280,6 +288,67 @@ describe.skipIf(!enabled)("document property writes bound source reads", () => {
     }
   });
 
+  test("a property edit waits for the browser draft and can be retried after editing ends", async () => {
+    const source = await fixture.addDocument({
+      fileName: "document.docx",
+      mimeType: DOCX_MIME_TYPE,
+    });
+    const store = startFakeS3();
+    try {
+      store.put(
+        envBase.S3_BUCKET,
+        source.key,
+        await agreementDocx(),
+        DOCX_MIME_TYPE,
+      );
+      const [field] = await rootDb
+        .select({ propertyId: fields.propertyId })
+        .from(fields)
+        .where(eq(fields.id, source.fieldId));
+      if (!field) {
+        throw new Error("Missing file field");
+      }
+      const id = createSafeId<"desktopEditSession">();
+      await rootDb.insert(desktopEditSessions).values({
+        id,
+        workspaceId: fixture.workspaceId,
+        entityId: source.entityId,
+        propertyId: field.propertyId,
+        baseVersionId: source.entityVersionId,
+        createdBy: fixture.userId,
+        fileType: "docx",
+        fileName: "document.docx",
+        checkpointFileId: createSafeId<"userFile">(),
+        sessionTokenHash: hashDesktopEditSessionToken(id),
+        onExpiry: "finalize",
+        tokenExpiresAt: sql`now() + interval '1 minute'`,
+      });
+      const save = async () =>
+        await updateDocumentProperties({
+          fieldId: source.fieldId,
+          organizationId: fixture.organizationId,
+          workspaceId: fixture.workspaceId,
+          userId: fixture.userId,
+          safeDb: fixture.safeDb,
+          scopedDb: fixture.scopedDb,
+          recordAuditEvent: fixture.recordAuditEvent,
+          values: { title: "Example" },
+        });
+      expect(await save()).toMatchObject({ code: 409 });
+      expect(
+        await rootDb
+          .select({ current: entities.currentVersionId })
+          .from(entities)
+          .where(eq(entities.id, source.entityId)),
+      ).toEqual([{ current: source.entityVersionId }]);
+      await rootDb
+        .delete(desktopEditSessions)
+        .where(eq(desktopEditSessions.id, id));
+      expect(await save()).toMatchObject({ versionNumber: 2 });
+    } finally {
+      store.stop();
+    }
+  });
   test("an edit that read an older version is refused and leaves the newer version as it was", async () => {
     const source = await fixture.addDocument({
       fileName: "document.docx",

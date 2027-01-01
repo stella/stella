@@ -11,7 +11,6 @@ import {
   entities,
   entityVersions,
   fields,
-  fileChatThreads,
   folioCollabRooms,
   properties,
   workspaces,
@@ -22,7 +21,10 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
-import { liveDesktopEditSessionPredicates } from "@/api/lib/desktop-edit-session-predicates";
+import {
+  liveDesktopEditSessionPredicates,
+  resumableEditSession,
+} from "@/api/lib/desktop-edit-session-predicates";
 import type { DocumentSource } from "@/api/lib/document-source";
 import { authorizeBufferWrite } from "@/api/lib/entities/buffer-write-authority";
 import type { BufferWriteAuthority } from "@/api/lib/entities/buffer-write-authority";
@@ -75,6 +77,11 @@ export type FileVersionWritePolicy =
        */
       type: "replace-opened-file";
       openedFieldId: SafeId<"field">;
+    }
+  | {
+      type: "edit-document-properties";
+      expectedCurrentVersionId: SafeId<"entityVersion">;
+      filePropertyId: SafeId<"property">;
     }
   | {
       type: "replace-current-file-from-version";
@@ -269,6 +276,7 @@ export const hasOpenDocxEditSession = async ({
 const FILE_PROPERTY_LOCK = {
   "replace-current-file": "none",
   "replace-opened-file": "none",
+  "edit-document-properties": "update",
   "replace-current-file-from-version": "none",
   "append-derived-file-from-version": "source",
   "automatic-docx-edit": "update",
@@ -288,6 +296,7 @@ const FILE_PROPERTY_LOCK = {
 export const REPLACES_OUTSIDE_SHARED_EDITS = {
   "replace-current-file": true,
   "replace-opened-file": true,
+  "edit-document-properties": true,
   "replace-current-file-from-version": true,
   "append-derived-file-from-version": false,
   "automatic-docx-edit": true,
@@ -342,6 +351,24 @@ const isHeldOpen = async ({
     case "replace-current-file-from-version":
     case "append-derived-file-from-version": {
       return false;
+    }
+    // A metadata edit rewrites the stored bytes. The target lock acquired
+    // by lockReplacedRooms serializes this check with opening an editor.
+    // Even an expired browser draft can still publish its checkpoint.
+    case "edit-document-properties": {
+      const [session] = await tx
+        .select({ id: desktopEditSessions.id })
+        .from(desktopEditSessions)
+        .where(
+          allOf([
+            eq(desktopEditSessions.entityId, entityId),
+            eq(desktopEditSessions.propertyId, writePolicy.filePropertyId),
+            eq(desktopEditSessions.workspaceId, workspaceId),
+            ...resumableEditSession(new Date()),
+          ]),
+        )
+        .limit(1);
+      return session !== undefined;
     }
     // Both replace a file an editor may hold open.
     case "automatic-docx-edit":
@@ -698,6 +725,7 @@ export const findKeptVersion = async ({
 const BRINGS_FILE_NAME = {
   "replace-current-file": true,
   "replace-opened-file": true,
+  "edit-document-properties": false,
   "replace-current-file-from-version": false,
   "append-derived-file-from-version": false,
   "automatic-docx-edit": false,
@@ -1103,19 +1131,6 @@ export const writeFileVersion = async ({
   }
   if (writePolicy.type === "automatic-docx-edit") {
     await writePolicy.linkedWrite.settle({ tx, workspaceId, entityVersionId });
-    // File-chat identity follows the logical document across automatic edits.
-    // Move every user's exact field mapping atomically with the version write.
-    await tx
-      .update(fileChatThreads)
-      .set({ fieldId })
-      .where(
-        and(
-          eq(fileChatThreads.organizationId, organizationId),
-          eq(fileChatThreads.workspaceId, workspaceId),
-          eq(fileChatThreads.entityId, entityId),
-          eq(fileChatThreads.fieldId, writePolicy.replacedFileFieldId),
-        ),
-      );
   }
   await tx
     .update(workspaces)

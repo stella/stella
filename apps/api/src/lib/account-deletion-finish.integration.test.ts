@@ -25,6 +25,7 @@ import {
   folioCollabRoomTokens,
   legalHolds,
   unsavedDocumentCopies,
+  userFiles,
   workspaces,
 } from "@/api/db/schema";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
@@ -37,6 +38,7 @@ import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { createConfirmationOtp } from "@/api/lib/confirmation-otp";
 import { anonymizeDeletedAccountRow } from "@/api/lib/db/account-row";
 import { verifyAndDeleteUser } from "@/api/lib/delete-account";
+import { createUserFileKey } from "@/api/lib/file-key";
 import { unsavedCopyObjectKey } from "@/api/lib/files/unsaved-copy-object-key";
 import { selectMemberCleanupWorkspaceIds } from "@/api/lib/member-assignment-offboarding";
 import { logger } from "@/api/lib/observability/logger";
@@ -856,7 +858,8 @@ test("a shared memory that only loses the person's name counts as that, not as d
   ).toEqual([{ createdBy: null }]);
 });
 
-test("an account deleted under a hold is finished a day after the release, with a request for each part", async () => {
+/** A member of organization A with nothing of their own. */
+const newMember = async () => {
   const userId = mintAuthProviderId<"user">();
   const email = `${userId.toLowerCase()}@finish.test`;
   await database
@@ -869,6 +872,79 @@ test("an account deleted under a hold is finished a day after the release, with 
     role: "member",
     createdAt: DUE_AT,
   });
+  return { userId, email };
+};
+
+/** The person deletes the account themselves, with the code they were sent. */
+const deleteOwnAccount = async ({
+  userId,
+  email,
+}: Awaited<ReturnType<typeof newMember>>) => {
+  connectOwner(ownerDatabaseOf(database));
+  try {
+    const code = await createConfirmationOtp({
+      purpose: "delete-account",
+      email,
+    });
+    const deleted = await verifyAndDeleteUser(userId, email, code.unwrap());
+    expect(Result.isOk(deleted)).toBe(true);
+  } finally {
+    disconnectOwner();
+  }
+};
+
+test("the person's file in a colleague's held chat goes a day after the release, and the chat stays", async () => {
+  const person = await newMember();
+  const threadId = createSafeId<"chatThread">();
+  const fileId = createSafeId<"userFile">();
+  const s3Key = createUserFileKey({
+    organizationId: ids.orgA,
+    fileId,
+    mimeType: "application/pdf",
+  });
+  await database.insert(chatThreads).values({
+    id: threadId,
+    organizationId: ids.orgA,
+    userId: ids.userA2,
+    title: "Lease, together",
+    dataWorkspaceIds: [ids.wsA1],
+  });
+  await database.insert(userFiles).values({
+    id: fileId,
+    userId: person.userId,
+    fileName: "Lease.pdf",
+    mimeType: "application/pdf",
+    sizeBytes: 10,
+    sha256Hex: "a".repeat(64),
+    s3Key,
+    threadId,
+  });
+  const files = async () =>
+    await database.$count(userFiles, eq(userFiles.id, fileId));
+
+  await deleteOwnAccount(person);
+  expect(await files()).toBe(1);
+
+  await release(holds.a, 23.9);
+  await run();
+  expect(await files()).toBe(1);
+
+  await release(holds.a, 24.1);
+  await run();
+  expect(await files()).toBe(0);
+  const requests = await database
+    .select({ storage: accountDeletionRequests.storageCleanup })
+    .from(accountDeletionRequests)
+    .where(eq(accountDeletionRequests.userId, person.userId));
+  expect(requests.flatMap(({ storage }) => storage.s3Keys)).toContain(s3Key);
+  expect(await database.$count(chatThreads, eq(chatThreads.id, threadId))).toBe(
+    1,
+  );
+});
+
+test("an account deleted under a hold is finished a day after the release, with a request for each part", async () => {
+  const person = await newMember();
+  const { userId } = person;
   const written: Written = { a: new Map(), b: new Map() };
   await database.transaction(async (writer) => {
     for (const [kind, { write }] of CONTENT_ROWS) {
@@ -896,17 +972,7 @@ test("an account deleted under a hold is finished a day after the release, with 
     },
   };
 
-  connectOwner(ownerDatabaseOf(database));
-  try {
-    const code = await createConfirmationOtp({
-      purpose: "delete-account",
-      email,
-    });
-    const deleted = await verifyAndDeleteUser(userId, email, code.unwrap());
-    expect(Result.isOk(deleted)).toBe(true);
-  } finally {
-    disconnectOwner();
-  }
+  await deleteOwnAccount(person);
   expect(await kept(written, "a", userId)).toEqual(EVERY_KIND);
   expect(await requests()).toEqual([first]);
 

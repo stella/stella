@@ -4,6 +4,5 @@
   "manualRedaction.pageArea": "Area on page {page}",
   "manualRedaction.removeArea": "Remove the marked area on page {page}",
   "manualRedaction.startMarking": "Mark areas",
-  "manualRedaction.stopMarking": "Done marking",
-  "manualRedaction.title": "Marked areas"
+  "manualRedaction.stopMarking": "Done marking"
 }

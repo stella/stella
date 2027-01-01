@@ -1184,20 +1184,6 @@
   },
   {
     "file": "apps/web/src/components/inspector/file-download-service.ts",
-    "function": "module/downloadTabFile",
-    "kind": "numeric-timeout",
-    "count": 1,
-    "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
-  },
-  {
-    "file": "apps/web/src/components/inspector/file-download-service.ts",
-    "function": "module/downloadTabFile",
-    "kind": "total-timeout-body",
-    "count": 1,
-    "reason": "Existing total timeout; use a headers policy and an explicit idle-bounded body reader at the fetch owner."
-  },
-  {
-    "file": "apps/web/src/components/inspector/file-download-service.ts",
     "function": "module/fetchBuiltFile",
     "kind": "numeric-timeout",
     "count": 1,

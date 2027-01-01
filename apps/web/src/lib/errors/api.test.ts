@@ -14,6 +14,7 @@ import {
 import { LIBRARY_COLLECTION_LIMIT_REACHED_CODE } from "@stll/api-contract/library";
 import { MODEL_RUN_CAP_CODES } from "@stll/api-contract/model-run-caps";
 import { LETTERHEAD_NOT_APPLIED_CODE } from "@stll/api-contract/organization-letterhead";
+import { PROPERTY_OPTION_IN_USE_CODE } from "@stll/api-contract/property-policy";
 import {
   MEMBER_ACCESS_LOST_CODE,
   MEMBER_AI_REFUSAL_CODE,
@@ -33,6 +34,7 @@ import {
   shouldRetryAPIRequest,
   toAPIError,
 } from "./api";
+import type { OptionInUse } from "./api";
 
 test("letterhead refusals give a recovery action without exposing server wording", () => {
   const error = toAPIError({
@@ -53,6 +55,57 @@ test.each([
   });
   expect(isDisplayableAPIError(error)).toBe(true);
   expect(error.message).toBe(message);
+});
+
+test("a playbook the matter offers no type for names the type and the next step", () => {
+  const refusal = (playbookType?: { current: string }) =>
+    toAPIError({
+      status: 400,
+      value: {
+        code: "playbook_scope_unresolved",
+        message: "Server wording",
+        ...(playbookType && { playbookType }),
+      },
+    });
+  expect(refusal({ current: "Addendum" }).message).toBe(
+    messages.errors.apiCodes.playbookScopeUnresolved.replace(
+      "{type}",
+      () => "Addendum",
+    ),
+  );
+  expect(refusal().message).toBe(messages.workspaces.playbooks.runFailed);
+});
+
+test("a refused change of an option names the option and the column that uses it", () => {
+  const refusal = (optionsInUse?: OptionInUse[]) =>
+    userErrorMessage(
+      {
+        status: 409,
+        value: {
+          code: PROPERTY_OPTION_IN_USE_CODE,
+          message: "Server wording",
+          ...(optionsInUse && { optionsInUse }),
+        },
+      },
+      "The caller's own wording",
+    );
+  expect(refusal([{ option: "NDA", columns: ["Penalty"] }])).toBe(
+    "The option “NDA” can't be renamed or removed. The condition of the column “Penalty” uses it.",
+  );
+  expect(refusal([{ option: "NDA", columns: ["Penalty", "Term"] }])).toBe(
+    "The option “NDA” can't be renamed or removed. The conditions of the columns “Penalty” and “Term” use it.",
+  );
+  expect(
+    refusal(
+      ["A", "B", "C", "D", "E"].map((option) => ({
+        option,
+        columns: ["Term"],
+      })),
+    ),
+  ).toBe(
+    "The options “A”, “B”, “C”, and others can't be renamed or removed. The condition of the column “Term” uses them.",
+  );
+  expect(refusal()).not.toContain("Server wording");
 });
 
 describe("files with no preview", () => {

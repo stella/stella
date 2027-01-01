@@ -6,9 +6,10 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 import { fileLinkAnswer } from "@/__fixtures__/file-link-answer";
 import type { CounterpartyExportTarget } from "@/components/inspector/review-export-menu";
-import { observeDownloads } from "@/testing/browser-download.test-fixtures";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/workspaces" });
+const { observeDocumentDownloads } =
+  await import("@/testing/download-docx.test-fixtures");
 const originalFetch = globalThis.fetch;
 const { cleanup, fireEvent, render, waitFor } =
   await import("@testing-library/react");
@@ -87,7 +88,7 @@ const openMenu = (
 };
 
 test("the counterparty gets the reviewed document's own bytes, and nothing is read from the review", async () => {
-  using downloads = observeDownloads();
+  using downloads = observeDocumentDownloads();
   const { requests, view } = openMenu(CONTRACT);
 
   fireEvent.click(
@@ -118,7 +119,7 @@ const FORMAT_ITEMS = {
 test.each(Object.values(FORMAT_ITEMS))(
   "$item downloads the internal memo of this review under the server's name",
   async ({ format, item }) => {
-    using downloads = observeDownloads();
+    using downloads = observeDocumentDownloads();
     const { requests, view } = openMenu(CONTRACT);
 
     fireEvent.click(await view.findByRole("menuitem", { name: item }));
@@ -172,7 +173,7 @@ test.each([
 ])(
   "a refused $item says so, saves nothing and can be tried again",
   async ({ item, notice }) => {
-    using downloads = observeDownloads();
+    using downloads = observeDocumentDownloads();
     const { view } = openMenu(
       CONTRACT,
       Response.json({ message: "Refused" }, { status: 500 }),

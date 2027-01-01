@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Result } from "better-result";
 import { randomUUID } from "expo-crypto";
 import { getDocumentAsync } from "expo-document-picker";
+import { File } from "expo-file-system";
 import { Image } from "react-native";
 import { useFormatter, useTranslations } from "use-intl";
 
@@ -18,10 +19,12 @@ import {
   admitPickedFiles,
   CHAT_FILE_PICKER_TYPES,
   readAttachment,
+  readBoundedDataUrl,
 } from "@/state/chat-attachments";
 import type {
   AttachmentRefusal,
   ChatAttachment,
+  DataUrlReadOutcome,
   PickedFile,
 } from "@/state/chat-attachments";
 import {
@@ -64,7 +67,15 @@ export const useChatAttachments = (drafts: ComposerDrafts) => {
         // Removed while it was being read.
         return;
       }
-      const outcome = readAttachment(attachment, result);
+      if (result.status === "too-large") {
+        update(latest().filter(({ id }) => id !== attachment.id));
+        setNotice("too-large");
+        return;
+      }
+      const outcome = readAttachment(
+        attachment,
+        result.status === "ok" ? result.dataUrl : undefined,
+      );
       if (typeof outcome === "string") {
         update(latest().filter(({ id }) => id !== attachment.id));
         setNotice(outcome);
@@ -89,6 +100,7 @@ export const useChatAttachments = (drafts: ComposerDrafts) => {
 
     const { added, refused } = admitPickedFiles({
       current: latest(),
+      fileSize: fileSizeOnDisk,
       newId: randomUUID,
       picked,
     });
@@ -218,32 +230,40 @@ export const useChatAttachments = (drafts: ComposerDrafts) => {
   };
 };
 
-/**
- * A file on the phone as a data URL, or undefined when it could not be
- * read. The platform reader names whatever type the file system guessed;
- * `readAttachment` puts the chat type in its place.
- */
-async function readDataUrl(uri: string): Promise<string | undefined> {
-  const read = await Result.tryPromise(async () => {
-    const blob = await (
-      await fetchWithTimeout(fetch, uri, {}, READ_TIMEOUT_MS)
-    ).blob();
-    return await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.addEventListener("error", () => {
-        reject(reader.error ?? new Error("The file could not be read"));
-      });
-      reader.addEventListener("load", () => {
-        if (typeof reader.result === "string") {
-          resolve(reader.result);
-        } else {
-          reject(new Error("The file reader returned no text"));
-        }
-      });
-      reader.readAsDataURL(blob);
-    });
+function fileSizeOnDisk(uri: string): number | undefined {
+  const checked = Result.try(() => {
+    const file = new File(uri);
+    return file.exists && typeof file.size === "number" ? file.size : undefined;
   });
-  return Result.isOk(read) ? read.value : undefined;
+  return Result.isOk(checked) ? checked.value : undefined;
+}
+
+/**
+ * A file on the phone as a data URL, or a refusal/failure when it is over the
+ * size limit or could not be read. The platform reader names whatever type the
+ * file system guessed; `readAttachment` puts the chat type in its place.
+ */
+async function readDataUrl(uri: string): Promise<DataUrlReadOutcome> {
+  return await readBoundedDataUrl(uri, {
+    fileSize: fileSizeOnDisk,
+    fetchUri: async (target) =>
+      await fetchWithTimeout(fetch, target, {}, READ_TIMEOUT_MS),
+    readBlob: async (blob) =>
+      await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.addEventListener("error", () => {
+          reject(reader.error ?? new Error("The file could not be read"));
+        });
+        reader.addEventListener("load", () => {
+          if (typeof reader.result === "string") {
+            resolve(reader.result);
+          } else {
+            reject(new Error("The file reader returned no text"));
+          }
+        });
+        reader.readAsDataURL(blob);
+      }),
+  });
 }
 
 const IMAGE_DECODE_TIMEOUT_MS = 5000;

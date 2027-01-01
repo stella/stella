@@ -28,6 +28,7 @@ import {
   buildAccountExportArchive,
 } from "@/api/lib/account-export/archive";
 import {
+  countLeftOutChatContent,
   exportAccountFiles,
   exportAccountRows,
 } from "@/api/lib/account-export/pages";
@@ -349,6 +350,8 @@ describe.skipIf(!enabled)("user file key lifecycle census", () => {
         exportAccountRows({ ...options, scopedDatabase }),
       files: ({ scopedDatabase: _scopedDatabase, ...options }) =>
         exportAccountFiles({ ...options, scopedDatabase }),
+      leftOut: async ({ scopedDatabase: _scopedDatabase, ...options }) =>
+        await countLeftOutChatContent({ ...options, scopedDatabase }),
       openObject: async (key: string) => {
         opened.push(key);
         const size = key === fixture.fileKeys.at(0) ? 19 : 23;

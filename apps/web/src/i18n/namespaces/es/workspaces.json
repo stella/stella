@@ -248,8 +248,6 @@
     "documentActions": "Acciones del documento",
     "downloadRedline": "Descargar redline",
     "dropToUploadVersion": "Suelte aquí para subir como nueva versión",
-    "editLatestVersionDescription": "Esta no es la versión actual. Para editarla en el navegador, conviértala primero en la última versión y, a continuación, desbloquéela para editar.",
-    "editLatestVersionTitle": "Convierta esta en la última versión para editar",
     "fileUnchanged": "El archivo no ha cambiado.",
     "generatingRedline": "Generando comparación redline…",
     "hideVersionList": "Ocultar historial de versiones",
@@ -265,6 +263,8 @@
     "noFileInVersion": "No hay ningún archivo en esta versión",
     "noFullScreenPreview": "Este tipo de archivo no tiene vista previa a pantalla completa.",
     "noLabel": "Sin etiqueta",
+    "olderVersionShown": "Versión {version, number}. La actual es la versión {currentVersion, number}.",
+    "openCurrent": "Abrir la actual",
     "peopleInDocument": "{count, plural, one {# persona en el documento} many {# de personas en el documento} other {# personas en el documento}}",
     "recoveryDraftExpiry": "Descarga una copia antes del {expiresAt}.",
     "recoveryDraftKeptUntil": "Disponible hasta el {keptUntil}",
@@ -288,6 +288,7 @@
     "uploadedAs": "Subido como {name}",
     "uploadedBy": "Subido por",
     "versionHistory": "Historial de versiones",
+    "versionUnknown": "No se pudo comprobar si esta es la versión actual.",
     "viewVersionHistory": "Mostrar detalles e historial",
     "viewing": "Viendo",
     "wordOpenFailed": "No se pudo abrir este documento aquí.",
@@ -637,7 +638,7 @@
       "high": "Alta",
       "low": "Baja",
       "medium": "Media",
-      "none": "Ninguna",
+      "none": "Sin prioridad",
       "urgent": "Urgente"
     },
     "queue": {
@@ -728,21 +729,51 @@
       "reasonPlaceholder": "Motivo del cambio (opcional)"
     },
     "copyToMatter": {
+      "alreadyMoved": "Ya se ha movido: {name}",
+      "alreadyMovedMore": "Ya se han movido: {name} y {count, number} más",
       "copied": "Copiado al asunto",
+      "copiedCount": "{count, plural, one {# elemento copiado} many {# elementos copiados} other {# elementos copiados}} al asunto «{matter}»",
+      "copiedTo": "Copiado al asunto «{matter}»",
+      "copiedWithoutFiles": "Sin {count, plural, one {el archivo} many {los archivos} other {los archivos}} {files}.",
+      "copiedWithoutValues": "Sin los datos de {count, plural, one {la columna} many {las columnas} other {las columnas}} {columns}.",
       "copyOption": "Copiar (mantener original)",
       "description": "Copiar o mover \"{name}\" a otro asunto",
       "descriptionCount": "Copiar o mover {count, plural, one {# elemento} other {# elementos} many {# elementos}} a otro asunto",
       "dragFolder": "Arrastrar para mover la carpeta",
+      "fileInColumn": "{fileName} (en la columna «{columnName}»)",
+      "fileLost": "«{fileName}» se perdería: el asunto «{matter}» no tiene la columna «{columnName}».",
+      "fileLostUnnamed": "«{fileName}» se perdería: el otro asunto no tiene la columna «{columnName}».",
+      "fileWithoutColumn": "\"{fileName}\" no se puede mover, porque el otro asunto no tiene la columna de archivos \"{columnName}\". Puedes copiar en su lugar: la copia no contendrá este archivo y el original lo conserva todo.",
+      "filesGroup": "{count, plural, one {Este archivo se perdería} many {Estos archivos se perderían} other {Estos archivos se perderían}}:",
+      "filesLost": "{count, plural, one {Este archivo se perdería, porque el asunto «{matter}» no tiene una columna para él} many {Estos archivos se perderían, porque el asunto «{matter}» no tiene columnas para ellos} other {Estos archivos se perderían, porque el asunto «{matter}» no tiene columnas para ellos}}:",
+      "filesLostUnnamed": "{count, plural, one {Este archivo se perdería, porque el otro asunto no tiene una columna para él} many {Estos archivos se perderían, porque el otro asunto no tiene columnas para ellos} other {Estos archivos se perderían, porque el otro asunto no tiene columnas para ellos}}:",
+      "filesStay": "La copia no tendrá {count, plural, one {este archivo; el original lo conserva} many {estos archivos; el original los conserva} other {estos archivos; el original los conserva}}.",
+      "filesWithoutColumn": "{count, plural, one {# archivo no se puede} many {# de archivos no se pueden} other {# archivos no se pueden}} mover, porque el otro asunto no tiene sus columnas de archivos: {files}. Puedes copiar en su lugar: la copia no contendrá estos archivos y el original lo conserva todo.",
       "goToMatter": "Ir al asunto",
+      "lossReason": "El asunto «{matter}» no tiene columnas para estos datos.",
+      "lossReasonUnnamed": "El otro asunto no tiene columnas para estos datos.",
+      "lossTitle": "Al mover se eliminarán estos datos",
       "menuItem": "Copiar/Mover a asunto",
+      "mixedTitle": "Algunos elementos no se pueden mover sin pérdidas",
+      "moreNames": "{count, number} más",
+      "moreRows": "y {count, number} más",
+      "moveAndDelete": "Mover y eliminar los datos",
       "moveButton": "Mover",
+      "moveCount": "Mover {count, plural, one {# elemento} many {# elementos} other {# elementos}}",
+      "moveCountAndDelete": "Mover {count, plural, one {# elemento} many {# elementos} other {# elementos}} y eliminar los datos",
       "moveFolder": "Mover carpeta",
       "moveFolderTo": "Mover carpeta a",
       "moveOption": "Mover (eliminar original)",
       "moved": "Movido al asunto",
+      "movedCount": "{count, plural, one {# elemento movido} many {# elementos movidos} other {# elementos movidos}} al asunto «{matter}»",
+      "movedTo": "Movido al asunto «{matter}»",
       "noOtherMatters": "No hay otros asuntos disponibles",
       "notMovedCount": "{count, plural, one {# elemento no se ha movido} many {# elementos no se han movido} other {# elementos no se han movido}}",
       "operation": "Operación",
+      "refusedDocument": "Este documento no se puede mover",
+      "refusedFolder": "Esta carpeta no se puede mover",
+      "refusedItem": "Este elemento no se puede mover",
+      "refusedSeveral": "Algunos elementos no se pueden mover",
       "rootFolder": "(Carpeta raíz)",
       "sourceChanged": "El elemento cambió mientras se movía. Inténtalo de nuevo.",
       "sourceFolderHoldsListItems": "Esta carpeta contiene elementos que pertenecen a una lista. Sácalos de la carpeta y vuelve a moverla.",
@@ -764,7 +795,11 @@
       "unsavedOwnDesktopEdit": "Tus cambios en \"{documentName}\" hechos en la aplicación de escritorio de stella no están guardados como versión. Termina la edición en la aplicación. Si no puedes, sube la copia de tu ordenador como nueva versión y mueve el documento más tarde.",
       "unsavedOwnDraft": "Tienes cambios en \"{documentName}\" que no están guardados como versión. Abre el documento, guárdalos o descártalos y vuelve a moverlo.",
       "unsavedRecoveryDraft": "\"{documentName}\" conserva un borrador guardado en la columna \"{columnName}\", que no existe en el otro asunto. Añade allí esa columna de archivos y vuelve a mover el documento.",
-      "unsavedSharedEdit": "\"{documentName}\" tiene cambios compartidos que no están guardados como versión. Abre el documento, guárdalos como versión y vuelve a moverlo."
+      "unsavedSharedEdit": "\"{documentName}\" tiene cambios compartidos que no están guardados como versión. Abre el documento, guárdalos como versión y vuelve a moverlo.",
+      "valuesAndFilesStay": "La copia no tendrá estos datos ni {count, plural, one {el archivo} many {los archivos} other {los archivos}}; el original los conserva.",
+      "valuesGroup": "Se eliminarían estos datos:",
+      "valuesNotConfirmed": "Este elemento no se ha movido. El otro asunto no tiene {count, plural, one {esta columna} many {estas columnas} other {estas columnas}}, por lo que al moverlo se eliminarían sus datos: {columns}. Muévelo de nuevo y confírmalo.",
+      "valuesStay": "La copia no tendrá estos datos; el original los conserva."
     },
     "create": {
       "matterName": "Nombre del asunto",
@@ -775,9 +810,22 @@
     "deleteFromMatter": "Eliminar del asunto…",
     "deleteItem": "Eliminar elemento",
     "deleteItems": "Eliminar {count, plural, one {# elemento} other {# elementos} many {# elementos}}",
+    "deleteMatter": {
+      "changed": "La lista acaba de cambiar. Revísela y vuelva a confirmar.",
+      "changedToNobody": "Algo acaba de cambiar. Vuelva a confirmar.",
+      "checkFailed": "No se pudo comprobar si hay cambios sin publicar.",
+      "checking": "Comprobando si hay cambios sin publicar…",
+      "nextName": "{names}, {name}",
+      "own": "También se eliminarán sus cambios sin publicar.",
+      "people": "También se eliminarán los cambios sin publicar: {names}",
+      "peopleAndMore": "También se eliminarán los cambios sin publicar: {names} <more>y {count, plural, one {# más} many {# más} other {# más}}</more>",
+      "title": "¿Eliminar el asunto «{name}»?",
+      "typeName": "Escriba el nombre del asunto para confirmar",
+      "unnamed": "{count, plural, one {También se eliminarán los cambios sin publicar de otra persona.} many {También se eliminarán los cambios sin publicar de otras # de personas.} other {También se eliminarán los cambios sin publicar de otras # personas.}}",
+      "yours": "los suyos"
+    },
     "deleteUndoHint": "Puede deshacer la eliminación mientras la notificación esté visible. Al cerrarse, la eliminación será definitiva.",
     "deleteWorkspace": "Eliminar asunto",
-    "deleteWorkspaceConfirmDescription": "¿Está seguro de que desea eliminar este asunto? Esta acción no se puede deshacer.",
     "deletedItem": "Eliminado: {name}",
     "deletingWorkspace": "Eliminando asunto",
     "documentNaming": {
@@ -855,7 +903,6 @@
         "action": "Editar en la app de escritorio",
         "authRequiredDescription": "Recarga stella y vuelve a iniciar sesión antes de usar la edición de escritorio.",
         "authRequiredTitle": "La sesión caducó",
-        "draftConflict": "Descarga el borrador y comprueba que la copia se abre antes de descartarlo.",
         "editInApplication": "Editar en <bdi>{application}</bdi>",
         "editLocallyPrompt": "Edita este archivo localmente y sincroniza los cambios con stella.",
         "notOpenedDescription": "stella desktop no confirmó que <bdi>{application}</bdi> se abriera. Inicia stella desktop e inténtalo de nuevo.",
@@ -887,7 +934,6 @@
         "signReason": "La firma usa el certificado de tu ordenador, por eso se realiza en stella desktop.",
         "update": "Actualizar stella desktop"
       },
-      "docxInspection": "Revise esta copia antes de compartirla. Formatos ocultos: {hidden}. Comentarios: {comments}. Campos de metadatos: {metadata}.",
       "docxInspectionUnavailable": "No se pudo analizar esta copia. Revísela antes de compartirla.",
       "downloadAs": "Descargar como…",
       "downloadAsZip": "Descargar archivo .zip",
@@ -1019,7 +1065,36 @@
         "uploadAsNewDocumentHere": "Subir aquí como documento nuevo"
       },
       "versionUploadFailed": "Error al subir versión",
-      "versionUploaded": "Nueva versión subida"
+      "versionUploaded": "Nueva versión subida",
+      "wordDownload": {
+        "open": "Abrir en Word",
+        "places": {
+          "body": "cuerpo del texto",
+          "comment": "comentario",
+          "endnote": "nota al final",
+          "equation": "ecuación",
+          "footer": "pie de página",
+          "footnote": "nota al pie",
+          "header": "encabezado",
+          "textBox": "cuadro de texto"
+        },
+        "recipient": "Quienes reciban el archivo los verán.",
+        "recipientHidden": "Quienes reciban el archivo lo verán.",
+        "title": {
+          "all": "El documento aún contiene cambios, comentarios y texto oculto",
+          "changes": "El documento aún contiene cambios registrados",
+          "changesComments": "El documento aún contiene cambios y comentarios",
+          "changesHidden": "El documento aún contiene cambios y texto oculto",
+          "comments": "El documento aún contiene comentarios",
+          "commentsHidden": "El documento aún contiene comentarios y texto oculto",
+          "hidden": "El documento aún contiene texto oculto"
+        },
+        "where": {
+          "changes": "Cambios: {places}",
+          "comments": "Comentarios: {places}",
+          "hidden": "Texto oculto: {places}"
+        }
+      }
     },
     "filesystem": {
       "collapseAll": "Contraer todas las carpetas",
@@ -1191,6 +1266,7 @@
         "title": "¿De qué quiere llevar un seguimiento?"
       }
     },
+    "manualRedactionTitle": "Áreas marcadas",
     "matterActions": "Acciones del asunto",
     "matterInfo": "Información del asunto",
     "mattersCount": "{count, plural, one {# asunto} other {# asuntos} many {# asuntos}}",
@@ -1346,6 +1422,8 @@
       "totalThisWeek": "Total esta semana",
       "upcomingTasks": "Próxima agenda"
     },
+    "partLoadNamed": "No se pudo cargar: {name}",
+    "partSearch": "Búsqueda",
     "parties": {
       "addParty": "Añadir parte",
       "changeClient": "Cambiar cliente",
@@ -1391,6 +1469,19 @@
         "refusedTooLong": "Este pasaje es demasiado largo para marcarlo. Selecciona uno más corto."
       },
       "backToPeek": "Volver a la vista previa",
+      "contentEditor": {
+        "arrow": "Dibujar una flecha",
+        "edit": "Editar PDF",
+        "editText": "Editar texto",
+        "ellipse": "Dibujar una elipse",
+        "failed": "No se pudo aplicar el cambio. Prueba con otra selección o con un texto más corto.",
+        "image": "Insertar imagen",
+        "images": "Arrastra una imagen para moverla o haz clic para sustituirla",
+        "ink": "Dibujar a mano alzada",
+        "line": "Dibujar una línea",
+        "rectangle": "Dibujar un rectángulo",
+        "text": "Añadir texto"
+      },
       "evidence": "Justificación",
       "hiddenText": {
         "heading": "Texto oculto",
@@ -1529,6 +1620,9 @@
     "playbooks": {
       "autoRun": "Ejecución automática",
       "autoRunHint": "Detecta y ejecuta automáticamente cada playbook que coincida con los tipos de los documentos",
+      "autoRunNoMatch": "Ningún playbook corresponde a los documentos de este asunto",
+      "autoRunRefusal": "{name}: {reason}",
+      "autoRunRefused": "{count, plural, one {# playbook no se ejecutó} many {# de playbooks no se ejecutaron} other {# playbooks no se ejecutaron}}",
       "autoRunStarted": "Ejecutando {count, plural, one {# playbook} other {# playbooks} many {# playbooks}}",
       "projection": "Mostrar resultados como",
       "projectionColumns": "Columnas de la tabla",
@@ -1578,6 +1672,8 @@
       "extractEntityType": "Extraer información",
       "extractionPlaceholder": "Describa qué debe buscar. Escriba @ para hacer referencia a otra columna.",
       "fileColumnCannotBeDeleted": "La columna de archivos es obligatoria y no se puede eliminar.",
+      "formatInUse": "{columnCount, select, one {{optionCount, select, one {No se puede cambiar el formato mientras la condición de la columna {columns} use la opción {options}.} other {No se puede cambiar el formato mientras la condición de la columna {columns} use las opciones {options}.}}} other {{optionCount, select, one {No se puede cambiar el formato mientras las condiciones de las columnas {columns} usen la opción {options}.} other {No se puede cambiar el formato mientras las condiciones de las columnas {columns} usen las opciones {options}.}}}}",
+      "formatInUseRestore": "Restaurar el formato original",
       "ifNoMatchFound": "Si no se encuentra coincidencia",
       "keepEmpty": "Dejar vacío",
       "markAllAsLocked": "Bloquear todas las celdas",
@@ -1591,6 +1687,9 @@
       "newColumnName": "Nombre de columna",
       "noPropertiesFound": "No se encontraron propiedades",
       "noRowsToProcess": "No hay filas que procesar.",
+      "optionInUse": "{columnCount, select, one {La usa la condición de la columna {columns}.} other {La usan las condiciones de las columnas {columns}.}}",
+      "optionInUseRestore": "Restaurar la opción",
+      "optionInUseRestoreName": "Restaurar el nombre original",
       "optionsLabel": "Opciones",
       "person": "Persona",
       "readingFrom": "La IA lee de",

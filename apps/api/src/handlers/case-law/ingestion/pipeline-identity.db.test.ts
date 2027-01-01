@@ -1,7 +1,7 @@
 import { panic, Result } from "better-result";
 import {
   afterEach,
-  beforeAll,
+  beforeEach,
   describe,
   expect,
   mock,
@@ -32,6 +32,12 @@ import {
 } from "@/api/db/schema";
 import { createCaseLawDecisionSlugCandidate } from "@/api/handlers/case-law/decisions/slug";
 import { czUsAdapter } from "@/api/handlers/case-law/ingestion/adapters/cz-us";
+import {
+  assembleHuBhgyDecision,
+  huBhgyDocumentOf,
+  huBhgyRawPartsOf,
+  normalizeHuBhgyRow,
+} from "@/api/handlers/case-law/ingestion/adapters/hu-bhgy";
 import { bareCitationKey } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
@@ -49,15 +55,21 @@ import {
   openGatedTestDatabase,
   withGatedTestClients,
 } from "@/api/tests/gated-test-database";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
 const testFetchState = createTestFetch();
+/** The object storage of a test whose decision keeps the publisher's answer. */
+let storage: FakeS3 | undefined;
 
 // Spies created in a test stay attached if it fails before restoring them.
 afterEach(() => {
   testFetchState.restore();
   mock.restore();
+  storage?.stop();
+  storage = undefined;
 });
 
 const databaseUrl = process.env["DATABASE_URL"];
@@ -130,6 +142,36 @@ const decisionAt = (
     documentAst: EMPTY_AST,
   });
 
+/** What the Hungarian adapter builds of a listed row and its document. */
+const hungarianDecision = async ({
+  bhgyIdentifier,
+  documentNumber,
+}: {
+  bhgyIdentifier: string;
+  documentNumber: string;
+}): Promise<IngestionResult> => {
+  const row = {
+    Azonosito: "Gfv.99001/2020/3",
+    MeghozoBirosag: "Kúria",
+    HatarozatEve: 2020,
+    EgyediAzonosito: bhgyIdentifier,
+    IndexId: documentNumber,
+  };
+  const document = huBhgyDocumentOf(
+    new TextEncoder().encode(
+      String.raw`{\rtf1\ansi\ansicpg1250 Indokolas\par A Kuria dontese.\par }`,
+    ),
+  );
+  const built = await assembleHuBhgyDecision({
+    row: normalizeHuBhgyRow(row),
+    document,
+    rawParts: huBhgyRawPartsOf(row, document),
+  });
+  return built.type === "built"
+    ? built.decision
+    : panic(`Expected a built decision, got ${built.type}`);
+};
+
 if (!databaseUrl || !runPostgresTests) {
   describe.skip("case-law decision identity", () => {
     test("requires STELLA_RUN_POSTGRES_TESTS=true and DATABASE_URL", () => {
@@ -138,20 +180,19 @@ if (!databaseUrl || !runPostgresTests) {
   });
 } else {
   describe("case-law decision identity", () => {
-    const adapterKey = `identity-${Bun.randomUUIDv7()}`;
+    const sources: SafeId<"caseLawSource">[] = [];
     const { db, cleanUp } = openGatedTestDatabase(databaseUrl);
     const scopedDb: ScopedDb = async (callback) =>
       await db.transaction(async (tx) => await callback(tx));
     let sourceId: SafeId<"caseLawSource">;
 
-    const storedCourts = async (): Promise<string[]> => {
-      const rows = await db.execute(sql<{ court: string }>`
-        SELECT court FROM case_law_decisions
-        WHERE source_id = ${sourceId}
-        ORDER BY court
-      `);
-      const list = Array.isArray(rows) ? rows : [];
-      return list.map((row) => (isRecord(row) ? String(row["court"]) : ""));
+    const storedCourts = async () => {
+      const rows = await db
+        .select({ court: caseLawDecisions.court })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.sourceId, sourceId))
+        .orderBy(caseLawDecisions.court);
+      return rows.map(({ court }) => court);
     };
 
     const storedSlugs = async (
@@ -173,7 +214,8 @@ if (!databaseUrl || !runPostgresTests) {
       return list.map((row) => (isRecord(row) ? String(row["slug"]) : ""));
     };
 
-    beforeAll(async () => {
+    beforeEach(async () => {
+      const adapterKey = `identity-${Bun.randomUUIDv7()}`;
       const [source] = await db
         .insert(caseLawSources)
         .values({ adapterKey, name: "Identity source", enabled: false })
@@ -182,10 +224,11 @@ if (!databaseUrl || !runPostgresTests) {
         throw new Error("expected source row");
       }
       sourceId = source.id;
+      sources.push(source.id);
     });
 
     cleanUp(async () => {
-      if (sourceId) {
+      if (sources.length > 0) {
         await db
           .delete(caseLawDecisionAliases)
           .where(
@@ -194,10 +237,12 @@ if (!databaseUrl || !runPostgresTests) {
               db
                 .select({ id: caseLawDecisions.id })
                 .from(caseLawDecisions)
-                .where(eq(caseLawDecisions.sourceId, sourceId)),
+                .where(inArray(caseLawDecisions.sourceId, sources)),
             ),
           );
-        await db.delete(caseLawSources).where(eq(caseLawSources.id, sourceId));
+        await db
+          .delete(caseLawSources)
+          .where(inArray(caseLawSources.id, sources));
       }
     });
 
@@ -474,18 +519,22 @@ if (!databaseUrl || !runPostgresTests) {
     }, 15_000);
 
     test("treats the same publisher id as the same decision on replay", async () => {
-      const before = await storedCourts();
-      (
-        await processDecision({
-          input: decisionAt("Okresný súd Prievidza", "g1"),
-          observationOrder: 2n,
-          sourceId,
-          scopedDb,
-          observedAt: new Date("2026-07-31T12:00:01.000Z"),
-        })
-      ).unwrap();
+      const publisherId = "replayed-prievidza";
+      const write = async (observationOrder: bigint) =>
+        (
+          await processDecision({
+            input: decisionAt("Okresný súd Prievidza", publisherId),
+            observationOrder,
+            sourceId,
+            scopedDb,
+            observedAt: new Date("2026-07-31T12:00:01.000Z"),
+          })
+        ).unwrap();
 
-      expect(await storedCourts()).toEqual(before);
+      await write(1n);
+      expect(await storedCourts()).toEqual(["Okresný súd Prievidza"]);
+      await write(2n);
+      expect(await storedCourts()).toEqual(["Okresný súd Prievidza"]);
     });
 
     test("repoints an abandoned rollout reservation to the stored winner", async () => {
@@ -1431,6 +1480,68 @@ if (!databaseUrl || !runPostgresTests) {
       expect(isRecord(row) ? Number(row["count"]) : 0).toBe(1);
       expect(isRecord(row) ? Number(row["canonicalCount"]) : 0).toBe(1);
       expect(isRecord(row) ? Number(row["fallbackCount"]) : 0).toBe(0);
+    });
+
+    test("a Hungarian decision listed under a new document number stays one decision", async () => {
+      // The publisher's answer is stored beside the decision.
+      storage = startFakeS3();
+      const oldNumber = "TESZT4T__99000001";
+      const newNumber = "00000000-0000-4000-8000-000000099001";
+      const siblingNumber = "00000000-0000-4000-8000-000000099002";
+      const observe = async (input: IngestionResult, order: bigint) => {
+        const outcome = (
+          await processDecision({
+            input,
+            observationOrder: order,
+            sourceId,
+            scopedDb,
+            observedAt: new Date("2026-07-31T12:00:00.000Z"),
+          })
+        ).unwrap();
+        expect(outcome.status).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+      };
+      const stored = async () =>
+        await db
+          .select({
+            id: caseLawDecisions.id,
+            sourceDocumentId: caseLawDecisions.sourceDocumentId,
+          })
+          .from(caseLawDecisions)
+          .where(eq(caseLawDecisions.sourceId, sourceId))
+          .orderBy(caseLawDecisions.sourceDocumentId);
+
+      await observe(
+        await hungarianDecision({
+          bhgyIdentifier: "K-GJ-2020-9001",
+          documentNumber: oldNumber,
+        }),
+        1n,
+      );
+      const [first] = await stored();
+      expect(first?.sourceDocumentId).toBe(oldNumber);
+
+      await observe(
+        await hungarianDecision({
+          bhgyIdentifier: "K-GJ-2020-9001",
+          documentNumber: newNumber,
+        }),
+        2n,
+      );
+      const renumbered = await stored();
+      expect(renumbered.map(({ id }) => id)).toEqual(
+        first === undefined ? [] : [first.id],
+      );
+
+      // The docket and the court are the same here too, so only the
+      // publisher's own identifier can have joined the two above.
+      await observe(
+        await hungarianDecision({
+          bhgyIdentifier: "K-GJ-2020-9002",
+          documentNumber: siblingNumber,
+        }),
+        3n,
+      );
+      expect(await stored()).toHaveLength(2);
     });
 
     test.each(["reserved", "legacy"] as const)(

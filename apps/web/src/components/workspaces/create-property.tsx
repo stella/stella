@@ -1,4 +1,5 @@
-import { Suspense, useState } from "react";
+import { Suspense, useId, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import type { Editor } from "@tiptap/react";
@@ -30,6 +31,7 @@ import {
 } from "@stll/ui/select";
 import { Skeleton } from "@stll/ui/skeleton";
 import { TruncatedText } from "@stll/ui/truncated-text";
+import { containedHandler } from "@stll/ui/use-contained-handler";
 import { cn } from "@stll/ui/utils";
 
 import Tooltip from "@/components/tooltip";
@@ -38,6 +40,8 @@ import { useStartWorkflow } from "@/components/workspaces/hooks/use-start-workfl
 import {
   COMPOSER_CARD_CLASS,
   ReadingFromRow,
+  RefusalNote,
+  TypeChangeWarning,
   TypeChipsRow,
   usePropertyComposerChipDefinitions,
 } from "@/components/workspaces/properties/composer-primitives";
@@ -46,6 +50,8 @@ import type {
   PropertyComposerContentType,
 } from "@/components/workspaces/properties/composer-primitives";
 import { InlineOptionEditor } from "@/components/workspaces/properties/inline-option-editor";
+import { missingOptions } from "@/components/workspaces/properties/inline-option-editor.logic";
+import type { MissingOption } from "@/components/workspaces/properties/inline-option-editor.logic";
 import { PropertyPromptInput } from "@/components/workspaces/properties/property-input/input";
 import type { PropertyPromptFieldHandle } from "@/components/workspaces/properties/property-input/input";
 import {
@@ -61,6 +67,8 @@ import {
 import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
+import { optionsInUseNames, optionsInUseOf } from "@/lib/errors/api";
+import type { OptionInUse } from "@/lib/errors/api";
 import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/access";
 import {
   CapabilityAction,
@@ -248,6 +256,8 @@ export const CreateProperty = ({
         if (!nextOpen && isPending) {
           return;
         }
+        // The next opening starts from the stored column, without a refusal.
+        updateProperty.reset();
         setDialogOpen(nextOpen);
       }}
       open={dialogOpen}
@@ -635,6 +645,10 @@ const PropertyComposerBody = ({
     useState<string[]>(initialFileIds);
   const [options, setOptions] =
     useState<SelectPropertyOption[]>(initialOptions);
+  // Beside each option the name it opened with, to know a renamed one again.
+  const [optionOrigins, setOptionOrigins] = useState<(string | null)[]>(() =>
+    initialOptions.map(({ value }) => value),
+  );
   const [fallback, setFallback] = useState<string | null>(initialFallback);
   const [scopeDocType, setScopeDocType] = useState<string | null>(
     initialScopeDocType,
@@ -756,6 +770,13 @@ const PropertyComposerBody = ({
           name: trimmedName,
           content: nextContent,
           tool: nextTool,
+          showInPlace: (error) =>
+            marksWholeRefusal({
+              inUse: optionsInUseOf(error),
+              initial: initialDraft.options,
+              listsOptions: needsOptions,
+              typeChanged,
+            }),
         },
         {
           onSettled: settled,
@@ -875,12 +896,53 @@ const PropertyComposerBody = ({
     );
   };
 
-  const pushOptions = (added: SelectPropertyOption[]) =>
+  const pushOptions = (added: SelectPropertyOption[]) => {
     setOptions((prev) => [...prev, ...added]);
-  const removeOptionAt = (index: number) =>
-    setOptions((prev) => prev.filter((_, i) => i !== index));
+    setOptionOrigins((prev) => [...prev, ...added.map(() => null)]);
+  };
+  const removeOptionAt = (index: number) => {
+    setOptions((prev) => prev.toSpliced(index, 1));
+    setOptionOrigins((prev) => prev.toSpliced(index, 1));
+  };
   const replaceOptionAt = (index: number, option: SelectPropertyOption) =>
     setOptions((prev) => prev.map((o, i) => (i === index ? option : o)));
+
+  const inUse = optionsInUseOf(updateProperty.error);
+  const missing = missingOptions({
+    inUse,
+    initial: initialDraft.options,
+    options,
+    origins: optionOrigins,
+  });
+  const { contentRef, saveRef, onRestored } = useRefusalFocus(
+    updateProperty.error,
+  );
+  const restoreOption = (entry: MissingOption) => {
+    if (entry.type === "removed") {
+      setOptions((prev) => prev.toSpliced(entry.index, 0, entry.option));
+      setOptionOrigins((prev) =>
+        prev.toSpliced(entry.index, 0, entry.option.value),
+      );
+    } else {
+      setOptions((prev) =>
+        prev.map((option, i) =>
+          i === entry.index ? { ...option, value: entry.name } : option,
+        ),
+      );
+    }
+    onRestored();
+  };
+  const formatNote = (
+    <FormatNote
+      inUse={inUse}
+      listsOptions={needsOptions}
+      onRestore={() => {
+        setContentType(initialContentType);
+        onRestored();
+      }}
+      typeChanged={typeChanged}
+    />
+  );
 
   if (missingForEdit) {
     return null;
@@ -908,13 +970,17 @@ const PropertyComposerBody = ({
           setTextareaMentions(initialDraft.textareaMentions);
           setSelectedFileIds(initialDraft.selectedFileIds);
           setOptions(initialDraft.options);
+          setOptionOrigins(initialDraft.options.map(({ value }) => value));
           setFallback(initialDraft.fallback);
           setScopeDocType(initialDraft.scopeDocType);
         }}
       />
       <ColumnDialogTitle isEditMode={isEditMode} />
 
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 pt-5 pb-4">
+      <div
+        className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 pt-5 pb-4"
+        ref={contentRef}
+      >
         <Input
           aria-label={t("workspaces.properties.newColumnName")}
           autoComplete="off"
@@ -955,7 +1021,7 @@ const PropertyComposerBody = ({
             onSubmit={handleSubmit}
             promptField={promptField}
             propertyName={trimmedName}
-            typeChanged={typeChanged}
+            formatNote={formatNote}
             {...(availableFileToAdd.length > 0 && canAddDependency
               ? {
                   addFile: (id: string) =>
@@ -974,7 +1040,7 @@ const PropertyComposerBody = ({
             contentType={contentType}
             offerMoney={offerMoney}
             onContentTypeChange={setContentType}
-            typeChanged={typeChanged}
+            formatNote={formatNote}
           />
         )}
 
@@ -998,7 +1064,9 @@ const PropertyComposerBody = ({
         {needsOptions && (
           <InlineOptionEditor
             fallback={effectiveFallback}
+            missing={missing}
             onFallbackChange={setFallback}
+            onRestore={restoreOption}
             options={options}
             pushOptions={pushOptions}
             removeOptionAt={removeOptionAt}
@@ -1024,7 +1092,8 @@ const PropertyComposerBody = ({
               disabled={!canSubmit}
               disabledReason={submitDisabledReason}
               loading={isMutationPending}
-              onClick={handleSubmit}
+              onClick={containedHandler(saveRef, handleSubmit)}
+              ref={saveRef}
               size="sm"
               {...capabilityProps}
             >
@@ -1036,6 +1105,100 @@ const PropertyComposerBody = ({
         </CapabilityAction>
       </DialogFooter>
     </>
+  );
+};
+
+type MarksWholeRefusalArgs = {
+  inUse: readonly OptionInUse[];
+  /** The options as the window opened with them: only these it can mark. */
+  initial: readonly SelectPropertyOption[];
+  listsOptions: boolean;
+  typeChanged: boolean;
+};
+
+/**
+ * The column may have changed since the window opened, so a refusal can name
+ * an option that has no place in it; the usual notice then says it all.
+ */
+const marksWholeRefusal = ({
+  inUse,
+  initial,
+  listsOptions,
+  typeChanged,
+}: MarksWholeRefusalArgs) => {
+  if (inUse.length === 0) {
+    return false;
+  }
+  return listsOptions
+    ? inUse.every(({ option }) => initial.some(({ value }) => value === option))
+    : typeChanged;
+};
+
+/**
+ * Leads through what a refused save has to keep: first to the first of it,
+ * after each restored one to the next, and at the end to saving again.
+ */
+const useRefusalFocus = (refusal: Error | null) => {
+  const contentRef = useRef<HTMLDivElement>(null);
+  const saveRef = useRef<HTMLButtonElement>(null);
+  const [restoredCount, setRestoredCount] = useState(0);
+  const findNext = () =>
+    contentRef.current?.querySelector<HTMLElement>("[data-in-use]");
+  useExternalSyncEffect(() => {
+    if (refusal) {
+      findNext()?.focus();
+    }
+  }, [refusal]);
+  useExternalSyncEffect(() => {
+    if (restoredCount > 0) {
+      (findNext() ?? saveRef.current)?.focus();
+    }
+  }, [restoredCount]);
+  return {
+    contentRef,
+    saveRef,
+    onRestored: () => setRestoredCount((count) => count + 1),
+  };
+};
+
+type FormatNoteProps = {
+  typeChanged: boolean;
+  /** The options a refused save has to keep; none before a refusal. */
+  inUse: readonly OptionInUse[];
+  /** Whether the new format still has options, each then says so itself. */
+  listsOptions: boolean;
+  onRestore: () => void;
+};
+
+const FormatNote = ({
+  typeChanged,
+  inUse,
+  listsOptions,
+  onRestore,
+}: FormatNoteProps) => {
+  const t = useTranslations();
+  const noteId = useId();
+  if (!typeChanged) {
+    return null;
+  }
+  if (listsOptions || inUse.length === 0) {
+    return <TypeChangeWarning />;
+  }
+  return (
+    <RefusalNote
+      id={noteId}
+      message={t("workspaces.properties.formatInUse", optionsInUseNames(inUse))}
+    >
+      <Button
+        aria-describedby={noteId}
+        data-in-use
+        onClick={onRestore}
+        size="xs"
+        variant="outline"
+      >
+        {t("workspaces.properties.formatInUseRestore")}
+      </Button>
+    </RefusalNote>
   );
 };
 
@@ -1126,7 +1289,7 @@ type ComposerCardProps = {
   onAutoPrompt: (instruction: string) => void;
   autoPromptDisabled: boolean;
   autoPromptPending: boolean;
-  typeChanged: boolean;
+  formatNote: ReactNode;
 };
 
 const ComposerCard = ({
@@ -1147,7 +1310,7 @@ const ComposerCard = ({
   onAutoPrompt,
   autoPromptDisabled,
   autoPromptPending,
-  typeChanged,
+  formatNote,
 }: ComposerCardProps) => {
   const t = useTranslations();
   const chipDefs = usePropertyComposerChipDefinitions(offerMoney);
@@ -1191,8 +1354,8 @@ const ComposerCard = ({
         chipDefs={chipDefs}
         contentType={contentType}
         onContentTypeChange={onContentTypeChange}
+        note={formatNote}
         showSeparator
-        typeChanged={typeChanged}
       />
     </div>
   );
@@ -1257,14 +1420,14 @@ type ManualTypeRowProps = {
   contentType: PropertyComposerContentType;
   offerMoney: boolean;
   onContentTypeChange: (next: PropertyComposerContentType) => void;
-  typeChanged: boolean;
+  formatNote: ReactNode;
 };
 
 const ManualTypeRow = ({
   contentType,
   offerMoney,
   onContentTypeChange,
-  typeChanged,
+  formatNote,
 }: ManualTypeRowProps) => {
   const chipDefs = usePropertyComposerChipDefinitions(offerMoney);
   return (
@@ -1273,8 +1436,8 @@ const ManualTypeRow = ({
         action={{ capability: null }}
         chipDefs={chipDefs}
         contentType={contentType}
+        note={formatNote}
         onContentTypeChange={onContentTypeChange}
-        typeChanged={typeChanged}
       />
     </div>
   );

@@ -13,6 +13,15 @@ import { BASELINE_PATHS } from "./baseline-paths";
 import { checkNetworkSteps } from "./check-ci-network-steps";
 import { formatLintCommand } from "./lint-command";
 import {
+  OUTBOUND_TRANSPORT_CENSUS,
+  type OutboundTransportCensusEntry,
+} from "./outbound-transport-census";
+import {
+  isOutboundProductionModule,
+  outboundTransportFileProblems,
+  outboundTransportReferences,
+} from "./outbound-transport-ownership";
+import {
   SCRIPT_TEST_INPUTS_PATH,
   scriptTestDeclarationError,
   scriptTestDeclarationsSchema,
@@ -88,6 +97,7 @@ const checkShell = (
 export const pushedGuardErrors = (
   root: string,
   shell = shellFormat,
+  transportCensus: readonly OutboundTransportCensusEntry[] = OUTBOUND_TRANSPORT_CENSUS,
 ): string[] => {
   const git = offlineGitIn(root);
   const text = (args: string[]) => {
@@ -127,11 +137,15 @@ export const pushedGuardErrors = (
   );
   const scripts = changed.filter((file) => file.endsWith(".ts"));
   const sources = new Set(changed.filter(isTransferSource));
+  const transportSources = changed.filter((file) =>
+    isOutboundProductionModule(file),
+  );
   if (
     shellFiles.length === 0 &&
     !workflowEdit &&
     scripts.length === 0 &&
-    sources.size === 0
+    sources.size === 0 &&
+    transportSources.length === 0
   ) {
     return [];
   }
@@ -241,6 +255,32 @@ export const pushedGuardErrors = (
         ),
       ),
     );
+  }
+  // The whole census reads every production source, which only CI does. Here
+  // each changed source is held to its own entry.
+  if (transportSources.length > 0) {
+    load(transportSources);
+    const entries = new Map<string, OutboundTransportCensusEntry>(
+      transportCensus.map((entry) => [entry.path, entry]),
+    );
+    const problems = transportSources.flatMap((file) => {
+      const source = read(file);
+      const entry = entries.get(file);
+      if (source === null) {
+        return entry === undefined ? [] : [`${file}: stale transport entry`];
+      }
+      return outboundTransportFileProblems(
+        file,
+        outboundTransportReferences({ file, text: source }),
+        entry,
+      );
+    });
+    if (problems.length > 0) {
+      pushEach(errors, problems);
+      errors.push(
+        "Update scripts/outbound-transport-census.ts, commit it and push again.",
+      );
+    }
   }
   return errors;
 };

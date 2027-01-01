@@ -56,18 +56,17 @@ export const enterMailedCode = async (page: Page, email: string) => {
 
 type SignOutOnScreenOptions = {
   email: string;
-  /** The page the person signs out on. */
-  from: string;
+  /** The page the person signs out on; the one that is open by default. */
+  from?: string;
   page: Page;
 };
 
 /**
- * Opens `from`, signs out from the account menu and waits for the sign-in
- * page. A live change refreshes its lists up to one interval later: once the
- * page has been quiet for longer, no read is still due that the ended session
- * would refuse.
+ * Opens `from` and chooses to sign out in the account menu. A live change
+ * refreshes its lists up to one interval later: once the page has been quiet
+ * for longer, no read is still due that the ended session would refuse.
  */
-export const signOutOnScreen = async ({
+export const chooseSignOut = async ({
   email,
   from,
   page,
@@ -79,7 +78,9 @@ export const signOutOnScreen = async ({
     .filter({ hasText: email });
   const activity = watchApiActivity(page);
   try {
-    await page.goto(from, { waitUntil: "load" });
+    if (from !== undefined) {
+      await page.goto(from, { waitUntil: "load" });
+    }
     await expect(account).toBeVisible(ready);
     expect(
       await activity.waitForQuiet({
@@ -96,8 +97,13 @@ export const signOutOnScreen = async ({
   await page
     .getByRole("menuitem", { name: "Sign out", exact: true })
     .click(ready);
+};
+
+/** Signs out as in `chooseSignOut` and waits for the sign-in page. */
+export const signOutOnScreen = async (options: SignOutOnScreenOptions) => {
+  await chooseSignOut(options);
   await expect(
-    page.getByRole("textbox", { name: "Email", exact: true }),
+    options.page.getByRole("textbox", { name: "Email", exact: true }),
   ).toBeVisible(ready);
 };
 

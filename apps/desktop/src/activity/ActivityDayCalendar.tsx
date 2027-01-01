@@ -29,6 +29,7 @@ import type {
   DayCalendarGranularity,
   DayCalendarRange,
 } from "@stll/ui/day-calendar.logic";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DestructiveConfirm } from "@stll/ui/destructive-confirm-dialog";
 import { useExternalSyncEffect, useKeyedState } from "@stll/ui/effects";
 import { Heading } from "@stll/ui/heading";
@@ -128,7 +129,8 @@ import type {
   BillingDraftSettings,
   BillingDraftSettingsControl,
 } from "./billing-draft-settings";
-import type { CaptureModeCommand } from "./capture-modes";
+import { requestDraft } from "./billing-draft-transport";
+import type { TitleChoiceCommand } from "./capture-modes";
 import {
   BRIEF_MS,
   EVIDENCE_DETAIL_LIMIT,
@@ -530,7 +532,7 @@ export const SubmissionFeedback = ({
 
 /** Sends a capture-settings command, as the Settings window does. */
 export type CaptureCommandRunner = (
-  command: CaptureDetailsCommand | CaptureModeCommand["command"],
+  command: CaptureDetailsCommand | TitleChoiceCommand["command"],
   args?: Record<string, unknown>,
   onSuccess?: () => void,
   onFailure?: () => void,
@@ -944,6 +946,7 @@ export const ActivityDayCalendar = ({
             openSuggestion,
             narratives.editFor(openSuggestion).workedMinutes,
           ),
+          narratives.editFor(openSuggestion).billable === true,
         )}
         sourceAppVisuals={snapshot.sourceAppVisuals}
         titlesNotice={titlesNotices.forSuggestion(openSuggestion)}
@@ -1380,14 +1383,20 @@ const ENTRY_TIME_MESSAGES = {
 } as const satisfies Record<SuggestionSummary["source"], string>;
 
 /** What a suggestion card's header says about its time: its range or how
- * many pieces it has, then the minutes the entry claims and, once the
- * organization's minimum unit is known, what they bill under it. */
+ * many pieces it has, then the minutes the entry claims and, for a billable
+ * entry once the organization's minimum unit is known, what they bill. */
 const useSummaryLabel = (billing: EntryBilling) => {
   const t = useTranslations("activity");
   const { range: timeRange } = useActivityTime();
   const minutesLabel = useMinutesLabel();
   const billedLabel = useBilledLabel();
-  const entryTime = ({ source, workedMinutes }: SuggestionSummary) => {
+  const entryTime = (
+    { source, workedMinutes }: SuggestionSummary,
+    billable: boolean,
+  ) => {
+    if (!billable) {
+      return minutesLabel(workedMinutes);
+    }
     switch (billing.type) {
       case "unknown":
         return minutesLabel(workedMinutes);
@@ -1401,17 +1410,17 @@ const useSummaryLabel = (billing: EntryBilling) => {
         return panic("Unhandled entry billing");
     }
   };
-  return (summary: SuggestionSummary) => {
+  return (summary: SuggestionSummary, billable: boolean) => {
     switch (summary.type) {
       case "range":
         return t("suggestionRange", {
           range: timeRange(summary.startMs, summary.endMs),
-          time: entryTime(summary),
+          time: entryTime(summary, billable),
         });
       case "pieces":
         return t("suggestionPieces", {
           count: summary.count,
-          time: entryTime(summary),
+          time: entryTime(summary, billable),
         });
       default:
         summary satisfies never;
@@ -2214,7 +2223,7 @@ function useSuggestionDrafts({
     steering?: { steer: string; previousResult?: CardDraft["result"] },
   ): Promise<DraftAnswer> => {
     const entered = asEntered(suggestion, storedFor(suggestion));
-    const outcome = await drafting.consent.request({
+    const outcome = await requestDraft(drafting.consent, {
       entries: [
         cardDraftEntry({
           suggestion: entered,
@@ -2857,23 +2866,33 @@ export const MatterLearningNotice = ({
           matter: matter.name,
         })}
       </span>
-      <Button
-        size="sm"
-        onClick={() =>
-          update((current) =>
-            acceptProposal(current, proposal, crypto.randomUUID()),
-          )
-        }
-      >
-        {t("ruleProposalAccept")}
-      </Button>
-      <Button
-        size="sm"
-        variant="ghost"
-        onClick={() => update((current) => declineProposal(current, proposal))}
-      >
-        {tOnboarding("notNow")}
-      </Button>
+      <div className="w-max max-w-full">
+        <DecisionBar
+          cancel={
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() =>
+                update((current) => declineProposal(current, proposal))
+              }
+            >
+              {tOnboarding("notNow")}
+            </Button>
+          }
+          main={
+            <Button
+              size="sm"
+              onClick={() =>
+                update((current) =>
+                  acceptProposal(current, proposal, crypto.randomUUID()),
+                )
+              }
+            >
+              {t("ruleProposalAccept")}
+            </Button>
+          }
+        />
+      </div>
     </div>
   );
 };

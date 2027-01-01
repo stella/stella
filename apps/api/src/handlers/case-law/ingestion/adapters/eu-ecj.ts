@@ -1,3 +1,7 @@
+// parser-output-unchanged: [eu-ecj] The stored texts and URL diagnostics arrive already split off the metadata; the rebuilt decision is the same.
+// parser-output-unchanged: [eu-ecj] Injected notice and Formex reads classify the same publisher evidence as live reads.
+// parser-output-unchanged: [eu-ecj] The checked manifestation reader preserves accepted document text.
+// parser-output-unchanged: [eu-ecj] Recorded HTML fallback text is unchanged. Formex and notices still use their XML readers.
 // parser-output-unchanged: [eu-ecj] callers hand over the registered publisher gate; an answer parses as before.
 // parser-output-unchanged: [eu-ecj] a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
@@ -48,6 +52,7 @@ import {
   type PublisherReadInit,
   publisherReadStatusError,
   readBodyText,
+  readCheckedDocumentText,
   readGatedResponse,
   readPageResponseText,
   readPublisher,
@@ -75,7 +80,6 @@ import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/inges
 import {
   backlogSurface,
   decodeSourceRawEnvelope,
-  defineSourceAdapter,
   EMPTY_AST,
   encodeSourceRawEnvelope,
   excludedSourceSurface,
@@ -128,12 +132,20 @@ import {
 } from "@stll/case-law-ingestion-core/ordered-document-hold";
 import { toPlainTextMetadataObject } from "@stll/case-law-ingestion-core/plain-text";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
-import { readPublisherHold } from "@stll/case-law-ingestion-core/publisher-page";
+import {
+  checkPublisherResponse,
+  readPublisherHold,
+} from "@stll/case-law-ingestion-core/publisher-page";
 import {
   assertRegisteredPublisherGate,
   type RegisteredPublisherGate,
 } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
+import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import { sourceRawPartPresence } from "@stll/case-law-ingestion-core/source-raw-envelope";
+import {
+  type AdapterStoredRawInput,
+  splitStoredRawInput,
+} from "@stll/case-law-ingestion-core/stored-raw-input";
 import type {
   EcjLoadedDocument,
   KeywordJoiningDecision,
@@ -207,7 +219,6 @@ import {
   absentDecisionTextFields,
   checkedDecisionMetadata,
   type DecisionTextFields,
-  splitStoredDecisionTextMetadata,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
 import { INGESTION_USER_AGENT } from "@/api/lib/case-law/ingestion-user-agent";
@@ -260,7 +271,14 @@ const readCustomResponse = async (
   init: PublisherReadInit,
 ): Promise<ReadOutcome<Response>> =>
   await readGatedResponse({
-    request: async () => await fetchRequest(url, init),
+    request: async () =>
+      await checkPublisherResponse(
+        ADAPTER_KEYS.EU_ECJ,
+        await fetchRequest(url, init),
+        {
+          timeoutMs: init.timeout ? init.timeout.ms : init.timeoutMs,
+        },
+      ),
     signal: init.signal ?? undefined,
     refusalScope: init.refusalScope ?? "document",
   });
@@ -1215,9 +1233,16 @@ const readDocumentResponse = async ({
   }
 
   const response = outcome.value;
+  const body = await readCheckedDocumentText(outcome, {
+    adapterKey: ADAPTER_KEYS.EU_ECJ,
+    signal,
+    inspect: Result.ok,
+  });
+  if (body.type !== "present") {
+    return { type: "fetch-failed", outcome: body };
+  }
   const mediaType = mediaTypeOf(response.headers.get("content-type") ?? "");
   if (!DOCUMENT_MEDIA_TYPES.some((type) => type === mediaType)) {
-    await response.body?.cancel();
     getIngestionDiagnosticsSink().warn(
       "case_law.ingestion.manifestation_not_a_document",
       {
@@ -1231,10 +1256,6 @@ const readDocumentResponse = async ({
     return { type: "address-exhausted", status: response.status };
   }
 
-  const body = await readBodyText(outcome, signal);
-  if (body.type !== "present") {
-    return { type: "fetch-failed", outcome: body };
-  }
   return body.value.length > MIN_DOCUMENT_LENGTH
     ? { type: "document", html: body.value, url }
     : { type: "address-exhausted", status: response.status };
@@ -1552,7 +1573,7 @@ const parseManifestation = (
     };
   }
 
-  const text = stripHtml(source.html).trim();
+  const text = stripHtml({ html: source.html }).trim();
   return {
     documentAst: EMPTY_AST,
     sections: undefined,
@@ -2532,7 +2553,7 @@ const nonEmptyString = (value: unknown): string | undefined =>
  * publisher never sent.
  */
 const reparseStoredRaw = (
-  stored: StoredRawReparseInput,
+  stored: AdapterStoredRawInput,
   decodedParts?: SourceRawParts,
 ): Exclude<StoredRawReparseOutcome, { type: "supplement" }> => {
   if (
@@ -2599,9 +2620,7 @@ const reparseStoredRaw = (
         "historical source normalization made ECJ keyword spacing ambiguous",
     };
   }
-  const { metadata, textFields } = splitStoredDecisionTextMetadata(
-    stored.metadata,
-  );
+  const { textFields, urlDiagnostics } = stored.storedText;
   const result = ecjDecisionFromParts({
     celex,
     ecli,
@@ -2617,9 +2636,10 @@ const reparseStoredRaw = (
       (publishedLanguage && eurLexSourceUrl(publishedLanguage, celex)),
     documentUrl: stored.documentUrl ?? undefined,
     parts,
-    metadata: checkedDecisionMetadata(metadata, {
+    metadata: checkedDecisionMetadata(stored.metadata, {
       type: "stored",
       schema: EU_ECJ_METADATA_URL_SCHEMA,
+      urlDiagnostics,
     }),
     textFields,
     loaded,
@@ -2681,13 +2701,13 @@ export const reparseEcjQuarantine = (
   const decisionType = ecjDecisionType(binding);
   return countKeywordChainReparse(
     reparseStoredRaw(
-      {
+      splitStoredRawInput({
         ...stored,
         ecli,
         decisionDate,
         decisionType,
         metadata: { celex, ecli, decisionDate, decisionType },
-      },
+      }),
       parts,
     ),
   );
@@ -2816,11 +2836,13 @@ export const refreshEcjStoredFormex = async ({
       ? {}
       : { [RAW_PART.FORMEX_ORIGINAL_ZIP]: fetched.formexOriginalZip }),
   });
-  const reparsed = reparseStoredRaw({
-    ...stored,
-    raw: new TextEncoder().encode(nextRaw),
-    contentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
-  });
+  const reparsed = reparseStoredRaw(
+    splitStoredRawInput({
+      ...stored,
+      raw: new TextEncoder().encode(nextRaw),
+      contentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+    }),
+  );
   if (reparsed.type !== "parsed") {
     return { type: "write-rejected", rejection: reparsed.rejection };
   }

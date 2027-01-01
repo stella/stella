@@ -660,6 +660,64 @@ test("retained Polish publication parts compose through public readers and yield
   expect(store.requests.length).toBe(requestsBeforeHost);
 });
 
+const attachCollection = async ({
+  id,
+  text,
+  legalSentence,
+  ast = null,
+}: {
+  id: typeof decisionId;
+  text: string;
+  legalSentence: string | null;
+  ast?: DocumentAst | null;
+}) => {
+  const encoded = encodeCollectionDocumentBody({
+    text,
+    sections: [],
+    ast,
+  });
+  if (Result.isError(encoded)) {
+    panic("Expected bounded related fixture");
+  }
+  const hash = sha256Hex(encoded.value);
+  const bodyKey = rawDocumentPayloadKey(
+    {
+      family: RAW_SOURCE_FAMILY.CASE_LAW,
+      sourceId: collectionSourceId,
+      documentId: id,
+    },
+    hash,
+  );
+  store.put(
+    envBase.S3_BUCKET,
+    bodyKey,
+    encoded.value,
+    COLLECTION_DOCUMENT_BODY_CONTENT_TYPE,
+  );
+  await fixture.db.insert(caseLawHeldDecisionAttachments).values({
+    sourceId: collectionSourceId,
+    sourceDocumentId: `related-${id}`,
+    hostDecisionId: id,
+    matchBasis: HELD_DECISION_MATCH_BASIS.COURT_DOCKET_DATE,
+    matchEvidence: {
+      status: "matched",
+      basis: HELD_DECISION_MATCH_BASIS.COURT_DOCKET_DATE,
+      ecliDiscrepancy: null,
+    },
+    documentPart: {
+      extent: "unclassified",
+      legalSentence,
+      keywords: [],
+    },
+    documentBodyS3Key: bodyKey,
+    documentBodySha256: hash,
+    sourceHash: hash,
+    sourceUrl: `https://example.test/collection/related-${id}`,
+    observedAt: new Date(observedAt),
+    observationOrder: 1n,
+  });
+};
+
 test("legacy collection-owned rows retain their observed time or explicit unknown extent and time", async () => {
   for (const observation of [new Date(observedAt), null]) {
     const id = createSafeId<"caseLawDecision">();
@@ -676,50 +734,10 @@ test("legacy collection-owned rows retain their observed time or explicit unknow
       updatedAt: new Date("2026-10-20T12:00:00.000Z"),
       fulltext: "Retained legacy publication text",
     });
-    const encoded = encodeCollectionDocumentBody({
+    await attachCollection({
+      id,
       text: "Unclassified related publication text",
-      sections: [],
-      ast: null,
-    });
-    if (Result.isError(encoded)) {
-      panic("Expected bounded related fixture");
-    }
-    const hash = sha256Hex(encoded.value);
-    const bodyKey = rawDocumentPayloadKey(
-      {
-        family: RAW_SOURCE_FAMILY.CASE_LAW,
-        sourceId: collectionSourceId,
-        documentId: id,
-      },
-      hash,
-    );
-    store.put(
-      envBase.S3_BUCKET,
-      bodyKey,
-      encoded.value,
-      COLLECTION_DOCUMENT_BODY_CONTENT_TYPE,
-    );
-    await fixture.db.insert(caseLawHeldDecisionAttachments).values({
-      sourceId: collectionSourceId,
-      sourceDocumentId: `related-${id}`,
-      hostDecisionId: id,
-      matchBasis: HELD_DECISION_MATCH_BASIS.COURT_DOCKET_DATE,
-      matchEvidence: {
-        status: "matched",
-        basis: HELD_DECISION_MATCH_BASIS.COURT_DOCKET_DATE,
-        ecliDiscrepancy: null,
-      },
-      documentPart: {
-        extent: "unclassified",
-        legalSentence: "Actual related headnote",
-        keywords: [],
-      },
-      documentBodyS3Key: bodyKey,
-      documentBodySha256: hash,
-      sourceHash: hash,
-      sourceUrl: `https://example.test/collection/related-${id}`,
-      observedAt: new Date(observedAt),
-      observationOrder: 1n,
+      legalSentence: "Actual related headnote",
     });
     const beforeRead = store.requests.length;
     const result = await readApi(id);
@@ -799,7 +817,12 @@ test("an empty retained snapshot does not attest an empty publisher page", async
     observationOrder: 1n,
   });
   const snapshot = await readPublic(
-    async (tx) => await readCollectionBody({ tx, decisionId: id, identity }),
+    async (tx) =>
+      await readCollectionBody({
+        decisionId: id,
+        identity,
+        selection: await readCollectionPublications({ tx, decisionId: id }),
+      }),
   );
   expect(snapshot).toMatchObject({
     status: "empty",
@@ -814,7 +837,6 @@ test("an empty retained snapshot does not attest an empty publisher page", async
     const selection = await readCollectionPublications({ tx, decisionId: id });
     expect(selection.rows).toHaveLength(1);
     return await readCollectionBody({
-      tx,
       decisionId: createSafeId<"caseLawDecision">(),
       identity,
       selection,
@@ -848,7 +870,12 @@ test("an empty retained snapshot does not attest an empty publisher page", async
     })
     .where(eq(caseLawHeldDecisionAttachments.sourceDocumentId, postId));
   const publisher = await readPublic(
-    async (tx) => await readCollectionBody({ tx, decisionId: id, identity }),
+    async (tx) =>
+      await readCollectionBody({
+        decisionId: id,
+        identity,
+        selection: await readCollectionPublications({ tx, decisionId: id }),
+      }),
   );
   expect(publisher).toMatchObject({
     status: "empty",
@@ -864,7 +891,12 @@ test("an empty retained snapshot does not attest an empty publisher page", async
     .where(eq(caseLawHeldDecisionAttachments.sourceDocumentId, postId));
   const beforeParkedRead = store.requests.length;
   const parked = await readPublic(
-    async (tx) => await readCollectionBody({ tx, decisionId: id, identity }),
+    async (tx) =>
+      await readCollectionBody({
+        decisionId: id,
+        identity,
+        selection: await readCollectionPublications({ tx, decisionId: id }),
+      }),
   );
   expect(parked).toEqual({ status: "absent" });
   expect(store.requests.length).toBe(beforeParkedRead);
@@ -982,9 +1014,9 @@ test("already preferred collection keeps every paragraph, anchor and citation of
   const baseline = await readPublic(
     async (tx) =>
       await readCollectionBody({
-        tx,
         decisionId: id,
         identity: { ...identity, ecli: undefined },
+        selection: await readCollectionPublications({ tx, decisionId: id }),
       }),
   );
   if (baseline.status !== "present") {
@@ -1102,5 +1134,120 @@ test("already preferred collection keeps every paragraph, anchor and citation of
     const span =
       actualSpans[bodyBlock.id]?.[0] ?? panic("Missing citation occurrence");
     expect(bodyText.slice(span.start, span.end)).toBe(citationText);
+  }
+});
+
+test("a collection repeating only the host headnote leaves the baseline response intact", async () => {
+  const id = createSafeId<"caseLawDecision">();
+  const note = "The notice was timely.";
+  const caseNumber = "2 Cdo 2/2026";
+  const court = "Nejvyšší soud";
+  await fixture.db.insert(caseLawDecisions).values({
+    id,
+    sourceId,
+    caseNumber,
+    court,
+    country: "CZE",
+    language: "cs",
+    fulltext: "",
+    documentAst: {
+      version: 1,
+      source: { system: "fixture", documentId: id, webUrl: "", printUrl: "" },
+      metadata: {
+        caseNumber,
+        court,
+        ecli: null,
+        decisionDate: null,
+        decisionType: null,
+        keywords: [],
+        statutes: [],
+      },
+      blocks: [
+        {
+          type: "paragraph",
+          role: "headnotes",
+          id: "note",
+          anchorId: "note",
+          plainText: note,
+          inlines: [{ type: "text", text: note }],
+        },
+      ],
+    },
+  });
+  const baseline = await readApi(id);
+  await attachCollection({ id, text: note, legalSentence: null });
+  const result = await readApi(id);
+  expect(result.bodySource).toEqual({ textSource: "host" });
+  expect(result.fulltext).toEqual(baseline.fulltext);
+  expect(result.hasDocument).toEqual(baseline.hasDocument);
+  expect(baseline.bodyUnavailableReason).toBe("absent");
+  expect(result.bodyUnavailableReason).toBe(baseline.bodyUnavailableReason);
+  expect(result.documentUnavailable).toEqual(baseline.documentUnavailable);
+  expect(result.documentAst).toEqual(baseline.documentAst);
+});
+
+test("a host without text keeps its field over a late collection headnote", async () => {
+  const field = "The notice was timely.";
+  const ruling = "The appeal is dismissed.";
+  const comment = "The collection adds a comment.";
+  for (const { late, shown } of [
+    { late: comment, shown: [field, ruling, comment] },
+    { late: field, shown: [ruling, field] },
+  ]) {
+    const id = createSafeId<"caseLawDecision">();
+    const caseNumber = "3 Cdo 3/2026";
+    const court = "Nejvyšší soud";
+    await fixture.db.insert(caseLawDecisions).values({
+      id,
+      sourceId,
+      sourceDocumentId: `host-field-${id}`,
+      caseNumber,
+      court,
+      country: "CZE",
+      language: "cs",
+      fulltext: "",
+      metadata: { legalSentence: field },
+    });
+    await attachCollection({
+      id,
+      text: `${ruling}\n\n${late}`,
+      legalSentence: null,
+      ast: {
+        version: 1,
+        source: { system: "fixture", documentId: id, webUrl: "", printUrl: "" },
+        metadata: {
+          caseNumber,
+          court,
+          ecli: null,
+          decisionDate: null,
+          decisionType: null,
+          keywords: [],
+          statutes: [],
+        },
+        blocks: [
+          {
+            type: "paragraph",
+            role: "argumentation",
+            id: "ruling",
+            anchorId: "ruling",
+            plainText: ruling,
+            inlines: [{ type: "text", text: ruling }],
+          },
+          {
+            type: "paragraph",
+            role: "headnotes",
+            id: "late",
+            anchorId: "late",
+            plainText: late,
+            inlines: [{ type: "text", text: late }],
+          },
+        ],
+      },
+    });
+    const result = await readApi(id);
+    expect(result.bodySource.textSource).toBe("collection");
+    expect(decisionReaderTextPieces(result).map(({ text }) => text)).toEqual(
+      shown,
+    );
   }
 });

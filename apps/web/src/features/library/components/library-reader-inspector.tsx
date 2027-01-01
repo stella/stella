@@ -12,19 +12,21 @@ import { ExternalCitationLink } from "@stll/decision-reader/citation-link";
 import { Badge } from "@stll/ui/badge";
 import { UserText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { Heading } from "@stll/ui/heading";
 import {
   BookTextIcon,
   CalendarIcon,
-  ExternalLinkIcon,
   FileTextIcon,
   GlobeIcon,
   LandmarkIcon,
   LibraryIcon,
   LockIcon,
   MessageSquareTextIcon,
+  PanelRightIcon,
   Trash2Icon,
 } from "@stll/ui/icons";
+import { LeavesAppMark } from "@stll/ui/leaves-app-mark";
 import { Quote } from "@stll/ui/prose";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -383,7 +385,10 @@ const CitationsTab = ({
                       size="icon-sm"
                       variant="ghost"
                     >
-                      <ExternalLinkIcon className="size-3.5" />
+                      <DirectionalIcon
+                        className="size-3.5"
+                        icon={PanelRightIcon}
+                      />
                     </Button>
                   ) : null}
                   {!target && statute.sourceUrl ? (
@@ -392,9 +397,9 @@ const CitationsTab = ({
                       className="inline-flex size-7 shrink-0 items-center justify-center"
                     >
                       <span className="sr-only">
-                        {t("common.openInNewTab")} {statute.rawText}
+                        {t("common.openOriginalSource")} {statute.rawText}
                       </span>
-                      <ExternalLinkIcon className="size-3.5" />
+                      <LeavesAppMark className="size-3.5" />
                     </ExternalCitationLink>
                   ) : null}
                 </li>
@@ -449,7 +454,10 @@ const CitationsTab = ({
                       size="icon-sm"
                       variant="ghost"
                     >
-                      <ExternalLinkIcon className="size-3.5" />
+                      <DirectionalIcon
+                        className="size-3.5"
+                        icon={PanelRightIcon}
+                      />
                     </Button>
                   ) : null}
                 </li>

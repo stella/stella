@@ -505,6 +505,26 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
+test("full view displays Metadata without replacing the file's Preview selection", async () => {
+  const { useInspectorTabsStore } = await import("./inspector-tabs-store");
+  const tab = { ...pdfTab, metadataLane: "expanded" } as const;
+  const previous = useInspectorTabsStore.getState();
+  previous.openFile(tab);
+  try {
+    const mounted = renderFileTab(tab);
+    fireEvent.click(await mounted.findByTestId("activate-review"));
+    const metadata = await mounted.findByRole("tab", {
+      name: englishMessages.common.metadata,
+    });
+    expect(metadata.getAttribute("aria-selected")).toBe("true");
+    expect(
+      useInspectorTabsStore.getState().tabs.find((item) => item.id === tab.id),
+    ).toMatchObject({ facet: "preview" });
+  } finally {
+    useInspectorTabsStore.setState(previous, true);
+  }
+});
+
 test("an inactive full-view review waits for tab activation before loading history and parties", async () => {
   const mounted = renderFileTab({
     ...docxTab,
@@ -2089,6 +2109,7 @@ function renderFileTab(
       kind: "document",
       name: tab.label,
       currentVersionId: ENTITY_VERSION_ID,
+      currentVersionNumber: 1,
       currentVersionCreatedAt: "2026-10-17T00:00:00.000Z",
       extractionFileFieldId: null,
       hasUnsavedCopies: false,
@@ -2127,6 +2148,7 @@ function renderFileTab(
       },
     }).queryKey,
     {
+      filePropertyId: null,
       threadExists: false,
       threadId: toChatThreadId("draft-file-thread"),
     },

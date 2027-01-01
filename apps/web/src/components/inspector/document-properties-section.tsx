@@ -17,6 +17,7 @@ import { Input } from "@stll/ui/input";
 import {
   MetadataFold,
   type MetadataFoldState,
+  MetadataGrid,
   MetadataRow,
 } from "@/components/inspector/metadata-section";
 import type { UnusualFileProperty } from "@/components/inspector/unusual-file-properties.logic";
@@ -24,6 +25,7 @@ import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { detached } from "@/lib/detached";
+import { APIError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { documentPropertiesQueryKey } from "@/lib/files/file-metadata-query.logic";
 import {
@@ -251,27 +253,29 @@ const DocumentPropertiesList = ({
 
   return (
     <div className="flex flex-col px-2 pb-2">
-      {rows.map((property) => (
-        <MetadataRow
-          key={property.key}
-          label={t(PROPERTY_LABEL_KEYS[property.key])}
-          marked={unusual.some(({ key }) => key === property.key)}
-        >
-          {property.kind === "editable" ? (
-            <EditablePropertyValue
-              // A draft belongs to one file and never follows to the next.
-              key={fileFieldId}
-              fileFieldId={fileFieldId}
-              label={t(PROPERTY_LABEL_KEYS[property.key])}
-              propertyKey={property.key}
-              value={property.value}
-              workspaceId={workspaceId}
-            />
-          ) : (
-            renderValue(property.value)
-          )}
-        </MetadataRow>
-      ))}
+      <MetadataGrid>
+        {rows.map((property) => (
+          <MetadataRow
+            key={property.key}
+            label={t(PROPERTY_LABEL_KEYS[property.key])}
+            marked={unusual.some(({ key }) => key === property.key)}
+          >
+            {property.kind === "editable" ? (
+              <EditablePropertyValue
+                // A draft belongs to one file and never follows to the next.
+                key={fileFieldId}
+                fileFieldId={fileFieldId}
+                label={t(PROPERTY_LABEL_KEYS[property.key])}
+                propertyKey={property.key}
+                value={property.value}
+                workspaceId={workspaceId}
+              />
+            ) : (
+              renderValue(property.value)
+            )}
+          </MetadataRow>
+        ))}
+      </MetadataGrid>
     </div>
   );
 };
@@ -341,7 +345,10 @@ const EditablePropertyValue = ({
     if (Result.isError(result)) {
       notifyUserError(
         result.error,
-        t("inspector.metadata.documentProperties.saveFailed"),
+        APIError.is(result.error.cause) &&
+          result.error.cause.code === "edit_session_open"
+          ? t("workspaces.copyToMatter.sourceInUse")
+          : t("inspector.metadata.documentProperties.saveFailed"),
       );
       return;
     }

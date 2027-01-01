@@ -1,4 +1,4 @@
-import { type Ref, useImperativeHandle, useRef } from "react";
+import { type Ref, type RefObject, useImperativeHandle, useRef } from "react";
 
 import { panic } from "better-result";
 import {
@@ -11,6 +11,7 @@ import {
   test,
 } from "bun:test";
 
+import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
   SHAREPOINT_FILE_LINK_MODE,
@@ -27,14 +28,24 @@ import { sha256Hex } from "@stll/sha256/browser";
 
 import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store";
 import messages from "@/i18n/langs/en.json" with { type: "json" };
+import { APP_FRAME_SCOPE } from "@/routes/-app-frame-scope";
+import type { AppFrameScope } from "@/routes/-app-frame-scope";
 
 import { SAVE_RETRY_MAX_MS } from "./checkpoint-retry.logic";
 import type { AutosaveStatus } from "./docx-edit-mode.logic";
+import {
+  DOCX_EDITOR_RELEASE_GRACE_MS,
+  DOCX_EDITOR_SLOT,
+  docxEditorHostKey,
+  EMPTY_DOCX_EDITOR_REGISTRY,
+} from "./docx-editor-host.logic";
 import type { SnapshotEditor } from "./editor-snapshot";
 import {
   changedEditor,
   createTypingEditor,
 } from "./editor-snapshot.test-fixtures";
+import type { DocxBrowserEditorActions } from "./use-docx-browser-editor-actions";
+import type { DocxEditorSurface } from "./use-docx-editor-viewport";
 import { isStorageFull } from "./use-edit-session.logic";
 
 registerDomEnvironment({
@@ -49,6 +60,7 @@ const { QueryClient, QueryClientProvider } =
 const {
   createBrowserHistory,
   createRootRoute,
+  createRoute,
   createRouter,
   RouterContextProvider,
 } = await import("@tanstack/react-router");
@@ -65,6 +77,13 @@ const { useSharepointPushAfterPublish } =
 const { hasUnsavedWork } = await import("@/hooks/unsaved-work-registry");
 const { detached } = await import("@/lib/detached");
 const { stellaToast } = await import("@stll/ui/toast");
+const {
+  finishReleasedDocxEditors,
+  retryDocxEditorRelease,
+  useDocxEditorHostStore,
+} = await import("./docx-editor-host-store");
+const { useDocxBrowserEditorActions } =
+  await import("./use-docx-browser-editor-actions");
 const { useDocxCheckpointAutosave } =
   await import("./use-docx-checkpoint-autosave");
 const { useReviewStore } =
@@ -83,21 +102,49 @@ const {
 const { acceptedDirectly } =
   await import("./docx-draft-suggestions.test-fixtures");
 const { useDocxEditOpening } = await import("./use-docx-edit-opening");
-const { useDocxEditSession, useDocxSessionFinish } =
-  await import("./use-docx-session-finish");
+const { useDocxEditSession } = await import("./use-docx-session-finish");
+const { useDocxSessionLeave } = await import("./use-docx-session-leave");
 const { useDocxUnlockTransition } =
   await import("./use-docx-unlock-transition");
 const { activeDraft } = await import("./use-edit-session.logic");
 const { createCopiedEditor } = await import("./unsaved-copy.test-fixtures");
 const { useEndedSession } = await import("./use-ended-session");
 
+/** The page's history, which asks before the tab closes. */
+const history = createBrowserHistory();
+const MATTER_PATH = "/workspaces/matter-fixture";
+const CONTACTS_PATH = "/contacts";
+/** A page with a frame of its own, which takes the side panel down. */
+const LAW_PATH = "/law";
+
+const createAppRouter = () => {
+  const rootRoute = createRootRoute();
+  const page = (path: string, appFrame: AppFrameScope) =>
+    createRoute({
+      getParentRoute: () => rootRoute,
+      path,
+      staticData: { appFrame },
+    });
+  return createRouter({
+    history,
+    routeTree: rootRoute.addChildren([
+      page(MATTER_PATH, APP_FRAME_SCOPE.member),
+      page(CONTACTS_PATH, APP_FRAME_SCOPE.member),
+      page(LAW_PATH, APP_FRAME_SCOPE.shell),
+      page(`${LAW_PATH}/statutes`, APP_FRAME_SCOPE.shell),
+    ]),
+  });
+};
+
+/** Where the document is open. */
+let shownOn: DocxEditorSurface = "inspector";
 afterEach(async () => {
   await act(async () => cleanup());
   globalThis.fetch = originalFetch;
   useReviewStore.setState({ sessions: {} });
+  shownOn = "inspector";
+  history.replace(MATTER_PATH);
 });
-/** The page's history, which asks before the tab closes. */
-const history = createBrowserHistory();
 afterAll(async () => {
   history.destroy();
   await unregisterDomEnvironment();
@@ -119,9 +166,12 @@ type EditSession = ReturnType<typeof useDocxEditSession> &
   Pick<ReturnType<typeof useDocxEditOpening>, "handleLockedEditAttempt"> &
   Pick<
     ReturnType<typeof useDocxCheckpointAutosave>,
-    "flushPendingChanges" | "handleChange"
+    "flushPendingChanges" | "handleChange" | "isClosing"
   > &
-  ReturnType<typeof useDocxSessionFinish>;
+  Pick<
+    ReturnType<typeof useDocxSessionLeave>,
+    "handleFinalize" | "leaveWithCopy"
+  >;
 
 /** The document's editor, which hands out its handle as the real one does. */
 const DocumentEditor = ({
@@ -139,18 +189,22 @@ const DocumentEditor = ({
  *  beside the edit session. */
 const Editor = ({
   editor,
+  hostActionsRef,
   leave,
   onClose,
   onSaved,
   sessionRef,
   setAutosaveStatus,
+  surface,
 }: {
   editor: SnapshotEditor | null;
+  hostActionsRef: RefObject<DocxBrowserEditorActions | null>;
   leave: () => Promise<boolean>;
   onClose: () => void;
   onSaved: ((fieldId: string) => void) | undefined;
   sessionRef: Ref<EditSession>;
   setAutosaveStatus: (status: AutosaveStatus) => void;
+  surface: DocxEditorSurface;
 }) => {
   const editorRef = useRef<SnapshotEditor | null>(null);
   const sharepoint = useSharepointPushAfterPublish({
@@ -184,7 +238,7 @@ const Editor = ({
     documentLoad: "shown",
     fieldId: "019a0000-0000-7000-8000-000000000006",
     isEditing: false,
-    onBlockedUnlock: undefined,
+    isOlderVersion: false,
     onClose,
     pendingEditRequestRef: useRef(false),
     previewFile: {
@@ -201,34 +255,44 @@ const Editor = ({
     setAutosaveStatus,
   });
   const hasSessionChangesRef = useRef(false);
-  const { finishAfterCheckpoints, flushPendingChanges, handleChange } =
-    useDocxCheckpointAutosave({
-      editorRef,
-      hasSessionChangesRef,
-      isCollaborativeEditing: false,
-      isUnlocked,
-      watchMember: editSession.watchMember,
-      keepUnwritten: async (buffer) =>
-        await editSession.keepUnwritten(
-          {
-            ...createCopiedEditor(TYPED),
-            ...editorRef.current,
-          },
-          buffer,
-        ),
-      record: editSession.record,
-      saveCheckpoint: editSession.saveCheckpoint,
-      draft: activeDraft(editSession.state),
-      setAutosaveStatus,
-      timingSurface: "inspector",
-    });
-  const { handleFinalize, leaveWithCopy } = useDocxSessionFinish({
+  const {
+    finishAfterCheckpoints,
+    flushPendingChanges,
+    handleChange,
+    isClosing,
+  } = useDocxCheckpointAutosave({
+    editorRef,
+    hasSessionChangesRef,
+    isCollaborativeEditing: false,
+    isUnlocked,
+    watchMember: editSession.watchMember,
+    keepUnwritten: async (buffer) =>
+      await editSession.keepUnwritten(
+        {
+          ...createCopiedEditor(TYPED),
+          ...editorRef.current,
+        },
+        buffer,
+      ),
+    record: editSession.record,
+    saveCheckpoint: editSession.saveCheckpoint,
+    draft: activeDraft(editSession.state),
+    setAutosaveStatus,
+    timingSurface: "inspector",
+  });
+  const { handleFinalize, leaveWithCopy } = useDocxSessionLeave({
     finishAfterCheckpoints,
     collaboration: {
+      canEditCollaboratively: false,
       cancelCollaboration: () => undefined,
+      collaborationState: { status: "connecting", room: null },
+      hasUnsentText: false,
       isCollaborativeEditing: false,
       publishCollaborationVersion: async () => panic("Unexpected publication"),
+      requestCollaboration: () => panic("Unexpected collaboration request"),
     },
+    copySource: { buffer: undefined, shapesAllowed: undefined },
+    surface,
     editSession,
     editorRef,
     entityId: ENTITY_ID,
@@ -242,10 +306,23 @@ const Editor = ({
     previewFile: null,
     setAutosaveStatus,
   });
+  useDocxBrowserEditorActions({
+    actionsKey: undefined,
+    actionsMapRef: undefined,
+    actionsRef: undefined,
+    hostActionsRef,
+    editSession,
+    editorRef: useRef(null),
+    flushPendingChanges,
+    handleFinalize,
+    isCollaborativeEditing: false,
+    requestEditMode: async () => panic("Unexpected edit request"),
+  });
   useImperativeHandle(sessionRef, () => ({
     ...editSession,
     flushPendingChanges,
     handleChange,
+    isClosing,
     leaveWithCopy,
     handleFinalize,
     handleLockedEditAttempt,
@@ -267,7 +344,9 @@ type FinalizeAnswer =
   | typeof FINALIZED
   | { outcome: "no_changes" }
   | { outcome: "diverged" }
-  | { outcome: "takenOver" };
+  | { outcome: "takenOver" }
+  /** The API opens no edit: the file is not the current version's. */
+  | { outcome: "olderVersion" };
 
 /**
  * A synced document whose editor may write its SharePoint file; `finalized`
@@ -285,6 +364,7 @@ const mount = (
   onSaved?: (fieldId: string) => void,
 ) => {
   const checkpoints: Request[] = [];
+  const opens: Request[] = [];
   // Answers taken from here first; an error stands for a reply that was lost.
   const checkpointAnswers: (Response | Error | Promise<Response>)[] = [];
   const copies: Request[] = [];
@@ -311,6 +391,13 @@ const mount = (
       }
       const { pathname } = new URL(request.url);
       if (pathname.endsWith("/desktop-edit-sessions/open")) {
+        opens.push(request);
+        if (finalized.outcome === "olderVersion") {
+          return Response.json(
+            { code: API_VERSION_CONFLICT_ERROR_CODE, message: "Older." },
+            { status: 409 },
+          );
+        }
         return Response.json({
           sessionId: "019a0000-0000-7000-8000-000000000008",
           sessionToken: "session-token",
@@ -430,9 +517,12 @@ const mount = (
   });
   queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
   const onClose = mock(() => {});
-  const router = createRouter({ history, routeTree: createRootRoute() });
+  const router = createAppRouter();
   const leave = mock(async () => false);
   const sessionRef: { current: EditSession | null } = { current: null };
+  const hostActionsRef: { current: DocxBrowserEditorActions | null } = {
+    current: null,
+  };
   const page = render(
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">
@@ -449,6 +539,7 @@ const mount = (
             <RouterContextProvider router={router}>
               <Editor
                 editor={editor}
+                hostActionsRef={hostActionsRef}
                 leave={leave}
                 onClose={onClose}
                 onSaved={onSaved}
@@ -456,6 +547,7 @@ const mount = (
                 setAutosaveStatus={(status) => {
                   autosaveStatuses.push(status);
                 }}
+                surface={shownOn}
               />
             </RouterContextProvider>
           </FormattingProvider>
@@ -494,6 +586,7 @@ const mount = (
   };
   return {
     sessionRef,
+    opens,
     checkpoints,
     checkpointAnswers,
     copies,
@@ -501,12 +594,14 @@ const mount = (
     autosaveStatuses,
     finalizeFailures,
     finalizedRequests,
+    hostActionsRef,
     releases,
     pushes,
     leave,
     onClose,
     page,
     queryClient,
+    router,
     opened,
     holdFinalizeAnswer,
   };
@@ -517,6 +612,25 @@ const settled = async (server: ReturnType<typeof mount>) => {
   await waitFor(() => expect(server.queryClient.isFetching()).toBe(0));
   await waitFor(() => expect(server.queryClient.isMutating()).toBe(0));
 };
+
+test("an edit asks for the file on screen, and says when it is an older version's", async () => {
+  const addToast = jest.spyOn(stellaToast, "add");
+  const server = mount({ outcome: "olderVersion" });
+  await act(async () => {
+    expect(await server.sessionRef.current?.open()).toBe(false);
+  });
+  expect(server.opens).toHaveLength(1);
+  expect(await server.opens[0]?.json()).toMatchObject({
+    shownFieldId: "019a0000-0000-7000-8000-000000000006",
+  });
+  expect(addToast.mock.calls.map(([toast]) => toast)).toEqual([
+    expect.objectContaining({
+      description: messages.docxReview.blockedOlderVersion,
+    }),
+  ]);
+  addToast.mockRestore();
+  expect(server.checkpoints).toEqual([]);
+});
 
 test("a saved version of a synced document is written to SharePoint once", async () => {
   const server = mount();
@@ -814,6 +928,7 @@ for (const discard of [false, true]) {
     });
     await waitFor(() => expect(session().conflict).not.toBeNull());
     const conflict = session().conflict;
+    expect(conflict?.diverged).toBe(true);
     expect(await conflict?.file.arrayBuffer()).toEqual(bytes.buffer);
     await act(async () => {
       conflict?.resolve(discard);
@@ -1214,6 +1329,104 @@ test("closing the document finishes its session only when it holds nothing unsav
   typedInto.server.page.unmount();
   await settled(typedInto.server);
   expect(typedInto.server.finalizedRequests).toHaveLength(0);
+});
+
+describe("going on to another page from a document in the side panel", () => {
+  const goTo = async ({ router }: LateEditor["server"], to: string) => {
+    await act(async () => await router.navigate({ to }));
+  };
+  /** Goes on without waiting for the page to arrive. */
+  const setOff = async ({ router }: LateEditor["server"], to: string) =>
+    await act(async () => ({ arrived: router.navigate({ to }) }));
+
+  test("stores what was just typed before a page with a frame of its own", async () => {
+    const { sentTexts, server, type } = await openLateEditor();
+    type(LATE);
+    await goTo(server, LAW_PATH);
+
+    expect(await sentTexts()).toEqual([LATE]);
+    expect(server.finalizedRequests).toHaveLength(1);
+    expect(history.location.pathname).toBe(LAW_PATH);
+    expect(hasUnsavedWork()).toBe(false);
+  });
+
+  test("waits there until the version is saved", async () => {
+    const { server, type } = await openLateEditor();
+    const finalize = server.holdFinalizeAnswer();
+    type(LATE);
+    const { arrived } = await setOff(server, LAW_PATH);
+    await act(async () => await finalize.sent());
+    expect(history.location.pathname).toBe(MATTER_PATH);
+
+    await act(async () => {
+      finalize.answer();
+      await arrived;
+    });
+    expect(history.location.pathname).toBe(LAW_PATH);
+  });
+
+  test("waits for the same save when the person goes on twice", async () => {
+    const { server, type } = await openLateEditor();
+    const finalize = server.holdFinalizeAnswer();
+    type(LATE);
+    const first = await setOff(server, LAW_PATH);
+    await act(async () => await finalize.sent());
+    const second = await setOff(server, `${LAW_PATH}/statutes`);
+    expect(history.location.pathname).toBe(MATTER_PATH);
+
+    await act(async () => {
+      finalize.answer();
+      await Promise.all([first.arrived, second.arrived]);
+    });
+    expect(history.location.pathname).toBe(`${LAW_PATH}/statutes`);
+    expect(server.finalizedRequests).toHaveLength(1);
+  });
+
+  test("stays and says so when the text cannot be stored", async () => {
+    const { server, session, type } = await openLateEditor();
+    type(LATE);
+    server.checkpointAnswers.push(
+      ...Array.from({ length: 6 }, () => new TypeError("connection reset")),
+    );
+    await goTo(server, LAW_PATH);
+
+    expect(history.location.pathname).toBe(MATTER_PATH);
+    expect(server.finalizedRequests).toHaveLength(0);
+    expect(server.onClose).not.toHaveBeenCalled();
+    expect(server.autosaveStatuses.at(-1)).toBe("failed");
+    expect(session().state.status).toBe("editing");
+    expect(hasUnsavedWork()).toBe(true);
+  });
+
+  test("goes at once when nothing was typed", async () => {
+    const { server } = await openLateEditor();
+    await goTo(server, LAW_PATH);
+
+    expect(history.location.pathname).toBe(LAW_PATH);
+    expect(server.checkpoints).toHaveLength(0);
+    expect(server.finalizedRequests).toHaveLength(0);
+  });
+
+  test("sends nothing for a page that keeps the panel", async () => {
+    const { server, session, type } = await openLateEditor();
+    type(LATE);
+    await goTo(server, CONTACTS_PATH);
+
+    expect(history.location.pathname).toBe(CONTACTS_PATH);
+    expect(server.checkpoints).toHaveLength(0);
+    expect(server.finalizedRequests).toHaveLength(0);
+    expect(session().state.status).toBe("editing");
+  });
+
+  test("leaves a document on its own page to that page", async () => {
+    shownOn = "fullView";
+    const { server, type } = await openLateEditor();
+    type(LATE);
+    await goTo(server, LAW_PATH);
+
+    expect(server.checkpoints).toHaveLength(0);
+    expect(server.finalizedRequests).toHaveLength(0);
+  });
 });
 
 test("hiding the page checkpoints typing the editor has not told of", async () => {
@@ -1680,6 +1893,229 @@ test("a save that fails as a leave waits is sent again before the document close
 
 const serverError = () =>
   Response.json({ message: "Unexpected" }, { status: 500 });
+
+describe("a document whose finish is still on its way when the page lets go of it", () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+    useDocxEditorHostStore.setState({ registry: EMPTY_DOCX_EDITOR_REGISTRY });
+  });
+
+  const DOCUMENT = {
+    workspaceId: WORKSPACE_ID,
+    entityId: ENTITY_ID,
+    fileFieldId: "019a0000-0000-7000-8000-000000000006",
+    propertyId: "019a0000-0000-7000-8000-000000000007",
+  };
+  const HOST_KEY = docxEditorHostKey(DOCUMENT);
+  const hosted = () => useDocxEditorHostStore.getState().registry[HOST_KEY];
+
+  /** The editor in the side panel, its finish sent and not answered. */
+  const finishOnItsWay = async () => {
+    const opened = await openLateEditor();
+    const { server, session, type } = opened;
+    useDocxEditorHostStore.getState().claimSlot(HOST_KEY, {
+      bindings: { onClose: () => undefined },
+      canUnlock: true,
+      document: DOCUMENT,
+      initialPosition: undefined,
+      isEditing: true,
+      scaleOffset: undefined,
+      sequence: 1,
+      slot: DOCX_EDITOR_SLOT.inspector,
+      surface: "inspector",
+    });
+    const entry = hosted() ?? panic("The host does not hold the editor");
+    useDocxEditorHostStore.setState({
+      registry: {
+        [HOST_KEY]: { ...entry, hostActionsRef: server.hostActionsRef },
+      },
+    });
+    const addToast = jest.spyOn(stellaToast, "add");
+    const closeToast = jest.spyOn(stellaToast, "close");
+    type(EARLIER);
+    const held = server.holdFinalizeAnswer();
+    const { finished } = await startLeave(session);
+    await act(async () => await held.sent());
+    expect(session().state.status).toBe("saving");
+    /**
+     * The panel moves on to another version, the person's own or somebody
+     * else's, and the time a slot may take to come back runs out.
+     */
+    const letGo = async () => {
+      useDocxEditorHostStore.getState().releaseSlot({
+        hostKey: HOST_KEY,
+        sequence: 1,
+        slot: DOCX_EDITOR_SLOT.inspector,
+      });
+      const releasedAt = hosted()?.releasedAt;
+      if (typeof releasedAt !== "number") {
+        return panic("The host did not note the release");
+      }
+      let left = Promise.resolve();
+      await act(async () => {
+        left = finishReleasedDocxEditors(
+          releasedAt + DOCX_EDITOR_RELEASE_GRACE_MS,
+        );
+        await Promise.resolve();
+      });
+      return { left };
+    };
+    const errors = () =>
+      addToast.mock.calls.filter(([toast]) => toast.type === "error");
+    return { ...opened, closeToast, errors, finished, held, letGo };
+  };
+
+  test.each([
+    { name: "that comes late", failures: () => [], sent: 1 },
+    {
+      name: "that only the second request brings",
+      failures: () => [lostReply()],
+      sent: 2,
+    },
+  ])("closes without a message on a good answer $name", async (given) => {
+    const { errors, finished, held, letGo, sentTexts, server } =
+      await finishOnItsWay();
+    server.finalizeFailures.push(...given.failures());
+
+    const { left } = await letGo();
+    expect(hosted()?.releasedAt).toBe("finishing");
+    await act(async () => {
+      held.answer();
+      expect(await finished).toBe(true);
+      await left;
+    });
+
+    expect(hosted()).toBeUndefined();
+    expect(errors()).toEqual([]);
+    expect(await sentTexts()).toEqual([EARLIER]);
+    expect(server.finalizedRequests).toHaveLength(given.sent);
+    expect(server.onClose).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
+    {
+      name: "is refused",
+      failures: () => [
+        Response.json({ message: "Not allowed." }, { status: 403 }),
+      ],
+      sent: 1,
+    },
+    {
+      name: "gets no answer, both times",
+      failures: () => [lostReply(), lostReply()],
+      sent: 2,
+    },
+  ])("says once that a finish failed that $name", async (given) => {
+    const {
+      closeToast,
+      errors,
+      finished,
+      held,
+      letGo,
+      sentTexts,
+      server,
+      session,
+      type,
+    } = await finishOnItsWay();
+    server.finalizeFailures.push(...given.failures());
+    // The last snapshot is taken with the input locked, so a finish that is
+    // joined covers all the person could type.
+    expect(session().isClosing).toBe(true);
+
+    const { left } = await letGo();
+    await act(async () => {
+      held.answer();
+      expect(await finished).toBe(false);
+      await left;
+    });
+    expect(hosted()?.releasedAt).toBe("failed");
+    expect(server.onClose).not.toHaveBeenCalled();
+    expect(server.finalizedRequests).toHaveLength(given.sent);
+    expect(errors()).toHaveLength(1);
+    expect(session().state.status).toBe("editing");
+
+    // The document is open again, and "Try again" takes what was typed since.
+    type(LATE);
+    await act(async () => await retryDocxEditorRelease(HOST_KEY));
+    expect(hosted()).toBeUndefined();
+    expect(server.onClose).toHaveBeenCalledTimes(1);
+    expect((await sentTexts()).at(-1)).toBe(`${EARLIER}${LATE}`);
+    expect(errors()).toHaveLength(1);
+    // The message about the failure does not outlast it.
+    expect(closeToast.mock.calls).toContainEqual([errors().at(0)?.[0].id]);
+    expect(errors().at(0)?.[0].id).toBeString();
+  });
+
+  test("what is typed after the leave was asked for is in the finish the others join", async () => {
+    const { sentTexts, server, session, type } = await openLateEditor();
+    type(EARLIER);
+    const { decide } = sendDecision();
+    const { finished } = await startLeave(session);
+    type(LATE);
+    const joined =
+      server.hostActionsRef.current?.leave() ??
+      panic("The editor registered no actions");
+    await decide();
+    await act(async () => {
+      expect(await Promise.all([finished, joined])).toEqual([true, true]);
+    });
+    expect((await sentTexts()).at(-1)).toBe(`${EARLIER}${LATE}`);
+    expect(server.finalizedRequests).toHaveLength(1);
+  });
+
+  test("a last save that failed says so until the finish succeeds", async () => {
+    const { server, session, type } = await openLateEditor();
+    const addToast = jest.spyOn(stellaToast, "add");
+    const closeToast = jest.spyOn(stellaToast, "close");
+    type(EARLIER);
+    server.checkpointAnswers.push(lostReply(), lostReply());
+    const refused = await startLeave(session);
+    await act(async () => {
+      expect(await refused.finished).toBe(false);
+    });
+    const id = addToast.mock.calls.at(-1)?.[0].id;
+    expect(id).toBeString();
+    expect(closeToast.mock.calls).not.toContainEqual([id]);
+
+    const again = await startLeave(session);
+    await act(async () => {
+      expect(await again.finished).toBe(true);
+    });
+    expect(closeToast.mock.calls).toContainEqual([id]);
+  });
+
+  test("a leave asked for right at a refusal finds the document open again", async () => {
+    const { finished, held, server, session } = await finishOnItsWay();
+    const refusal = () =>
+      Response.json({ message: "Not allowed." }, { status: 403 });
+    server.finalizeFailures.push(refusal(), refusal());
+    await act(async () => {
+      held.answer();
+      expect(await finished).toBe(false);
+      expect(await server.hostActionsRef.current?.leave()).toBe(false);
+    });
+    expect(session().state.status).toBe("editing");
+  });
+
+  test("everyone who asks to leave meanwhile waits for that one finish", async () => {
+    const { finished, held, server } = await finishOnItsWay();
+    const leave = async () =>
+      await (server.hostActionsRef.current?.leave() ??
+        panic("The editor registered no actions"));
+    await act(async () => {
+      // A link pressed twice, or a sign-out given up and asked for again.
+      const asked = [leave(), leave()];
+      held.answer();
+      expect(await Promise.all([finished, ...asked])).toEqual([
+        true,
+        true,
+        true,
+      ]);
+    });
+    expect(server.finalizedRequests).toHaveLength(1);
+    expect(server.onClose).toHaveBeenCalledTimes(1);
+  });
+});
 
 const CLOCK_STEP_MS = 1000;
 
@@ -2822,6 +3258,55 @@ test.each(["account", "organization"])(
     }
   },
 );
+
+test("an open document keeps its text while no organization is open and stores it once its own is open again", async () => {
+  const {
+    claimPage,
+    currentPageHold,
+    memberOfSession,
+    readSessionForPage,
+    setPageHost,
+  } = await import("@/lib/account/page-document");
+  const { testPageHost } =
+    await import("@/lib/account/page-document.test-fixtures");
+  const { isTypedTextHeld } = await import("@/hooks/typed-text");
+  // Only a page with typed text stays without an organization.
+  setPageHost(testPageHost({ isTypedTextHeld }));
+  try {
+    claimPage(memberOfSession(MEMBER_SESSION));
+    const { sentTexts, server, session, type } = await openLateEditor();
+    const readSession = async (activeOrganizationId: string | null) => {
+      const shown = await readSessionForPage({
+        read: async () => ({
+          ...MEMBER_SESSION,
+          session: { ...MEMBER_SESSION.session, activeOrganizationId },
+        }),
+        shown: () => MEMBER_SESSION,
+      });
+      server.queryClient.setQueryData(sessionOptions.queryKey, shown);
+    };
+    type(EARLIER);
+    await act(async () => await readSession(null));
+    expect(currentPageHold()).toEqual({ reason: "no-organization" });
+    type(LATE);
+    await act(async () => await session().flushPendingChanges());
+    expect(server.checkpoints).toHaveLength(0);
+    expect(server.finalizedRequests).toHaveLength(0);
+
+    await act(
+      async () =>
+        await readSession(MEMBER_SESSION.session.activeOrganizationId),
+    );
+    expect(currentPageHold()).toBeNull();
+    await act(async () => await session().flushPendingChanges());
+    await waitFor(() => expect(server.autosaveStatuses.at(-1)).toBe("synced"));
+    const stored = (await sentTexts()).at(-1);
+    expect(stored).toContain(EARLIER);
+    expect(stored).toContain(LATE);
+  } finally {
+    setPageHost(null);
+  }
+});
 
 test("a held page still shows the original organization but waits for its return before saving", async () => {
   const {

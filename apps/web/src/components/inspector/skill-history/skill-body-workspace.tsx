@@ -1,14 +1,14 @@
 import { useState } from "react";
-import type { ReactNode } from "react";
 
 import { useTranslations } from "use-intl";
 
 import type { SkillState } from "@stll/api-contract";
 import { SKILL_FILE_NAME } from "@stll/skills/format";
 
-import { DOCKED_COMPOSER_CLEARANCE } from "@/components/ai-suggestions/composer-geometry";
 import { FileViewerWithAI } from "@/components/ai-suggestions/file-viewer-with-ai";
 import { FILE_CHAT_OVERLAY_ACTIVATION } from "@/components/ai-suggestions/file-viewer-with-ai-config";
+import type { SkillFileContext } from "@/components/ai-suggestions/skill-file-composer";
+import { SkillFileScroll } from "@/components/inspector/skill-history/skill-file-scroll";
 import { isSafeMarkdownPreviewImageSrc } from "@/components/markdown-preview.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -27,12 +27,7 @@ import type { SkillBodyReview } from "./use-skill-body-review";
 type SkillBodyWorkspaceProps = {
   /** Changes when the editor has to start from the text anew. */
   editorKey: string;
-  /**
-   * The skill's description. It is stored in the frontmatter the editor
-   * hides, but readers meet it as the opening of the instructions, so it
-   * sits above the body, and above a proposal under review.
-   */
-  description?: ReactNode;
+  instruction?: SkillFileContext["instruction"];
   review: SkillBodyReview;
   skillId: string;
   /** The copy of the skill `liveMarkdown` comes from. */
@@ -63,8 +58,8 @@ const SettledFeedback = <TData, TError>({
  * it, which keeps the client's affordances in step with what the API allows.
  */
 export const SkillBodyWorkspace = ({
-  description,
   editorKey,
+  instruction,
   skillId,
   state,
   liveMarkdown,
@@ -73,6 +68,8 @@ export const SkillBodyWorkspace = ({
 }: SkillBodyWorkspaceProps) => {
   const t = useTranslations();
   const user = useAuthenticatedUser();
+  // Opening a proposal temporarily removes the bar, not its unsent instruction.
+  const localInstruction = useState("");
   const [editorStands, setEditorStands] = useState(false);
   const {
     actions,
@@ -107,6 +104,7 @@ export const SkillBodyWorkspace = ({
   const renderLiveEditor = (baseline: string | undefined) => (
     <SkillNoteEditor
       key={editorKey}
+      visible={review.textVisible}
       comments={compareRevisionId === null ? review.comments : NO_COMMENTS}
       editor={{
         allowsImageSource: isSafeMarkdownPreviewImageSrc,
@@ -119,10 +117,8 @@ export const SkillBodyWorkspace = ({
         onOpenLink: openIsolatedWindow,
         onReady: () => {
           setEditorStands(true);
-          review.onEditorReady();
         },
         readOnly: !canManage || !isProposable,
-        ref: review.editor,
       }}
       onSave={actions.addComment}
       publishedRevisionId={latestRevisionId}
@@ -160,48 +156,44 @@ export const SkillBodyWorkspace = ({
       <SettledFeedback view={views.organization} />
       <SettledFeedback view={views.revisions} />
       <SettledFeedback view={views.proposals} />
-      {/* Mounted in both modes: the description saves on blur, so a proposal
-          opening must not unmount it mid-edit. */}
-      {description}
-      {openProposalId === null ? (
-        <FileViewerWithAI
-          className="flex h-auto min-h-0 flex-1 flex-col"
-          overlayActivation={
-            settled && canCompose && !compareRevisionId
-              ? FILE_CHAT_OVERLAY_ACTIVATION.active
-              : FILE_CHAT_OVERLAY_ACTIVATION.deferred
-          }
-          activeSkillFile={{
-            skillId,
-            path: SKILL_FILE_NAME,
-            content: liveMarkdown,
-            state,
-          }}
-        >
-          <div
-            className="flex min-h-0 flex-1 flex-col"
-            {...DOCKED_COMPOSER_CLEARANCE}
-          >
+      <FileViewerWithAI
+        className="flex h-auto min-h-0 flex-1 flex-col"
+        overlayActivation={
+          openProposalId === null && settled && canCompose && !compareRevisionId
+            ? FILE_CHAT_OVERLAY_ACTIVATION.active
+            : FILE_CHAT_OVERLAY_ACTIVATION.deferred
+        }
+        activeSkillFile={{
+          skillId,
+          path: SKILL_FILE_NAME,
+          instruction: instruction ?? localInstruction,
+          content: liveMarkdown,
+          state,
+        }}
+      >
+        <SkillFileScroll>
+          {openProposalId === null ? (
             <SettledSkillBody settled={settled} text={liveMarkdown}>
               {liveBody}
             </SettledSkillBody>
-          </div>
-        </FileViewerWithAI>
-      ) : (
-        <ProposalReview
-          key={openProposalId}
-          onClose={(adoptedBody) =>
-            detached(
-              closeProposal(adoptedBody !== null),
-              "skill-history.close-proposal",
-            )
-          }
-          organizationId={user.activeOrganizationId}
-          proposalId={openProposalId}
-          skillId={skillId}
-          userId={user.id}
-        />
-      )}
+          ) : (
+            <ProposalReview
+              canSend={review.detail?.scope === "team"}
+              key={openProposalId}
+              onClose={(adoptedBody) =>
+                detached(
+                  closeProposal(adoptedBody !== null),
+                  "skill-history.close-proposal",
+                )
+              }
+              organizationId={user.activeOrganizationId}
+              proposalId={openProposalId}
+              skillId={skillId}
+              userId={user.id}
+            />
+          )}
+        </SkillFileScroll>
+      </FileViewerWithAI>
     </>
   );
 };

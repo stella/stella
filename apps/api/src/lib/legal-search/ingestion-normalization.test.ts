@@ -308,3 +308,11 @@ describe("document AST block identities at the write boundary", () => {
     );
   });
 });
+
+test("text-only fallback uses the current reading", () => {
+  const result = sanitizeResult({
+    ...decision,
+    fulltext: "Text x y z q text",
+  }).unwrap();
+  expect(result.fulltext).toBe("Text x y z q text");
+});

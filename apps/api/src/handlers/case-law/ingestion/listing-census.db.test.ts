@@ -1,5 +1,12 @@
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
@@ -54,6 +61,13 @@ beforeAll(async () => {
   client = await createTestPglite();
   db = connect(client);
 }, 120_000);
+
+beforeEach(async () => {
+  // Both control scenarios need the registered ISIR key and their own withdrawals.
+  await db
+    .delete(caseLawSources)
+    .where(eq(caseLawSources.adapterKey, ADAPTER_KEYS.CZ_ISIR));
+});
 
 afterAll(async () => {
   await client.close();
@@ -300,10 +314,6 @@ describe("runListingCensus", () => {
 
   test("lists nothing for an ISIR row without its declared controls", async () => {
     const key = ADAPTER_KEYS.CZ_ISIR;
-    await db
-      .update(caseLawSources)
-      .set({ adapterKey: sql`'retired-' || ${caseLawSources.id}` })
-      .where(eq(caseLawSources.adapterKey, key));
     await db.insert(caseLawSources).values({
       id: createSafeId<"caseLawSource">(),
       adapterKey: key,

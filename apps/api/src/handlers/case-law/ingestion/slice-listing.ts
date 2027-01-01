@@ -47,6 +47,12 @@ export type ListedSlice = {
   listed: number;
   unidentifiable: number;
   duplicate: number;
+  /**
+   * An identity came again on a later page, in either pass. The publisher may
+   * list it twice, or the list moved between its pages or has no unique order:
+   * an entry may then lie on neither page.
+   */
+  repeatedAcrossPages: boolean;
   /** Absent when the listing exposes only enumeration, rather than a count. */
   publisherCount?: number | undefined;
   /** Page requests the listing made, the first included. */
@@ -217,6 +223,7 @@ const addListedItems = (
   items: SlicePage["items"],
   pagination: SlicePage["pagination"],
 ): void => {
+  const onThisPage = new Set<string>();
   for (const item of items) {
     const identityKey = listingIdentityKey(item.identity);
     if (
@@ -236,8 +243,10 @@ const addListedItems = (
       // A publisher lists a document once per docket it settles; the same
       // identity twice is one document.
       listing.duplicate += 1;
+      listing.repeatedAcrossPages ||= !onThisPage.has(identityKey);
       continue;
     }
+    onThisPage.add(identityKey);
     listing.keyed.set(identityKey, item);
   }
 };
@@ -263,6 +272,7 @@ const listSlicePass = async (
     listed: 0,
     unidentifiable: 0,
     duplicate: 0,
+    repeatedAcrossPages: false,
     pages: 0,
   };
   let totalPages: number | undefined;
@@ -431,7 +441,14 @@ export const listReconciliationSlice = async (
     return verification;
   }
   if (sameIdentities(first.value, verification.value)) {
-    return options.useVerifiedPayload === true ? verification : first;
+    const listing =
+      options.useVerifiedPayload === true ? verification.value : first.value;
+    return Result.ok({
+      ...listing,
+      repeatedAcrossPages:
+        first.value.repeatedAcrossPages ||
+        verification.value.repeatedAcrossPages,
+    });
   }
   return Result.err(
     new AdapterFetchError({

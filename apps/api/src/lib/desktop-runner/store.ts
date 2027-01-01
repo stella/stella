@@ -367,6 +367,7 @@ const tokenKindOf = (chatThreadId: string | null): AgentRunKind =>
 
 type HeldRun = {
   readonly runId: string;
+  readonly kind: typeof desktopRunnerRuns.$inferSelect.kind;
   readonly state: DesktopRunnerRunState;
   readonly ackSeq: number;
   readonly tokenKind: AgentRunKind;
@@ -677,6 +678,7 @@ export const claimRunnerSession = async (
       tx
         .select({
           runId: runs.runId,
+          kind: runs.kind,
           state: runs.state,
           ackSeq: runs.ackSeq,
           chatThreadId: runs.chatThreadId,

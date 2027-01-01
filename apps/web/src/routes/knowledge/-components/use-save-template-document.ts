@@ -99,7 +99,6 @@ export const useSaveTemplateDocument = (templateId: string) => {
   });
   return useMutation({
     scope: { id: templateFieldsScopeId(templateId) },
-    networkMode: "always",
     retry: false,
     mutationFn: save,
   }).mutateAsync;

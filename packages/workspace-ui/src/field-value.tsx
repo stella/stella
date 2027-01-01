@@ -264,7 +264,7 @@ export const PersonFieldValue = ({
       className={cn(
         "flex max-w-full min-w-0 items-center",
         resolvedVariant === "kanban"
-          ? "text-muted-foreground bg-muted/60 gap-1 rounded-sm px-1.5 py-0.5 text-xs leading-none"
+          ? "text-muted-foreground bg-muted gap-1 rounded-sm px-1.5 py-0.5 text-xs leading-none"
           : "gap-1.5 text-sm",
       )}
     >
@@ -301,7 +301,7 @@ export const PersonAvatar = ({
   return (
     <span
       aria-hidden
-      className="bg-muted text-muted-foreground flex size-4 shrink-0 items-center justify-center rounded-full text-[9px]"
+      className="bg-muted text-muted-foreground flex size-4 shrink-0 items-center justify-center rounded-full text-(length:--avatar-initials-2xs)"
     >
       {firstGrapheme(name).toUpperCase()}
     </span>
@@ -519,7 +519,7 @@ const DateFieldValue = ({
 
   if (variant === "kanban") {
     return (
-      <span className="text-muted-foreground bg-muted/60 rounded-sm px-1.5 py-0.5 text-xs leading-none">
+      <span className="text-muted-foreground bg-muted rounded-sm px-1.5 py-0.5 text-xs leading-none">
         {formatted}
       </span>
     );
@@ -632,7 +632,7 @@ export const ClipFieldValue = ({
   if (variant === "kanban") {
     return (
       <TruncatedText
-        className="text-muted-foreground bg-muted/60 rounded-sm px-1.5 py-0.5 text-xs leading-none"
+        className="text-muted-foreground bg-muted rounded-sm px-1.5 py-0.5 text-xs leading-none"
         render={<BidiText as="span" />}
       >
         {value}
@@ -725,7 +725,7 @@ export const NumericFieldText = ({
 }) => {
   if (variant === "kanban") {
     return (
-      <span className="text-muted-foreground bg-muted/60 rounded-sm px-1.5 py-0.5 text-xs leading-none tabular-nums">
+      <span className="text-muted-foreground bg-muted rounded-sm px-1.5 py-0.5 text-xs leading-none tabular-nums">
         {children}
       </span>
     );

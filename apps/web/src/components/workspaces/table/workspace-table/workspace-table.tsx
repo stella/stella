@@ -10,8 +10,6 @@ import {
 } from "react";
 
 import { autoScrollForElements } from "@atlaskit/pragmatic-drag-and-drop-auto-scroll/element";
-import { extractClosestEdge } from "@atlaskit/pragmatic-drag-and-drop-hitbox/closest-edge/extract-closest-edge";
-import { monitorForElements } from "@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter";
 import { combine } from "@atlaskit/pragmatic-drag-and-drop/utils/combine";
 import { useVirtualizer } from "@tanstack/react-virtual";
 
@@ -49,6 +47,7 @@ import {
   reorderColumnIds,
 } from "@/components/workspaces/table/workspace-grid-order";
 import type { ColumnDropEdge } from "@/components/workspaces/table/workspace-grid-order";
+import { registerColumnReorder } from "@/components/workspaces/table/workspace-table/column-drag";
 import {
   AddPropertyRailSpacer,
   TableEndFiller,
@@ -66,7 +65,6 @@ import {
   TABLE_ROW_OVERSCAN,
 } from "@/components/workspaces/table/workspace-table/internals";
 import type {
-  ColumnDropPosition,
   ExpandedTableCell,
   WorkspaceGridStyle,
 } from "@/components/workspaces/table/workspace-table/internals";
@@ -79,8 +77,6 @@ import {
   getVerticalScrollbarWidth,
   getWorkspaceGridColumnMetadata,
   getWorkspaceGridTemplateColumns,
-  TABLE_COLUMN_DRAG_TYPE,
-  toColumnDropEdge,
 } from "@/components/workspaces/table/workspace-table/internals-helpers";
 import {
   measureFlowRow,
@@ -167,7 +163,6 @@ export const WorkspaceTable = <TRow extends TableRowData = TableTreeNode>({
   const loadMoreSentinelRef = useRef<HTMLDivElement>(null);
   const lastSelectedIndex = useRef<number | null>(null);
   const previousScrollMetrics = useRef<HorizontalScrollMetrics | null>(null);
-  const lastColumnDropPosition = useRef<ColumnDropPosition | null>(null);
   const [expandedTableCell, setExpandedTableCell] =
     useState<ExpandedTableCell | null>(null);
   const { wrapperWidth, verticalScrollbarWidth } = useLayoutMeasurement(
@@ -525,47 +520,7 @@ export const WorkspaceTable = <TRow extends TableRowData = TableTreeNode>({
             element,
             getAllowedAxis: () => "horizontal",
           }),
-      monitorForElements({
-        canMonitor: ({ source }) =>
-          source.data["type"] === TABLE_COLUMN_DRAG_TYPE,
-        onDragStart: () => {
-          lastColumnDropPosition.current = null;
-        },
-        onDrag: ({ source, location }) => {
-          const target = location.current.dropTargets.at(0);
-          if (!target) {
-            lastColumnDropPosition.current = null;
-            return;
-          }
-
-          const edge = toColumnDropEdge(extractClosestEdge(target.data));
-          const sourceColumnId = source.data["columnId"];
-          const targetColumnId = target.data["columnId"];
-          if (
-            edge &&
-            typeof sourceColumnId === "string" &&
-            typeof targetColumnId === "string" &&
-            sourceColumnId !== targetColumnId
-          ) {
-            lastColumnDropPosition.current = {
-              sourceId: sourceColumnId,
-              targetId: targetColumnId,
-              edge,
-            };
-          }
-        },
-        onDrop: () => {
-          const position = lastColumnDropPosition.current;
-          lastColumnDropPosition.current = null;
-          if (position) {
-            handleColumnReorder(
-              position.sourceId,
-              position.targetId,
-              position.edge,
-            );
-          }
-        },
-      }),
+      registerColumnReorder(element, handleColumnReorder),
     );
   }, [handleColumnReorder, inlineFlow, showsEmptyState, tableWrapper]);
 

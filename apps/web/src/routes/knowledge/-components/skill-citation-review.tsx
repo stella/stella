@@ -5,13 +5,9 @@ import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
 import { Heading } from "@stll/ui/heading";
-import {
-  ChevronDownIcon,
-  ChevronUpIcon,
-  ExternalLinkIcon,
-  XIcon,
-} from "@stll/ui/icons";
+import { NewTabIcon, XIcon } from "@stll/ui/icons";
 import { Quote } from "@stll/ui/prose";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { useIsMobile } from "@stll/ui/use-mobile";
@@ -43,6 +39,7 @@ type Review = NonNullable<
 type Item = Review["items"][number];
 
 const CitationTitle = ({ item }: { item: Item }) => {
+  const t = useTranslations();
   const { citation, source } = item;
   if (!source || !isPublicStatutePageCountry(source.country.toLowerCase())) {
     return <bdi>{citation}</bdi>;
@@ -57,7 +54,8 @@ const CitationTitle = ({ item }: { item: Item }) => {
       className="hover:underline"
     >
       <bdi>{citation}</bdi>{" "}
-      <ExternalLinkIcon className="text-muted-foreground inline size-3.5" />
+      <NewTabIcon className="text-muted-foreground inline size-3.5" />
+      <span className="sr-only"> {t("common.openInNewTab")}</span>
     </Link>
   );
 };
@@ -214,7 +212,7 @@ export const SkillCitationReview = ({
           onClick={() => showHistory(!history)}
         >
           {t("total", { count: format.number(review.checked + review.stella) })}
-          {history ? <ChevronUpIcon /> : <ChevronDownIcon />}
+          <DisclosureChevron open={history} />
         </Button>
         <p className="text-muted-foreground text-sm">
           {t("breakdown", {

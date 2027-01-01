@@ -1,17 +1,18 @@
-import { panic, Result } from "better-result";
+import { panic } from "better-result";
 import { beforeEach, describe, expect, test } from "bun:test";
 import { PgDialect } from "drizzle-orm/pg-core";
 
 import { toSafeId } from "@/api/lib/branded-types";
+import { caseLawPayloadOwnerFromRow } from "@/api/lib/case-law/payload-read-admission";
 import { CorpusMemberTombstonedError } from "@/api/lib/errors/tagged-errors";
 import { PG_ERROR } from "@/api/lib/pg-error";
 import { CHAT_SEARCH_DISPLAY_METADATA_GENERATION } from "@/api/lib/search/chat-search-generation";
 import {
-  buildCaseLawDecisionPreviewQuery,
   buildSearchPreviewQuery,
   readCaseLawDecisionText,
   readSearchPreview as readPreview,
 } from "@/api/lib/search/preview";
+import type { CaseLawPreviewDecision } from "@/api/lib/search/preview";
 import type { GlobalSearchResultType } from "@/api/lib/search/types";
 import {
   clearRootDbMocks,
@@ -277,15 +278,6 @@ describe("case-law preview without a search projection row", () => {
   // Canonical corpus storage writes no projection row, yet the corpus search
   // engine still returns the decision as a hit.
   const { scopedDb } = createScopedDbMock(rootDbTestDouble);
-  const readSearchPreview = async (
-    ...[input, scope, dependencies]: Parameters<typeof readPreview>
-  ) =>
-    await readPreview(input, scope, {
-      ...dependencies,
-      readDecision: async (statement) =>
-        await scope(async (tx) => await tx.execute(statement, "objects")),
-    });
-  const dialect = new PgDialect();
   const query = {
     query: "náhrada škody",
     resultId,
@@ -294,64 +286,20 @@ describe("case-law preview without a search projection row", () => {
     userId,
     accessibleWorkspaceIds,
   } as const;
-  const decisionRow = {
-    id: resultId,
-    case_number: "25 Cdo 1234/2024",
-    court: "Nejvyšší soud",
-    ecli: null,
-    identifiers: [],
-    fulltext: null,
-    text_s3_key: "case-law/text/abc",
-    content_hash: "a".repeat(64),
-    payload_generation: "2026-03-01 12:00:00+00",
-    redacted_at: null,
-    text_withdrawn_at: null,
-  };
+  const shown = (text: CaseLawPreviewDecision["text"]) => async () =>
+    await Promise.resolve({
+      caseNumber: "25 Cdo 1234/2024",
+      court: "Nejvyšší soud",
+      ecli: null,
+      identifiers: [],
+      text,
+    });
+  const TITLE = "25 Cdo 1234/2024 — Nejvyšší soud";
+  const TEXT = { type: "shown", text: "Žalobce se domáhal náhrady." } as const;
 
   beforeEach(() => {
     clearRootDbMocks();
-  });
-
-  const answering = (decision: Record<string, unknown> | null) => {
-    rootDbExecuteMock.mockImplementation(async (statement) => {
-      const text = dialect.sqlToQuery(statement).sql;
-      return await Promise.resolve(
-        text.includes("case_law_search_documents") || decision === null
-          ? []
-          : [decision],
-      );
-    });
-  };
-
-  test("reads the decision's stored text through its admitted source", async () => {
-    answering(decisionRow);
-    const reads: unknown[] = [];
-    const preview = await readSearchPreview({ ...query, query: "" }, scopedDb, {
-      readCaseLawText: async (source) => {
-        reads.push(source);
-        return Result.ok({
-          type: "read",
-          text: "Žalobce se domáhal náhrady škody.",
-        });
-      },
-    });
-
-    expect(reads).toEqual([
-      expect.objectContaining({
-        owner: expect.objectContaining({
-          decisionId: resultId,
-          generation: decisionRow.payload_generation,
-        }),
-        fulltext: null,
-        textS3Key: "case-law/text/abc",
-        contentHash: "a".repeat(64),
-      }),
-    ]);
-    const value = preview.unwrap();
-    expect(value?.type).toBe("plain-text");
-    const content = value?.type === "plain-text" ? value.content : "";
-    expect(content.startsWith("25 Cdo 1234/2024 — Nejvyšší soud ")).toBe(true);
-    expect(content).toContain("náhrady škody");
+    rootDbExecuteMock.mockImplementation(async () => await Promise.resolve([]));
   });
 
   const cancelledWith = (message: string) => async () =>
@@ -360,24 +308,19 @@ describe("case-law preview without a search projection row", () => {
     );
 
   test("a search its deadline ends answers with the text's beginning", async () => {
-    answering(decisionRow);
-    const preview = await readSearchPreview(query, scopedDb, {
-      readCaseLawText: async () =>
-        Result.ok({ type: "read", text: "Žalobce se domáhal náhrady." }),
+    const preview = await readPreview(query, scopedDb, {
+      readDecisionText: shown(TEXT),
       runStoredTextStatement: cancelledWith(
         "canceling statement due to statement timeout",
       ),
     });
 
-    const value = preview.unwrap();
-    expect(value?.type).toBe("beginning-only");
+    expect(preview.unwrap()?.type).toBe("beginning-only");
   });
 
   test("a search cancelled by request is an error, not a short answer", async () => {
-    answering(decisionRow);
-    const preview = await readSearchPreview(query, scopedDb, {
-      readCaseLawText: async () =>
-        Result.ok({ type: "read", text: "Žalobce se domáhal náhrady." }),
+    const preview = await readPreview(query, scopedDb, {
+      readDecisionText: shown(TEXT),
       runStoredTextStatement: cancelledWith(
         "canceling statement due to user request",
       ),
@@ -387,10 +330,8 @@ describe("case-law preview without a search projection row", () => {
   });
 
   test("any other failed search is an error", async () => {
-    answering(decisionRow);
-    const preview = await readSearchPreview(query, scopedDb, {
-      readCaseLawText: async () =>
-        Result.ok({ type: "read", text: "Žalobce se domáhal náhrady." }),
+    const preview = await readPreview(query, scopedDb, {
+      readDecisionText: shown(TEXT),
       runStoredTextStatement: async () =>
         await Promise.reject(new Error("connection closed")),
     });
@@ -398,118 +339,99 @@ describe("case-law preview without a search projection row", () => {
     expect(preview.isErr()).toBe(true);
   });
 
-  test("shows the title alone when the decision has no text", async () => {
-    answering(decisionRow);
-    const preview = await readSearchPreview(query, scopedDb, {
-      readCaseLawText: async () => Result.ok({ type: "absent" }),
-    });
-
-    expect(preview.unwrap()).toEqual({
-      type: "plain-text",
-      content: "25 Cdo 1234/2024 — Nejvyšší soud",
-    });
-  });
-
-  test.each(["off", "dual-write"] as const)(
-    "withdrawn text is withheld in %s mode even if an old pointer or copy remains",
-    async (storageMode) => {
-      answering({
-        ...decisionRow,
-        fulltext: "Retained Postgres text.",
-        text_withdrawn_at: "2026-03-02 12:00:00+00",
-      });
-      const preview = await readSearchPreview(query, scopedDb, {
-        readCaseLawText: async (source) =>
-          await readCaseLawDecisionText(source, {
-            storageMode,
-            readStoredText: async () =>
-              panic("A denied pointer reached storage"),
-          }),
-      });
-
-      expect(preview.unwrap()).toEqual({
-        type: "plain-text",
-        content: "25 Cdo 1234/2024 — Nejvyšší soud",
-      });
-    },
-  );
-
-  test("a stored member the store does not serve previews the title alone", async () => {
-    answering({ ...decisionRow, fulltext: "Synthetic row text." });
-    const preview = await readSearchPreview(query, scopedDb, {
-      readCaseLawText: async (source) =>
-        await readCaseLawDecisionText(source, {
-          storageMode: "dual-write",
-          readStoredText: async () =>
-            await Promise.reject(
-              new CorpusMemberTombstonedError({
-                message: "Fixture member is not served",
-                location: "pack:fixture:0:1",
-                refusal: "erased",
-              }),
-            ),
-        }),
-    });
-
-    expect(preview.unwrap()).toEqual({
-      type: "plain-text",
-      content: "25 Cdo 1234/2024 — Nejvyšší soud",
-    });
-  });
-
   test.each([
-    { name: "storage off", storageMode: "off" as const },
-    { name: "the object out of reach", storageMode: "dual-write" as const },
-  ])("previews the row's copy with $name", async ({ storageMode }) => {
-    answering({ ...decisionRow, fulltext: "Synthetic row text." });
-    const preview = await readSearchPreview({ ...query, query: "" }, scopedDb, {
-      readCaseLawText: async (source) =>
-        await readCaseLawDecisionText(source, {
-          storageMode,
-          readStoredText: async () =>
-            await Promise.reject(new Error("Fixture object store unavailable")),
-        }),
+    { name: "a text kept back", text: { type: "withheld" } as const },
+    { name: "a blank text", text: { type: "shown", text: " \u0000" } as const },
+    { name: "a late text", text: { type: "too-slow" } as const },
+  ])("$name leaves the title alone", async ({ text }) => {
+    const preview = await readPreview(query, scopedDb, {
+      readDecisionText: shown(text),
     });
 
-    expect(preview.unwrap()).toMatchObject({
-      type: "plain-text",
-      content: expect.stringContaining("Synthetic row text."),
-    });
+    expect(preview.unwrap()).toEqual({ type: "plain-text", content: TITLE });
   });
 
-  test("a storage failure with no fallback returns an error", async () => {
-    answering(decisionRow);
-    const preview = await readSearchPreview(query, scopedDb, {
-      readCaseLawText: async (source) =>
-        await readCaseLawDecisionText(source, {
-          storageMode: "dual-write",
-          readStoredText: async () =>
-            await Promise.reject(new Error("Fixture object store unavailable")),
-        }),
-    });
-
-    expect(preview.isErr()).toBe(true);
-  });
-
-  test("a decision the public may not read has no preview", async () => {
-    answering(null);
-    const preview = await readSearchPreview(query, scopedDb, {
-      readCaseLawText: async () => Result.ok({ type: "read", text: "unused" }),
+  test("a decision its page would not show has no preview", async () => {
+    const preview = await readPreview(query, scopedDb, {
+      readDecisionText: async () => await Promise.resolve(null),
     });
 
     expect(preview.unwrap()).toBeNull();
   });
+});
 
-  test("the decision read keeps the published and redistributable gate", () => {
-    const compiled = dialect.sqlToQuery(
-      buildCaseLawDecisionPreviewQuery(resultId),
-    );
-    expect(compiled.sql).toContain("FROM case_law_published_decisions d");
-    expect(compiled.sql).toContain(
-      "JOIN case_law_sources\n    ON case_law_sources.id = d.source_id",
-    );
-    expect(compiled.sql).toContain("allowsRedistribution");
-    expect(compiled.sql).toContain("THEN d.text_s3_key END AS text_s3_key");
-    expect(compiled.params).toContain(resultId);
+describe("a decision's flat text", () => {
+  const ROW_COPY = "Synthetic row text.";
+  const source = (fulltext: string | null, textWithdrawnAt: string | null) => ({
+    owner: caseLawPayloadOwnerFromRow({
+      decisionId: resultId,
+      generation: "2026-03-01 12:00:00+00",
+      redactedAt: null,
+      textWithdrawnAt,
+    }),
+    fulltext,
+    textS3Key: "case-law/text/abc",
+    contentHash: "a".repeat(64),
+  });
+  const unavailable = async () =>
+    await Promise.reject(new Error("Fixture object store unavailable"));
+
+  test.each(["off", "dual-write"] as const)(
+    "withdrawn is withheld in %s mode even if an old pointer or copy remains",
+    async (storageMode) => {
+      const text = await readCaseLawDecisionText(
+        source(ROW_COPY, "2026-03-02 12:00:00+00"),
+        {
+          storageMode,
+          readStoredText: async () => panic("A denied pointer reached storage"),
+        },
+      );
+
+      expect(text.unwrap()).toEqual({ type: "withheld" });
+    },
+  );
+
+  test("a stored member the store does not serve is withheld", async () => {
+    const text = await readCaseLawDecisionText(source(ROW_COPY, null), {
+      storageMode: "dual-write",
+      readStoredText: async () =>
+        await Promise.reject(
+          new CorpusMemberTombstonedError({
+            message: "Fixture member is not served",
+            location: "pack:fixture:0:1",
+            refusal: "erased",
+          }),
+        ),
+    });
+
+    expect(text.unwrap()).toEqual({ type: "withheld" });
+  });
+
+  test.each([
+    { reason: "storage_off", storageMode: "off" },
+    { reason: "object_unavailable", storageMode: "dual-write" },
+  ] as const)(
+    "is the row's copy when $reason",
+    async ({ reason, storageMode }) => {
+      const text = await readCaseLawDecisionText(source(ROW_COPY, null), {
+        storageMode,
+        readStoredText: unavailable,
+      });
+
+      expect(text.unwrap()).toEqual({
+        type: "unread",
+        reason,
+        rowCopy: ROW_COPY,
+      });
+    },
+  );
+
+  test("a storage failure with no fallback is an error", async () => {
+    const text = await readCaseLawDecisionText(source(null, null), {
+      storageMode: "dual-write",
+      readStoredText: unavailable,
+    });
+
+    expect(text.isErr()).toBe(true);
   });
 });

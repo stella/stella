@@ -11,6 +11,7 @@ import {
   aiErrorKindFromMessage,
 } from "@stll/api-contract/ai-errors";
 import type { ChatUndelivered } from "@stll/api-contract/chat-command";
+import { CHAT_HISTORY_CHANGED_ERROR_CODE } from "@stll/api-contract/error";
 
 import type { TranslationKey } from "@/i18n/types";
 import { AI_FAILURE_ERROR_KEYS } from "@/lib/errors/ai-failure";
@@ -48,6 +49,10 @@ export class DraftSendFailure extends TaggedError("DraftSendFailure")<{
   delivery: ChatUndelivered;
   message: string;
 }> {}
+
+/** The chat changed while the message was on its way; sending it again helps. */
+export const isChatChangedRefusal = (error: unknown): boolean =>
+  chatRefusal(error)?.code === CHAT_HISTORY_CHANGED_ERROR_CODE;
 
 /** SDK transport wrappers retain the typed cause; replay may lose it. */
 const findCause = <T extends Error>(

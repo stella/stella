@@ -870,6 +870,7 @@ const LoadedChatTabPanel = ({
                   threadId={threadRef.threadId}
                 >
                   <ChatThreadMessages
+                    textDensity="compact"
                     activeSkill={tabActiveSkill}
                     activitySession={activitySession}
                     followUps={{

@@ -1,13 +1,12 @@
 /**
  * The public-law results toolbar's geometry.
  *
- * On a narrow pane the toolbar once squeezed its summary ("Page 1 · about N
- * results · Results for: …") into the sliver the controls left, so the query
- * broke word by word and ran under the controls' icons. Whether the summary
- * keeps a readable width and stays clear of every control is true by layout
- * or not at all, so it is measured here on the bench at
- * `/dev?visual=public-law-toolbar`, which mounts the product's own toolbar at a
- * phone, a split-pane and a desktop width.
+ * The count and every control share one quiet line wherever they fit, down to
+ * a pane beside a chat. A summary with a long query stands above the controls
+ * instead, cut to one line. Neither ever covers a control or scrolls the row
+ * sideways. All of that is true by layout or not at all, so it is measured on
+ * the bench at `/dev?visual=public-law-toolbar`, which mounts the product's own
+ * toolbar.
  */
 
 import type { Page } from "@playwright/test";
@@ -19,79 +18,56 @@ import {
 } from "../helpers/stable-geometry";
 
 /** Mirrors PUBLIC_LAW_TOOLBAR_BENCH_WIDTHS; the spec stays out of the app graph. */
-const BENCH_WIDTHS = [360, 600, 1024] as const;
+const BENCH_WIDTHS = [328, 448, 728, 1168] as const;
 
-/** Below this toolbar width the summary takes a row of its own (`@2xl`). */
-const OWN_ROW_BELOW_PX = 672;
+/** From here on the count and the controls share one line. */
+const ONE_LINE_FROM_PX = 448;
 
-/** The summary's floor width once it shares the row (`min-w-56`). */
-const SHARED_ROW_FLOOR_PX = 224;
+/** The tallest control of the row (`size="xs"`), with room for a chip's border. */
+const ONE_LINE_MAX_PX = 32;
 
 const TOLERANCE_PX = 1;
 
 type Box = { top: number; bottom: number; left: number; right: number };
 
-type ToolbarGeometry = {
-  toolbar: Box;
-  summary: Box;
-  controls: Box[];
-  resultsLine: {
-    height: number;
-    lineHeight: number;
-    clientWidth: number;
-    scrollWidth: number;
-    textOverflow: string;
-  };
-};
-
-const readGeometry = async (page: Page, width: number) => {
-  const toolbarLocator = page.locator(
-    `[data-playground-section="public-law-toolbar:${width}"]`,
-  );
-  await waitForStableGeometry(page, toolbarLocator);
-  return await page.evaluate((benchWidth): ToolbarGeometry => {
-    const section = document.querySelector(
-      `[data-playground-section="public-law-toolbar:${benchWidth}"]`,
-    );
-    const toolbar = section?.querySelector(
+const readGeometry = async (page: Page, section: string) => {
+  const locator = page.locator(`[data-playground-section="${section}"]`);
+  await waitForStableGeometry(page, locator);
+  return await locator.evaluate((element) => {
+    const toolbar = element.querySelector(
       '[data-slot="public-law-results-toolbar"]',
     );
-    const summary = toolbar?.querySelector(
+    const summary = element.querySelector(
       '[data-slot="public-law-results-summary"]',
     );
-    const resultsLine = summary?.querySelector('[data-slot="truncated-text"]');
     if (
       !(toolbar instanceof HTMLElement) ||
-      !(summary instanceof HTMLElement) ||
-      !(resultsLine instanceof HTMLElement)
+      !(summary instanceof HTMLElement)
     ) {
       throw new TypeError("public-law toolbar bench is not mounted");
     }
-    const box = (element: Element): Box => {
-      const rect = element.getBoundingClientRect();
-      return {
-        top: rect.top,
-        bottom: rect.bottom,
-        left: rect.left,
-        right: rect.right,
-      };
+    const box = (target: Element): Box => {
+      const { bottom, left, right, top } = target.getBoundingClientRect();
+      return { bottom, left, right, top };
     };
-    const style = getComputedStyle(resultsLine);
+    const line = summary.querySelector('[data-slot="truncated-text"]');
     return {
-      toolbar: box(toolbar),
-      summary: box(summary),
       controls: [...toolbar.querySelectorAll("button, [role='combobox']")].map(
         box,
       ),
-      resultsLine: {
-        height: resultsLine.getBoundingClientRect().height,
-        lineHeight: Number.parseFloat(style.lineHeight),
-        clientWidth: resultsLine.clientWidth,
-        scrollWidth: resultsLine.scrollWidth,
-        textOverflow: style.textOverflow,
-      },
+      overflow: toolbar.scrollWidth - toolbar.clientWidth,
+      resultsLine:
+        line instanceof HTMLElement
+          ? {
+              height: line.getBoundingClientRect().height,
+              lineHeight: Number.parseFloat(getComputedStyle(line).lineHeight),
+              textOverflow: getComputedStyle(line).textOverflow,
+            }
+          : null,
+      summary: box(summary),
+      toolbar: box(toolbar),
     };
-  }, width);
+  });
 };
 
 const overlaps = (a: Box, b: Box) =>
@@ -106,43 +82,68 @@ test.beforeEach(async ({ page }) => {
   });
   await expect(
     page.locator('[data-slot="public-law-results-toolbar"]'),
-  ).toHaveCount(BENCH_WIDTHS.length);
+  ).toHaveCount(BENCH_WIDTHS.length * 3);
 });
 
 for (const width of BENCH_WIDTHS) {
-  test(`keeps the summary readable and clear of the controls at ${width}px`, async ({
+  test(`keeps the count and the controls together at ${width}px`, async ({
     page,
   }) => {
-    const geometry = await readGeometry(page, width);
-    const toolbarWidth = geometry.toolbar.right - geometry.toolbar.left;
-    const summaryWidth = geometry.summary.right - geometry.summary.left;
-
-    expect(geometry.controls.length).toBeGreaterThan(0);
-    for (const control of geometry.controls) {
-      expect(overlaps(geometry.summary, control)).toBe(false);
+    const { controls, overflow, summary, toolbar } = await readGeometry(
+      page,
+      `public-law-toolbar:count:${width}`,
+    );
+    // Filters, sort, find, view and new column.
+    expect(controls).toHaveLength(5);
+    expect(overflow).toBeLessThanOrEqual(0);
+    for (const control of controls) {
+      expect(overlaps(summary, control)).toBe(false);
+      expect(control.left).toBeGreaterThanOrEqual(toolbar.left - TOLERANCE_PX);
+      expect(control.right).toBeLessThanOrEqual(toolbar.right + TOLERANCE_PX);
     }
+    const controlsTop = Math.min(...controls.map(({ top }) => top));
+    const controlsBottom = Math.max(...controls.map(({ bottom }) => bottom));
+    expect(controlsBottom - controlsTop).toBeLessThanOrEqual(ONE_LINE_MAX_PX);
+    if (width >= ONE_LINE_FROM_PX) {
+      expect(toolbar.bottom - toolbar.top).toBeLessThanOrEqual(ONE_LINE_MAX_PX);
+    }
+  });
 
-    if (toolbarWidth < OWN_ROW_BELOW_PX) {
-      // Its own full row, above every control.
-      expect(summaryWidth).toBeGreaterThanOrEqual(toolbarWidth - TOLERANCE_PX);
-      for (const control of geometry.controls) {
-        expect(geometry.summary.bottom).toBeLessThanOrEqual(
-          control.top + TOLERANCE_PX,
-        );
+  test(`keeps every control inside the row beside a long find at ${width}px`, async ({
+    page,
+  }) => {
+    const { controls, overflow, toolbar } = await readGeometry(
+      page,
+      `public-law-toolbar:find:${width}`,
+    );
+    // The find chip adds its own remove button.
+    expect(controls).toHaveLength(6);
+    expect(overflow).toBeLessThanOrEqual(0);
+    for (const [index, control] of controls.entries()) {
+      expect(control.left).toBeGreaterThanOrEqual(toolbar.left - TOLERANCE_PX);
+      expect(control.right).toBeLessThanOrEqual(toolbar.right + TOLERANCE_PX);
+      for (const other of controls.slice(index + 1)) {
+        expect(overlaps(control, other)).toBe(false);
       }
-    } else {
-      expect(summaryWidth).toBeGreaterThanOrEqual(
-        SHARED_ROW_FLOOR_PX - TOLERANCE_PX,
-      );
     }
+  });
 
-    // A long query ends in an ellipsis on one line; TruncatedText shows it
-    // whole on hover, focus or tap.
-    const line = geometry.resultsLine;
-    expect(line.height).toBeLessThanOrEqual(line.lineHeight + TOLERANCE_PX);
-    expect(line.textOverflow).toBe("ellipsis");
-    if (toolbarWidth < OWN_ROW_BELOW_PX) {
-      expect(line.scrollWidth).toBeGreaterThan(line.clientWidth);
+  test(`stands a long note above the controls at ${width}px`, async ({
+    page,
+  }) => {
+    const { controls, overflow, resultsLine, summary } = await readGeometry(
+      page,
+      `public-law-toolbar:note:${width}`,
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
+    for (const control of controls) {
+      expect(summary.bottom).toBeLessThanOrEqual(control.top + TOLERANCE_PX);
     }
+    // TruncatedText shows the whole query on hover, focus or tap.
+    expect(resultsLine).not.toBeNull();
+    expect(resultsLine?.height).toBeLessThanOrEqual(
+      (resultsLine?.lineHeight ?? 0) + TOLERANCE_PX,
+    );
+    expect(resultsLine?.textOverflow).toBe("ellipsis");
   });
 }

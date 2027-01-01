@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "PL_KIS",
   "key": "pl-kis",
-  "parserVersion": 53,
+  "parserVersion": 55,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Darkline 1.8 lists text a page draws twice in one place once, and page text comes from the drawn glyphs alone. Stored decisions do not index which pages this affects."
+    "reason": "Read letter-spaced words from the original gaps and word boundaries. Stored rows do not identify which passages contain this typography."
   }
 }

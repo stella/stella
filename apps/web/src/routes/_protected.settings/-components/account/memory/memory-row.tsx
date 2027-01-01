@@ -361,6 +361,7 @@ export const MemoryRow = ({
           onConfirm={confirmRemoval}
           onOpenChange={setRemoving}
           open={removing}
+          phrase="in-label"
           title={t("deleteTitle")}
         />
       )}
@@ -415,7 +416,7 @@ function MemoryEditor({
   return (
     <div
       data-memory-edit=""
-      className="bg-card has-[textarea:focus-visible]:border-ring has-[textarea:focus-visible]:ring-ring/24 flex flex-col gap-3 rounded-xl border p-3 has-[textarea:focus-visible]:ring-3"
+      className="bg-card has-[textarea:focus-visible]:border-ring has-[textarea:focus-visible]:ring-ring-soft flex flex-col gap-3 rounded-xl border p-3 has-[textarea:focus-visible]:ring-3"
     >
       <Textarea
         ref={editorRef}

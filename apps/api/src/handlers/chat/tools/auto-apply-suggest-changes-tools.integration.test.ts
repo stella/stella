@@ -28,6 +28,7 @@ import {
 } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
 import { envBase } from "@/api/env-base";
+import { readFileChatThreadMapping } from "@/api/handlers/chat/file-thread-mapping";
 import { createAutoApplySuggestChangesTools } from "@/api/handlers/chat/tools/auto-apply-suggest-changes-tools";
 import { SUGGEST_CHANGES_TOOL_NAME } from "@/api/handlers/chat/tools/folio-agent-tools";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -405,15 +406,15 @@ describe("automatic suggest_changes with a client-sent file field", () => {
       fieldId: current.fieldId,
       versionId: current.currentVersionId,
     });
-    expect(
-      await testDb
-        .select({
-          fieldId: fileChatThreads.fieldId,
-          entityId: fileChatThreads.entityId,
-        })
-        .from(fileChatThreads)
-        .where(eq(fileChatThreads.chatThreadId, chatThreadId)),
-    ).toEqual([{ fieldId: current.fieldId, entityId }]);
+    const opened = await safeDb(
+      async (tx) =>
+        await readFileChatThreadMapping(tx, {
+          ...owner,
+          entityId,
+          fieldId: current.fieldId,
+        }),
+    );
+    expect(opened.unwrap()?.thread?.id).toBe(chatThreadId);
 
     const reopened = (
       await loadEntityVersionDocxBuffer({

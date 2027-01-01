@@ -40,14 +40,14 @@ export const InspectorTabHeaderFrame = ({
   trailing,
 }: InspectorTabHeaderFrameProps) => (
   <div
-    className="flex h-12 shrink-0 items-center justify-between border-b bg-(--matter-sidebar-tint) px-3"
+    className="flex h-12 shrink-0 items-center justify-between border-b bg-(--matter-sidebar-tint) px-3 md:ps-4"
     data-slot="inspector-panel-header"
   >
     {/* On a phone the lead starts a little early, so the back button sits
         optically flush with the edge and is not clipped. */}
     <div
       className={cn(
-        "flex min-w-0 items-center gap-2 max-md:-ms-1",
+        "flex min-w-0 items-center gap-2 max-md:-ms-2.5",
         clipLead && "overflow-hidden",
       )}
     >
@@ -60,6 +60,10 @@ export const InspectorTabHeaderFrame = ({
     )}
   </div>
 );
+
+// A closed page-bound tab can be reopened from this menu even if just one tab remains.
+const hasTabChoice = (count: number, canReopen: boolean) =>
+  count > 1 || (count === 1 && canReopen);
 
 type InspectorPhoneNavigationProps = {
   className?: string | undefined;
@@ -78,23 +82,26 @@ export const InspectorPhoneNavigation = ({
   switcher,
 }: InspectorPhoneNavigationProps) => {
   const tCommon = useTranslations("common");
+  const showSwitcher = useInspectorTabsStore((s) =>
+    hasTabChoice(s.tabs.length, s.reviveSuggestion !== null),
+  );
   const setMinimized = useInspectorTabsStore((s) => s.setMinimized);
   return (
     // The gap keeps the two buttons' 44px touch areas apart.
     <div
-      className={cn("flex shrink-0 items-center gap-3 md:hidden", className)}
+      className={cn("flex shrink-0 items-center gap-1.5 md:hidden", className)}
       data-slot="inspector-phone-navigation"
     >
       <Button
         aria-label={tCommon("back")}
         onClick={() => setMinimized(true)}
-        size="icon-sm"
+        size="icon-xl"
         title={tCommon("back")}
         variant="ghost"
       >
         <DirectionalIcon className="size-4" icon={ArrowLeftIcon} />
       </Button>
-      {switcher}
+      {showSwitcher ? switcher : null}
     </div>
   );
 };
@@ -166,6 +173,9 @@ export const InspectorTabSwitcherTrigger = () => (
  * already; the switcher and Close wait for the panel.
  */
 export const InspectorTabHeaderPending = () => {
+  const file = useInspectorTabsStore((s) =>
+    s.tabs.some((tab) => tab.id === s.activeId && tab.type === "pdf"),
+  );
   const tCommon = useTranslations("common");
   return (
     <InspectorTabHeaderFrame
@@ -180,6 +190,7 @@ export const InspectorTabHeaderPending = () => {
               />
             }
           />
+          {file ? <Skeleton className="size-3.5 shrink-0" /> : null}
           <Skeleton className="h-4 w-32" />
         </>
       }

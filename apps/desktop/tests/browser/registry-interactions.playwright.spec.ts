@@ -128,7 +128,7 @@ type BoundaryOptions = {
 const SETTINGS_SNAPSHOT = {
   bridgePort: 45_901,
   bridgeVersion: BRIDGE_VERSION,
-  capabilities: ["office-edit.v1", "self-host.connect", "account-link.v7"],
+  capabilities: ["office-edit.v1", "self-host.connect", "account-link.v8"],
   notificationPreferences: {
     documentReady: true,
     revisionCreated: true,
@@ -177,7 +177,7 @@ test.beforeEach(async ({ baseURL, page }) => {
       await route.abort("blockedbyclient");
       return;
     }
-    await route.continue();
+    await route.fallback();
   });
   await page.routeWebSocket("**/*", async (socket) => {
     if (new URL(socket.url()).origin !== allowedWebSocket.origin) {
@@ -1840,7 +1840,9 @@ for (const language of ["en", "ar"] as const) {
             ? settingsPage.locator("#desktop-account-description")
             : settingsPage.getByText(
                 withHost(messages.settings.connectToHostDescription),
-                { exact: true },
+                {
+                  exact: true,
+                },
               );
         await expect(subtitle).toHaveCount(1);
         await expect(subtitle).toBeVisible();

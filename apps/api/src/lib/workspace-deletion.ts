@@ -5,10 +5,13 @@ import {
   WORKSPACE_STATUS,
   workspaceAcceptsWrites,
 } from "@stll/api-contract/workspace-status";
+import type { PermissionInput } from "@stll/permissions";
 
+import { WORKSPACE_ACCESS_MODE } from "@/api/db/rls";
 import { rootDb } from "@/api/db/root";
 import type { Transaction } from "@/api/db/root";
 import { documentProcessingRuns, workspaces } from "@/api/db/schema";
+import { runScopedWorkInTransaction } from "@/api/db/scoped";
 import { captureError, createErrorCapture } from "@/api/lib/analytics/capture";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -23,6 +26,7 @@ import {
 } from "@/api/lib/db/aggregate-lock";
 import { transactionResult } from "@/api/lib/db/transaction-abort";
 import { endRunsWithoutMattersSoon } from "@/api/lib/desktop-runner/access-ended";
+import { refuseEndingText } from "@/api/lib/entities/ending-text";
 import { handoffCommittedEntityDeletionCleanupBatch } from "@/api/lib/entity-deletion-cleanup-handoff";
 import { enqueueEntityDeletionCleanup } from "@/api/lib/entity-deletion-cleanup-queue";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -53,6 +57,11 @@ import {
 /** After a deadlock, or a chat of the matter that was being written. */
 const WORKSPACE_DELETION_RETRIES = 2;
 
+/** The right to delete a matter, for the deletion and the question before it. */
+export const WORKSPACE_DELETION_PERMISSIONS = {
+  workspace: ["delete"],
+} as const satisfies PermissionInput;
+
 export type WorkspaceDeletionDatabase = {
   transaction: <TResult>(
     callback: (tx: Transaction) => Promise<TResult>,
@@ -66,10 +75,23 @@ export type WorkspaceDeletionDependencies = {
   flushWorkspaceSearchRepairs: typeof flushWorkspaceSearchRepairs;
 };
 
+/**
+ * What becomes of text people saved in the matter and no version holds. No
+ * default: every caller says whether a person has to be asked.
+ */
+export type UnpublishedText =
+  | {
+      type: "ask";
+      /** The value of the question the person said yes to. */
+      confirmed: string | undefined;
+    }
+  | { type: "endWithoutAsking" };
+
 type ExecuteAuthorizedWorkspaceDeletionOptions = {
   actorUserId: SafeId<"user">;
   organizationId: SafeId<"organization">;
   recordAuditEvent: AuditRecorder;
+  unpublishedText: UnpublishedText;
   workspaceId: SafeId<"workspace">;
 };
 
@@ -86,7 +108,8 @@ type TransactionWorkspaceDeletionOutcome =
       cleanupRequestIds: SafeId<"entityDeletionCleanupRequest">[];
       status: "deleted";
     }
-  | { error: LegalHoldActiveError; status: "legal-hold" };
+  | { error: LegalHoldActiveError; status: "legal-hold" }
+  | { error: HandlerError<409>; status: "unpublished-text" };
 
 const lockAuthorizedActorRole = async ({
   actorUserId,
@@ -112,9 +135,7 @@ const lockAuthorizedActorRole = async ({
     !isMemberRole(actor.role) ||
     // Re-checks the actor's live role under the row lock; the request already
     // spent its credential's `workspace:delete` at the handler boundary.
-    !hasCurrentMemberPermission(actor.role, {
-      workspace: ["delete"],
-    })
+    !hasCurrentMemberPermission(actor.role, WORKSPACE_DELETION_PERMISSIONS)
   ) {
     return null;
   }
@@ -162,6 +183,71 @@ const actorCanAccessWorkspace = async ({
 };
 
 /**
+ * Whose text the deletion would end, read with the person's own rights: the
+ * owner would also find text the person may not know about, and the dialog
+ * would never have asked about it.
+ */
+const refuseUnseenEnding = async ({
+  actorUserId,
+  organizationId,
+  tx,
+  unpublishedText,
+  workspaceId,
+}: {
+  actorUserId: SafeId<"user">;
+  organizationId: SafeId<"organization">;
+  tx: Transaction;
+  unpublishedText: UnpublishedText;
+  workspaceId: SafeId<"workspace">;
+}): Promise<HandlerError<409> | null> => {
+  if (unpublishedText.type === "endWithoutAsking") {
+    return null;
+  }
+  return await runScopedWorkInTransaction({
+    tx,
+    organizationId,
+    userId: actorUserId,
+    workspaceScope: {
+      type: WORKSPACE_ACCESS_MODE.membership,
+      serverValidatedWorkspaceIds: [workspaceId],
+    },
+    fn: async (scopedTx) =>
+      await refuseEndingText({
+        tx: scopedTx,
+        organizationId,
+        workspaceId,
+        userId: actorUserId,
+        ending: { type: "matter" },
+        confirmedUnsavedText: unpublishedText.confirmed,
+      }),
+  });
+};
+
+const isKeptForBilling = async ({
+  tx,
+  organizationId,
+  workspaceId,
+}: {
+  tx: Transaction;
+  organizationId: SafeId<"organization">;
+  workspaceId: SafeId<"workspace">;
+}): Promise<boolean> =>
+  (await tx.$count(
+    workspaces,
+    and(
+      eq(workspaces.id, workspaceId),
+      workspaceRetainsBillingHistory({ organizationId, workspaceId }),
+    ),
+  )) > 0;
+
+const keptForBilling = (workspaceId: SafeId<"workspace">) =>
+  new WorkspaceBillingHistoryError({
+    message:
+      "This matter has time, expenses or invoices and cannot be deleted. Archive it to keep its billing records intact.",
+    workspaceId,
+  });
+
+/**
  * Reauthorize and complete one matter deletion in the owner transaction. Root
  * access stays contained in this command, which proves the actor and exact
  * tenant target again before performing lifecycle-wide cleanup.
@@ -171,6 +257,7 @@ export const executeAuthorizedWorkspaceDeletion = async (
     actorUserId,
     organizationId,
     recordAuditEvent,
+    unpublishedText,
     workspaceId,
   }: ExecuteAuthorizedWorkspaceDeletionOptions,
   dependencies: WorkspaceDeletionDependencies,
@@ -281,6 +368,26 @@ export const executeAuthorizedWorkspaceDeletion = async (
             } as const);
           }
 
+          // Under the matter's lock and before any write: no text can arrive
+          // between the answer and the deletion.
+          const endingText = await refuseUnseenEnding({
+            actorUserId,
+            organizationId,
+            tx,
+            unpublishedText,
+            workspaceId,
+          });
+          if (endingText !== null) {
+            // No yes to the question could delete a matter kept for billing.
+            if (await isKeptForBilling({ tx, organizationId, workspaceId })) {
+              return Result.err(keptForBilling(workspaceId));
+            }
+            return Result.ok({
+              error: endingText,
+              status: "unpublished-text",
+            } as const);
+          }
+
           // audit: skip; internal write fence for the DELETE event below.
           const fenced = await sealMattersForDeletion({
             lock: closing,
@@ -290,13 +397,7 @@ export const executeAuthorizedWorkspaceDeletion = async (
             ),
           });
           if (fenced.length === 0) {
-            return Result.err(
-              new WorkspaceBillingHistoryError({
-                message:
-                  "This matter has time, expenses or invoices and cannot be deleted. Archive it to keep its billing records intact.",
-                workspaceId,
-              }),
-            );
+            return Result.err(keptForBilling(workspaceId));
           }
 
           const teardown = await completeWorkspaceDeletion({
@@ -340,7 +441,10 @@ export const executeAuthorizedWorkspaceDeletion = async (
     return Result.err(deletion.error);
   }
 
-  if (deletion.value.status === "legal-hold") {
+  if (
+    deletion.value.status === "legal-hold" ||
+    deletion.value.status === "unpublished-text"
+  ) {
     return Result.err(deletion.value.error);
   }
   if (deletion.value.status !== "deleted") {

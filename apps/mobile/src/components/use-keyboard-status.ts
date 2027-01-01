@@ -8,7 +8,11 @@ import {
   onKeyboardDictation,
   readKeyboardStatus,
 } from "@/native/keyboard-dictation";
-import type { KeyboardStatus } from "@/state/keyboard-dictation";
+import {
+  handoffSession,
+  type HandoffStart,
+  type KeyboardStatus,
+} from "@/state/keyboard-dictation";
 
 /**
  * The keyboard's session as it changes, and when the keyboard last ran,
@@ -39,4 +43,21 @@ export const useKeyboardStatus = (): {
     };
   });
   return { status, refresh };
+};
+
+export const useKeyboardHandoffStatus = () => {
+  const [outcome, setOutcome] = useState<HandoffStart>();
+  const { status, refresh } = useKeyboardStatus();
+  const session =
+    outcome?.type === "started"
+      ? handoffSession(status, outcome.jobId)
+      : undefined;
+  const onOutcome = (next: HandoffStart | undefined) => {
+    // The start promise can resolve before the native onStatus event.
+    if (next?.type === "started") {
+      refresh();
+    }
+    setOutcome(next);
+  };
+  return { outcome, onOutcome, session, refresh };
 };

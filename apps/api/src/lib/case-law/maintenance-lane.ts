@@ -1504,7 +1504,11 @@ export const openCaseLawReadOnlySession = async ({
 
 type ReadBrakeOptions = {
   reads: BrakedReadKind;
-  /** The session's own handles, before the brake: the verdict is read through them. */
+  /**
+   * The session's own handles, before the brake. The verdict is read through
+   * `rootDb`: a login that only reads is no member of the ingestion role, which
+   * `ingestionDb` takes in every transaction.
+   */
   handles: CaseLawScriptHandles;
   signal: AbortSignal | undefined;
   /** Told once, with the failure every later read of the session gets. */
@@ -1517,7 +1521,7 @@ type ReadBrakeOptions = {
  */
 const openReadBrake = async ({
   reads,
-  handles: { ingestionDb },
+  handles: { rootDb },
   signal,
   onEnded,
 }: ReadBrakeOptions): Promise<CaseLawReadBrake> => {
@@ -1526,15 +1530,21 @@ const openReadBrake = async ({
     { loadGateHealthConfig },
     { readBrakeSignalSource, unmeteredEbsSignalReader },
     { logger },
+    { createIngestionDb, markRlsDatabase },
   ] = await Promise.all([
     import("@/api/db/backfill-runtime"),
     import("@/api/env-online-index"),
     import("@/api/lib/case-law/read-brake-signals"),
     import("@/api/lib/observability/logger"),
+    import("@/api/db/scoped"),
   ]);
   const clock = () => Temporal.Now.instant().epochMilliseconds;
   const config = loadGateHealthConfig();
-  const source = await readBrakeSignalSource(ingestionDb);
+  const verdictDb = createIngestionDb(
+    markRlsDatabase({ transaction: rootDb.transaction }),
+    { ingestionRole: "if-member" },
+  );
+  const source = await readBrakeSignalSource(verdictDb);
   if (source.type === "local") {
     // Nothing holds or paces it; the one-at-a-time rule stands, so a script
     // that breaks it fails here too.
@@ -1554,9 +1564,10 @@ const openReadBrake = async ({
     config,
     clock,
     readVerdict: createDatabaseLoadVerdictReader({
-      db: { transaction: async (work) => await ingestionDb(work) },
+      db: { transaction: async (work) => await verdictDb(work) },
       tableName: "case_law_decisions",
       tableContention: BACKFILL_TABLE_CONTENTION.SHARED_READ,
+      whenDenied: "throw",
       config,
       clock,
       warn: logger.warn,

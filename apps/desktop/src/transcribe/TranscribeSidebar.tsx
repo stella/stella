@@ -64,7 +64,7 @@ const RowBody = ({
 }) => (
   <span
     className={cn(
-      "hover:bg-muted/70 flex min-w-0 flex-col items-start rounded-lg px-2.5 py-2",
+      "hover:bg-muted-subtle flex min-w-0 flex-col items-start rounded-lg px-2.5 py-2",
       current && "bg-muted",
       hasActions && "pe-9",
     )}
@@ -263,14 +263,16 @@ export const TranscribeSidebar = ({
       <DesktopSidebarFooter
         account={account}
         onOpenAccount={() => {
-          invoke("transcribe_open_settings").catch((error: unknown) => {
-            reportDesktopError({
-              code: DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
-              operation: DESKTOP_TELEMETRY_OPERATIONS.runtime,
-              ...rejectionReason(error),
-              window: DESKTOP_TELEMETRY_WINDOWS.transcribe,
-            });
-          });
+          invoke("transcribe_open_settings", { target: "general" }).catch(
+            (error: unknown) => {
+              reportDesktopError({
+                code: DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
+                operation: DESKTOP_TELEMETRY_OPERATIONS.runtime,
+                ...rejectionReason(error),
+                window: DESKTOP_TELEMETRY_WINDOWS.transcribe,
+              });
+            },
+          );
         }}
       />
     </aside>

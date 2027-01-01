@@ -14,11 +14,14 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { downloadFile } from "@/lib/utils";
 import { leavesAppFrame } from "@/routes/-route-pending-view";
 
+import { getDocxLeaveAction } from "./docx-browser-editor.logic";
 import { writeDocumentCopy } from "./editor-snapshot";
 import type { FolioCollaborationRoom } from "./folio-collaboration-lifecycle";
 import type { DocxBrowserCollaboration } from "./use-docx-browser-collaboration";
+import type { DocxEditorSurface } from "./use-docx-editor-viewport";
 import { useDocxSessionFinish } from "./use-docx-session-finish";
 import type { UseDocxSessionFinishOptions } from "./use-docx-session-finish";
+import type { EditSession } from "./use-edit-session";
 
 class DocumentCopyUnavailableError extends TaggedError(
   "DocumentCopyUnavailableError",
@@ -27,6 +30,10 @@ class DocumentCopyUnavailableError extends TaggedError(
 }> {}
 
 type UseDocxSessionLeaveOptions = UseDocxSessionFinishOptions & {
+  copySource: {
+    buffer: ArrayBuffer | undefined;
+    shapesAllowed: boolean | undefined;
+  };
   collaboration: Pick<
     DocxBrowserCollaboration,
     | "canEditCollaboratively"
@@ -34,6 +41,8 @@ type UseDocxSessionLeaveOptions = UseDocxSessionFinishOptions & {
     | "hasUnsentText"
     | "requestCollaboration"
   >;
+  editSession: { record: Pick<EditSession["record"], "holdsUnsavedWork"> };
+  surface: DocxEditorSurface;
 };
 
 /**
@@ -50,9 +59,11 @@ export const useDocxSessionLeave = (options: UseDocxSessionLeaveOptions) => {
       hasUnsentText,
       requestCollaboration,
     },
+    editSession,
     editorRef,
     onClose,
     previewFile,
+    surface,
   } = options;
   const { handleFinalize: finish, leaveWithCopy } =
     useDocxSessionFinish(options);
@@ -119,17 +130,30 @@ export const useDocxSessionLeave = (options: UseDocxSessionLeaveOptions) => {
     isDirty:
       unpublishableRoom !== null ||
       (hasUnsentText && collaborationState.status !== "synced"),
+    // The document's own page finishes its edit before any way off the page.
+    // A second way out, taken while the first one saves, waits for that save.
+    ...(surface === "inspector" &&
+      getDocxLeaveAction(editSession.state) === "finalize" && {
+        isDirtyNow: editSession.record.holdsUnsavedWork,
+      }),
     leavesWork: (move) => leavesAppFrame(router.routesById, move),
     onSessionChange: { type: "covered" },
     shouldBlockNavigation: async () =>
-      unpublishableRoom === null
+      hasUnsentText && unpublishableRoom === null
         ? (await askOnce()) === "stay"
         : !(await handleFinalize()),
   });
 
   const saveCopy = async () => {
     const written = await Result.tryPromise({
-      try: async () => await writeDocumentCopy(editorRef.current),
+      try: async () =>
+        await writeDocumentCopy(editorRef.current, {
+          ...options.copySource,
+          changed:
+            hasUnsentText ||
+            editSession.isDirty ||
+            options.hasSessionChangesRef.current,
+        }),
       catch: (error) => error,
     });
     const saved = written.andThen((buffer) =>
@@ -144,6 +168,7 @@ export const useDocxSessionLeave = (options: UseDocxSessionLeaveOptions) => {
               downloadFile(
                 new Blob([buffer], { type: DOCX_MIME_TYPE }),
                 previewFile.fileName,
+                "recovery",
               ),
             catch: (error) => error,
           }),

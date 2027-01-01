@@ -1,5 +1,17 @@
 # @stll/docx-utils
 
+## 0.6.1
+
+### Patch Changes
+
+- [#13925](https://github.com/stella/stella/pull/13925) [`1ac11f6`](https://github.com/stella/stella/commit/1ac11f607fb6e06e95a5a3bb049f95aa555c1a98) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Use docx-core 0.67.0 for Word document utilities.
+
+## 0.6.0
+
+### Minor Changes
+
+- [#13662](https://github.com/stella/stella/pull/13662) [`752719f`](https://github.com/stella/stella/commit/752719fae785ea8fc70c1d650b45a44064323d14) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Report where tracked changes, comments and hidden text occur in a Word document.
+
 ## 0.5.1
 
 ### Patch Changes

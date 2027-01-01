@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 
+import { CHAT_HISTORY_CHANGED_ERROR_CODE } from "@stll/api-contract/error";
 import { stellaToast } from "@stll/ui/toast";
 
 import { ChatRequestError } from "@/features/chat/chat-request-error";
@@ -61,6 +62,23 @@ describe("the notice of a message that was not sent", () => {
       expect(unsent?.description).not.toBe(mayHaveArrived);
     });
   }
+
+  test("asks to send a message again whose chat changed meanwhile", () => {
+    const error = toAPIError({
+      status: 409,
+      value: { code: CHAT_HISTORY_CHANGED_ERROR_CODE, message: "Changed" },
+    });
+    const t = getTranslator();
+    expect(noticeOf({ error, undelivered: "not_sent" })?.title).toBe(
+      t("chat.sendDraftRefused"),
+    );
+    mock.restore();
+    resetUserErrorReportDedupeForTests();
+    expect(noticeOf({ error, undelivered: "unknown" })).toMatchObject({
+      title: t("chat.sendDraftUnknown"),
+      description: t("chat.replyKept.messageUnconfirmed"),
+    });
+  });
 
   for (const { error, name } of [
     ...FAILURES,

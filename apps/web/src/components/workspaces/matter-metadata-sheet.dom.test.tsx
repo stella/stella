@@ -10,8 +10,15 @@ const originalFetch = globalThis.fetch;
 const originalUrl = import.meta.env["VITE_API_URL"];
 Object.assign(import.meta.env, { VITE_API_URL: "http://localhost:3001" });
 const writes: unknown[] = [];
-let answer = Promise.withResolvers<null>();
-answer.resolve(null);
+type Answer = "refused" | "stored";
+let answer = Promise.withResolvers<Answer>();
+const holdAnswer = () => {
+  answer = Promise.withResolvers<Answer>();
+  return answer;
+};
+/** Every save is refused at once, unless a test holds the answer. */
+const refuseAtOnce = () => holdAnswer().resolve("refused");
+refuseAtOnce();
 // Only the seeded matters are read; every other request is refused.
 globalThis.fetch = Object.assign(
   async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -21,8 +28,9 @@ globalThis.fetch = Object.assign(
       new URL(request.url).pathname === "/v1/workspaces/matter-one"
     ) {
       writes.push(await request.json());
-      await answer.promise;
-      return Response.json({ message: "Unavailable" }, { status: 400 });
+      return (await answer.promise) === "stored"
+        ? Response.json(null)
+        : Response.json({ message: "Unavailable" }, { status: 400 });
     }
     return Response.json({ message: "No session" }, { status: 401 });
   },
@@ -41,12 +49,16 @@ const { TooltipProvider } = await import("@stll/ui/tooltip");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { workspacesKeys } = await import("@/lib/workspaces/queries");
+const { pageWorkUnderWay } = await import("@/lib/account/page-work");
+const { openWorkNow } = await import("@/hooks/open-work");
+const { isTypedTextHeld } = await import("@/hooks/typed-text");
 const { MatterMetadataPanel } = await import("./matter-metadata-sheet");
 
 afterEach(() => {
   cleanup();
   mock.restore();
   writes.length = 0;
+  refuseAtOnce();
 });
 afterAll(async () => {
   cleanup();
@@ -69,8 +81,7 @@ const matter = (name: string, reference: string) => ({
   visibility: "all_members",
 });
 
-test("matter edits survive refused writes and failed reads until the user switches matters", async () => {
-  const notices = spyOn(stellaToast, "add").mockReturnValue("notice");
+const mountMatters = () => {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false, staleTime: Number.POSITIVE_INFINITY },
@@ -146,6 +157,12 @@ test("matter edits survive refused writes and failed reads until the user switch
   };
   const nameValue = () =>
     view.container.querySelector("input")?.value ?? "(no field)";
+  return { nameInput, nameShown, nameValue, queryClient, view };
+};
+
+test("matter edits survive refused writes and failed reads until the user switches matters", async () => {
+  const notices = spyOn(stellaToast, "add").mockReturnValue("notice");
+  const { nameInput, nameShown, nameValue, queryClient, view } = mountMatters();
 
   await waitFor(() => {
     expect(nameValue()).toBe("Lease");
@@ -248,7 +265,7 @@ test("matter edits survive refused writes and failed reads until the user switch
 
   // The fields said it; a refusal that comes once they are gone is a notice.
   expect(notices).not.toHaveBeenCalled();
-  answer = Promise.withResolvers<null>();
+  const late = holdAnswer();
   fireEvent.blur(nameInput());
   await waitFor(() => expect(writes).toHaveLength(3));
 
@@ -258,9 +275,116 @@ test("matter edits survive refused writes and failed reads until the user switch
     expect(nameValue()).toBe("Merger");
     expect(view.getByDisplayValue("M-2")).toBeDefined();
   });
-  answer.resolve(null);
+  late.resolve("refused");
   await waitFor(() => expect(notices).toHaveBeenCalledTimes(1));
   expect(nameInput().getAttribute("aria-invalid")).not.toBe("true");
+  view.unmount();
+  queryClient.clear();
+});
+
+const unsaved = () => [
+  isTypedTextHeld(),
+  openWorkNow().some((work) => work.isUnsaved()),
+];
+type Matters = ReturnType<typeof mountMatters>;
+const SAVED_FIELDS = [
+  {
+    name: "a matter's name",
+    label: messages.common.name,
+    stored: matter("Typed", "L-1"),
+  },
+  {
+    name: "a matter's reference number",
+    label: messages.workspaces.reference,
+    stored: matter("Lease", "Typed"),
+  },
+];
+const typeInto = async ({ view }: Matters, label: string) => {
+  const field = await view.findByRole("textbox", { name: label });
+  expect(unsaved()).toEqual([false, false]);
+  fireEvent.change(field, { target: { value: "Typed" } });
+  return field;
+};
+
+for (const { name, label, stored } of SAVED_FIELDS) {
+  test(`${name} counts as unsaved until the server has stored it`, async () => {
+    const matters = mountMatters();
+    const { queryClient, view } = matters;
+    const first = holdAnswer();
+    const field = await typeInto(matters, label);
+    expect(unsaved()).toEqual([true, true]);
+    fireEvent.blur(field);
+    // Before the request goes out: a sign-out now waits for the save.
+    expect([...pageWorkUnderWay()]).toEqual(["write"]);
+    await waitFor(() => expect(writes).toHaveLength(1));
+    expect(unsaved()).toEqual([true, true]);
+    first.resolve("refused");
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+    expect(view.getByDisplayValue("Typed")).toBe(field);
+    expect(unsaved()).toEqual([true, true]);
+
+    const second = holdAnswer();
+    fireEvent.blur(field);
+    await waitFor(() => expect(writes).toHaveLength(2));
+    second.resolve("stored");
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+    await waitFor(() => expect(unsaved()).toEqual([false, false]));
+    view.unmount();
+    queryClient.clear();
+  });
+
+  test(`${name} is no longer unsaved once a fresh read holds its text`, async () => {
+    const matters = mountMatters();
+    const { queryClient, view } = matters;
+    const field = await typeInto(matters, label);
+    fireEvent.blur(field);
+    await waitFor(() => expect(writes).toHaveLength(1));
+    await waitFor(() => expect(queryClient.isMutating()).toBe(0));
+    expect(unsaved()).toEqual([true, true]);
+    await act(async () => {
+      queryClient.setQueryData(workspacesKeys.byId("matter-one"), stored);
+    });
+    await waitFor(() => expect(unsaved()).toEqual([false, false]));
+    view.unmount();
+    queryClient.clear();
+  });
+}
+
+test("a matter stored with spaces around its name and number is not unsaved", async () => {
+  const { queryClient, view } = mountMatters();
+  await act(async () => {
+    queryClient.setQueryData(
+      workspacesKeys.byId("matter-one"),
+      matter("Lease ", " L-1"),
+    );
+  });
+  for (const { label } of SAVED_FIELDS) {
+    const field = await view.findByRole("textbox", { name: label });
+    expect(unsaved()).toEqual([false, false]);
+    fireEvent.focus(field);
+    fireEvent.blur(field);
+  }
+  expect(queryClient.isMutating()).toBe(0);
+  view.unmount();
+  queryClient.clear();
+});
+
+test("a reference number counts as unsaved while its question is open", async () => {
+  const matters = mountMatters();
+  const { queryClient, view } = matters;
+  queryClient.setQueryData(workspacesKeys.byId("matter-one"), {
+    ...matter("Lease", "L-1"),
+    stampedVersionCount: 2,
+  });
+  const field = await typeInto(matters, messages.workspaces.reference);
+  fireEvent.blur(field);
+  const cancel = await view.findByRole("button", {
+    name: messages.common.cancel,
+  });
+  expect(unsaved()).toEqual([true, true]);
+  fireEvent.click(cancel);
+  await waitFor(() => expect(unsaved()).toEqual([false, false]));
+  expect(writes).toEqual([]);
   view.unmount();
   queryClient.clear();
 });

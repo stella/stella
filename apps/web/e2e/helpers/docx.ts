@@ -1,4 +1,4 @@
-import type { APIRequestContext } from "@playwright/test";
+import { type APIRequestContext, expect, type Page } from "@playwright/test";
 import { panic } from "better-result";
 
 import { parseStreamingXml, type XmlElement } from "@stll/docx-core/xml";
@@ -46,6 +46,41 @@ export const readDocumentVersionIds = async (
 ) => {
   const history = await readDocumentHistory(request, entityPath);
   return history.versions.map(({ id }) => id);
+};
+
+/**
+ * Leaves an open editor and waits until the page has the answer to its finish.
+ * The new version is stored, and shown in the closing panel, before that
+ * answer arrives: neither the stored version nor a hidden text proves that the
+ * page is done, and reads in between do not count as reads after the save.
+ */
+export const finishEditing = async (page: Page, leave: () => Promise<void>) => {
+  const [finished] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === "POST" &&
+        /\/desktop-edit-sessions\/[^/]+\/finalize\/?$/u.test(
+          new URL(response.url()).pathname,
+        ),
+      { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS },
+    ),
+    leave(),
+  ]);
+  expect(finished.ok()).toBe(true);
+};
+
+/** Closes the panel of an edited document, and waits until the panel is gone. */
+export const closeEditedDocument = async (page: Page) => {
+  const header = page.locator('[data-slot="inspector-panel-header"]');
+  const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS };
+  await finishEditing(
+    page,
+    async () =>
+      await header
+        .getByRole("button", { exact: true, name: "Close" })
+        .click(ready),
+  );
+  await expect(header).toHaveCount(0, ready);
 };
 
 export const findFileFieldForProperty = (

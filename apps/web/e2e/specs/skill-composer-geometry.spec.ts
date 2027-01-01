@@ -24,10 +24,10 @@ const recordComposerFrames = () => {
       '[data-slot="skill-editor-instructions"]',
     );
     const box = panel?.querySelector('[data-slot="docked-chat-composer"]');
-    const description = panel?.querySelector("textarea");
-    if (panel && box && description) {
+    const title = panel?.querySelector('[data-slot="skill-file-title"]');
+    if (panel && box && title) {
       const { bottom, top } = box.getBoundingClientRect();
-      const { bottom: headerEnd } = description.getBoundingClientRect();
+      const { bottom: headerEnd } = title.getBoundingClientRect();
       const text = panel.querySelector(".md-editor");
       frames.push({
         boxTop: Math.round(top - panel.getBoundingClientRect().top),
@@ -70,7 +70,9 @@ for (const { body, label } of TEXTS) {
       await page.goto(`/knowledge/tools/skills/${id}`, { waitUntil: "commit" });
       await openSkillText(page);
       await expect(
-        page.getByRole("textbox", { name: "What should change in SKILL.md?" }),
+        page.getByRole("textbox", {
+          name: "What would you like to change about the skill?",
+        }),
       ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
 
       const frames = v.parse(

@@ -11,6 +11,7 @@ import configuredBudgets from "./code-quality-task-budgets.json" with { type: "j
 import {
   measuredShardBudget,
   shardBudgetViolation,
+  shardSamples,
 } from "./e2e-shard-deadline";
 import { allE2eMatrix, E2E_SHARD_COUNT } from "./e2e-spec-shards-core";
 import { evaluate } from "./github-expression";
@@ -400,23 +401,17 @@ test("every shard Playwright deadline exceeds its configured test timeout and st
   expect(checked).toBeGreaterThan(0);
 });
 
-test("every shard inherits a measured parent budget with the sparse-sample margin", () => {
-  expect(
-    [
-      ...new Set(
-        configuredBudgets.e2eProductionShards.samples.map(({ shard }) => shard),
-      ),
-    ].toSorted((left, right) => left - right),
-  ).toEqual([1, 2]);
+test("every shard has a measured budget with the sparse-sample margin", () => {
   const step = job.steps.find(({ name }) => name === "Run Playwright shard");
   expect(step?.["timeout-minutes"]).toBe(
     `\${{ fromJSON(steps.e2e-budget.outputs.minutes) }}`,
   );
   for (let shard = 1; shard <= E2E_SHARD_COUNT; shard++) {
     const budget = measuredShardBudget(shard);
-    const samples = configuredBudgets.e2eProductionShards.samples.filter(
-      (sample) => sample.shard === Math.ceil(shard / 2),
-    );
+    const samples = shardSamples(shard);
+    expect(samples.length).toBeGreaterThan(0);
+    // One split's measurements at a time: its own, or its parent lane's.
+    expect(new Set(samples.map(({ of }) => of)).size).toBe(1);
     expect(budget.seconds).toBeGreaterThanOrEqual(budget.p95 * 1.5);
     for (const sample of samples) {
       expect(budget.seconds).toBeGreaterThanOrEqual(sample.seconds * 2);

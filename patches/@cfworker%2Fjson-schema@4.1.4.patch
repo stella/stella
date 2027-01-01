@@ -1,0 +1,33 @@
+A text over its maxLength is refused for its length, and its pattern is not read.
+Remove each hunk when upstream preserves the same behavior.
+
+diff --git a/dist/commonjs/validate.js b/dist/commonjs/validate.js
+index 5b5fb07..cb9193c 100644
+--- a/dist/commonjs/validate.js
++++ b/dist/commonjs/validate.js
+@@ -807,7 +807,9 @@ function validate(instance, schema, draft = '2019-09', lookup = (0, dereference_
+                 error: `String is too long (${length} > ${$maxLength}).`
+             });
+         }
+-        if ($pattern !== undefined && !new RegExp($pattern, 'u').test(instance)) {
++        if ($pattern !== undefined &&
++            !($maxLength !== undefined && length > $maxLength) &&
++            !new RegExp($pattern, 'u').test(instance)) {
+             errors.push({
+                 instanceLocation,
+                 keyword: 'pattern',
+diff --git a/dist/esm/validate.js b/dist/esm/validate.js
+index 1fed1c0..2e9bdb9 100644
+--- a/dist/esm/validate.js
++++ b/dist/esm/validate.js
+@@ -804,7 +804,9 @@ export function validate(instance, schema, draft = '2019-09', lookup = dereferen
+                 error: `String is too long (${length} > ${$maxLength}).`
+             });
+         }
+-        if ($pattern !== undefined && !new RegExp($pattern, 'u').test(instance)) {
++        if ($pattern !== undefined &&
++            !($maxLength !== undefined && length > $maxLength) &&
++            !new RegExp($pattern, 'u').test(instance)) {
+             errors.push({
+                 instanceLocation,
+                 keyword: 'pattern',

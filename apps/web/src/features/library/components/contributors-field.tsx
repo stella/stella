@@ -16,6 +16,7 @@ import type {
 } from "@stll/api-contract/library-contributors";
 import { PLAIN_TEXT_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { Button } from "@stll/ui/button";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 import { Heading } from "@stll/ui/heading";
 import {
@@ -703,7 +704,7 @@ export const ContributorsField = ({
               {t("internalLibrary.contributors.more", {
                 count: people.length - SHOWN_WHEN_FOLDED,
               })}
-              <ChevronDownIcon className="size-3" />
+              <DisclosureChevron className="size-3" open={false} />
             </Button>
           </div>
         ) : null}

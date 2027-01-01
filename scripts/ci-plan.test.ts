@@ -28,6 +28,7 @@ import {
   POSTGRES_SHARD_TEST_BUDGET_SECONDS,
   postgresShardMatrix,
 } from "../apps/api/scripts/postgres-test-shards";
+import { trackedPaths } from "../packages/scripts/src/git-tracked-paths.ts";
 import queuedJob from "./__fixtures__/ci-cancellation/queued-job.json" with { type: "json" };
 import supersessionAnnotations from "./__fixtures__/ci-cancellation/supersession.json" with { type: "json" };
 import timeoutAnnotations from "./__fixtures__/ci-cancellation/timeout.json" with { type: "json" };
@@ -71,7 +72,7 @@ import {
 import { selectRootChecks } from "./ci-root-checks";
 import { withoutStaticReuseCondition } from "./ci-static-checks.test-support";
 import depthScriptTests from "./depth-script-tests.json" with { type: "json" };
-import { E2E_SHARD_COUNT } from "./e2e-spec-shards-core";
+import { allE2eShards, E2E_SHARD_COUNT } from "./e2e-spec-shards-core";
 import { GENERATORS } from "./generated-files";
 import {
   type Context,
@@ -2989,6 +2990,24 @@ test("every file the Windows script job runs selects it", () => {
   }
 });
 
+test("PowerShell analysis inputs select the Windows script job", () => {
+  const files = trackedPaths(nodePath.resolve(import.meta.dir, ".."), {
+    pathspecs: ["*.ps1"],
+  });
+  expect(files).toContain("scripts/ci/check-powershell-scripts.ps1");
+  expect(files).toContain("scripts/ci/test-windows-scripts.ps1");
+  expect(files.length).toBeGreaterThan(0);
+  for (const file of [
+    ...files,
+    "scripts/ci/check-powershell-scripts.ts",
+    "future/component/setup.ps1",
+  ]) {
+    expect(runSelector([file], ["windows_scripts_required"]), file).toEqual([
+      "true",
+    ]);
+  }
+});
+
 test("the files of the Windows CLI compile select it and its job", () => {
   for (const file of [
     "packages/cli/src/commands/update.ts",
@@ -4758,7 +4777,7 @@ const runPlaywrightSelection = ({
   );
 };
 
-test.each([1, 2, 3, 4])(
+test.each(allE2eShards())(
   "full Playwright depth shards general and geometry projects independently: %s",
   (shard) => {
     const result = runPlaywrightSelection({ mode: "full", specs: "[]", shard });
@@ -4773,7 +4792,7 @@ test.each([1, 2, 3, 4])(
       "--grep-invert=route-smoke",
       "--project=chromium",
       "--project=heap-growth-canary",
-      `--shard=${shard}/4`,
+      `--shard=${shard}/${E2E_SHARD_COUNT}`,
       `${nodePath.resolve(import.meta.dir, "..")}/.github/actions/setup-playwright/run-in-image.sh`,
       "bun",
       "--filter",
@@ -4781,7 +4800,15 @@ test.each([1, 2, 3, 4])(
       "test:e2e",
       "--",
       "--project=docked-chat-geometry",
-      `--shard=${shard}/4`,
+      `--shard=${shard}/${E2E_SHARD_COUNT}`,
+      `${nodePath.resolve(import.meta.dir, "..")}/.github/actions/setup-playwright/run-in-image.sh`,
+      "bun",
+      "--filter",
+      "@stll/web",
+      "test:e2e",
+      "--",
+      "--project=steady-navigation",
+      `--shard=${shard}/${E2E_SHARD_COUNT}`,
     ]);
   },
 );
@@ -4816,11 +4843,11 @@ test("every production Playwright shard total comes from the matrix shard source
   const invocationLines = steps.flatMap(({ run }) =>
     (run ?? "").split("\n").filter((line) => line.includes("--shard=")),
   );
-  expect(invocationLines).toHaveLength(2);
+  expect(invocationLines).toHaveLength(3);
   expect(invocationLines.every((line) => line.includes(shardArgument))).toBe(
     true,
   );
-  expect(E2E_SHARD_COUNT).toBe(4);
+  expect(E2E_SHARD_COUNT).toBe(5);
 });
 
 const queueOnlyJobs = Object.fromEntries(
@@ -8354,6 +8381,111 @@ ${planner?.run ?? panic("Missing Postgres planner")}`,
         failedCommand === ""
           ? "postgres_test_selection_encoded=selected-fixture"
           : "postgres_test_selection_encoded=\n",
+      );
+    }
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
+});
+
+test("a merge group generates runtime sources unless the changed paths keep the full suite", () => {
+  const generator = jobSteps(ciJobs["ci-plan"]).find(
+    (step) => step.name === "Generate API runtime sources for the planners",
+  );
+  const planner = jobSteps(ciJobs["ci-plan"]).find(
+    (step) => step.name === "Select affected Postgres test files",
+  );
+  for (const [name, expression] of Object.entries({
+    EVENT_NAME: `\${{ github.event_name }}`,
+    API_SCOPE_UNKNOWN: `\${{ steps.changed-files.outputs.api_scope_unknown }}`,
+  })) {
+    expect(generator?.env?.[name], name).toBe(expression);
+    expect(planner?.env?.[name], name).toBe(expression);
+  }
+  const question = "scripts/ci-postgres-test-plan.ts --changed-paths-only";
+  const generation = [
+    "--cwd=packages/cli run codegen:runtime",
+    "--cwd=apps/api run generate:capability-runtime",
+  ];
+  const plan = "scripts/ci-postgres-test-plan.ts";
+  const notice = "API runtime sources not generated";
+  const directory = mkdtempSync(nodePath.join(tmpdir(), "runtime-sources-"));
+  try {
+    for (const { event, answer, exit, invoked, ready } of [
+      {
+        event: EVENT.mergeGroup,
+        answer: "full-suite",
+        exit: 0,
+        invoked: [question, plan],
+        ready: "not-needed",
+      },
+      // A rule that does not decide, no answer, an unknown one, and a failure
+      // after an answer all generate.
+      ...(
+        [
+          ["graph", 0],
+          ["", 0],
+          ["full", 0],
+          ["", 1],
+          ["full-suite", 1],
+        ] as const
+      ).map(([text, code]) => ({
+        event: EVENT.mergeGroup,
+        answer: text,
+        exit: code,
+        invoked: [question, ...generation, plan],
+        ready: "true",
+      })),
+      // A pull request selects API tests by the same graph.
+      {
+        event: EVENT.pullRequest,
+        answer: "full-suite",
+        exit: 0,
+        invoked: [...generation, plan],
+        ready: "true",
+      },
+    ]) {
+      const label = `${event}/${answer}/${exit}`;
+      const output = nodePath.join(directory, "output");
+      const trace = nodePath.join(directory, "trace");
+      writeFileSync(output, "");
+      writeFileSync(trace, "");
+      const result = Bun.spawnSync({
+        cmd: [
+          "bash",
+          "-e",
+          "-c",
+          `timeout() { shift 2; "$@"; }
+bun() {
+  printf '%s\\n' "$*" >> "$TRACE"
+  if [[ "$*" == "$QUESTION" ]]; then
+    printf '%s\\n' "$ANSWER"
+    return "$ANSWER_EXIT"
+  fi
+}
+${generator?.run ?? panic("Missing runtime source generation")}
+RUNTIME_SOURCES_READY=$(sed -n 's/^ready=//p' "$GITHUB_OUTPUT")
+${planner?.run ?? panic("Missing Postgres planner")}`,
+        ],
+        env: {
+          PATH: process.env["PATH"] ?? "",
+          ANSWER: answer,
+          ANSWER_EXIT: String(exit),
+          EVENT_NAME: event,
+          GITHUB_OUTPUT: output,
+          QUESTION: question,
+          TRACE: trace,
+        },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      expect(result.exitCode, label).toBe(0);
+      expect(readFileSync(trace, "utf-8").trim().split("\n"), label).toEqual(
+        invoked,
+      );
+      expect(readFileSync(output, "utf-8"), label).toBe(`ready=${ready}\n`);
+      expect(result.stdout.toString().split(notice).length - 1, label).toBe(
+        ready === "not-needed" ? 1 : 0,
       );
     }
   } finally {

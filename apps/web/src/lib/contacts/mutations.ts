@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import type { QueryKey } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import type { ContactType } from "@stll/api-contract";
@@ -108,12 +109,14 @@ type CreateContactVars = {
   nationalityCodes?: string[];
 };
 
-export const useCreateContact = () => {
+/** `sharedSubmission` is the key of the shared flight the write runs in. */
+export const useCreateContact = (sharedSubmission?: QueryKey) => {
   const analytics = useAnalytics();
   const t = useTranslations();
   const queryClient = useQueryClient();
 
   return useIdempotentMutation({
+    sharedSubmission,
     mutationFn: resourceMutation({
       mutation: "createContact",
       queryClient,
@@ -254,6 +257,9 @@ export const useUpdateContact = ({
     // One save of a contact at a time, so each is sent against the version the
     // one before it left.
     scope: { id: `contact-update:${scopedContactId}` },
+    // Its fields also save while they close. Offline that text waits for the
+    // connection: a refusal would find no field to put it back into.
+    networkMode: "online",
     mutationFn: async ({
       contactId,
       organizationId,
@@ -265,8 +271,15 @@ export const useUpdateContact = ({
         fields,
         read,
         newest: queryClient.getQueryData(options.queryKey) ?? read,
-        readAgain: async () =>
-          await queryClient.query({ ...options, staleTime: 0 }),
+        readAgain: async () => {
+          // A read begun before the refusal can be older than the change, and
+          // one that waits for the connection waits for this save too.
+          await queryClient.cancelQueries({
+            queryKey: options.queryKey,
+            exact: true,
+          });
+          return await queryClient.query({ ...options, staleTime: 0 });
+        },
         send: async (body) =>
           await updateContact({ organizationId, contactId, body }),
       });

@@ -18,13 +18,12 @@
       <img alt="" class="document-page" hidden id="documentPage" />
       <p class="question" id="title"></p>
       <h1 class="document-name" id="documentName"></h1>
-      <p class="document-matter" id="workspaceName"></p>
-      <label class="picker" hidden id="picker">
-        <span class="label" id="certificateLabel"></span>
-        <span class="select select-large"
-          ><select id="identities"></select
-        ></span>
-      </label>
+      <p class="document-matter">
+        <span hidden id="version"></span>
+        <bdi id="workspaceName"></bdi>
+      </p>
+      <div class="certificate" id="certificate"></div>
+      <p class="search-note" id="searchNote" role="status"></p>
       <div class="token-panel" hidden id="tokenPanel">
         <p class="token-prompt" dir="auto" id="tokenPrompt"></p>
         <label hidden id="pinField">
@@ -41,28 +40,21 @@
       </div>
       <div class="notices" hidden id="notices"></div>
       <p class="status" hidden id="status"></p>
-      <details class="more" id="more">
-        <summary id="moreLabel"></summary>
-        <div class="more-content">
-          <p hidden id="issuerRow">
-            <span class="label" id="issuerLabel"></span>
-            <span class="value" dir="auto" id="identityDetails"></span>
-          </p>
-          <p>
-            <span class="label" id="versionLabel"></span>
-            <span class="value" id="versionNumber"></span>
-          </p>
-          <p>
-            <span class="label" id="appearanceLabel"></span>
-            <span class="value" id="appearance"></span>
-          </p>
-          <p>
-            <span class="label" id="serverLabel"></span>
-            <span class="value" id="apiOrigin"></span>
-          </p>
-          <p class="more-note" id="subtitle"></p>
-        </div>
-      </details>
+      <div class="more" hidden id="more">
+        <p hidden id="issuerRow">
+          <span class="label" id="issuerLabel"></span>
+          <span class="value" dir="auto" id="identityDetails"></span>
+        </p>
+        <p>
+          <span class="label" id="appearanceLabel"></span>
+          <span class="value" id="appearance"></span>
+        </p>
+        <p>
+          <span class="label" id="serverLabel"></span>
+          <span class="value" id="apiOrigin"></span>
+        </p>
+        <p class="more-note" id="subtitle"></p>
+      </div>
       <div class="actions">
         <button data-variant="secondary" hidden id="rescanBtn"></button>
         <button data-variant="secondary" id="cancelBtn"></button>
@@ -79,6 +71,10 @@
       drawDocumentMark("documentMark", "pdf");
     </script>
     <script type="module">
+      import {
+        CERTIFICATE_FIELD_ID,
+        mountCertificateRow,
+      } from "./CertificateRow";
       import { styleDialogButton } from "./static-dialog-buttons";
       import { fitStaticDialog } from "./static-dialog-fit.js";
       // Everything the dialog renders arrives in the URL hash, set by Rust
@@ -91,7 +87,7 @@
       const strings = JSON.parse(params.get("strings") || "{}");
       // The picker as Rust last listed it. While the user chooses, the
       // store is re-read every few seconds; the smart cards are scanned
-      // again only with the Rescan button, as a scan starts their drivers.
+      // again only when the user searches, as a scan starts their drivers.
       let listing = {
         identities: JSON.parse(params.get("identities") || "[]"),
         state: JSON.parse(params.get("state") || '"unsupportedPlatform"'),
@@ -116,8 +112,6 @@
       };
 
       setText("title", strings.pdfSignTitle);
-      setText("versionLabel", strings.pdfSignVersion);
-      setText("moreLabel", strings.pdfSignDetails);
       setText("issuerLabel", strings.pdfSignIssuer);
       setText("serverLabel", strings.pdfSignServer);
       setText("appearanceLabel", strings.pdfSignAppearance);
@@ -131,7 +125,6 @@
             )
           : strings.pdfSignInvisible,
       );
-      setText("certificateLabel", strings.pdfSignCertificate);
       setText("pinLabel", strings.pdfSignPin);
       setText("cancelBtn", strings.cancel);
       setText("signBtn", strings.pdfSignSign);
@@ -141,13 +134,25 @@
       // reordering their punctuation into the surrounding layout.
       for (const [id, value] of [
         ["documentName", params.get("documentName")],
-        ["versionNumber", params.get("versionNumber")],
         ["workspaceName", params.get("workspaceName")],
         ["apiOrigin", params.get("apiOrigin")],
       ]) {
         const node = element(id);
         node.dir = "auto";
         node.textContent = value || "";
+      }
+
+      const versionNumber = params.get("versionNumber") || "";
+      if (/^[1-9][0-9]*$/.test(versionNumber)) {
+        const version = (strings.pdfSignVersion || "").replace(
+          "{versionNumber}",
+          versionNumber,
+        );
+        setText(
+          "version",
+          params.get("workspaceName") ? `${version} ·` : version,
+        );
+        element("version").hidden = false;
       }
 
       // The first page takes the PDF mark's place once it is there; without
@@ -244,10 +249,9 @@
           ? `${identity.label} · ${certificateFacts(identity)}`
           : identity.label;
       };
+      let chosenId = null;
       const selectedIdentity = () =>
-        listing.identities.find(
-          (identity) => identity.id === element("identities").value,
-        );
+        listing.identities.find((identity) => identity.id === chosenId);
       const documentName = params.get("documentName") || "";
 
       // A token's PIN is asked for here unless its reader has a keypad of
@@ -269,7 +273,9 @@
       const needsTypedPin = (identity) =>
         Boolean(identity && identity.token) &&
         identity.token.pinEntry === "keyboard";
-      // Sign stays off until a typed PIN is there, and for a locked one.
+      // Sign stays off without a certificate, until a typed PIN is there, for
+      // a locked one, and while the cards are searched.
+      let isSearching = false;
       const updateSignEnabled = () => {
         const identity = selectedIdentity();
         const locked = Boolean(
@@ -277,7 +283,8 @@
         );
         const missingPin =
           needsTypedPin(identity) && element("pin").value.length === 0;
-        element("signBtn").disabled = locked || missingPin;
+        element("signBtn").disabled =
+          !identity || isSearching || locked || missingPin;
       };
       const showTokenPanel = (identity) => {
         const token = identity && identity.token;
@@ -356,48 +363,105 @@
         element("notices").hidden = listing.driverNotices.length === 0;
       };
 
-      // Until the user picks one or types a PIN for it, the first certificate
-      // is offered: Rust lists the one used last first.
-      let pickedByUser = false;
-      element("identities").addEventListener("change", () => {
-        pickedByUser = true;
-        showIdentityDetails();
-      });
       element("pin").addEventListener("input", updateSignEnabled);
 
-      // Scanning the cards again is the way on when no certificate is
-      // offered; with one to sign with, it waits among the details.
-      const placeRescan = (ready) => {
-        const button = element("rescanBtn");
-        if (ready) {
-          document.querySelector(".more-content").append(button);
-        } else {
-          document.querySelector(".actions").prepend(button);
+      const drawCertificateRow = mountCertificateRow(element("certificate"));
+      let offersChoice = false;
+      let isMenuOpen = false;
+      let areDetailsOpen = false;
+      const placeAfter = (node, anchor) => {
+        // Moving a node takes the focus from whatever stands in it.
+        if (anchor.nextElementSibling !== node) {
+          anchor.after(node);
         }
       };
-      // A re-listing keeps the user's own choice while that certificate is
-      // still there.
+      // What the last search came to, until the listing or the choice changes.
+      let searchResult = "";
+      const currentNote = () => {
+        // The field shows it too; the note is what a screen reader is told.
+        if (isSearching) {
+          return { text: strings.pdfSignSearching || "", tone: "" };
+        }
+        // The answer to what the user just asked for comes first; that nothing
+        // is chosen, the field says itself.
+        if (searchResult === "" && offersChoice && !selectedIdentity()) {
+          return { text: strings.pdfSignChoiceGone || "", tone: "warning" };
+        }
+        return { text: searchResult, tone: "" };
+      };
+      const showNote = () => {
+        const note = element("searchNote");
+        const { text, tone } = currentNote();
+        note.dataset["field"] = String(isSearching && offersChoice);
+        note.dataset["tone"] = tone;
+        // Setting the same words again would have them read out again.
+        if (note.textContent !== text) {
+          note.textContent = text;
+        }
+      };
+      // The details stay within reach without a certificate to choose: their
+      // button then stands right above them.
+      const showCertificateRow = () => {
+        showNote();
+        const row = element("certificate");
+        if (offersChoice) {
+          placeAfter(row, document.querySelector(".document-matter"));
+          placeAfter(element("searchNote"), row);
+        } else {
+          placeAfter(element("searchNote"), element("status"));
+          placeAfter(row, element("searchNote"));
+        }
+        element("more").hidden = !areDetailsOpen;
+        drawCertificateRow({
+          labels: {
+            certificate: strings.pdfSignCertificate || "",
+            choose: strings.pdfSignChoose || "",
+            details: strings.pdfSignDetails || "",
+            search: strings.pdfSignRescanCards || "",
+            searching: strings.pdfSignSearching || "",
+          },
+          choices: offersChoice
+            ? listing.identities.map((identity) => ({
+                id: identity.id,
+                name: identityName(identity),
+              }))
+            : null,
+          chosenId,
+          isSearching,
+          isMenuOpen,
+          areDetailsOpen,
+          onChoose: (id) => {
+            chosenId = id;
+            searchResult = "";
+            showIdentityDetails();
+            showCertificateRow();
+          },
+          onMenuOpenChange: (isOpen) => {
+            isMenuOpen = isOpen;
+            showCertificateRow();
+          },
+          onSearch: () => void searchCards(),
+          onToggleDetails: () => {
+            areDetailsOpen = !areDetailsOpen;
+            showCertificateRow();
+          },
+        });
+      };
+
+      // The first certificate is offered: Rust lists the one used last first.
+      // From then on only the user changes it, as they could sign with
+      // another one unawares. One that goes away stays chosen: it is shown
+      // again if it comes back, and Sign waits until then or for another pick.
       const renderListing = () => {
         const ready = listing.state === "ready";
-        const select = element("identities");
-        const chosen = select.value;
-        select.replaceChildren(
-          ...listing.identities.map((identity) => {
-            const option = document.createElement("option");
-            option.value = identity.id;
-            option.textContent = identityName(identity);
-            return option;
-          }),
-        );
-        const keepsChoice = pickedByUser || element("pin").value !== "";
-        if (
-          keepsChoice &&
-          listing.identities.some((identity) => identity.id === chosen)
-        ) {
-          select.value = chosen;
+        chosenId ??= listing.identities.at(0)?.id ?? null;
+        if (!selectedIdentity()) {
+          element("pin").value = "";
         }
-        element("picker").hidden = !ready;
-        placeRescan(ready);
+        offersChoice = ready;
+        // Without a certificate the search is the way on and stands openly.
+        element("rescanBtn").hidden =
+          ready || listing.state === "unsupportedPlatform";
         element("signBtn").hidden = !ready;
         if (ready) {
           element("status").hidden = true;
@@ -418,17 +482,17 @@
           }
         }
         showDriverNotices();
+        showCertificateRow();
       };
       renderListing();
 
       // Until the user signs or cancels, the dialog re-reads the store on
       // focus and every few seconds, so a certificate added or removed there
       // updates the picker. That refresh never starts the smart card
-      // drivers; Rescan does. Listing reads certificates and never prompts.
+      // drivers; a search does. Listing reads certificates and never prompts.
       const RELIST_INTERVAL_MS = 3000;
       const RELISTED_STATES = ["ready", "noIdentities"];
       let choosing = listing.state !== "unsupportedPlatform";
-      element("rescanBtn").hidden = !choosing;
       // Re-rendering only on a change keeps an open dropdown from closing
       // under the pointer every few seconds.
       const listingKey = ({
@@ -444,19 +508,20 @@
           driverNotices || [],
         ]);
       // The listing in flight, if any. A refresh that finds one skips its
-      // turn; a rescan the user asked for waits for it and then runs.
+      // turn; a search the user asked for waits for it and then runs.
       let relisting = null;
-      // `read` asks Rust for the listing: the store's refresh, or a rescan.
-      const relist = async (read, { wait = false } = {}) => {
+      // `read` asks Rust for the listing: the store's refresh, or a search.
+      // Answers whether the store, and for a search the cards, could be read.
+      const relist = async (read, { isSearch = false } = {}) => {
         if (!choosing || !window.__TAURI_INTERNALS__) {
-          return;
+          return "read";
         }
         if (relisting) {
-          if (!wait) {
-            return;
+          if (!isSearch) {
+            return "read";
           }
           await relisting;
-          return relist(read, { wait });
+          return relist(read, { isSearch });
         }
         let release = () => undefined;
         relisting = new Promise((resolve) => {
@@ -478,11 +543,16 @@
                 ? next.driverNotices
                 : [],
             };
+            searchResult = "";
             renderListing();
           }
+          return isSearch && next && next.cardScan === "failed"
+            ? "failed"
+            : "read";
         } catch {
           // The picker keeps what it last listed; signing re-reads the store
           // and reports a certificate that is gone.
+          return "failed";
         } finally {
           relisting = null;
           release();
@@ -501,12 +571,60 @@
         }
       }, RELIST_INTERVAL_MS);
       setText("rescanBtn", strings.pdfSignRescanCards);
-      element("rescanBtn").addEventListener("click", () => {
-        element("rescanBtn").disabled = true;
-        void relist(rescanCards, { wait: true }).finally(() => {
-          element("rescanBtn").disabled = false;
-        });
-      });
+      const showSearching = (searching) => {
+        isSearching = searching;
+        element("rescanBtn").disabled = searching;
+        updateSignEnabled();
+        showCertificateRow();
+      };
+      const searchCards = async () => {
+        if (isSearching || !choosing) {
+          return;
+        }
+        const startedInMenu = offersChoice;
+        const listedBefore = new Set(listing.identities.map(({ id }) => id));
+        isMenuOpen = false;
+        showSearching(true);
+        const outcome = await relist(rescanCards, { isSearch: true });
+        if (!choosing) {
+          return;
+        }
+        const foundNew = listing.identities.some(
+          ({ id }) => !listedBefore.has(id),
+        );
+        if (outcome === "failed") {
+          searchResult = strings.pdfSignSearchFailed || "";
+        } else {
+          // That the chosen one is gone says more than that nothing is new.
+          const isChoiceGone = offersChoice && !selectedIdentity();
+          searchResult =
+            foundNew || isChoiceGone ? "" : strings.pdfSignNothingNew || "";
+        }
+        showSearching(false);
+        const field = document.getElementById(CERTIFICATE_FIELD_ID);
+        // The control that was pressed may be gone, still closing, or have
+        // lost the focus while it was off.
+        if (
+          document.activeElement === document.body ||
+          document.activeElement === element("rescanBtn") ||
+          document.activeElement?.closest("[role=menu]")
+        ) {
+          (field ?? element("rescanBtn")).focus();
+        }
+        // What was found is shown where it was asked for, unless the user has
+        // gone on, to the PIN for one.
+        if (
+          startedInMenu &&
+          outcome === "read" &&
+          foundNew &&
+          field !== null &&
+          document.activeElement === field
+        ) {
+          isMenuOpen = true;
+          showCertificateRow();
+        }
+      };
+      element("rescanBtn").addEventListener("click", () => void searchCards());
 
       const respond = (body) =>
         window.__TAURI_INTERNALS__
@@ -591,7 +709,7 @@
         const identity = selectedIdentity();
         const request = {
           action: "sign",
-          identityId: element("identities").value,
+          identityId: chosenId,
         };
         if (needsTypedPin(identity)) {
           request.pin = element("pin").value;
@@ -617,7 +735,9 @@
         clearTimeout(retryExpiry);
         element("signBtn").disabled = true;
         element("cancelBtn").disabled = true;
-        element("picker").hidden = true;
+        offersChoice = false;
+        searchResult = "";
+        showCertificateRow();
         element("tokenPanel").hidden = true;
         element("notices").hidden = true;
         showStatus(

@@ -2942,10 +2942,20 @@ for (const language of ["en", "ar"] as const) {
     await disclosure.press("Enter");
     await expect(disclosure).toBeFocused();
     await expect(disclosure).toHaveAttribute("aria-expanded", "true");
-    // The drafts fact: it names the provider a draft goes to.
-    const details = page.getByText(
+    // The drafts fact opens a detail that names the provider a draft goes to.
+    const details = page.getByRole("button", {
+      name: messages.activity.disclosure.sent.aiDrafts,
+      exact: true,
+    });
+    const provider = page.getByText(
       messages.activity.disclosure.aiDraftProvider,
     );
+    await expect(details).toBeVisible();
+    await expect(provider).toBeHidden();
+    await details.click();
+    await expect(provider).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(provider).toBeHidden();
     await expect(details).toBeVisible();
     const card = page
       .getByRole("heading", { name: messages.activity.welcomeTitle })
@@ -3741,6 +3751,26 @@ test("a range a matter holds only a minority of starts on no matter, billable an
   await expect(
     chosen.getByRole("switch", { name: enMessages.activity.entryBillable }),
   ).not.toBeChecked();
+  // Only a billable entry says what it bills.
+  await expect(chosen).not.toContainText(/\bbills\b/u);
+  const billable = chosen.getByRole("switch", {
+    name: enMessages.activity.entryBillable,
+  });
+  // The empty rest of the row is not part of the switch; its label is.
+  const track = await billable.boundingBox();
+  expect(track).not.toBeNull();
+  if (track !== null) {
+    await page.mouse.click(
+      track.x + track.width + 80,
+      track.y + track.height / 2,
+    );
+  }
+  await expect(billable).not.toBeChecked();
+  await chosen
+    .getByText(enMessages.activity.entryBillable, { exact: true })
+    .click();
+  await expect(billable).toBeChecked();
+  await expect(chosen).toContainText(/\bbills\b/u);
   await expect(
     chosen.getByText(enMessages.activity.rangeMostlyUnmatched),
   ).toHaveCount(0);

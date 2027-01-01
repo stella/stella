@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import type {
   ComponentProps,
   CSSProperties,
@@ -63,6 +63,7 @@ import { useIsMobile } from "@stll/ui/use-mobile";
 import { cn } from "@stll/ui/utils";
 
 import { CompanyRegistryPreview } from "@/components/company-registry-preview";
+import { frameDialog } from "@/components/frame-dialog";
 import {
   isLegalCitationSearch,
   legalCitationSearchOptions,
@@ -600,18 +601,21 @@ const resolveSearchResultsStatus = ({
     : { type: "hidden" };
 };
 
-const UploadDocumentDialog = lazy(async () => {
-  const [{ UploadDocumentDialog: Dialog }, { DeliveryUploadOptions }] =
-    await Promise.all([
-      import("@/features/command-palette/components/upload-document-dialog"),
-      import("@/features/correspondence/delivery-upload-options"),
-    ]);
-  return {
-    default: (props: Omit<ComponentProps<typeof Dialog>, "UploadOptions">) => (
-      <Dialog {...props} UploadOptions={DeliveryUploadOptions} />
-    ),
-  };
-});
+const UploadDocumentDialog = frameDialog(
+  async () => {
+    const [{ UploadDocumentDialog: Dialog }, { DeliveryUploadOptions }] =
+      await Promise.all([
+        import("@/features/command-palette/components/upload-document-dialog"),
+        import("@/features/correspondence/delivery-upload-options"),
+      ]);
+    return {
+      default: (
+        props: Omit<ComponentProps<typeof Dialog>, "UploadOptions">,
+      ) => <Dialog {...props} UploadOptions={DeliveryUploadOptions} />,
+    };
+  },
+  ({ onClose }) => ({ close: onClose }),
+);
 
 type SearchDialogProps = {
   finalFocus?: () => HTMLElement | null | false;
@@ -2024,7 +2028,16 @@ export const SearchDialog = ({
         onOpenChangeComplete={(nextOpen) => {
           closeActionQueue.complete(nextOpen);
         }}
-        onOpenChange={(nextOpen) => {
+        onOpenChange={(nextOpen, details) => {
+          if (
+            !nextOpen &&
+            details.reason === "escape-key" &&
+            details.event instanceof KeyboardEvent &&
+            details.event.repeat
+          ) {
+            details.cancel();
+            return;
+          }
           if (nextOpen) {
             closeActionQueue.cancel();
           }
@@ -2108,7 +2121,7 @@ export const SearchDialog = ({
               virtualized
             >
               {mode.type === "pick" && (
-                <p className="bg-muted/50 text-muted-foreground shrink-0 border-b px-4 py-2 text-xs italic">
+                <p className="bg-muted-subtle text-muted-foreground shrink-0 border-b px-4 py-2 text-xs italic">
                   {PICK_MODE_LABEL}
                 </p>
               )}
@@ -2127,6 +2140,10 @@ export const SearchDialog = ({
                     onKeyDownCapture={(event) => {
                       if (
                         event.key === "Escape" &&
+                        !event.repeat &&
+                        !event.metaKey &&
+                        !event.ctrlKey &&
+                        !event.altKey &&
                         !event.nativeEvent.isComposing &&
                         !event.defaultPrevented
                       ) {
@@ -2481,12 +2498,10 @@ export const SearchDialog = ({
         </CommandDialogPopup>
       </CommandDialog>
       {uploadRequest.type === "open" && (
-        <Suspense fallback={null}>
-          <UploadDocumentDialog
-            workspaceId={uploadRequest.workspaceId}
-            onClose={closeUpload}
-          />
-        </Suspense>
+        <UploadDocumentDialog
+          workspaceId={uploadRequest.workspaceId}
+          onClose={closeUpload}
+        />
       )}
     </>
   );

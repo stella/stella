@@ -2,6 +2,8 @@
  * Edits a shared document has not sent yet, through the editor a matter shows:
  * only the socket and the API are stood in for.
  */
+import type { ReactNode } from "react";
+
 import { panic } from "better-result";
 import {
   afterAll,
@@ -43,7 +45,7 @@ Object.defineProperty(globalThis, "WebSocket", {
   writable: true,
 });
 
-const { act, cleanup, fireEvent, render, screen, waitFor } =
+const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { createDocx, FolioDocxReviewer } =
@@ -60,6 +62,8 @@ const {
   Outlet,
   RouterProvider,
 } = await import("@tanstack/react-router");
+const { FileChatOverlayBoundary } =
+  await import("../ai-suggestions/file-chat-overlay-boundary");
 const { useState } = await import("react");
 const { HocuspocusProviderWebsocket } = await import("@hocuspocus/provider");
 const { create } = await import("zustand");
@@ -234,7 +238,10 @@ const FullViewDocument = () => {
 };
 
 /** The document as a matter shows it, shared and in sync. */
-const openSharedDocument = async (place: Place = "editor") => {
+const openSharedDocument = async (
+  place: Place = "editor",
+  beside?: ReactNode,
+) => {
   useScreen.setState({ canUnlock: true, isEditing: true, place });
   const stored = await docxOf(SHARED_TEXT);
   const storedFile = { reads: 0, status: 200 };
@@ -290,6 +297,7 @@ const openSharedDocument = async (place: Place = "editor") => {
       },
     }).queryKey,
     {
+      filePropertyId: null,
       threadExists: false,
       threadId: toChatThreadId("019a0000-0000-7000-8000-0000000000d1"),
     },
@@ -321,6 +329,7 @@ const openSharedDocument = async (place: Place = "editor") => {
     return (
       <DocxBrowserEditor
         canUnlock={canUnlock}
+        isOlderVersion={false}
         entityId={ENTITY_ID}
         fieldId={FIELD_ID}
         hostActionsRef={hostActionsRef}
@@ -348,6 +357,7 @@ const openSharedDocument = async (place: Place = "editor") => {
         {shownIn === "fullView" && <FullViewDocument />}
         {shownIn === "panel" && <PanelDocument />}
         <DocxEditorHost />
+        {beside}
       </>
     );
   };
@@ -507,7 +517,8 @@ const goBackToEditing = async () => {
   await press(messages.common.goBackToEditing);
   await questionIsClosed();
 };
-const confirmLeaving = async () => await press(messages.common.confirm);
+const confirmLeaving = async () =>
+  await press(messages.common.leaveUnsavedAction);
 
 const expectKept = (shared: SharedDocument) => {
   expect(shared.text()).toBe(UNSENT_TEXT);
@@ -521,6 +532,52 @@ const expectCurrentVersion = async (shared: SharedDocument) => {
   await waitFor(() => expect(shared.registration().editable).toBe(true));
   expect(hasUnsavedWork()).toBe(false);
 };
+
+test("a failed file chat import and retry keep the open editor and its unsent text", async () => {
+  const load = mock(async () => ({
+    default: () => <aside data-testid="loaded-chat" />,
+  }));
+  load.mockRejectedValueOnce(
+    new TypeError("Failed to fetch dynamically imported module"),
+  );
+  const Chat = () => {
+    const [opened, setOpened] = useState(false);
+    return opened ? (
+      <FileChatOverlayBoundary
+        area="file-chat-overlay"
+        overlayKey={FIELD_ID}
+        pending={null}
+        props={{}}
+        load={load}
+      />
+    ) : (
+      <button type="button" onClick={() => setOpened(true)}>
+        {messages.common.open}
+      </button>
+    );
+  };
+  const shared = await openSharedDocument(
+    "fullView",
+    <aside data-testid="file-chat">
+      <Chat />
+    </aside>,
+  );
+  const chat = within(screen.getByTestId("file-chat"));
+  await editOffline(shared);
+  // The React handle can be refreshed while the same editor remains mounted.
+  const currentView = () => shared.editor().getEditorRef()?.getView();
+  const view = currentView();
+  expect(view).toBeDefined();
+  fireEvent.click(chat.getByRole("button", { name: messages.common.open }));
+  await chat.findByText(messages.common.partLoadFailed);
+  expect(currentView()).toBe(view);
+  expect(shared.text()).toBe(UNSENT_TEXT);
+  fireEvent.click(chat.getByRole("button", { name: messages.common.retry }));
+  await chat.findByTestId("loaded-chat");
+  expect(load).toHaveBeenCalledTimes(2);
+  expect(currentView()).toBe(view);
+  expect(shared.text()).toBe(UNSENT_TEXT);
+});
 
 test("unsent text stays on screen, read-only, until the current version is asked for", async () => {
   const shared = await openSharedDocument();

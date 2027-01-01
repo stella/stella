@@ -984,7 +984,7 @@ type InvoiceSourceLine = LineAmountInput &
  * total stands as one net line at 0 % VAT, which is how totals were written
  * before lines. That line alone carries no quantity or unit price.
  */
-const readInvoiceSourceLines = (
+export const readInvoiceSourceLines = (
   invoice: InvoiceForReadTotals,
 ): InvoiceSourceLine[] => {
   if (invoice.netAmount !== null) {

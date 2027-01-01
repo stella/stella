@@ -10,7 +10,7 @@ import type {
 import { Heading } from "@stll/ui/heading";
 
 import { useDocxPreviewZoom } from "@/components/docx-preview-zoom";
-import { DocxLoadingShell } from "@/components/docx/docx-loading-shell";
+import { DocxLoadingSheet } from "@/components/docx/docx-loading-sheet";
 import { ReadOnlyDocxViewport } from "@/components/docx/read-only-docx-document";
 import { FloatingZoomControls } from "@/components/inspector/zoom-controls";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
@@ -70,11 +70,11 @@ export const DocumentDesignPreview = ({
       </div>
     );
   } else if (preview.data === undefined || preview.isPlaceholderData) {
-    page = <DocxLoadingShell zoom={targetZoom} />;
+    page = <DocxLoadingSheet zoom={targetZoom} />;
   } else {
     page = (
       <>
-        <Suspense fallback={<DocxLoadingShell zoom={targetZoom} />}>
+        <Suspense fallback={<DocxLoadingSheet zoom={targetZoom} />}>
           <ReadOnlyDocxViewport
             key={preview.dataUpdatedAt}
             documentBuffer={preview.data}
@@ -90,7 +90,7 @@ export const DocumentDesignPreview = ({
   return (
     <section
       aria-label={t("common.preview")}
-      className="bg-muted/50 flex min-h-96 min-w-0 flex-col overflow-hidden rounded-lg sm:min-h-0"
+      className="bg-muted-subtle flex min-h-96 min-w-0 flex-col overflow-hidden rounded-lg sm:min-h-0"
     >
       <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 px-4 py-2">
         <Heading level={3} variant="label">

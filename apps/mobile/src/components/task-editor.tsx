@@ -38,8 +38,9 @@ import { Text, textFontFamily } from "@stll/ui/text";
 
 import { useChanged } from "@/components/changes";
 import { DetailFieldRow } from "@/components/detail-field-row";
-import { BackIcon } from "@/components/direction-icons";
+import { BackIcon, ChoiceIcon } from "@/components/direction-icons";
 import { DueDatePicker } from "@/components/due-date-picker";
+import { LoadFailedCard } from "@/components/load-failure";
 import { MatterName } from "@/components/matter-name";
 import { SectionTitle } from "@/components/matter-team";
 import { MatterTile } from "@/components/matter-tile";
@@ -47,6 +48,8 @@ import { PickerCard, PickerRow } from "@/components/picker-row";
 import { RoleFailureNotice, useCan } from "@/components/role";
 import { TaskAssignees } from "@/components/task-assignees";
 import { TaskComments } from "@/components/task-comments";
+import { readTaskToEdit } from "@/components/task-reads";
+import type { ReadTask, TaskReads } from "@/components/task-reads";
 import { writeFailure, WriteFailureNotice } from "@/components/write-failure";
 import type { WriteFailure } from "@/components/write-failure";
 import { epochMilliseconds } from "@/connection/clock";
@@ -54,7 +57,6 @@ import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import {
   CheckIcon,
-  ChevronDownIcon,
   CircleCheckIcon,
   CircleIcon,
   EllipsisIcon,
@@ -75,16 +77,14 @@ import {
   taskNameChange,
 } from "@/state/task-edit";
 import {
-  createTaskWriter,
   dayAt,
   deleteTask,
   isTaskClosed,
   isTaskOutdated,
-  readTask,
   taskLinks,
   taskVersion,
 } from "@/state/tasks";
-import type { TaskChange, TaskDetail, TaskWriter } from "@/state/tasks";
+import type { TaskChange, TaskDetail } from "@/state/tasks";
 import { useUiColors } from "@/theme";
 
 type TaskProps = {
@@ -98,6 +98,7 @@ type TaskProps = {
   readonly inline: boolean;
   readonly transition: ReturnType<typeof useTransition>;
   readonly onClose: () => void;
+  readonly reads: TaskReads;
   readonly source: AccessTokenSource;
   readonly taskId: string;
 };
@@ -114,30 +115,9 @@ export const TaskEditor = (props: TaskProps) => {
   const { matterId, source, taskId } = props;
   // The draft belongs to this sheet, above the task's loading boundary.
   const [draft, setDraft] = useState<TaskDraft | null>(null);
-  const read = async (): Promise<Result<ReadTask, ApiError>> => {
-    const result = await readTask({ fetch, matterId, source, taskId });
-    if (Result.isError(result) && result.error._tag === "SignedOutError") {
-      end(source);
-    }
-    return result.map((task) => {
-      const writerOf = (of: TaskDetail | TaskDetail["children"][number]) =>
-        createTaskWriter({
-          fetch,
-          matterId,
-          source,
-          taskId: of.id,
-          version: taskVersion(of),
-        });
-      return {
-        children: new Map(
-          task.children.map((child) => [child.id, writerOf(child)]),
-        ),
-        task,
-        writer: writerOf(task),
-      };
-    });
-  };
-  const [load, setLoad] = useState(read);
+  const read = async () =>
+    await readTaskToEdit({ end, matterId, source, taskId });
+  const [load, setLoad] = useState(props.reads.task);
   // The task changed elsewhere: it is read again. A name being typed stays,
   // to be saved over the one read or corrected.
   const readingAgain = useRef(false);
@@ -177,18 +157,14 @@ export const TaskEditor = (props: TaskProps) => {
         load={load}
         draft={draft}
         onOutdated={readAgain}
+        onReload={() => {
+          setLoad(read());
+        }}
         setDraft={setDraft}
         {...props}
       />
     </Suspense>
   );
-};
-
-/** A task as read, with what saves changes to it and to its subtasks. */
-type ReadTask = {
-  readonly children: ReadonlyMap<string, TaskWriter>;
-  readonly task: TaskDetail;
-  readonly writer: TaskWriter;
 };
 
 const taskValuesOf = (task: TaskDetail): TaskDraft["saved"] => ({
@@ -207,16 +183,25 @@ type DraftProps = {
 
 const LoadedTask = ({
   load,
+  onReload,
   ...props
 }: TaskProps &
-  DraftProps & { readonly load: Promise<Result<ReadTask, ApiError>> }) => {
+  DraftProps & {
+    readonly load: Promise<Result<ReadTask, ApiError>>;
+    readonly onReload: () => void;
+  }) => {
   const t = useTranslations("tasks");
   const loaded = use(load);
   if (Result.isError(loaded)) {
     return loaded.error._tag === "SignedOutError" ? null : (
       <>
         {props.fallbackHeader}
-        <Text variant="caption">{t("loadOneFailed")}</Text>
+        <LoadFailedCard
+          error={loaded.error}
+          onRetry={onReload}
+          retryLabel={t("retry")}
+          title={t("loadOneFailed")}
+        />
       </>
     );
   }
@@ -234,6 +219,7 @@ const TaskFields = ({
   onClose,
   onOutdated,
   read: { children, task, writer },
+  reads,
   source,
   taskId,
 }: TaskProps & DraftProps & { readonly read: ReadTask }) => {
@@ -474,7 +460,11 @@ const TaskFields = ({
           }}
         />
         <Separator />
-        <MatterName matterId={matterId} fallback={t("openMatter")}>
+        <MatterName
+          first={reads.matter}
+          matterId={matterId}
+          fallback={t("openMatter")}
+        >
           {(name, details) => (
             <DetailFieldRow
               media={details ? <MatterTile matter={details} size={22} /> : null}
@@ -514,6 +504,7 @@ const TaskFields = ({
         commentId={commentId}
         matterId={matterId}
         onCommentShown={onCommentShown}
+        reads={reads}
         source={source}
         taskId={taskId}
       />
@@ -595,7 +586,6 @@ const TaskHeader = ({
       ) : (
         <Stack.Screen
           options={{
-            headerShown: true,
             gestureEnabled: !saving,
             headerBackVisible: false,
             title,
@@ -706,7 +696,7 @@ const TaskChoiceRow = ({
             {value}
           </Text>
           {disabled ? null : (
-            <ChevronDownIcon color={ui.mutedForeground} size={14} />
+            <ChoiceIcon color={ui.mutedForeground} size={14} />
           )}
         </Button>
       ) : (

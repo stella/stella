@@ -1,5 +1,61 @@
 # @stll/cli
 
+## 11.5.1
+
+### Patch Changes
+
+- [#13904](https://github.com/stella/stella/pull/13904) [`d713c7f`](https://github.com/stella/stella/commit/d713c7ff7716ce6c392547a2b80bfe6146d3bb71) Thanks [@jan-kubica](https://github.com/jan-kubica)! - When requesting an upload URL for a new file version, pass `expectedCurrentVersionId` to stop the upload if the document has changed since you opened it.
+
+- [#13840](https://github.com/stella/stella/pull/13840) [`d0bd0c1`](https://github.com/stella/stella/commit/d0bd0c1eab891247a417628a02e0345d5d90fe4e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The bundled tool reference says when a run of playbook columns is refused because the matter's document types use another name, and that a run without named columns leaves such columns as they are.
+
+- [#13895](https://github.com/stella/stella/pull/13895) [`df8401f`](https://github.com/stella/stella/commit/df8401f3b8d4b9eca9d3711dd5b012308eaef716) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Clarify that the task link listing also accepts a linked document ID.
+
+- [#13865](https://github.com/stella/stella/pull/13865) [`23e9f6e`](https://github.com/stella/stella/commit/23e9f6e4c4976e483685a8c4110137a596152979) Thanks [@jan-kubica](https://github.com/jan-kubica)! - When a selected time entry or expense is already on an invoice, `invoices.create` and `client-invoices.create` now return 409 with `time_entry_invoiced` or `expense_invoiced`. `stella` exits with 10 (conflict) instead of 2 for it. Refresh the selection before trying again.
+
+- [#13877](https://github.com/stella/stella/pull/13877) [`fcbd09c`](https://github.com/stella/stella/commit/fcbd09c6c2a864b3318c072ba86030bb3ee5a2eb) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The quotation check names a quote that has the same letters as the decision and differs only in the gaps between words. It stays unverified.
+
+- [#13833](https://github.com/stella/stella/pull/13833) [`d03269b`](https://github.com/stella/stella/commit/d03269b9ecef5d2a86463b7773941969bcd17426) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The help of `billing-codes update` and `billing-codes firm update` says which activity codes keep their code string: those that rates use, and every firm-wide one.
+
+- [#13835](https://github.com/stella/stella/pull/13835) [`b07b4e4`](https://github.com/stella/stella/commit/b07b4e4dcc73ab29d86bd9b6e813b34b2bc16587) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Document read endpoints report busy and document-size limit responses in the capability catalog.
+
+- [#13845](https://github.com/stella/stella/pull/13845) [`ad833cb`](https://github.com/stella/stella/commit/ad833cb8f3146069131cb7e2be575469cc51a172) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability entities copy` lists the values and files the target matter has no column for, as `droppedColumns` and `droppedFiles`. With `deleteSource`, which moves the item, the command is refused until you confirm the listed values: repeat it with the `confirmedDroppedColumns` value from the answer. A file without a file column in the target matter cannot be moved; copy the item instead, or give the target matter a file column of the same name.
+
+- [#13776](https://github.com/stella/stella/pull/13776) [`7122c56`](https://github.com/stella/stella/commit/7122c56221bf70d64a26698173c8a706327bd6f8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The help for creating and changing the status of invoices explains when to acknowledge that some XML formats cannot carry a payment method or reference. Arguments are unchanged.
+
+- [#13920](https://github.com/stella/stella/pull/13920) [`24e0a54`](https://github.com/stella/stella/commit/24e0a54d333581f1b19b8f50a06c70cfef10cfe3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The statute tool descriptions and the generated tool reference say that `versionValidTo` and `windowEnd.on` are exclusive: the first day the version does not cover.
+- Updated dependencies [[`ab07cba`](https://github.com/stella/stella/commit/ab07cba967ec45c68d61629a93900cdd76461a69)]:
+  - @stll/fetch@0.3.2
+
+## 11.5.0
+
+### Minor Changes
+
+- [#13697](https://github.com/stella/stella/pull/13697) [`d9e5630`](https://github.com/stella/stella/commit/d9e5630e3bf6f2c323999d45efb60b53f61d0550) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella matter delete` takes `--confirmed-unsaved-text`. When people have unpublished changes in the matter, the command deletes nothing and answers `unsaved_text_would_end` with their names and the value that confirms the deletion.
+
+### Patch Changes
+
+- [#13690](https://github.com/stella/stella/pull/13690) [`2bd4e60`](https://github.com/stella/stella/commit/2bd4e608bb7801dc1e4df35570deec89be2d482a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - The case-law coverage command describes the stored decision count together with the date it was taken, in total and for each country.
+
+- [#13734](https://github.com/stella/stella/pull/13734) [`f8cd365`](https://github.com/stella/stella/commit/f8cd365a42e27bb31a7f4075c9b9cd64e9820cb2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - When `stella update` cannot download the standalone executable, the message names the file to remove before switching to npm. An executable installed before the CLI had its own releases cannot update itself: run the stella installer again. To switch to npm instead, first remove the file the installer placed (`~/.local/bin/stella`, on Windows `%USERPROFILE%\.local\bin\stella.exe`), then run `npm install -g @stll/cli`; otherwise the old program stays first in `PATH`.
+
+## 11.4.0
+
+### Minor Changes
+
+- [#13654](https://github.com/stella/stella/pull/13654) [`1e297d6`](https://github.com/stella/stella/commit/1e297d64a173b0601ad00bcb59a17abd44a8b10e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Monthly invoice reports show current excess payments on the selected documents separately from outstanding balances and refunds recorded in the month. When present, the ZIP lists these amounts in `current-excess.csv`.
+
+- [#13651](https://github.com/stella/stella/pull/13651) [`2cd7f10`](https://github.com/stella/stella/commit/2cd7f102f6fdb35cfb4e7939a4582ef301857db4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability invoices get` reports `unreservedLineNet` on lines with linked credits, including draft reservations. The total including VAT still applies separately.
+
+- [#13673](https://github.com/stella/stella/pull/13673) [`330e081`](https://github.com/stella/stella/commit/330e081ed5788cf4b93395527412876add118eba) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella document delete` takes `--confirmed-unsaved-text`. When people have unpublished changes in the document or version, the command deletes nothing and answers `unsaved_text_would_end` with their names, what becomes of the changes, and the value that confirms the deletion.
+
+- [#13677](https://github.com/stella/stella/pull/13677) [`df985b5`](https://github.com/stella/stella/commit/df985b59a2e5de3398a79c950c58699934017b9a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add a draft command for domestic CZK invoices requesting cash or card when enabled. Finalizing such a draft requires confirming the payment instruction and the absence of XML export.
+
+- [#13643](https://github.com/stella/stella/pull/13643) [`9027147`](https://github.com/stella/stella/commit/902714791d5c8020b8d8de9418b5e5cdeaf8e782) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Standalone executables are released under `cli-v<version>`, and `stella update` installs from there. An executable installed earlier cannot update itself to this version: install it again, for example with `npm install -g @stll/cli`.
+
+### Patch Changes
+
+- [#13578](https://github.com/stella/stella/pull/13578) [`4c28aee`](https://github.com/stella/stella/commit/4c28aeec538ae517964638df8987d15166ad42a5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Let the audit log filter take `chat_agent_permission`, the kind for what members let AI do without asking.
+
 ## 11.3.0
 
 ### Minor Changes

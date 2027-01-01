@@ -5,7 +5,10 @@ import { decisionReviewsSchema } from "./case-law-reviews";
 import { DECISION_IDENTITY_MATCHES } from "./decision-query-intent";
 import { LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_CODE } from "./legislation-expression";
 import { LEGISLATION_DOCUMENT_STATUSES } from "./legislation-status";
-import { statedUntilSchema } from "./provision-wording-on-day";
+import {
+  exclusiveEndSchema,
+  statedUntilSchema,
+} from "./provision-wording-on-day";
 
 export const WORDING_MISS = {
   beforeFirst: "before_first_wording",
@@ -161,7 +164,7 @@ const legalResolveDocumentSchema = v.variant("kind", [
      * that the act was in force: `documentStatus` is the publisher's.
      */
     versionValidFrom: v.nullable(v.string()),
-    versionValidTo: v.nullable(v.string()),
+    versionValidTo: exclusiveEndSchema,
     windowEnd: v.optional(statedUntilSchema),
     /**
      * The same window under its published name, for clients that list tools
@@ -169,7 +172,7 @@ const legalResolveDocumentSchema = v.variant("kind", [
      */
     inForce: v.strictObject({
       from: v.nullable(v.string()),
-      to: v.nullable(v.string()),
+      to: exclusiveEndSchema,
     }),
     documentStatus: v.picklist(LEGISLATION_DOCUMENT_STATUSES),
     wordingCheck: wordingCheckSchema,

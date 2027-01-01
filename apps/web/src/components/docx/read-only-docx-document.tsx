@@ -1,7 +1,9 @@
-import { lazy, type Ref, useRef } from "react";
+import { type Ref, useRef } from "react";
 
 import type { DocxEditorRef } from "@stll/folio-react";
 import { useComposedRefs } from "@stll/ui/effects-refs";
+
+import { framePart } from "@/components/frame-part";
 import "@stll/folio-react/editor.css";
 
 import { useLayoutSyncEffect } from "@stll/ui/effects";
@@ -10,18 +12,22 @@ import {
   useDocxFitZoom,
   useDocxWheelZoom,
 } from "@/components/docx-preview-zoom";
+import { DocxLoadingSheet } from "@/components/docx/docx-loading-sheet";
 
-const ReadOnlyDocxViewer = lazy(async () => {
-  const m = await import("@/components/docx/app-docx-editor");
-  return { default: m.DocxEditor };
-});
+const ReadOnlyDocxViewer = framePart(
+  async () => {
+    const m = await import("@/components/docx/app-docx-editor");
+    return { default: m.DocxEditor };
+  },
+  "inline",
+  () => <DocxLoadingSheet />,
+);
 
 /**
  * A Word document drawn read-only from its bytes, fitted to its container
  * and zoomed by `scaleOffset` and the wheel. A stored document opened full
  * screen and a document inside a file (an attachment, a container's member)
- * both draw through it. Mount it under a Suspense boundary: the editor's
- * chunk loads on first use.
+ * both draw through it. The editor loads on first use.
  */
 export const ReadOnlyDocxDocument = ({
   documentBuffer,
@@ -57,13 +63,16 @@ export const ReadOnlyDocxViewport = ({
   fileName: string;
   targetZoom: number;
   fitZoomRef?: Ref<HTMLDivElement>;
-  onWheelZoom?: (delta: number) => void;
+  onWheelZoom?: (deltaY: number) => void;
 }) => {
   const editorRef = useRef<DocxEditorRef>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
+  const wheelRef = useDocxWheelZoom(editorRef, onWheelZoom);
   // A stable ref callback, so React does not detach and re-attach the
   // fit-zoom observer every render.
-  const composedContainerRef = useComposedRefs(containerRef, fitZoomRef);
+  const composedContainerRef = useComposedRefs<HTMLDivElement>(
+    wheelRef,
+    fitZoomRef,
+  );
 
   useLayoutSyncEffect(() => {
     const editor = editorRef.current;
@@ -83,8 +92,6 @@ export const ReadOnlyDocxViewport = ({
     });
     return () => cancelAnimationFrame(frame);
   }, [targetZoom, onWheelZoom]);
-  // The host handles each pinch once, including the scale shown by its controls.
-  useDocxWheelZoom(containerRef, editorRef, onWheelZoom);
 
   return (
     <div ref={composedContainerRef} className="h-full overflow-auto">

@@ -9,6 +9,8 @@ import {
   DefaultNotFoundComponent,
   DefaultPendingComponent,
 } from "@/components/route-components";
+import { askBeforeLosingWaitingChange } from "@/hooks/asked-on-close";
+import { installOpenWorkFlag } from "@/hooks/open-work-flag";
 import { isTypedTextHeld } from "@/hooks/typed-text";
 import {
   documentPresentationSnapshot,
@@ -24,6 +26,7 @@ import {
   endPageHoldOnNavigation,
   installPageDocument,
 } from "@/lib/account/page-document-install";
+import { isPageStoring } from "@/lib/account/page-work";
 import { defaultPresentationPrefs } from "@/lib/account/presentation-prefs/preferences";
 import { readRequestPresentationPrefs } from "@/lib/account/presentation-prefs/server";
 import { installSessionChangeListener } from "@/lib/account/session-change-listener";
@@ -40,9 +43,14 @@ import {
 } from "@/lib/analytics/route-error-lifecycle";
 import { createRouteNavigationTiming } from "@/lib/analytics/route-navigation-timing";
 import { getWebHangDetector } from "@/lib/analytics/web-hang/web-hang-detector";
+import { detached } from "@/lib/detached";
 import { installPageHeldNotice } from "@/lib/errors/page-held-install";
 import { installSessionExpiredNotice } from "@/lib/errors/session-expired-install";
 import { setUserErrorRouteTemplate } from "@/lib/errors/user-toast";
+import {
+  holdReloadWhileSaving,
+  resumeHeldUpdateOnNavigation,
+} from "@/lib/preload-error-recovery";
 import { createAppQueryClient } from "@/lib/react-query";
 import { isAuthFlowPathname } from "@/lib/redirect";
 import { installSessionCacheGuard } from "@/lib/session-cache-guard";
@@ -72,6 +80,11 @@ export function getRouter() {
     reloadDocumentAt: startDocument,
   });
   if (typeof window !== "undefined") {
+    holdReloadWhileSaving(
+      () => queryClient.isMutating() > 0 || isPageStoring(),
+    );
+    installOpenWorkFlag(queryClient);
+    askBeforeLosingWaitingChange(queryClient);
     installSessionExpiredNotice(queryClient);
     installPageDocument(queryClient, {
       authFlowStep: () => (isAuthFlowPage() ? window.location.pathname : null),
@@ -153,6 +166,11 @@ export function getRouter() {
     ssr: getRequestSsrOptions(),
   });
   if (typeof window !== "undefined") {
+    const keepPage = async () => {
+      const check = await import("@/lib/account/page-leave-check");
+      check.keepPageOnceSignedOut(router.history, queryClient);
+    };
+    detached(keepPage(), "router.keep-page");
     endPageHoldOnNavigation(router);
   }
   const routeTemplates = new Set<string>(WEB_ROUTE_TEMPLATES);
@@ -173,6 +191,7 @@ export function getRouter() {
 
   if (typeof window !== "undefined") {
     followOpenedDocument(router);
+    resumeHeldUpdateOnNavigation(router);
   }
 
   let hasResolvedInitialRoute = false;

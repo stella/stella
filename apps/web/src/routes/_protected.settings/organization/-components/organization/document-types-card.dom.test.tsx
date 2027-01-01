@@ -1,6 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -51,16 +51,22 @@ const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { cleanup, fireEvent, render, waitFor } =
   await import("@testing-library/react");
+const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { stellaToast } = await import("@stll/ui/toast");
 const { ReorderList } = await import("@stll/ui/reorder-handle");
+const { pageWorkUnderWay } = await import("@/lib/account/page-work");
+const { openWorkNow } = await import("@/hooks/open-work");
+const { isTypedTextHeld } = await import("@/hooks/typed-text");
 const { DocumentTypeRow } = await import("./document-types-card");
 
 afterEach(() => {
   held.resolve(Response.json(null, { status: 400 }));
   cleanup();
+  mock.restore();
   held = Promise.withResolvers<Response>();
   writes.length = 0;
 });
@@ -78,9 +84,14 @@ const type = {
 };
 const unexpectedAction = () => panic("Unexpected row action");
 
-test("a document type keeps the failed edit for retry and the next draft through a delayed refresh", async () => {
+const mountRow = () => {
   const client = new QueryClient({
     defaultOptions: { mutations: { retry: false } },
+  });
+  // Unsaved text asks before the page is left, so the row needs a router.
+  const appRouter = router.createRouter({
+    history: router.createMemoryHistory(),
+    routeTree: router.createRootRoute(),
   });
   const editor = (label: string) => (
     <QueryClientProvider client={client}>
@@ -93,12 +104,14 @@ test("a document type keeps the failed edit for retry and the next draft through
               moveDownLabel="Move down"
               onMove={unexpectedAction}
             >
-              <DocumentTypeRow
-                type={{ ...type, label }}
-                index={0}
-                total={1}
-                onRequestDelete={unexpectedAction}
-              />
+              <router.RouterContextProvider router={appRouter}>
+                <DocumentTypeRow
+                  type={{ ...type, label }}
+                  index={0}
+                  total={1}
+                  onRequestDelete={unexpectedAction}
+                />
+              </router.RouterContextProvider>
             </ReorderList>
           </AuthenticatedUserProvider>
         </FormattingProvider>
@@ -116,11 +129,70 @@ test("a document type keeps the failed edit for retry and the next draft through
     fireEvent.focus(field);
     fireEvent.change(field, { target: { value } });
   };
+  return { client, edit, editor, field, view };
+};
+
+const unsaved = () => [
+  isTypedTextHeld(),
+  openWorkNow().some((work) => work.isUnsaved()),
+];
+
+test("a document type's name counts as unsaved until it is stored or dropped", async () => {
+  spyOn(stellaToast, "add").mockReturnValue("notice");
+  const { client, edit, editor, field, view } = mountRow();
+  expect(unsaved()).toEqual([false, false]);
+  // Spaces around the stored name are nothing a save would store.
+  edit("Agreement ");
+  expect(unsaved()).toEqual([false, false]);
+  edit("Contract");
+  expect(unsaved()).toEqual([true, true]);
+  fireEvent.keyDown(field, { key: "Escape" });
+  expect(unsaved()).toEqual([false, false]);
+
+  edit("Contract");
+  fireEvent.blur(field);
+  // Before the request goes out: a sign-out now waits for the save.
+  expect([...pageWorkUnderWay()]).toEqual(["write"]);
+  await waitFor(() => expect(writes).toHaveLength(1));
+  expect(unsaved()).toEqual([true, true]);
+  held.resolve(Response.json({ message: "Unavailable" }, { status: 503 }));
+  await waitFor(() => expect(client.isMutating()).toBe(0));
+  expect(field.value).toBe("Contract");
+  expect(unsaved()).toEqual([true, true]);
+  // The save had arrived, only its answer was lost.
+  view.rerender(editor("Contract"));
+  await waitFor(() => expect(unsaved()).toEqual([false, false]));
+
+  held = Promise.withResolvers<Response>();
+  edit("Framework");
+  fireEvent.blur(field);
+  await waitFor(() => expect(writes).toHaveLength(2));
+  held.resolve(Response.json({ ...type, label: "Framework" }));
+  await waitFor(() => expect(client.isMutating()).toBe(0));
+  await waitFor(() => expect(unsaved()).toEqual([false, false]));
+});
+
+test("a document type keeps the failed edit for retry and the next draft through a delayed refresh", async () => {
+  const toasts = spyOn(stellaToast, "add").mockReturnValue("notice");
+  const { client, edit, editor, field, view } = mountRow();
   edit("Contract");
   fireEvent.blur(field);
   await waitFor(() => expect(writes).toEqual([{ label: "Contract" }]));
-  held.resolve(Response.json({ message: "Unavailable" }, { status: 400 }));
+  held.resolve(
+    Response.json(
+      { code: "document_type_name_taken", message: "Server wording" },
+      { status: 409 },
+    ),
+  );
   await waitFor(() => expect(client.isMutating()).toBe(0));
+  expect(toasts.mock.calls).toEqual([
+    [
+      {
+        title: messages.errors.apiCodes.documentTypeNameTaken,
+        type: "error",
+      },
+    ],
+  ]);
   expect(field.value).toBe("Contract");
   expect(field.getAttribute("aria-invalid")).toBe("true");
 

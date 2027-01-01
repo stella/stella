@@ -8,6 +8,7 @@ import { RESOURCE_TYPE } from "@stll/api-contract";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { sha256Hex } from "@stll/sha256/browser";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -210,46 +211,69 @@ const ImportActions = ({
     review.preview.some(
       (row) => row.status === "excluded" || row.status === "reusing",
     );
+  const finishAction = (
+    <DialogClose render={<Button variant="outline" />}>
+      {results ? t("matterImport.done") : t("matterImport.cancel")}
+    </DialogClose>
+  );
+  const reportAction = results && (
+    <Button
+      variant="outline"
+      onClick={() => {
+        if (!sheet) {
+          return;
+        }
+        const report = matterReport(results, {
+          organizationId,
+          inputFingerprint: sheet.inputFingerprint,
+          mapping: sheet.mapping,
+        });
+        downloadFile(
+          new Blob([JSON.stringify(report)], {
+            type: "application/json",
+          }),
+          "matter-import-results.json",
+          "non-word",
+        );
+        onSave();
+      }}
+    >
+      {common("download")} <bdi>JSON</bdi>
+    </Button>
+  );
+  if (results && handoff) {
+    return (
+      <DialogFooter>
+        {finishAction}
+        {reportAction}
+        <LinkedImport handoff={handoff} />
+      </DialogFooter>
+    );
+  }
+
+  const mainAction =
+    reportAction ??
+    (canStart && resumeLinked ? (
+      <Button key="linked" onClick={start}>
+        {t("linked.title")}
+      </Button>
+    ) : null) ??
+    (canStart && reportOnly ? (
+      <Button key="report" onClick={start}>
+        {t("linked.report")}
+      </Button>
+    ) : null) ??
+    (canStart && ready > 0 ? (
+      <Button key="ready" onClick={start}>
+        {t("matterImport.start", { count: ready })}
+      </Button>
+    ) : null);
   return (
     <DialogFooter>
-      <DialogClose render={<Button variant="outline" />}>
-        {results ? t("matterImport.done") : t("matterImport.cancel")}
-      </DialogClose>
-      {results && (
-        <Button
-          variant="outline"
-          onClick={() => {
-            if (!sheet) {
-              return;
-            }
-            const report = matterReport(results, {
-              organizationId,
-              inputFingerprint: sheet.inputFingerprint,
-              mapping: sheet.mapping,
-            });
-            downloadFile(
-              new Blob([JSON.stringify(report)], {
-                type: "application/json",
-              }),
-              "matter-import-results.json",
-            );
-            onSave();
-          }}
-        >
-          {common("download")} <bdi>JSON</bdi>
-        </Button>
-      )}
-      {results && handoff && <LinkedImport handoff={handoff} />}
-      {canStart && resumeLinked && (
-        <Button onClick={start}>{t("linked.title")}</Button>
-      )}
-      {canStart && reportOnly && (
-        <Button onClick={start}>{t("linked.report")}</Button>
-      )}
-      {canStart && ready > 0 && (
-        <Button onClick={start}>
-          {t("matterImport.start", { count: ready })}
-        </Button>
+      {mainAction ? (
+        <DecisionBar footer cancel={finishAction} main={mainAction} />
+      ) : (
+        finishAction
       )}
     </DialogFooter>
   );
@@ -573,6 +597,7 @@ const ImportInputs = ({
                       { type: "application/json" },
                     ),
                     "matter-mapping.json",
+                    "non-word",
                   )
                 }
               >

@@ -2,10 +2,12 @@ import { describe, expect, test } from "bun:test";
 
 import {
   declaredPolicies,
+  declaredRowSecurity,
   unreadPolicies,
 } from "@/api/tests/helpers/declared-policies";
 
 import policyCensus from "./role-policy-census.json" with { type: "json" };
+import roleCensus from "./role-privilege-census.json" with { type: "json" };
 
 /**
  * The census is the migrated catalog (role-privilege-census.db.test.ts proves
@@ -45,6 +47,32 @@ const policyDrift = (
   migrationOnly: [...migrated].filter((key) => !declared.has(key)),
 });
 
+const ROW_SECURITY_LINE =
+  /^table:(?<table>.+):RLS_ENABLED:(?<enabled>true|false)$/u;
+
+/** A table no role can reach has no line in the census, so it is not listed. */
+const migratedRowSecurity = (): Map<string, boolean> =>
+  new Map(
+    roleCensus.roles
+      .flatMap(({ privileges }) => privileges)
+      .flatMap((privilege): [string, boolean][] => {
+        const { table, enabled } =
+          ROW_SECURITY_LINE.exec(privilege)?.groups ?? {};
+        return table === undefined ? [] : [[table, enabled === "true"]];
+      }),
+  );
+
+const rowSecurityDrift = (
+  declared: ReadonlyMap<string, boolean>,
+  migrated: ReadonlyMap<string, boolean>,
+) =>
+  [...migrated].flatMap(([table, enabled]) => {
+    const inSchema = declared.get(table);
+    return inSchema === undefined || inSchema === enabled
+      ? []
+      : [{ table, schema: inSchema, migrations: enabled }];
+  });
+
 describe("schema policies match the migrated policy census", () => {
   test("every policy is declared on both sides", () => {
     expect(policyDrift(declaredPolicyKeys(), migratedPolicyKeys())).toEqual({
@@ -55,6 +83,26 @@ describe("schema policies match the migrated policy census", () => {
 
   test("every exported policy sits on a table this test reads", () => {
     expect(unreadPolicies()).toEqual([]);
+  });
+
+  test("row security is on for the same tables on both sides", () => {
+    expect(
+      rowSecurityDrift(declaredRowSecurity(), migratedRowSecurity()),
+    ).toEqual([]);
+  });
+
+  test("a table whose row security differs is reported by name", () => {
+    const declared = declaredRowSecurity();
+    const migrated = migratedRowSecurity();
+    const [table] =
+      [...migrated].find(([name, enabled]) => enabled && declared.has(name)) ??
+      [];
+    if (table === undefined) {
+      throw new Error("The census lists no table with row security");
+    }
+    expect(rowSecurityDrift(declared, migrated.set(table, false))).toEqual([
+      { table, schema: true, migrations: false },
+    ]);
   });
 
   test("the comparison reads every policy row once", () => {

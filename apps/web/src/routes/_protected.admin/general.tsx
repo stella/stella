@@ -1,10 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { MOVED_SETTINGS } from "@/routes/-moved-settings.logic";
-import { redirectRouteComponent } from "@/routes/-route-pending-view";
+import { redirectRoute } from "@/routes/-route-pending-view";
 
 export const Route = createFileRoute("/_protected/admin/general")({
-  component: redirectRouteComponent({
-    to: MOVED_SETTINGS["/admin/general"].to,
-  }),
+  ...redirectRoute(MOVED_SETTINGS["/admin/general"].to),
 });

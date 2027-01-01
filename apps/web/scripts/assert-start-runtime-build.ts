@@ -50,6 +50,12 @@ const RUNTIME_ASSET_CONTRACTS = [
   },
   {
     expectedCount: 1,
+    label: "Word download inspection worker",
+    pattern: "dist/client/assets/word-download-worker-????????.js",
+    sourceEntry: "src/workers/word-download-worker.ts",
+  },
+  {
+    expectedCount: 1,
     label: "Darkline renderer",
     pattern: "dist/client/assets/darkline_bg-????????.wasm",
   },
@@ -63,6 +69,17 @@ const RUNTIME_ASSET_CONTRACTS = [
     expectedCount: 1,
     label: "Darkline page editor",
     pattern: "dist/client/assets/editor_bg-????????.wasm",
+  },
+  {
+    expectedCount: 1,
+    label: "Darkline content editor",
+    pattern: "dist/client/assets/content_bg-????????.wasm",
+  },
+  {
+    expectedCount: 1,
+    label: "PDF content editor worker",
+    pattern: "dist/client/assets/pdf-content-worker-????????.js",
+    sourceEntry: "src/workers/pdf-content-worker.ts",
   },
   {
     expectedCount: 1,

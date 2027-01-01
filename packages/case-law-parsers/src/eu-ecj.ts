@@ -1,3 +1,4 @@
+// parser-output-unchanged: explicit script policies preserve the existing treatment of both HTML tags.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: lists are appended one element at a time and the least index and longest reach read in loops (from Infinity and -Infinity) instead of spread call arguments; same values.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
@@ -590,13 +591,13 @@ const ecjHref = (href: string): string | undefined =>
  */
 const ECJ_INLINE_OPTIONS = {
   sanitizeHref: ecjHref,
-  superscripts: true,
+  scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
   superscriptClasses: ["super", `${CLASS_PREFIX}super`],
   emphasisClasses: {
     bold: [CLASS.bold, `${CLASS_PREFIX}${CLASS.bold}`],
     italic: [CLASS.italic, `${CLASS_PREFIX}${CLASS.italic}`],
   },
-};
+} satisfies WalkInlinesOptions;
 
 const walkEcjInlines = (
   $: cheerio.CheerioAPI,

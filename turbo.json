@@ -1564,6 +1564,7 @@
         "$TURBO_ROOT$/apps/api/src/lib/legal-search/*",
         "$TURBO_ROOT$/apps/api/src/lib/legal-search/legislation-provision-vocabulary.*",
         "$TURBO_ROOT$/apps/api/src/lib/legal-search/parser-entries/**",
+        "$TURBO_ROOT$/apps/api/src/lib/load/request-time-limits.*",
         "$TURBO_ROOT$/apps/api/src/lib/observability/data-invariants/config-schema.*",
         "$TURBO_ROOT$/apps/api/src/lib/observability/release-failure-contract.*",
         "$TURBO_ROOT$/apps/api/src/lib/rate-limit/budget-config-schema.*",
@@ -2486,6 +2487,7 @@
       "dependsOn": ["transit"],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/apps/mobile/ui-theme.gen.css",
         "$TURBO_ROOT$/packages/workspace-ui/src/view-switcher.tsx"
       ]
     },
@@ -2503,6 +2505,8 @@
       "dependsOn": ["transit"],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/apps/api/src/handlers/legislation/fixtures/statute-recall/documents.json",
+        "$TURBO_ROOT$/apps/api/src/handlers/soft-law/adapters/__fixtures__/uoou-sk-annual-report-2025.pdf.gz",
         "$TURBO_ROOT$/apps/api/src/handlers/case-law/AGENTS.md",
         "$TURBO_ROOT$/apps/api/src/handlers/case-law/ingestion/parsers/__fixtures__/**",
         "$TURBO_ROOT$/apps/api/src/handlers/case-law/ingestion/adapters/__fixtures__/**",

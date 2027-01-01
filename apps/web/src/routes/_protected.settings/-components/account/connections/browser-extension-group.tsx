@@ -1,7 +1,8 @@
 import { useTranslations } from "use-intl";
 
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
-import { ExternalLinkIcon, GlobeIcon } from "@stll/ui/icons";
+import { GlobeIcon } from "@stll/ui/icons";
+import { LeavesAppMark } from "@stll/ui/leaves-app-mark";
 import { ItemRow, RowsSection } from "@stll/ui/rows";
 
 import { useBrowserExtensionStoreUrl } from "@/features/chat/browser-control/use-browser-extension-store-url";
@@ -25,7 +26,7 @@ export const BrowserExtensionGroup = () => {
             kind: "link",
             href,
             external: true,
-            icon: ExternalLinkIcon,
+            icon: LeavesAppMark,
             label: t("common.addToChrome"),
           },
         ]}

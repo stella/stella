@@ -29,7 +29,7 @@ export const DraftConsent = ({
   const consentText = useDraftConsentText();
   return (
     <Collapsible
-      className="bg-muted/60 flex flex-col gap-2 rounded-lg px-2.5 py-2 text-xs"
+      className="bg-muted flex flex-col gap-2 rounded-lg px-2.5 py-2 text-xs"
       data-activity-draft-consent=""
     >
       <div className="flex items-center gap-2">

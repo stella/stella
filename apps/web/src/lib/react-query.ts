@@ -4,6 +4,7 @@ import {
   InfiniteQueryObserver,
   matchQuery,
   MutationCache,
+  onlineManager,
   QueryCache,
   QueryClient,
   QueryObserver,
@@ -19,6 +20,7 @@ import type {
 import { isTaggedError, Result, TaggedError } from "better-result";
 
 import { PUBLIC_COUNTRY_UNAVAILABLE_CODE } from "@stll/api-contract/public-country-capability";
+import { sleep } from "@stll/concurrency/sleep";
 
 import { reportActionFailure } from "@/lib/analytics/action-failure";
 import { STALE_TIME } from "@/lib/consts";
@@ -30,6 +32,7 @@ import {
   isCancellation,
   serverApiRetryDelayMs,
   shouldRetryAPIRequest,
+  toAPIError,
 } from "@/lib/errors/api";
 import { AuthClientError } from "@/lib/errors/auth";
 import { notifySessionExpired } from "@/lib/errors/session-expired";
@@ -329,6 +332,62 @@ export const prefetchRouteQuery = async <
   );
 };
 
+/** How long a page waits for its later parts before it is drawn without them. */
+const PAGE_PARTS_WAIT_MS = 1500;
+
+/**
+ * Lets the parts of a page that would push others around arrive with it. The
+ * page can be drawn without them, so a slow read holds it only this long and
+ * a failed one not at all: it goes on in the cache, and the part shows its own
+ * loading or error state.
+ */
+export const settlePageParts = async (
+  read: () => Promise<unknown>,
+  onError: (error: unknown) => void,
+): Promise<void> => {
+  const drawn = new AbortController();
+  const attempt = async (run: () => Promise<unknown>) =>
+    await Result.tryPromise({ try: run, catch: (cause) => cause });
+  await Promise.race([
+    attempt(read).then((result) => {
+      if (Result.isError(result)) {
+        onError(result.error);
+      }
+      return undefined;
+    }),
+    // The parts' arrival ends the wait early, which is no failure.
+    attempt(async () => await sleep(PAGE_PARTS_WAIT_MS, drawn)).then(
+      Result.isOk,
+    ),
+  ]);
+  drawn.abort();
+};
+
+/**
+ * Asks for a page's later parts together with what it cannot do without, and
+ * gives them `settlePageParts`' time once that is here: replies that come one
+ * by one leave the parts their turn, and a part that hangs or fails never
+ * keeps the page closed.
+ */
+export const readPageWithParts = async ({
+  onPartsError,
+  page,
+  parts,
+}: {
+  onPartsError: (error: unknown) => void;
+  page: () => Promise<unknown>;
+  parts: () => Promise<unknown>;
+}): Promise<void> => {
+  const reading = Result.tryPromise({ try: parts, catch: (cause) => cause });
+  await page();
+  await settlePageParts(async () => {
+    const read = await reading;
+    if (Result.isError(read)) {
+      onPartsError(read.error);
+    }
+  }, onPartsError);
+};
+
 /** `prefetchRouteQuery` for a list read page by page. */
 export const prefetchRouteInfiniteQuery = async <
   TQueryFnData,
@@ -467,10 +526,41 @@ export const createAppQueryClient = () => {
             ? serverApiRetryDelayMs
             : apiRetryDelayMs,
       },
+      mutations: {
+        // Offline a write fails at once and says so. TanStack's default holds
+        // it back, with its form locked, and sends it unseen later.
+        networkMode: "always",
+      },
     },
   });
   endReadsWithRequest(queryClient);
   return queryClient;
+};
+
+/**
+ * Reads through the query cache for somebody waiting on the answer. Without a
+ * connection the cache holds the read back and says nothing, so this fails at
+ * once, as the request itself would. The read stays in the cache and arrives
+ * once the connection is back.
+ */
+export const readUnlessOffline = async <T>(
+  read: () => Promise<T>,
+): Promise<T> => {
+  const offline = Promise.withResolvers<never>();
+  const failWhenOffline = () => {
+    if (!onlineManager.isOnline()) {
+      offline.reject(toAPIError({ kind: "network", status: 0, value: null }));
+    }
+  };
+  const unsubscribe = onlineManager.subscribe(failWhenOffline);
+  try {
+    const answer = read();
+    failWhenOffline();
+    // The lost connection first: a refetch that is held back resolves at once.
+    return await Promise.race([offline.promise, answer]);
+  } finally {
+    unsubscribe();
+  }
 };
 
 type SubscribeQueryCacheKeyOptions = {

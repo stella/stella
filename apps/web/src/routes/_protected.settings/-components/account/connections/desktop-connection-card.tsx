@@ -6,12 +6,8 @@ import { useTranslations } from "use-intl";
 
 import { isolatedText } from "@stll/api-contract/display-name";
 import { useMountEffect } from "@stll/ui/effects";
-import {
-  DownloadIcon,
-  ExternalLinkIcon,
-  LinkIcon,
-  MonitorIcon,
-} from "@stll/ui/icons";
+import { DownloadIcon, LinkIcon, MonitorIcon } from "@stll/ui/icons";
+import { LeavesAppMark } from "@stll/ui/leaves-app-mark";
 import { ItemRow, type RowAction, type RowState } from "@stll/ui/rows";
 import { SettingsSection } from "@stll/ui/settings";
 import { stellaToast } from "@stll/ui/toast";
@@ -27,6 +23,7 @@ import { DESKTOP_LINK_REFUSAL_MESSAGE } from "@/features/desktop/desktop-link-re
 import { desktopPresenceOptions } from "@/features/desktop/desktop-presence";
 import { useDesktopAccountConnection } from "@/features/desktop/use-desktop-account-connection";
 import { useHydrationSafeDesktopPlatform } from "@/hooks/use-hydration-safe-desktop-platform";
+import { pageStays } from "@/lib/account/page-stays";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import {
   captureDesktopAccountLink,
@@ -116,7 +113,8 @@ export const DesktopConnectionGroup = ({
       );
       return;
     }
-    notifyUserProblem("desktop-connect", t("errors.actionFailed"));
+    // The connection store owns the cause of this failure.
+    notifyUserProblem("reported", t("errors.actionFailed"));
   };
   const startConnect = (approval: DesktopLinkApproval) => {
     detached(
@@ -153,7 +151,7 @@ export const DesktopConnectionGroup = ({
       case "opening":
         return {
           kind: "button",
-          icon: ExternalLinkIcon,
+          icon: LeavesAppMark,
           label: t("settings.account.desktopOpenApp"),
           onPress: () => {
             if (card.type === "opening") {
@@ -265,8 +263,18 @@ export const DesktopConnectionGroup = ({
         <ItemRow
           title={t("common.download")}
           actions={[
-            { kind: "link", icon: DownloadIcon, ...primary },
-            { kind: "link", icon: DownloadIcon, ...secondary },
+            {
+              kind: "link",
+              icon: DownloadIcon,
+              onClick: () => pageStays("download"),
+              ...primary,
+            },
+            {
+              kind: "link",
+              icon: DownloadIcon,
+              onClick: () => pageStays("download"),
+              ...secondary,
+            },
           ]}
         />
       ) : null}

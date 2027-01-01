@@ -1,3 +1,4 @@
+// parser-output-unchanged: Settle publisher reads after validation without changing parsed decisions.
 // parser-output-unchanged: Item build failures are reported as typed per-item records; parsed decisions are unchanged.
 // parser-output-unchanged: the docket range bound keeps its value 32 under its own name.
 // parser-output-unchanged: Declaring the reconciliation detail policy explicitly preserves the previous false setting and parser output.
@@ -49,7 +50,6 @@ import {
 } from "@stll/case-law-ingestion-core/decision-text";
 import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/ingestion-diagnostics-sink";
 import {
-  defineSourceAdapter,
   EMPTY_AST,
   encodeSourceRawEnvelope,
   excludedSourceSurface,
@@ -81,6 +81,8 @@ import {
 } from "@stll/case-law-ingestion-core/item-build-failure";
 import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { createDocumentReadSequence } from "@stll/case-law-ingestion-core/publisher-page";
+import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import {
   parsePlNsaDecision,
   PL_NSA_TEXT_SECTIONS,
@@ -1617,7 +1619,11 @@ export const createPlNsaCrawler = ({
       });
     }
 
-    const window = await windowAt(target, at.row, signal);
+    const readDocument = createDocumentReadSequence(ADAPTER_KEYS.PL_NSA);
+    const window = await readDocument(
+      async () => await windowAt(target, at.row, signal),
+      { accepted: (result) => result.isOk() },
+    );
     if (Result.isError(window)) {
       return window;
     }

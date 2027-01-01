@@ -2,8 +2,7 @@ import type { ReactNode } from "react";
 
 import { useSearch } from "@tanstack/react-router";
 
-import { InputFace } from "@stll/ui/control-face";
-import { SearchIcon } from "@stll/ui/icons";
+import { SearchFieldFace } from "@stll/ui/control-face";
 import { SettingsPanel, SettingsSection } from "@stll/ui/settings";
 import { InlineSkeleton, SKELETON_ROW_KEYS } from "@stll/ui/skeleton";
 
@@ -12,7 +11,6 @@ import { PendingText, PendingTextBar } from "@/components/pending-text";
 import { framePendingView } from "@/routes/-pending-view.logic";
 import { SettingsPageHeader } from "@/routes/_protected.settings/-components/settings-page-header.pending";
 import { SettingsPagePending } from "@/routes/_protected.settings/-components/settings-shell/settings-shell.pending";
-import { PendingInvitations } from "@/routes/_protected.settings/organization/-components/members-invitations.pending";
 
 import { SettingsFoldLine } from "./-components/settings-fold.pending";
 
@@ -104,16 +102,17 @@ export const MembersPending = framePendingView(() => {
       <MembersShell
         sort={<InlineSkeleton className="block size-8 sm:size-7" />}
         busy
-        invitations={<PendingInvitations />}
+        // Most organizations have none open, and they stand last on the page.
+        invitations={null}
         toolbar={
           <MembersToolbarFace
             invite={<InviteMemberTriggerFace />}
             search={
-              <InputFace icon={<SearchIcon />}>
+              <SearchFieldFace>
                 {q ?? (
                   <PendingText id="common.searchMembers" barClassName="w-14" />
                 )}
-              </InputFace>
+              </SearchFieldFace>
             }
           />
         }

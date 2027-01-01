@@ -1,3 +1,5 @@
+// parser-output-unchanged: [pl-uokik] a PDF engine that did not load stops the read; every file that is read, or that no reader opens, gives the same decision.
+// parser-output-unchanged: Publisher holds affect request timing and refused reads only.
 import { panic, Result } from "better-result";
 
 import { isPlUokikDecisionNumber } from "@stll/api-contract/decision-docket-grammar";
@@ -22,7 +24,6 @@ import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/inges
 import {
   decodeSourceRawEnvelope,
   decodeSourceRawEnvelopeObjects,
-  defineSourceAdapter,
   EMPTY_AST,
   encodeSourceRawEnvelope,
   excludedSourceSurface,
@@ -64,9 +65,10 @@ import {
   rememberPublisherFailure,
 } from "@stll/case-law-ingestion-core/publisher-failure-evidence";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
+import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import { readStoredDocumentObject } from "@stll/case-law-ingestion-core/stored-document-replay";
 import {
-  courtPdfFailure,
+  courtFileOutcome,
   courtPdfOutcome,
   unsettledCourtPdf,
 } from "@stll/case-law-parsers/court-pdf-text";
@@ -167,7 +169,6 @@ import {
 import type { DecisionIdentifiers } from "@stll/legal-ast/decision-identifier";
 // parser-output-unchanged: imports the document AST from its package owner
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
-import type { DocumentFetchStage } from "@stll/legal-atlas/document-fetch-diagnostics";
 // parser-output-unchanged: The transport relay keeps the existing cause and stop kind and does not change accepted listings.
 // parser-output-unchanged: validate the publisher's listing evidence while preserving accepted Domino records.
 // parser-output-unchanged: [pl-uokik] a view answer that is not JSON is typed as the source being unavailable; parsed decisions are unchanged.
@@ -197,11 +198,7 @@ import { buildPlainTextItem } from "./item-build";
 import { plCommonCourtRulingKeys } from "./pl-common-court-ruling-keys";
 import { plSupremeCourtRulingKeys } from "./pl-sn-ruling-keys";
 import { PL_UOKIK_METADATA_URL_SCHEMA } from "./pl-uokik.metadata-urls";
-import {
-  readPublisherBytesPage,
-  readPublisherTextPage,
-  settleCheckedPublisherPage,
-} from "./publisher-page";
+import { readLivePublisherPage } from "./publisher-page";
 import { publisherRequestIntervalMs } from "./publisher-policy";
 import { readPublisher, unreadPublisherError } from "./publisher-read";
 import { rethrowCycleStop } from "./retry";
@@ -337,7 +334,7 @@ const isRefusedRedirect = (error: unknown): boolean =>
     isRefusedRedirect(error.cause));
 
 type RequestOptions = {
-  fetchStage: DocumentFetchStage;
+  refusalScope: "source" | "document" | "part";
   cursor: string;
   url: string;
   accept: string;
@@ -367,7 +364,7 @@ type Answer =
 const request = async ({
   accept,
   cursor,
-  fetchStage,
+  refusalScope,
   maxBytes,
   signal,
   timeoutMs,
@@ -386,8 +383,8 @@ const request = async ({
       await readPublisher(address, {
         headers: { Accept: accept },
         redirect: "error",
-        fetchStage,
-        refusalScope: fetchStage === "listing" ? "source" : "document",
+        fetchStage: refusalScope === "source" ? "listing" : "document",
+        refusalScope,
         adapterKey: ADAPTER_KEYS.PL_UOKIK,
         retryPolicy: "publisher-backoff",
         signal,
@@ -719,7 +716,7 @@ const readView = async ({
 }: ReadViewOptions): Promise<Result<ViewRead, AdapterFetchError>> => {
   const answered = await request({
     cursor,
-    fetchStage: "listing",
+    refusalScope: "source",
     url: viewUrl(start, count, reverse),
     accept: "application/json",
     maxBytes: VIEW_MAX_BYTES,
@@ -739,7 +736,8 @@ const readView = async ({
       ),
     );
   }
-  return readPublisherTextPage({
+  return await readLivePublisherPage({
+    signal,
     body: new TextDecoder().decode(answer.bytes),
     bytesRead: answer.bytes.byteLength,
     headers: answer.headers,
@@ -1071,7 +1069,7 @@ const fetchDetail = async ({
 }: FetchDetailOptions): Promise<Result<FetchedDetail, AdapterFetchError>> => {
   const answered = await request({
     cursor,
-    fetchStage: "document",
+    refusalScope: "document",
     url: plUokikDetailUrl(unid),
     accept: "text/html",
     maxBytes: DETAIL_MAX_BYTES,
@@ -1084,25 +1082,22 @@ const fetchDetail = async ({
   const answer = answered.value;
   switch (answer.type) {
     case "body": {
-      const context = { adapterKey: ADAPTER_KEYS.PL_UOKIK, cursor };
       return (
-        await settleCheckedPublisherPage(
-          readPublisherTextPage({
-            ...context,
-            body: new TextDecoder().decode(answer.bytes),
-            bytesRead: answer.bytes.byteLength,
-            headers: answer.headers,
-            httpStatus: answer.status,
-            refusalScope: "document",
-            inspect: (body) =>
-              parsePlUokikDetail(body) === null
-                ? Result.err({ type: "expected-content-missing" })
-                : Result.ok(body),
-            isEmpty: () => false,
-          }),
-          context,
+        await readLivePublisherPage({
+          adapterKey: ADAPTER_KEYS.PL_UOKIK,
+          cursor,
           signal,
-        )
+          body: new TextDecoder().decode(answer.bytes),
+          bytesRead: answer.bytes.byteLength,
+          headers: answer.headers,
+          httpStatus: answer.status,
+          refusalScope: "document",
+          inspect: (body) =>
+            parsePlUokikDetail(body) === null
+              ? Result.err({ type: "expected-content-missing" })
+              : Result.ok(body),
+          isEmpty: () => false,
+        })
       ).map((html): FetchedDetail => ({ type: "served", html }));
     }
     case "redirected":
@@ -1169,7 +1164,7 @@ const fetchFile = async ({
   }
   const answered = await request({
     cursor,
-    fetchStage: "document",
+    refusalScope: "part",
     url,
     accept: "application/pdf",
     maxBytes: FILE_MAX_BYTES,
@@ -1182,25 +1177,22 @@ const fetchFile = async ({
   const answer = answered.value;
   switch (answer.type) {
     case "body": {
-      const context = { adapterKey: ADAPTER_KEYS.PL_UOKIK, cursor };
-      const checked = await settleCheckedPublisherPage(
-        readPublisherBytesPage({
-          ...context,
-          body: answer.bytes,
-          headers: answer.headers,
-          httpStatus: answer.status,
-          refusalScope: "part",
-          inspect: (bytes) =>
-            /^\s*(?:<(?:!doctype\s+html|html|form)\b|\[|\{(?!\\))/iu.test(
-              decodeUtf8(bytes.subarray(0, 1024)),
-            )
-              ? Result.err({ type: "expected-content-missing" })
-              : Result.ok(bytes),
-          isEmpty: () => false,
-        }),
-        context,
+      const checked = await readLivePublisherPage({
+        adapterKey: ADAPTER_KEYS.PL_UOKIK,
+        cursor,
         signal,
-      );
+        body: answer.bytes,
+        headers: answer.headers,
+        httpStatus: answer.status,
+        refusalScope: "part",
+        inspect: (bytes) =>
+          /^\s*(?:<(?:!doctype\s+html|html|form)\b|\[|\{(?!\\))/iu.test(
+            decodeUtf8(bytes.subarray(0, 1024)),
+          )
+            ? Result.err({ type: "expected-content-missing" })
+            : Result.ok(bytes),
+        isEmpty: () => false,
+      });
       if (checked.isErr()) {
         return checked;
       }
@@ -1444,10 +1436,9 @@ const readDocument = async (
   if (input.pdfs.length === 0) {
     return { type: "no-text" };
   }
-  const read = await Result.tryPromise({
-    try: async () => await parsePlUokikDocument(input),
-    catch: courtPdfFailure,
-  });
+  const read = await courtFileOutcome(
+    async () => await parsePlUokikDocument(input),
+  );
   if (Result.isOk(read)) {
     return read.value === null
       ? { type: "no-text" }

@@ -18,7 +18,7 @@ import {
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
-import { ChevronDownIcon } from "@stll/ui/icons";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
 import { MiddleTruncate } from "@stll/ui/middle-truncate";
@@ -530,7 +530,7 @@ export function AuditLogsPage() {
       const blob = new Blob([result.value], {
         type: "text/csv;charset=utf-8;",
       });
-      downloadFile(blob, "audit-logs.csv");
+      downloadFile(blob, "audit-logs.csv", "non-word");
     }
   };
 
@@ -735,13 +735,13 @@ export function AuditLogRow({ run }: { run: AuditLogRun<AuditLogItem> }) {
         <CollapsibleTrigger
           render={
             <Button
-              className="group/entry block w-full"
+              className="block w-full"
               focusRing="inside"
               variant="plain"
             />
           }
         >
-          <span className="hover:bg-muted/50 flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-start">
+          <span className="hover:bg-muted-subtle flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-start">
             <span className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span className="text-foreground text-sm font-medium wrap-anywhere">
                 <AuditActionSentence log={latest} />
@@ -783,10 +783,7 @@ export function AuditLogRow({ run }: { run: AuditLogRun<AuditLogItem> }) {
                     timeStyle: "short",
                   })}
             </span>
-            <ChevronDownIcon
-              aria-hidden="true"
-              className="text-muted-foreground size-4 shrink-0 transition-transform group-data-panel-open/entry:rotate-180 motion-reduce:transition-none"
-            />
+            <DisclosureChevron className="size-4" />
           </span>
         </CollapsibleTrigger>
         <CollapsiblePanel>

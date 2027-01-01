@@ -16,7 +16,6 @@ import {
   LandmarkIcon,
   LibraryIcon,
   PlugIcon,
-  SkillIcon,
 } from "@stll/ui/icons";
 import { resolveMatterColor } from "@stll/ui/matter-colors";
 import { MatterIcon } from "@stll/ui/matter-icon";
@@ -391,18 +390,15 @@ const ReferenceChipView = ({
       href={href}
 
       leadingIcon={
-        interactive && visual.glyph.type === "skill" ? (
-          <SkillIcon className={CHIP_ICON_CLASS[size]} />
-        ) : (
-          hasGlyph && (
-            <ReferenceGlyphIcon
-              glyph={visual.glyph}
-              matter={visual.matter}
-              size={size}
-            />
-          )
+        hasGlyph && (
+          <ReferenceGlyphIcon
+            glyph={visual.glyph}
+            matter={visual.matter}
+            size={size}
+          />
         )
       }
+      labelKind={referenceType === "skill" ? "skill" : "reference"}
       onActivate={onActivate}
       size={size}
       // Static chips belong to an editor or containing control. Their
@@ -511,6 +507,7 @@ export const useReferenceActivation = (reference: ChatReference) => {
     case "corpus":
     case "registry":
     case "connector":
+    case "memory":
       return undefined;
     default:
       reference satisfies never;

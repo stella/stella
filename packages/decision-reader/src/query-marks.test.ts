@@ -1,9 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
 
+import {
+  type DisplayElision,
+  displayElisions,
+  drawnText,
+} from "@stll/legal-ast/display-elision";
 import { assertProperty } from "@stll/property-testing";
 import { foldSearchMatchText } from "@stll/text-normalize";
 
+import { publishedSpacingJoins } from "../../text-normalize/tests/published-spacing";
 import {
   foldMarkText,
   MIN_HIGHLIGHT_TOKEN_LENGTH,
@@ -126,7 +132,7 @@ describe("marks in the original text", () => {
   test("a character that folds around a separator stays one word", () => {
     // "½" folds to "1⁄2"; were the fraction slash a separator, the one
     // character would carry two words and draw two overlapping marks.
-    expect(foldMarkText("½").text).toBe("12");
+    expect(foldMarkText("½", "word-evidence").text).toBe("12");
     expect(queryMarkRanges("½0 let", queryHighlightTokens("120"))).toEqual([
       { start: 0, end: 2 },
     ]);
@@ -178,7 +184,7 @@ describe("the folded text's map back to the original", () => {
     await assertProperty(
       "folded words map to disjoint, ordered ranges on character boundaries",
       fc.property(foldText, (text) => {
-        const folded = foldMarkText(text);
+        const folded = foldMarkText(text, "word-evidence");
         expect(folded.startMap).toHaveLength(folded.text.length);
         expect(folded.endMap).toHaveLength(folded.text.length);
         let previousEnd = 0;
@@ -205,13 +211,13 @@ describe("the folded text's map back to the original", () => {
     await assertProperty(
       "the run a folded word maps to folds back to that word",
       fc.property(foldText, (text) => {
-        const folded = foldMarkText(text);
+        const folded = foldMarkText(text, "word-evidence");
         for (const span of wordSpans(folded.text)) {
           const start = folded.startMap.at(span.start) ?? -1;
           const end = folded.endMap.at(span.end - 1) ?? -1;
-          expect(foldMarkText(text.slice(start, end)).text).toBe(
-            folded.text.slice(span.start, span.end),
-          );
+          expect(
+            foldMarkText(text.slice(start, end), "word-evidence").text,
+          ).toBe(folded.text.slice(span.start, span.end));
         }
       }),
     );
@@ -225,9 +231,9 @@ describe("the folded text's map back to the original", () => {
     await assertProperty(
       "the folded words are the shared search key's letters and digits",
       fc.property(foldText, (text) => {
-        expect(foldMarkText(text).text.replaceAll(" ", "")).toBe(
-          foldSearchMatchText(text).replaceAll(/[^\p{L}\p{N}]/gu, ""),
-        );
+        expect(
+          foldMarkText(text, "word-evidence").text.replaceAll(" ", ""),
+        ).toBe(foldSearchMatchText(text).replaceAll(/[^\p{L}\p{N}]/gu, ""));
       }),
     );
   });
@@ -236,7 +242,7 @@ describe("the folded text's map back to the original", () => {
     await assertProperty(
       "every word of a text is marked when the query is that text",
       fc.property(foldText, (text) => {
-        const folded = foldMarkText(text);
+        const folded = foldMarkText(text, "published");
         const longWords = wordSpans(folded.text).filter(
           ({ end, start }) => end - start >= MIN_HIGHLIGHT_TOKEN_LENGTH,
         );
@@ -245,4 +251,92 @@ describe("the folded text's map back to the original", () => {
       }),
     );
   });
+});
+
+test("a copied phrase marks the spaced word and leaves initials separate", () => {
+  const printed = "Osoby A B C D oraz   p r á v a   stron";
+  expect(foldMarkText(printed, "word-evidence").text).toBe(
+    "osoby a b c d oraz prava stron",
+  );
+  // A headnote is marked as it always was: its letters join.
+  expect(queryMarkRanges(printed, queryHighlightTokens("ABCD"))).toEqual([
+    { start: printed.indexOf("A"), end: printed.indexOf("D") + 1 },
+  ]);
+  expect(queryMarkRanges("práva", queryHighlightTokens(printed))).toEqual([
+    { start: 0, end: 5 },
+  ]);
+});
+
+// ab05fc966a passed the original string to the published spacing rule. On
+// letters and whitespace the only elisions are contiguous ranges of joins.
+const publishedPage = (text: string) => {
+  const joins = new Set(publishedSpacingJoins(text));
+  const elisions: DisplayElision[] = [];
+  let drawn = "";
+  for (let i = 0; i < text.length; i++) {
+    if (!joins.has(i)) {
+      drawn += text.charAt(i);
+      continue;
+    }
+    const last = elisions.at(-1);
+    if (last?.end === i) {
+      last.end++;
+    } else {
+      elisions.push({ kind: "letter-spacing", start: i, end: i + 1 });
+    }
+  }
+  return {
+    drawn,
+    elisions,
+    find: foldSearchMatchText(drawn).trim().replaceAll(/\s+/gu, " "),
+  };
+};
+
+test("published display, copy and find read the original whitespace", async () => {
+  const gap = fc.constantFrom(
+    " ",
+    "\u00a0",
+    "\u202f",
+    "\u2009",
+    "\t",
+    "\n",
+    "\r\n",
+  );
+  const letter = fc.constantFrom(
+    "x",
+    "y",
+    "q",
+    "z",
+    "r",
+    "u",
+    "š",
+    "í",
+    "A",
+    "ž",
+    "ß",
+    "𐍈",
+  );
+  const text = fc
+    .array(fc.oneof(letter, gap), { maxLength: 60 })
+    .map((parts) => parts.join(""));
+  const tracked = fc
+    .tuple(fc.array(letter, { minLength: 4, maxLength: 12 }), gap)
+    .map(([letters, space]) => letters.join(space));
+  await assertProperty(
+    "published display, copy and find read the original whitespace",
+    fc.property(
+      fc.oneof(
+        text,
+        tracked,
+        fc.tuple(text, tracked, text).map((parts) => parts.join(" ")),
+      ),
+      (source) => {
+        const expected = publishedPage(source);
+        const elisions = displayElisions(source, "published");
+        expect(elisions).toEqual(expected.elisions);
+        expect(drawnText(source, elisions)).toBe(expected.drawn);
+        expect(foldMarkText(source, "published").text).toBe(expected.find);
+      },
+    ),
+  );
 });

@@ -309,6 +309,7 @@ const readAnnotationPage = async function* ({
   return Result.ok({
     ...annotationPage,
     limit,
+    wordsUnavailable: targetType === "decision" && projection.statusUnread,
     items: items.map(
       ({ createdAtCursor: _, origin: _origin, placement, ...item }) => ({
         annotation: projection.annotation(
@@ -329,10 +330,44 @@ export const listReaderAnnotationsHandler = async function* (
   if (page.status === "error") {
     return page;
   }
-  const { items, ...rest } = page.value;
+  const { items, wordsUnavailable, ...rest } = page.value;
+  if (wordsUnavailable) {
+    return panic("A listing without its marks' words must name them apart");
+  }
   return Result.ok({
     ...rest,
     items: items.map(({ annotation }) => annotation),
+  });
+};
+
+/**
+ * The marks the reader draws. While the words of a decision cannot be shown,
+ * its marks come apart from `items` and without any words: a mark is placed by
+ * its words, so a client that does not know `unavailableItems` shows none of
+ * them instead of reporting them as no longer in the text.
+ */
+export const listReaderMarksHandler = async function* (
+  props: Omit<ReadAnnotationPageProps, "librarySection" | "verificationClaim">,
+) {
+  const page = yield* readAnnotationPage(props);
+  if (page.status === "error") {
+    return page;
+  }
+  const { items, wordsUnavailable, ...rest } = page.value;
+  const marks = items.map(({ annotation }) => annotation);
+  return Result.ok({
+    ...rest,
+    items: wordsUnavailable ? [] : marks,
+    unavailableItems: wordsUnavailable
+      ? marks.map(
+          ({
+            quote: _quote,
+            quotePrefix: _prefix,
+            quoteSuffix: _suffix,
+            ...mark
+          }) => mark,
+        )
+      : [],
   });
 };
 
@@ -350,7 +385,7 @@ export const listLibrarySectionAnnotationsHandler = async function* (
   if (page.status === "error") {
     return page;
   }
-  const { items, ...rest } = page.value;
+  const { items, wordsUnavailable: _none, ...rest } = page.value;
   return Result.ok({
     ...rest,
     items: items.map(({ annotation, placement }) => ({

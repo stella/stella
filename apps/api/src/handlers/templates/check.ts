@@ -10,6 +10,14 @@ import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { deriveManifest } from "@/api/lib/docx/derived-manifest";
 import { inspectTemplateDocument } from "@/api/lib/docx/render-template-preview";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  createRequestBudget,
+  type RequestBudget,
+} from "@/api/lib/load/request-budget";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
 import { listTemplateClausesHandler } from "@/api/lib/template-clause-links";
 import {
   readStoredTemplateFile,
@@ -25,6 +33,7 @@ type CheckTemplateProps = {
   scopedDb: ScopedDb;
   organizationId: SafeId<"organization">;
   templateId: SafeId<"template">;
+  budget: RequestBudget;
 };
 
 const checkTemplateHandler = async function* ({
@@ -32,16 +41,20 @@ const checkTemplateHandler = async function* ({
   scopedDb,
   organizationId,
   templateId,
+  budget,
 }: CheckTemplateProps) {
   const template = yield* Result.await(
-    safeDb((tx) =>
-      tx.query.templates.findFirst({
-        where: {
-          id: { eq: templateId },
-          organizationId: { eq: organizationId },
-        },
-        columns: { ...STORED_TEMPLATE_FILE_COLUMNS, fileName: true },
-      }),
+    budget.read(
+      async () =>
+        await safeDb((tx) =>
+          tx.query.templates.findFirst({
+            where: {
+              id: { eq: templateId },
+              organizationId: { eq: organizationId },
+            },
+            columns: { ...STORED_TEMPLATE_FILE_COLUMNS, fileName: true },
+          }),
+        ),
     ),
   );
 
@@ -57,28 +70,38 @@ const checkTemplateHandler = async function* ({
       organizationId,
       row: template,
       fileName: template.fileName,
+      signal: budget.signal,
     }),
   );
 
-  const { discovered, clauseSlots, paragraphs } =
-    await inspectTemplateDocument(file);
+  const remainingMs = yield* budget.remaining();
+  const { discovered, clauseSlots, paragraphs } = await inspectTemplateDocument(
+    file,
+    {
+      signal: budget.signal,
+      deadlineAtMs: performance.now() + remainingMs,
+    },
+  );
   const manifest = deriveManifest(discovered);
 
   const linksResult = yield* Result.await(
-    Result.tryPromise({
-      try: async () =>
-        await listTemplateClausesHandler({
-          scopedDb,
-          organizationId,
-          templateId,
+    budget.read(
+      async () =>
+        await Result.tryPromise({
+          try: async () =>
+            await listTemplateClausesHandler({
+              scopedDb,
+              organizationId,
+              templateId,
+            }),
+          catch: (cause) =>
+            new HandlerError({
+              status: 500,
+              message: "Failed to load linked clauses",
+              cause,
+            }),
         }),
-      catch: (cause) =>
-        new HandlerError({
-          status: 500,
-          message: "Failed to load linked clauses",
-          cause,
-        }),
-    }),
+    ),
   );
 
   // Ownership was already verified above; a 404 here means the template was
@@ -125,16 +148,22 @@ const config = {
   },
   access: "read",
   params: checkTemplateParamsSchema,
+  requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
 } satisfies HandlerConfig;
 
 const checkTemplate = createSafeRootHandler(
   config,
-  async function* ({ safeDb, scopedDb, session, params }) {
+  async function* ({ request, safeDb, scopedDb, session, params }) {
+    const budget = createRequestBudget({
+      workMs: REQUEST_WORK_LIMIT_MS,
+      signal: request.signal,
+    });
     return yield* checkTemplateHandler({
       safeDb,
       scopedDb,
       organizationId: session.activeOrganizationId,
       templateId: params.templateId,
+      budget,
     });
   },
 );

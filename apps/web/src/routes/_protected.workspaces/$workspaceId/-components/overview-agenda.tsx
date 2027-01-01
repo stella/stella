@@ -6,7 +6,7 @@ import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
 import { HEADING_VARIANT_CLASS_NAMES } from "@stll/ui/heading";
-import { CheckCircle2Icon, PlusIcon, SquareCheckIcon } from "@stll/ui/icons";
+import { CheckCircle2Icon, Maximize2Icon, PlusIcon } from "@stll/ui/icons";
 import {
   ListEmpty,
   ListGroupCount,
@@ -18,11 +18,10 @@ import {
   List,
   ListGroup,
   ListGroupAction,
-  ListGroupHeader,
   ListGroupHeading,
   ListGroupTitle,
 } from "@stll/ui/list-shell";
-import { TaskName, useTaskDisplayName } from "@stll/ui/task-name";
+import { TaskName } from "@stll/ui/task-name";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
@@ -42,6 +41,8 @@ import { detached } from "@/lib/detached";
 import { useIsPastOrganizationDay } from "@/lib/organization/organization-today";
 import { DAY_AND_MONTH_FORMAT } from "@/lib/relative-time";
 import { useCreateTask } from "@/lib/workspaces/mutations/tasks";
+
+import { OverviewGroupHeader } from "./overview-view.pending";
 
 type AgendaTask = {
   updatedAt: string;
@@ -109,7 +110,7 @@ export const OverviewAgenda = ({
       label={t("tasks.newTask")}
       render={<ListGroup />}
     >
-      <ListGroupHeader>
+      <OverviewGroupHeader>
         <ListGroupHeading>
           <ListGroupTitle>
             {t("workspaces.overview.upcomingTasks")}
@@ -146,7 +147,7 @@ export const OverviewAgenda = ({
             </Button>
           )}
         </ListGroupAction>
-      </ListGroupHeader>
+      </OverviewGroupHeader>
       <List>
         {tasks.length === 0 && (
           <ListEmpty>{t("workspaces.overview.noUpcomingTasks")}</ListEmpty>
@@ -154,7 +155,7 @@ export const OverviewAgenda = ({
         {tasks.map((task, index) => (
           <AgendaRow
             canUpdate={canUpdate}
-            isLead={index === 0}
+            isLead={index === 0 && task.dueDate !== null}
             key={task.entityId}
             task={task}
             workspaceId={workspaceId}
@@ -167,7 +168,7 @@ export const OverviewAgenda = ({
 
 type AgendaRowProps = {
   canUpdate: boolean;
-  /** The agenda is ordered by deadline, so its first row leads the page. */
+  /** Only the nearest deadline leads the page. */
   isLead: boolean;
   task: AgendaTask;
   workspaceId: string;
@@ -183,7 +184,6 @@ const AgendaRow = ({
   const format = useFormatter();
   const isPast = useIsPastOrganizationDay();
   const statusAction = useTaskStatusAction(workspaceId);
-  const { label } = useTaskDisplayName(task.name);
   const open = () =>
     useInspectorTabsStore.getState().openTask({
       taskId: task.entityId,
@@ -225,7 +225,7 @@ const AgendaRow = ({
   return (
     <EntityActions
       actions={[
-        { label, icon: <SquareCheckIcon />, onClick: open },
+        { label: t("common.open"), icon: <Maximize2Icon />, onClick: open },
         ...(canUpdate ? [status] : []),
       ]}
       label={t("common.actions")}
@@ -256,29 +256,24 @@ const AgendaRow = ({
           </span>
         )}
         <ListItemContent>
-          <div
-            className={cn("flex min-w-0 flex-col", isLead && "gap-1 py-2.5")}
+          <Button
+            className="static min-w-0 justify-start after:absolute after:inset-0"
+            onClick={open}
+            variant="plain"
           >
-            <Button
-              className="static min-w-0 justify-start after:absolute after:inset-0"
-              onClick={open}
-              variant="plain"
+            <TruncatedText
+              className={cn(
+                "min-w-0",
+                isLead
+                  ? HEADING_VARIANT_CLASS_NAMES.title
+                  : "text-sm font-medium",
+              )}
+              lines={isLead ? 2 : 1}
+              render={<span />}
             >
-              <TruncatedText
-                className={cn(
-                  "min-w-0",
-                  isLead
-                    ? HEADING_VARIANT_CLASS_NAMES.title
-                    : "text-sm font-medium",
-                )}
-                lines={isLead ? 2 : 1}
-                render={<span />}
-              >
-                <TaskName name={task.name} />
-              </TruncatedText>
-            </Button>
-            {isLead && due}
-          </div>
+              <TaskName name={task.name} />
+            </TruncatedText>
+          </Button>
         </ListItemContent>
         <ListItemActions className="relative">
           {task.assignedTo !== null && (
@@ -292,7 +287,7 @@ const AgendaRow = ({
               />
             </span>
           )}
-          {!isLead && due}
+          {due}
           <EntityActionsButton />
         </ListItemActions>
       </ListItem>

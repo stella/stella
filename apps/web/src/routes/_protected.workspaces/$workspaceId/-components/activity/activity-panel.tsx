@@ -27,6 +27,7 @@ import {
   ComboboxList,
   ComboboxPopup,
 } from "@stll/ui/combobox";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { useDebouncedCallback, useLatestCallback } from "@stll/ui/effects";
 import { Heading } from "@stll/ui/heading";
@@ -70,7 +71,6 @@ import {
   SheetPopup,
   SheetTitle,
 } from "@stll/ui/sheet";
-import { Skeleton } from "@stll/ui/skeleton";
 import { cn } from "@stll/ui/utils";
 
 import { DateRangeFilter } from "@/components/date-range-filter";
@@ -80,6 +80,7 @@ import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-sto
 import { PersonMentionLabel } from "@/components/person-mention-label";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import Tooltip from "@/components/tooltip";
+import { UserIdentityAvatar } from "@/components/user-avatar";
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
@@ -124,6 +125,12 @@ import {
   toMatterActivityDateRange,
   toSingleActivityGroup,
 } from "./activity-panel.logic";
+import {
+  ACTIVITY_HEADING_ROW_CLASS,
+  ACTIVITY_ROW_CLASS,
+  ACTIVITY_SURFACE_CLASS,
+  ActivityTimelineSkeleton,
+} from "./activity-panel.pending";
 
 type ActivityPanelProps = { workspaceId: string };
 
@@ -176,10 +183,6 @@ const advancedFilterCount = (filters: MatterActivityFilters) =>
     filters.from !== null,
     filters.toExclusive !== null,
   ].filter(Boolean).length;
-
-/** As tall with its controls as without them, so nothing below moves. */
-const ACTIVITY_HEADING_ROW_CLASS =
-  "mb-2.5 flex min-h-7 flex-wrap items-center justify-between gap-2 ps-1";
 
 const ActivityHeading = () => {
   const t = useTranslations();
@@ -427,6 +430,16 @@ const ActivityAdvancedFilters = ({
           >
             <ComboboxInput
               id="matter-activity-actor"
+              startAddon={
+                selectedActor && (
+                  <UserIdentityAvatar
+                    className="text-3xs size-4"
+                    image={selectedActor.image}
+                    name={selectedActor.name}
+                    deleted={selectedActor.deletedAt !== null}
+                  />
+                )
+              }
               placeholder={t("common.all")}
               showClear
               size="sm"
@@ -437,10 +450,14 @@ const ActivityAdvancedFilters = ({
               <ComboboxList>
                 {actors.map((actor) => (
                   <ComboboxItem key={actor.id} value={actor}>
-                    <BidiText>
-                      {actor.name ??
-                        t("workspaces.overview.activity.list.actor")}
-                    </BidiText>
+                    <PersonMentionLabel
+                      mention={{
+                        ...actor,
+                        name:
+                          actor.name ??
+                          t("workspaces.overview.activity.list.actor"),
+                      }}
+                    />
                   </ComboboxItem>
                 ))}
               </ComboboxList>
@@ -567,7 +584,11 @@ const ActivityExportMenu = ({
       return;
     }
 
-    downloadFile(exportBlob(format, result.value), `matter-activity.${format}`);
+    downloadFile(
+      exportBlob(format, result.value),
+      `matter-activity.${format}`,
+      "non-word",
+    );
   };
 
   const startExport = (format: "csv" | "json") => {
@@ -829,31 +850,6 @@ const ActivityLoadSentinel = ({
   );
 };
 
-/** The surface the days stand on, as the page's lists have it. */
-const ACTIVITY_SURFACE_CLASS =
-  "bg-background ring-border overflow-hidden rounded-xl shadow-xs/5 ring-1";
-
-/** A row: when, then what happened. */
-const ACTIVITY_ROW_CLASS = "grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-3 px-4";
-
-const ACTIVITY_SKELETON_WIDTHS = ["w-24", "w-32", "w-28", "w-36"] as const;
-
-const ActivityTimelineSkeleton = () => (
-  <div aria-hidden="true" className={ACTIVITY_SURFACE_CLASS}>
-    <div className="py-2">
-      {ACTIVITY_SKELETON_WIDTHS.slice(0, 3).map((width) => (
-        <div className={cn(ACTIVITY_ROW_CLASS, "min-h-14 py-2.5")} key={width}>
-          <Skeleton className="mt-1 h-2 w-12" />
-          <div>
-            <Skeleton className="h-3 w-40" />
-            <Skeleton className={cn("mt-3 h-3", width)} />
-          </div>
-        </div>
-      ))}
-    </div>
-  </div>
-);
-
 const ActivityRunRow = ({
   group,
   onSelectGroup,
@@ -915,7 +911,7 @@ const TimelineDateMarker = ({ activityAt }: { activityAt: string }) => {
   const timestamp = Temporal.Instant.from(activityAt).epochMilliseconds;
   return (
     <time
-      className="bg-muted/50 text-muted-foreground block border-y px-4 py-2 text-xs tabular-nums"
+      className="bg-muted-subtle text-muted-foreground block border-y px-4 py-2 text-xs tabular-nums"
       dateTime={activityAt}
     >
       {format.dateTime(timestamp, { dateStyle: "long" })}
@@ -962,7 +958,7 @@ const RunActivityItem = ({
     onClick={() => onSelectGroup(toSingleActivityGroup(item))}
     variant="plain"
   >
-    <span className="hover:bg-muted/40 flex min-h-11 w-full items-center rounded-md px-2">
+    <span className="hover:bg-muted-subtle flex min-h-11 w-full items-center rounded-md px-2">
       <ActivityTriplet group={toSingleActivityGroup(item)} />
     </span>
   </Button>
@@ -989,7 +985,7 @@ const ActivityItemRow = ({
         onClick={() => onSelectGroup(group)}
         variant="plain"
       >
-        <span className="hover:bg-muted/40 -mx-2 flex min-h-11 items-center rounded-md px-2 py-2">
+        <span className="hover:bg-muted-subtle -mx-2 flex min-h-11 items-center rounded-md px-2 py-2">
           <ActivityTriplet detail="provenance" group={group} />
         </span>
       </Button>
@@ -1126,7 +1122,16 @@ export const ActivityDetailsSheet = ({
       ? [
           {
             label: t("workspaces.overview.activity.details.approvedBy"),
-            value: <BidiText as="span">{item.approval.user.name}</BidiText>,
+            value: (
+              <PersonMentionLabel
+                mention={{
+                  ...item.approval.user,
+                  name:
+                    item.approval.user.name ??
+                    t("workspaces.overview.activity.deletedUser"),
+                }}
+              />
+            ),
           },
         ]
       : []),
@@ -1165,17 +1170,24 @@ export const ActivityDetailsSheet = ({
           </DetailsGrid>
         </SheetPanel>
         <SheetFooter>
-          <SheetClose render={<Button variant="ghost" />}>
-            {t("common.close")}
-          </SheetClose>
-          {openTarget && (
-            <SheetClose
-              onClick={openTarget}
-              render={<Button variant="default" />}
-            >
-              {t("workspaces.overview.activity.details.openTarget")}
-            </SheetClose>
-          )}
+          <DecisionBar
+            footer
+            cancel={
+              <SheetClose render={<Button variant="outline" />}>
+                {t("common.close")}
+              </SheetClose>
+            }
+            main={
+              openTarget && (
+                <SheetClose
+                  onClick={openTarget}
+                  render={<Button variant="default" />}
+                >
+                  {t("workspaces.overview.activity.details.openTarget")}
+                </SheetClose>
+              )
+            }
+          />
         </SheetFooter>
       </SheetPopup>
     </Sheet>
@@ -1272,7 +1284,7 @@ const PerformerCells = ({ item }: { item: MatterActivityItem }) => {
   if (item.performer.type === "user") {
     return (
       <PersonMentionLabel
-        avatarClassName="size-4 text-[7px]"
+        avatarClassName="size-4 text-(length:--avatar-initials-2xs)"
         mention={{
           deletedAt: item.performer.deletedAt,
           image: item.performer.image,

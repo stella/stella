@@ -7,6 +7,7 @@ import { useTranslations } from "use-intl";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -438,7 +439,7 @@ export const LinkClauseDialog = ({
                         "flex w-full items-center gap-3 px-4 py-2.5 text-start text-sm",
                         selectedClauseId === clause.id
                           ? "bg-muted"
-                          : "hover:bg-muted/50",
+                          : "hover:bg-muted-subtle",
                       )}
                     >
                       <TextQuoteIcon className="text-muted-foreground size-4 shrink-0" />
@@ -569,25 +570,32 @@ export const LinkClauseDialog = ({
           </div>
         </DialogPanel>
         <DialogFooter>
-          <DialogClose render={<Button variant="ghost" />}>
-            {t("common.cancel")}
-          </DialogClose>
-          <Button
-            disabled={
-              previewDataView.type !== "items" ||
-              linksDataView.type !== "items" ||
-              variantsResultView.type !== "items" ||
-              linking ||
-              !selectedClauseId ||
-              slotUnavailable
+          <DecisionBar
+            footer
+            cancel={
+              <DialogClose render={<Button variant="outline" />}>
+                {t("common.cancel")}
+              </DialogClose>
             }
-            disabledReason={resolveLinkClauseDisabledReason()}
-            onClick={() => {
-              detached(handleLink(), "link-clause-dialog.link");
-            }}
-          >
-            {t("clauses.linkClause")}
-          </Button>
+            main={
+              <Button
+                disabled={
+                  previewDataView.type !== "items" ||
+                  linksDataView.type !== "items" ||
+                  variantsResultView.type !== "items" ||
+                  linking ||
+                  !selectedClauseId ||
+                  slotUnavailable
+                }
+                disabledReason={resolveLinkClauseDisabledReason()}
+                onClick={() => {
+                  detached(handleLink(), "link-clause-dialog.link");
+                }}
+              >
+                {t("clauses.linkClause")}
+              </Button>
+            }
+          />
         </DialogFooter>
       </DialogPopup>
     </Dialog>

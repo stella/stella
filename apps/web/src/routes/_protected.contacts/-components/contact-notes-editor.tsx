@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -7,7 +8,9 @@ import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
 import { PlusIcon } from "@stll/ui/icons";
 import { Textarea } from "@stll/ui/textarea";
 
+import { useUnsavedField } from "@/hooks/use-unsaved-field";
 import { useUpdateContact } from "@/lib/contacts/mutations";
+import { detached } from "@/lib/detached";
 import { DetailSection } from "@/routes/_protected.contacts/-components/detail-section.pending";
 import { EditConflict } from "@/routes/_protected.contacts/-components/edit-conflict";
 import type { ContactData } from "@/routes/_protected.contacts/-components/types";
@@ -52,31 +55,43 @@ const NotesField = ({ contact }: { contact: ContactData }) => {
   const [isOpen, setIsOpen] = useState(false);
   const showsField = isOpen || edit !== null;
   const draft = edit?.text ?? current;
-  const conflict = edit !== null && edit.base !== current && draft !== current;
+  /** What a save would store; a fresh read may already hold it. */
+  const note = draft.trim().length === 0 ? null : draft;
+  const isStored = edit === null || (note ?? "") === current;
+  const conflict = !isStored && edit.base !== current;
   const skipNextSaveRef = useRef(false);
   const submittedDraft = useRef<string | undefined>(undefined);
+  // A conflict asks about the text itself.
+  const trackSave = useUnsavedField(conflict || isStored ? null : draft);
 
   const saveDraft = () => {
-    if (draft === current || draft === submittedDraft.current) {
+    if (isStored) {
+      setEdit(null);
+      return;
+    }
+    if (draft === submittedDraft.current) {
       return;
     }
     submittedDraft.current = draft;
-    updateContact.mutate(
-      {
-        ...scope,
-        read: contact,
-        notes: draft.trim().length === 0 ? null : draft,
-      },
-      {
-        onSuccess: () => {
-          setEdit((active) => (active === edit ? null : active));
-        },
-        onError: () => {
-          // Keep the text available for correction or retry on the next blur.
-          submittedDraft.current = undefined;
-        },
-      },
-    );
+    const save = async () => {
+      const saved = await Result.tryPromise({
+        try: async () =>
+          await updateContact.mutateAsync({
+            ...scope,
+            read: contact,
+            notes: note,
+          }),
+        catch: (error) => error,
+      });
+      if (saved.isErr()) {
+        // Keep the text available for correction or retry on the next blur.
+        submittedDraft.current = undefined;
+        return false;
+      }
+      setEdit((active) => (active === edit ? null : active));
+      return true;
+    };
+    detached(trackSave(save), "contact-notes-editor.save");
   };
 
   // An incidental blur or an unmount must never choose between two edits.

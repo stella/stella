@@ -332,12 +332,14 @@ test("only searches covering declared countries change keys at legal midnight", 
       { family: "legislation", generation: GENERATION, cluster: "q09" },
     );
   try {
-    for (const jurisdiction of ["CZE", "SVK", "ITA", undefined]) {
+    for (const jurisdiction of ["CZE", "SVK", "AUT", "ITA", undefined]) {
       setSystemTime(new Date("2026-01-01T22:59:59Z"));
       const before = key(jurisdiction);
       setSystemTime(new Date("2026-01-01T23:00:00Z"));
       expect(key(jurisdiction) !== before).toBe(
-        jurisdiction === undefined || jurisdiction === "ITA",
+        jurisdiction === undefined ||
+          jurisdiction === "AUT" ||
+          jurisdiction === "ITA",
       );
     }
   } finally {

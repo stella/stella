@@ -1,0 +1,242 @@
+---
+import { OpenAILogoIcon, ClaudeLogoIcon, MicrosoftIcon } from "@stll/ui/brand-icons";
+import { flutedGlassImageUrl } from "@stll/ui/fluted-glass-artwork";
+import { cliMcp } from "../data/products/cli-mcp";
+import { productHref } from "../data/products/links";
+import { defaultLocale, isLocale } from "../i18n/config";
+import { getTranslations } from "../i18n/utils";
+import SetupSnippet from "./SetupSnippet.astro";
+
+const rawLocale = Astro.currentLocale ?? defaultLocale;
+const locale = isLocale(rawLocale) ? rawLocale : defaultLocale;
+const t = getTranslations(locale);
+const { clients, endpoint } = cliMcp.setup;
+const symbol = "/brand/stella-symbol.svg";
+const groups = [
+  { title: t("apps.inside"), cards: [
+    { id: "desktop", name: "stella desktop", body: t("apps.desktopBody"), setup: t("apps.desktopSetup") },
+  ] },
+  { title: t("apps.outside"), cards: [
+    { id: "claude", ...clients.claude, body: t("apps.claudeBody"), setup: t("products.cli-mcp.setup.clients.claude.body"), snippet: endpoint },
+    { id: "chatgpt", ...clients.chatgpt, body: t("apps.chatgptBody"), setup: t("products.cli-mcp.setup.clients.chatgpt.body"), snippet: endpoint },
+    { id: "copilot", name: "Microsoft Copilot", body: t("apps.copilotBody") },
+    { id: "codex", ...clients.codex, body: t("apps.codexBody"), setup: t("products.cli-mcp.setup.clients.codex.body") },
+    { id: "claude-code", ...clients["claude-code"], body: t("apps.codeBody"), setup: t("products.cli-mcp.setup.clients.claude-code.body") },
+  ] },
+] as const;
+---
+<section aria-labelledby="ai-title" id="ai-apps">
+  <header>
+    <h2 id="ai-title">{t("apps.title")}</h2>
+    <p>{t("apps.intro")}</p>
+  </header>
+  <stella-apps>
+    {groups.map(({ title, cards }) => (
+      <div class="grouping">
+        <h3>{title}</h3>
+        <div class="rail">
+          {cards.map(card => (
+            <article class={card.id}>
+              <h4>
+                {card.id === "desktop" && <img src={symbol} width="28" height="28" alt="" />}
+                {(card.id === "claude" || card.id === "claude-code") && <ClaudeLogoIcon width={28} height={28} color="var(--accent-ember)" />}
+                {(card.id === "chatgpt" || card.id === "codex") && <OpenAILogoIcon width={28} height={28} />}
+                {card.id === "copilot" && <MicrosoftIcon className="size-7" />}
+                {card.name}
+              </h4>
+              <div class="scene">
+                <div class="panel">
+                  {card.id === "desktop" && <>
+                    <strong>{t("apps.subscriptions")}</strong>
+                    <div class="account"><OpenAILogoIcon width={18} height={18} />ChatGPT<small>✓ {t("apps.signedIn")}</small></div>
+                    <div class="account"><ClaudeLogoIcon width={18} height={18} color="var(--accent-ember)" />Claude Code<span>{t("apps.signIn")}</span></div>
+                  </>}
+                  {card.id === "claude" && <>
+                    <div class="prompt">{t("apps.deadlines")}</div>
+                    <div class="source"><img src={symbol} width="15" height="15" alt="" />Project Atlas</div>
+                    <ol><li>{t("apps.consent")}</li><li>{t("apps.reply")}</li></ol>
+                  </>}
+                  {(card.id === "chatgpt" || card.id === "copilot") && <>
+                    <div class="source"><img src={symbol} width="15" height="15" alt="" />Project Atlas</div>
+                    {card.id === "chatgpt" ? <>
+                      {t("apps.rulings")}
+                      <div class="results">§ 12.4 · {t("apps.agreement")}<br/>3 · {t("apps.related")}</div>
+                    </> : <>
+                      {t("apps.copilotPrompt")}
+                      <div class="results">✓ {t("apps.template")}<br/>✓ {t("apps.register")}</div>
+                    </>}
+                  </>}
+                  {card.id === "codex" && <>
+                    › {t("apps.codexPrompt")}
+                    <div class="source">✓ Project Atlas</div>
+                    {t("apps.distribution")}<br/>§ 12.4 · {t("apps.days")}
+                  </>}
+                  {card.id === "claude-code" && <>
+                    › {t("apps.codePrompt")}
+                    <div class="source">✓ {t("apps.grouped")}</div>
+                    {t("apps.sources")}
+                  </>}
+                </div>
+              </div>
+              <p>{card.body}</p>
+              {card.id === "copilot" ? (
+                <a href="https://github.com/stella/stella/tree/main/docs/copilot-studio">{t("apps.copilotSetup")} <b aria-hidden="true">→</b></a>
+              ) : (
+                <>
+                  <button type="button" aria-haspopup="dialog">{card.id === "desktop" ? t("apps.how") : t("apps.connect", { app: card.name })} <b aria-hidden="true">→</b></button>
+                  <dialog aria-label={card.name}>
+                    <h4>{card.name}</h4>
+                    <p>{card.setup}</p>
+                    {card.id !== "desktop" && <SetupSnippet text={card.snippet} copyLabel={t("common.copy")} copiedLabel={t("common.copied")} copyFailedLabel={t("common.copyFailed")} />}
+                    <form method="dialog"><button>{t("apps.close")}</button></form>
+                  </dialog>
+                </>
+              )}
+            </article>
+          ))}
+        </div>
+      </div>
+    ))}
+    <footer>
+      <p>{t("apps.permissions")} <a href={productHref("cli-mcp", locale)}>{t("apps.explore")} <span aria-hidden="true" class="rtl:inline-block rtl:-scale-x-100">→</span></a></p>
+      <div class="controls">
+        <button type="button" disabled aria-label={t("apps.previous")}><b>←</b></button>
+        <button type="button" aria-label={t("apps.next")}><b>→</b></button>
+      </div>
+    </footer>
+  </stella-apps>
+</section>
+<script>
+  class StellaApps extends HTMLElement {
+    #resize = new ResizeObserver(() => this.updateControls());
+    connectedCallback() {
+      const rail = this.querySelector(".grouping + .grouping .rail");
+      if (!rail) {
+        return;
+      }
+      for (const button of this.querySelectorAll("article > button")) {
+        button.addEventListener("click", this.showSetup);
+      }
+      for (const button of this.querySelectorAll(".controls button")) {
+        button.addEventListener("click", this.move);
+      }
+      rail.addEventListener("scroll", this.updateControls);
+      this.#resize.observe(rail);
+      this.updateControls();
+    }
+    disconnectedCallback() {
+      this.#resize.disconnect();
+    }
+    showSetup(event: Event) {
+      if (event.currentTarget instanceof HTMLElement) {
+        event.currentTarget.parentElement?.querySelector("dialog")?.showModal();
+      }
+    }
+    updateControls = () => {
+      const rail = this.querySelector(".grouping + .grouping .rail");
+      const [back, next] = this.querySelectorAll<HTMLButtonElement>(".controls button");
+      if (!rail || !back || !next) {
+        return;
+      }
+      const offset = Math.abs(rail.scrollLeft);
+      back.disabled = offset < 1;
+      next.disabled = offset + rail.clientWidth >= rail.scrollWidth - 1;
+    };
+    move = (event: Event) => {
+      const rail = this.querySelector(".grouping + .grouping .rail");
+      const [first, second] = rail?.querySelectorAll("article") ?? [];
+      if (!rail || !first || !second) {
+        return;
+      }
+      const direction = event.currentTarget === this.querySelector(".controls button") ? -1 : 1;
+      rail.scrollBy({left: direction * (second.offsetLeft - first.offsetLeft)});
+    };
+  }
+  customElements.define("stella-apps", StellaApps);
+</script>
+<style define:vars={{glass: `url("${flutedGlassImageUrl()}")`}}>
+  section {max-width:1248px;margin:auto;padding:56px 24px 42px}
+  header,stella-apps {display:grid;align-items:center;grid-template-columns:repeat(2,minmax(0,1fr));gap:36px}
+  header {margin-bottom:42px}
+  h2 {font-size:clamp(2.4rem,4.6vw,3.75rem);letter-spacing:-.045em;line-height:1.08;font-weight:300;text-wrap:balance}
+  header p,h3 {font-size:1.125rem;line-height:1.65}
+  p {color:var(--muted-foreground)}
+  stella-apps {grid-template-columns:minmax(0,1fr) minmax(0,2.1fr);align-items:stretch;gap:12px 44px}
+  .grouping {display:grid;grid-template-rows:auto 1fr;min-width:0;grid-template-columns:minmax(0,1fr)}
+  .grouping + .grouping {position:relative}
+  .grouping + .grouping::before {content:"";position:absolute;inset-block:0;inset-inline-start:-22px;border-inline-start:1px solid var(--border)}
+  h3 {margin-bottom:18px;font-weight:500}
+  .rail {display:flex;gap:18px;overflow-x:auto;scrollbar-width:none;scroll-snap-type:x mandatory}
+  @media(prefers-reduced-motion:no-preference){.rail {scroll-behavior:smooth}}
+  article {flex:0 0 calc(50% - 18px);min-width:0;scroll-snap-align:start;display:flex;flex-direction:column;border:1px solid var(--border);background:linear-gradient(var(--card),var(--card)),var(--background);border-radius:18px;overflow:hidden}
+  .desktop {
+    flex-basis:100%;
+    --tint:color-mix(in srgb,var(--auth-gradient-end) 60%,var(--background));
+  }
+  .claude {
+    --tint:color-mix(in srgb,var(--accent-ember) 21%,var(--background));
+  }
+  .chatgpt {
+    --tint:color-mix(in srgb,var(--terminal-muted) 16%,var(--background));
+  }
+  .copilot {
+    --tint:linear-gradient(130deg,
+      color-mix(in srgb,var(--preview-blue) 24%,var(--background)),
+      color-mix(in srgb,var(--accent-iris) 28%,var(--background)),
+      color-mix(in srgb,var(--accent-ember) 24%,var(--background)));
+  }
+  .codex {
+    --tint:color-mix(in srgb,var(--success) 32%,var(--background));
+  }
+  .claude-code {
+    --tint:color-mix(in srgb,var(--accent-ember) 46%,var(--background));
+  }
+  h4,.source,.account,footer,.controls {display:flex;align-items:center;gap:10px}
+  h4 {font-size:1.31rem;letter-spacing:-.025em;font-weight:520;padding:18px 22px;gap:12px}
+  .scene {position:relative;display:grid;align-items:center;min-height:265px;padding:20px;background:var(--tint)}
+  .scene::before {content:"";position:absolute;inset:0;background:var(--glass) center/cover;opacity:.22;mix-blend-mode:luminosity}
+  :global(.dark) img {filter:invert(1)}
+  .panel {position:relative;min-width:0;overflow-wrap:anywhere;font-size:.86rem;line-height:1.55;border:1px solid var(--border);border-radius:14px;background:linear-gradient(var(--card),var(--card)),var(--background);padding:16px;box-shadow:var(--landing-changelog-card-shadow)}
+  .panel strong {font-size:1rem;font-weight:500}
+  .account {border-top:1px solid var(--border);margin-top:14px;padding-top:14px;flex-wrap:wrap}
+  .account span,small {margin-inline-start:auto;font-size:.75rem}
+  small {color:color-mix(in srgb,var(--success) 63%,var(--foreground))}
+  .account span {border:1px solid var(--border);padding:3px 9px;border-radius:7px}
+  .source,.results {font-size:.8rem;color:var(--muted-foreground);gap:6px;margin-block:12px}
+  .source:first-child {margin-top:0}
+  .results {border-top:1px solid var(--border);padding-top:10px;margin-bottom:0;line-height:1.9}
+  .prompt {background:var(--muted);padding:10px 12px;border-radius:12px}
+  ol {list-style:decimal inside;font:1rem/1.5 Georgia,serif}
+  :is(.codex,.claude-code) .panel {background:var(--terminal-background);color:var(--terminal-foreground);font: .79rem/1.6 ui-monospace,monospace}
+  :is(.codex,.claude-code) .source {color:var(--terminal-accent)}
+  article>p {padding:18px 22px;line-height:1.45;color:color-mix(in srgb,var(--foreground) 78%,transparent)}
+  button,a {font-size:.88rem;font-weight:550;cursor:pointer}
+  article>button,article>a {margin:auto 22px 12px;align-self:start;display:flex;gap:12px;align-items:center;min-height:44px}
+  b {font-weight:400;font-size:1.1rem;display:inline-block}
+  b:dir(rtl) {transform:scaleX(-1)}
+  footer {grid-column:1/-1;justify-content:space-between;font-size:.81rem}
+  footer a {margin-inline-start:6px;color:var(--foreground);font-size:inherit}
+  .controls button {border-radius:50%;width:44px;height:44px;border:1px solid var(--border)}
+  button:disabled {opacity:.35;cursor:default}
+  button:enabled:hover,a:hover {text-decoration:underline}
+  .controls button:enabled:hover {background:var(--muted)}
+  dialog {margin:auto;padding:28px;background:linear-gradient(var(--card),var(--card)),var(--background);color:var(--foreground);border:1px solid var(--border);border-radius:18px;width:min(520px,92vw)}
+  dialog::backdrop {background:color-mix(in srgb,var(--color-black) 45%,transparent)}
+  dialog h4 {padding:0}
+  dialog p {margin-block:18px}
+  form {text-align:end;margin-top:12px}
+  form button {padding:10px 16px;border-radius:10px;background:var(--foreground);color:var(--background)}
+  @media(max-width:1090px){
+    stella-apps {grid-template-columns:minmax(0,1fr) minmax(0,1.35fr)}
+    article {flex-basis:84%}
+  }
+  @media(max-width:760px){
+    header,stella-apps {grid-template-columns:minmax(0,1fr);gap:18px}
+    .grouping + .grouping::before {display:none}
+    article {flex-basis:94%}
+    footer {flex-direction:column-reverse;align-items:start}
+    .controls {align-self:end}
+    .scene {padding:12px}
+    section {padding-inline:16px}
+  }
+</style>

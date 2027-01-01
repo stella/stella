@@ -15,8 +15,10 @@ import {
   listE2eSpecs,
   selectE2eSpecs,
   selectedE2ePlan,
+  SHARDED_SPEC_PATHS,
 } from "./e2e-spec-shards";
 import { allE2eMatrix } from "./e2e-spec-shards-core";
+import { SCRIPT_TEST_TIMEOUT_MS } from "./script-test-timeout";
 
 const fixture = () => {
   const root = mkdtempSync(path.join(tmpdir(), "e2e-spec-shards-"));
@@ -66,7 +68,7 @@ const fixture = () => {
 describe("e2e spec shard selection", () => {
   test("full depth delegates distribution to both Playwright shards", () => {
     expect(allE2eMatrix()).toEqual({
-      shard: [1, 2, 3, 4, "network-baseline"],
+      shard: [1, 2, 3, 4, 5, "network-baseline"],
     });
   });
 
@@ -85,15 +87,19 @@ describe("e2e spec shard selection", () => {
     }
   });
 
-  test.each(["spec", "helper"])(
-    "a changed geometry %s keeps both production shards",
-    (kind) => {
+  test.each(
+    SHARDED_SPEC_PATHS.flatMap((spec) => [
+      { kind: "spec", spec },
+      { kind: "helper", spec },
+    ]),
+  )(
+    "a changed $kind of $spec keeps every production shard",
+    ({ kind, spec }) => {
       const { root, write } = fixture();
       try {
-        const spec = "apps/web/e2e/specs/docked-chat-geometry.spec.ts";
-        const helper = "apps/web/e2e/helpers/geometry.ts";
+        const helper = "apps/web/e2e/helpers/matrix.ts";
         write(helper, "export const fixture = true;\n");
-        write(spec, 'import "../helpers/geometry";\n');
+        write(spec, 'import "../helpers/matrix";\n');
         const changed = kind === "spec" ? spec : helper;
         expect(selectE2eSpecs([changed], root)).toEqual([spec]);
         expect(selectedE2ePlan([changed], root)).toEqual({
@@ -491,6 +497,10 @@ test("an unknown change set selects every production leg", () => {
 
 test("CI executes both spec selection and the geometry shard plan guard", () => {
   const source = readCiCheckCommandText();
-  expect(source).toContain("run: bun test scripts/e2e-spec-shards.test.ts");
-  expect(source).toContain("run: bun test scripts/e2e-geometry-shards.test.ts");
+  expect(source).toContain(
+    `run: bun test --timeout ${SCRIPT_TEST_TIMEOUT_MS} scripts/e2e-spec-shards.test.ts`,
+  );
+  expect(source).toContain(
+    `run: bun test --timeout ${SCRIPT_TEST_TIMEOUT_MS} scripts/e2e-geometry-shards.test.ts`,
+  );
 });

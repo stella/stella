@@ -10,6 +10,7 @@ import { useTranslations } from "use-intl";
 
 import { localeInputText } from "@stll/money";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogDescription,
@@ -246,7 +247,9 @@ const AdvanceDeductionForm = ({
           }),
       );
       if (submitted.isErr()) {
-        notifyUserError(submitted.error.cause, t("billing.failedToSave"));
+        notifyUserError(submitted.error.cause, t("billing.failedToSave"), {
+          unconfirmedWriteMessage: t("common.networkError"),
+        });
       }
     }
   };
@@ -476,29 +479,36 @@ const DeductionFooter = ({
         </p>
       )}
       <DialogFooter>
-        <Button
-          disabled={submission.pending}
-          disabledReason={t("common.loading")}
-          onClick={onClose}
-          size="sm"
-          variant="ghost"
-        >
-          {t("common.cancel")}
-        </Button>
-        <Button
-          disabled={
-            !ready ||
-            result.type !== "ok" ||
-            excess !== null ||
-            submission.pending
+        <DecisionBar
+          footer
+          cancel={
+            <Button
+              disabled={submission.pending}
+              disabledReason={t("common.loading")}
+              onClick={onClose}
+              size="sm"
+              variant="outline"
+            >
+              {t("common.cancel")}
+            </Button>
           }
-          disabledReason={disabledReason}
-          loading={submission.pending}
-          onClick={submission.submit}
-          size="sm"
-        >
-          {t("billing.invoices.deduction.save")}
-        </Button>
+          main={
+            <Button
+              disabled={
+                !ready ||
+                result.type !== "ok" ||
+                excess !== null ||
+                submission.pending
+              }
+              disabledReason={disabledReason}
+              loading={submission.pending}
+              onClick={submission.submit}
+              size="sm"
+            >
+              {t("billing.invoices.deduction.save")}
+            </Button>
+          }
+        />
       </DialogFooter>
     </>
   );

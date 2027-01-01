@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 
-import { InputFace } from "@stll/ui/control-face";
-import { SearchIcon } from "@stll/ui/icons";
+import { SearchFieldFace } from "@stll/ui/control-face";
 import { RowsSection, RowsSkeleton } from "@stll/ui/rows-shell";
 
 import { PendingText, useRowsLabel } from "@/components/pending-text";
@@ -15,7 +14,9 @@ import { SettingsPagePending } from "@/routes/_protected.settings/-components/se
  * the search field, then the groups. The page fills the search slot with
  * the live field and the groups with the live lists; the pending phase with
  * the field's face, each
- * group's real heading over placeholder rows, in the page's order.
+ * group's real heading over placeholder rows, in the page's order. How many
+ * apps are connected is not known yet, so what stands under them arrives with
+ * the page.
  */
 
 type ConnectionsPageShellProps = {
@@ -53,12 +54,12 @@ const ConnectionsPendingView = () => {
     <SettingsPagePending area="account">
       <ConnectionsPageShell
         search={
-          <InputFace icon={<SearchIcon />}>
+          <SearchFieldFace>
             <PendingText
               barClassName="w-32"
               id="settings.connections.searchPlaceholder"
             />
-          </InputFace>
+          </SearchFieldFace>
         }
       >
         {CONNECTION_GROUPS_PENDING.map(({ title, description }) => (
@@ -74,13 +75,6 @@ const ConnectionsPendingView = () => {
             />
           </RowsSection>
         ))}
-        <RowsSection title={label("settings.connections.computer")}>
-          <RowsSkeleton description={{ type: "skeleton" }} control="button" />
-          <RowsSkeleton
-            title={label("settings.connections.developerTitle")}
-            control="button"
-          />
-        </RowsSection>
       </ConnectionsPageShell>
     </SettingsPagePending>
   );

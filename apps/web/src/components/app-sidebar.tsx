@@ -1,5 +1,5 @@
 import type * as React from "react";
-import { lazy, Suspense, useRef, useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 
 import { combine } from "@atlaskit/pragmatic-drag-and-drop/utils/combine";
 import { useHotkey } from "@tanstack/react-hotkeys";
@@ -25,6 +25,7 @@ import {
   useLatestCallback,
   useMountEffect,
 } from "@stll/ui/effects";
+import { useObservedValue } from "@stll/ui/effects-dom";
 import {
   ContextMenuSurface,
   type ContextMenuSurfaceOpenEvent,
@@ -51,7 +52,6 @@ import { InlineRenameInput } from "@stll/ui/inline-rename";
 import { Kbd } from "@stll/ui/kbd";
 import { MatterIcon } from "@stll/ui/matter-icon";
 import { Menu, MenuPopup, MenuSeparator, MenuTrigger } from "@stll/ui/menu";
-import { Skeleton } from "@stll/ui/skeleton";
 import { TaskName, useTaskDisplayName } from "@stll/ui/task-name";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { containedEventHandler } from "@stll/ui/use-contained-handler";
@@ -78,6 +78,7 @@ import {
   withDragAnnouncementData,
   withDropAnnouncementData,
 } from "@/components/drag-and-drop-live-region.logic";
+import { controlledDialog, frameDialog } from "@/components/frame-dialog";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { MatterActivityRow } from "@/components/matter-activity-row";
 import {
@@ -111,6 +112,7 @@ import {
 import { SidebarEntityRow } from "@/components/sidebar-entity-row";
 import { SidebarUserMenu } from "@/components/sidebar-user-menu";
 import Tooltip from "@/components/tooltip";
+import { useSidebarFrameHints } from "@/components/use-sidebar-frame-hints";
 import {
   getWorkspacePrimaryNavItems,
   primaryNavLayout,
@@ -146,6 +148,8 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useTimeBillingChromeEnabled } from "@/hooks/use-time-billing-preview";
 import { useTimeChromeVisible } from "@/hooks/use-time-chrome-visible";
 import { useFormatter } from "@/i18n/formatting-context";
+import { sidebarMatterRows } from "@/lib/account/presentation-prefs/frame-hints";
+import { getBrowserPresentationPrefs } from "@/lib/account/presentation-prefs/provider";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { isPlaceholderThreadTitle } from "@/lib/chat-thread-title";
 import { detached } from "@/lib/detached";
@@ -160,7 +164,10 @@ import { knowledgeSections } from "@/lib/knowledge/navigation";
 import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launch";
 import { localISODate } from "@/lib/local-iso-date";
 import type { fetchWorkspaceNavigationPage } from "@/lib/memory-api";
-import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/access";
+import {
+  useCallerFeatureEnabled,
+  useCallerFeaturesLoading,
+} from "@/lib/organization/feature-access/access";
 import { CALLER_FEATURE } from "@/lib/organization/feature-access/surfaces";
 import { useMatterNumberingEnabled } from "@/lib/organization/use-matter-numbering";
 import { usePinnedStore } from "@/lib/pinned-store";
@@ -184,15 +191,15 @@ import { DEFAULT_WORKSPACE_VIEW_ID } from "@/lib/workspaces/view-params.logic";
 
 // Lazy so the guides feature stays out of the shell bundle until the user
 // opens Help. The spotlight engine remains a second, runner-owned lazy chunk.
-const GuideHelpDrawer = lazy(async () => {
+const GuideHelpDrawer = frameDialog(async () => {
   const module = await import("@/features/guides/guide-help-drawer");
   return { default: module.GuideHelpDrawer };
-});
+}, controlledDialog("guides.help.buttonLabel"));
 
-const SearchDialog = lazy(async () => {
+const SearchDialog = frameDialog(async () => {
   const module = await import("@/components/search-dialog");
   return { default: module.SearchDialog };
-});
+}, controlledDialog("workspaces.partSearch"));
 
 // Hide scrollbars in the collapsed icon rail, where a track over the narrow
 // icon strip reads as an artifact rather than chrome.
@@ -269,6 +276,7 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
   const canReadTimeEntries = usePermissions({ timeEntry: ["read"] });
   const canReadInvoices = usePermissions({ billing: ["read"] });
   const legalListsEnabled = useCallerFeatureEnabled(CALLER_FEATURE.legalLists);
+  const areCallerFeaturesLoading = useCallerFeaturesLoading();
   const matterPageLinks = getMatterPageLinks({
     canReadInvoices,
     canReadTimeEntries,
@@ -484,6 +492,40 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
     matterExpansion.type === "automatic"
       ? automaticExpandedMatterId
       : matterExpansion.workspaceId;
+
+  // The matter open at the last page load unfolds to the room it took then, so
+  // the matters below it are in their place before its rows are read.
+  const [firstPaint] = useState(() => {
+    const { matterRoom, matterRows } = getBrowserPresentationPrefs();
+    return {
+      activeWorkspaceId,
+      room: matterRoom,
+      unfoldedRow: matterRows.search(/[PR]/u),
+    };
+  });
+  const matterIds = [...pinned, ...recents].map(({ id }): string => id);
+  const roomFor = (workspaceId: string): number =>
+    firstPaint.activeWorkspaceId === workspaceId &&
+    matterIds.indexOf(workspaceId) === firstPaint.unfoldedRow
+      ? firstPaint.room
+      : 0;
+  const setMatterRoom = useSidebarFrameHints({
+    isCollapsed,
+    isMobile,
+    loadedMatterId: firstPaint.activeWorkspaceId,
+    matterRows:
+      workspaces === undefined
+        ? undefined
+        : sidebarMatterRows({
+            pinned: pinned.length,
+            recent: recents.length,
+            unfoldedRow:
+              expandedMatterId === null
+                ? -1
+                : matterIds.indexOf(expandedMatterId),
+          }),
+    unfoldedMatterId: expandedMatterId,
+  });
 
   const toggleMatterExpansion = (workspaceId: string) => {
     setMatterExpansion({
@@ -862,8 +904,11 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
                 onEntityDrop={handleEntityDropOnMatter}
                 onExpandedChange={() => toggleMatterExpansion(ws.id)}
                 onReorder={reorderPinned}
+                arePageLinksLoading={areCallerFeaturesLoading}
                 pageLinks={matterPageLinks}
                 onTogglePin={togglePin}
+                onUnfolded={setMatterRoom}
+                unfoldedRoom={roomFor(ws.id)}
                 runs={runsByWorkspaceId.get(ws.id)}
                 workspace={ws}
               />
@@ -879,8 +924,11 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
                 onDeleted={handleMatterDeleted}
                 onEntityDrop={handleEntityDropOnMatter}
                 onExpandedChange={() => toggleMatterExpansion(ws.id)}
+                arePageLinksLoading={areCallerFeaturesLoading}
                 pageLinks={matterPageLinks}
                 onTogglePin={togglePin}
+                onUnfolded={setMatterRoom}
+                unfoldedRoom={roomFor(ws.id)}
                 runs={runsByWorkspaceId.get(ws.id)}
                 workspace={ws}
               />
@@ -945,29 +993,25 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
     <>
       {navigation}
       {guideDrawerState !== GUIDE_DRAWER_STATES.idle && (
-        <Suspense fallback={null}>
-          <GuideHelpDrawer
-            finalFocus={helpFinalFocus}
-            popupRef={helpPopup}
-            onOpenChange={setGuideDrawerOpen}
-            open={guideDrawerState === GUIDE_DRAWER_STATES.open}
-            workspaceId={activeWorkspaceId ?? workspaces?.at(0)?.id}
-            workspaceList={guideWorkspaceList}
-          />
-        </Suspense>
+        <GuideHelpDrawer
+          finalFocus={helpFinalFocus}
+          popupRef={helpPopup}
+          onOpenChange={setGuideDrawerOpen}
+          open={guideDrawerState === GUIDE_DRAWER_STATES.open}
+          workspaceId={activeWorkspaceId ?? workspaces?.at(0)?.id}
+          workspaceList={guideWorkspaceList}
+        />
       )}
       {/* Retain the dialog after first opening so its close-completion actions run. */}
       {searchState !== SEARCH_DIALOG_STATES.idle && (
-        <Suspense fallback={null}>
-          <SearchDialog
-            finalFocus={searchFinalFocus}
-            popupRef={searchPopup}
-            initialQuery={searchHandOff.query}
-            key={searchHandOff.id}
-            onOpenChange={setSearchOpen}
-            open={searchState === SEARCH_DIALOG_STATES.open}
-          />
-        </Suspense>
+        <SearchDialog
+          finalFocus={searchFinalFocus}
+          popupRef={searchPopup}
+          initialQuery={searchHandOff.query}
+          key={searchHandOff.id}
+          onOpenChange={setSearchOpen}
+          open={searchState === SEARCH_DIALOG_STATES.open}
+        />
       )}
     </>
   );
@@ -1090,8 +1134,14 @@ type MatterItemProps = {
   isActive: boolean;
   isPinned?: boolean;
   isExpanded: boolean;
+  /** The links are still being decided, so the matter does not open yet. */
+  arePageLinksLoading?: boolean | undefined;
   pageLinks: MatterPageLink[];
   onExpandedChange: () => void;
+  /** The height its rows take once they are read. */
+  onUnfolded?: ((matterId: string, height: number) => void) | undefined;
+  /** The height to keep for its rows until they are read; 0 keeps none. */
+  unfoldedRoom?: number | undefined;
   onTogglePin: (id: string) => void;
   /** Navigate-away (or other cleanup) after the matter is deleted; the
    *  delete itself is owned by the shared menu via useMatterActions. */
@@ -1196,6 +1246,7 @@ export const MatterItem = ({
   activeOrganizationId,
   workspace: ws,
   isActive,
+  arePageLinksLoading = false,
   isExpanded,
   pageLinks,
   isPinned: _isPinnedProp,
@@ -1204,8 +1255,10 @@ export const MatterItem = ({
   onReorder,
   onEntityDrop,
   onExpandedChange,
+  onUnfolded,
   navBadge,
   runs,
+  unfoldedRoom = 0,
   userId,
 }: MatterItemProps) => {
   // The matter's expenses are a tab of its timesheets, at their own address.
@@ -1255,7 +1308,11 @@ export const MatterItem = ({
   // ever issuing a request: the expanded row owns the fetch, so `enabled: false`
   // keeps the sidebar at its current request count while still re-rendering the
   // disclosure once that fetch resolves.
-  const { data: cachedActivity, status: activityStatus } = useInfiniteQuery({
+  const {
+    data: cachedActivity,
+    fetchStatus: activityFetchStatus,
+    status: activityStatus,
+  } = useInfiniteQuery({
     ...workspaceActivityOptions({
       activeOrganizationId,
       key: { userId, workspaceId: ws.id },
@@ -1290,6 +1347,33 @@ export const MatterItem = ({
     status: activityStatus,
   });
   const hasExpandableContent = !activityIsKnownEmpty || pageLinks.length > 0;
+  // How many rows a matter opens to is unknown until its pages and activity
+  // are read, so
+  // it opens then, at its full height: rows that come one read later would
+  // move every matter below a second time. Offline there is nothing to wait
+  // for, and its pages still open.
+  const isOpening =
+    arePageLinksLoading ||
+    (activityStatus === "pending" && activityFetchStatus !== "paused");
+
+  const [rows, setRows] = useState<HTMLDivElement | null>(null);
+  const unfoldedHeight = useObservedValue<HTMLDivElement, number>(
+    rows,
+    (node, emit) => {
+      const measure = () => emit(Math.round(node.offsetHeight));
+      measure();
+      const observer = new ResizeObserver(measure);
+      observer.observe(node);
+      return () => observer.disconnect();
+    },
+    [],
+    0,
+  );
+  useExternalSyncEffect(() => {
+    if (isExpanded && !isOpening) {
+      onUnfolded?.(ws.id, unfoldedHeight);
+    }
+  }, [isExpanded, isOpening, onUnfolded, unfoldedHeight, ws.id]);
 
   const canDrag = isPinned && !!onReorder;
   const isCollapsed = state === "collapsed" && !isMobile;
@@ -1491,6 +1575,7 @@ export const MatterItem = ({
             render={
               <Button
                 aria-controls={`matter-activity-${ws.id}`}
+                aria-busy={(isExpanded && isOpening) || undefined}
                 aria-expanded={isExpanded}
                 aria-label={
                   isExpanded ? t("common.showLess") : t("common.showMore")
@@ -1661,8 +1746,15 @@ export const MatterItem = ({
             </Menu>
           </div>
         )}
+        {isExpanded && isOpening && unfoldedRoom > 0 ? (
+          <div
+            aria-hidden="true"
+            data-slot="matter-rows-pending"
+            style={{ height: unfoldedRoom }}
+          />
+        ) : null}
         {isExpanded ? (
-          <div id={`matter-activity-${ws.id}`}>
+          <div hidden={isOpening} id={`matter-activity-${ws.id}`} ref={setRows}>
             {pageLinks.length > 0 && (
               <SidebarMenuSub>
                 {pageLinks.map(({ kind }) => {
@@ -1819,19 +1911,9 @@ export const MatterActivityList = ({
     });
   };
 
+  // The matter row stays closed until this read settles.
   if (isPending) {
-    return (
-      <SidebarMenuSub className="border-0" id={id}>
-        {[0, 1, 2].map((index) => (
-          <SidebarMenuSubItem key={index}>
-            <div className="flex h-7 items-center gap-2 px-2">
-              <Skeleton className="size-3.5" />
-              <Skeleton className="h-3 flex-1" />
-            </div>
-          </SidebarMenuSubItem>
-        ))}
-      </SidebarMenuSub>
-    );
+    return null;
   }
 
   if (isError) {

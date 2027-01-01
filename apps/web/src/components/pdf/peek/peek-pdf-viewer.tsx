@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useRef } from "react";
+import { Suspense, useCallback, useRef } from "react";
 import type { ReactElement, ReactNode, RefObject } from "react";
 
 import { useQuery } from "@tanstack/react-query";
@@ -19,6 +19,7 @@ import {
 import { Separator } from "@stll/ui/separator";
 
 import { useShownDocument } from "@/components/docx/use-shown-document";
+import { framePart } from "@/components/frame-part";
 import { DocumentUnavailable } from "@/components/viewer/document-unavailable";
 import "@stll/folio-react/editor.css";
 
@@ -84,10 +85,14 @@ import { MAX_SEARCH_PREVIEW_MATCHES } from "@/lib/search-match-navigation";
 import { searchTextQueryKey } from "@/lib/search-text";
 import type { SearchTextQuery } from "@/lib/search-text";
 
-const DocxEditor = lazy(async () => {
-  const m = await import("@/components/docx/app-docx-editor");
-  return { default: m.DocxEditor };
-});
+const DocxEditor = framePart(
+  async () => {
+    const m = await import("@/components/docx/app-docx-editor");
+    return { default: m.DocxEditor };
+  },
+  "inline",
+  () => <PeekSuspenseFallback />,
+);
 
 const SEARCH_HIGHLIGHT_MAX_ANIMATION_FRAMES = 120;
 
@@ -593,7 +598,7 @@ const PeekDocxViewer = ({
   const t = useTranslations();
   const analytics = useAnalytics();
   const editorRef = useRef<DocxEditorRef>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
+  const wheelRef = useDocxWheelZoom(editorRef);
   const searchHighlightFrameRef = useRef<number | null>(null);
   const searchResultCacheRef = useRef<DocxSearchResultCache | null>(null);
   const { containerRef: fitZoomRef, fitZoom: targetZoom } = useDocxFitZoom({
@@ -605,7 +610,10 @@ const PeekDocxViewer = ({
   });
   // Stable ref callback so React doesn't detach/re-attach the fit-zoom
   // ResizeObserver every render.
-  const composedContainerRef = useComposedRefs(containerRef, fitZoomRef);
+  const composedContainerRef = useComposedRefs<HTMLDivElement>(
+    wheelRef,
+    fitZoomRef,
+  );
   const menu = useDocxSelectionMenu({
     fieldId,
     getDocument: () =>
@@ -727,7 +735,6 @@ const PeekDocxViewer = ({
   useLayoutSyncEffect(() => {
     editorRef.current?.setZoom(targetZoom);
   }, [targetZoom]);
-  useDocxWheelZoom(containerRef, editorRef);
 
   useExternalSyncEffect(() => {
     if (!printActionsRef) {
@@ -781,6 +788,7 @@ const PeekDocxViewer = ({
         autoOpenReviewSidebar={false}
         className="folio-docx-preview folio-peek h-full"
         documentBuffer={buffer}
+        enableWheelZoom={false}
         initialZoom={targetZoom}
         loadingIndicator={null}
         onError={noteEditorError}

@@ -55,6 +55,7 @@ export const TAGGED_FAILURE_REASON = {
   BackfillHeldError: "tagged_failure",
   BackfillLockWaitError: "tagged_failure",
   BackfillStoppedError: "tagged_failure",
+  LoadIndicatorsDeniedError: "tagged_failure",
   BatchInputError: "request_invalid",
   BatchSourceError: "request_invalid",
   BenchmarkFetchError: "tagged_failure",
@@ -208,6 +209,7 @@ export const TAGGED_FAILURE_REASON = {
   CorruptProvisionStorageError: "tagged_failure",
   CourtListenerRawDecodeError: "tagged_failure",
   CourtListenerRecordRejectedError: "tagged_failure",
+  CourtPdfEngineError: "tagged_failure",
   // The court filter's loader reads it as "keep the filter as sent" and logs
   // it; reaching a failure sink would mean that wiring broke.
   CourtVocabularyNotCurrent: "tagged_failure",
@@ -279,6 +281,7 @@ export const TAGGED_FAILURE_REASON = {
   DocumentStructureMissingError: "tagged_failure",
   AIExecutionRecordMissingError: "tagged_failure",
   DocumentPackageError: "request_invalid",
+  DocumentParserLimitError: "publisher_resource_limit",
   DocumentPropertiesParseError: "tagged_failure",
   DocumentRunReconcileError: "tagged_failure",
   DocumentTelemetryObserverError: "tagged_failure",
@@ -558,6 +561,7 @@ export const TAGGED_FAILURE_REASON = {
   RawSourceObjectUnhomeableError: "tagged_failure",
   RawSourceWriteWindowClosedError: "tagged_failure",
   ReadCommittedUnitError: "tagged_failure",
+  ReadOnlyDocxError: "tagged_failure",
   ReaderAnswerCorpusError: "tagged_failure",
   ReaderProvisionSpanMismatchError: "tagged_failure",
   ReconciliationPayloadSerializationError: "tagged_failure",

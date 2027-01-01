@@ -41,7 +41,7 @@ export const DictationBubble = ({
     data-film={film}
   >
     {stage === null ? null : (
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex shrink-0 items-center justify-between gap-2">
         <p className="text-muted-foreground grid text-xs font-medium whitespace-nowrap">
           <span className="col-start-1 row-start-1">{stage.label}</span>
           {statuses?.map((status) => (
@@ -55,7 +55,10 @@ export const DictationBubble = ({
           ))}
         </p>
         <DotScope
-          className="shrink-0"
+          className={cn(
+            "min-w-0 shrink",
+            film === undefined ? "h-6 w-[174px]" : "h-5 w-[108px]",
+          )}
           loudnessRef={loudnessRef}
           phase={stage.phase}
         />

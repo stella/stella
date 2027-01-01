@@ -45,7 +45,10 @@ import {
   mockAiStreamKindOf,
 } from "@/api/dev/mock-ai-stream-kinds";
 import { env } from "@/api/env";
-import { ASK_USER_TOOL_NAME } from "@/api/handlers/chat/tools/native-chat-tool-names";
+import {
+  ASK_USER_TOOL_NAME,
+  COUNTERPARTY_CHECK_TOOL_NAME,
+} from "@/api/handlers/chat/tools/native-chat-tool-names";
 import { logger } from "@/api/lib/observability/logger";
 import { registerTanStackMockTextAdapterFactory } from "@/api/lib/tanstack-ai-models";
 import { generateBatchMock } from "@/api/lib/workflow/generate-batch-mock";
@@ -906,6 +909,26 @@ const documentToolCall = (
       serialized: JSON.stringify(input),
     };
   }
+  if (latestUserText.includes(MOCK_CHAT_PROMPT.askApproval)) {
+    // Offered whatever the organization has set up, and a person may allow it
+    // once, for the chat or for good.
+    if (
+      !options.tools?.some(({ name }) => name === COUNTERPARTY_CHECK_TOOL_NAME)
+    ) {
+      return panic(
+        `The mock approval needs ${COUNTERPARTY_CHECK_TOOL_NAME}, which this chat does not offer`,
+      );
+    }
+    return {
+      streamedArguments: false,
+      toolCallId: `mock-ask-approval-${options.runId ?? "call"}`,
+      toolCallName: COUNTERPARTY_CHECK_TOOL_NAME,
+      serialized: JSON.stringify({
+        check: "sanctions",
+        subject: { type: "organization", name: "Example s.r.o." },
+      }),
+    };
+  }
   const streamedArguments = latestUserText.includes(
     MOCK_CHAT_PROMPT.streamToolArguments,
   );
@@ -1029,7 +1052,10 @@ async function* mockTextChatStream(
     messages.at(-1)?.role === "tool"
       ? undefined
       : mockDocxEdits.find(({ prompt }) => latestUserText.includes(prompt));
-  if (editDocument || createDocumentPhase === "call") {
+  const asksApproval =
+    messages.at(-1)?.role !== "tool" &&
+    latestUserText.includes(MOCK_CHAT_PROMPT.askApproval);
+  if (editDocument || asksApproval || createDocumentPhase === "call") {
     yield* documentCallChunks({
       ...documentToolCall(options, latestUserText, editDocument),
       messageId,

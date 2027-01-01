@@ -22,7 +22,7 @@ const EntityScreen = () => {
   const screen = useLinkedScreen({
     busy: transition[0],
     fallback: "/tasks",
-    presentation: "detail",
+    presentation: "modal",
   });
 
   return state.status === "signed-in" ? (

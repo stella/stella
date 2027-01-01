@@ -9,6 +9,7 @@ import {
   type PdfSigningSessionSnapshot,
   resolveSavedPdfSignTarget,
 } from "@/components/inspector/pdf-signing.logic";
+import { pageStays } from "@/lib/account/page-stays";
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
@@ -80,6 +81,7 @@ export const createPdfSigningHandoff = async ({
  * expires unredeemed.
  */
 export const launchPdfSigningDeepLink = (deepLinkUrl: string) => {
+  pageStays("other-app");
   window.location.href = deepLinkUrl;
 };
 

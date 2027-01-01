@@ -1,4 +1,3 @@
-import { lazy, Suspense } from "react";
 import type { ReactNode } from "react";
 
 import { useQuery } from "@tanstack/react-query";
@@ -17,9 +16,10 @@ import {
   CollapsiblePanel,
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
 import { DottedDetail } from "@stll/ui/dotted-detail";
-import { ChevronDownIcon } from "@stll/ui/icons";
 
+import { framePart } from "@/components/frame-part";
 import { PageBackBar } from "@/components/page-back";
 import { PageBackBarFace, PageBackIcon } from "@/components/page-back.pending";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
@@ -67,11 +67,11 @@ import {
 import { MessageAttachments, MessageBody } from "./-message-body";
 
 // Only a certified email record needs its envelope; its strings load with it.
-const CertifiedEmailEnvelope = lazy(async () => {
+const CertifiedEmailEnvelope = framePart(async () => {
   const m =
     await import("@/features/correspondence/certified-email/certified-email-envelope");
   return { default: m.CertifiedEmailEnvelope };
-});
+}, "inline");
 
 const routeApi = getRouteApi(
   "/_protected/workspaces/$workspaceId/correspondence/$correspondenceId",
@@ -126,9 +126,7 @@ const Message = ({ message, workspaceId }: MessageProps) => {
         <SenderNotice sender={record.authenticatedSender} />
       )}
       {record.channel === "pec" && (
-        <Suspense fallback={null}>
-          <CertifiedEmailEnvelope envelope={record.certifiedEmail} />
-        </Suspense>
+        <CertifiedEmailEnvelope envelope={record.certifiedEmail} />
       )}
       <MessageHead message={message} workspaceId={workspaceId} />
       {record.channel !== "data_box" && (
@@ -238,10 +236,7 @@ const MessageHead = ({ message, workspaceId }: MessageProps) => {
       <Collapsible>
         <CollapsibleTrigger render={<Button size="sm" variant="ghost" />}>
           {t("common.details")}
-          <ChevronDownIcon
-            aria-hidden
-            className="transition-transform in-data-panel-open:rotate-180"
-          />
+          <DisclosureChevron />
         </CollapsibleTrigger>
         <CollapsiblePanel>
           <div className="flex flex-col gap-4 pt-2">

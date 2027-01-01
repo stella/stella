@@ -1,5 +1,9 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
 
+import {
+  ChatDictationHandoff,
+  useDictationHandoff,
+} from "@/components/chat/dictation-handoff";
 import { pageTitle } from "@/lib/page-title";
 import { LeafPendingView } from "@/routes/-route-pending-view";
 import { routePresentation } from "@/routes/-route-presentation";
@@ -21,10 +25,13 @@ export const Route = createFileRoute("/_protected/chat")({
 });
 
 function ChatLayout() {
+  const handoff = useDictationHandoff();
   return (
     <div className="flex h-full w-full flex-col items-center overflow-hidden">
       <div className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col">
-        <Outlet />
+        <ChatDictationHandoff value={handoff}>
+          <Outlet />
+        </ChatDictationHandoff>
       </div>
     </div>
   );

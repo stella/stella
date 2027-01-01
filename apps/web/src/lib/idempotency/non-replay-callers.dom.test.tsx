@@ -17,13 +17,10 @@ import { toSafeId } from "@/lib/safe-id";
 import type { InvoiceSends } from "@/lib/workspaces/queries/invoices";
 import type { AvtWorkspaceView } from "@/lib/workspaces/view-layout";
 import type { OrganizationSettings } from "@/queries/organization-settings";
-import { observeDownloads } from "@/testing/browser-download.test-fixtures";
-import {
-  downloadDocxFixture,
-  downloadedDocumentXml,
-} from "@/testing/download-docx.test-fixtures";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
+const { downloadDocxFixture, downloadedDocumentXml, observeDocumentDownloads } =
+  await import("@/testing/download-docx.test-fixtures");
 const { cleanup, fireEvent, render, renderHook, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
@@ -138,7 +135,7 @@ test("memory creation omits the replay key", async () => {
 test.each([false, true])(
   "message export asks only for citation choices and downloads once without a replay key (citations=%s)",
   async (cited) => {
-    using downloads = observeDownloads();
+    using downloads = observeDocumentDownloads();
     const text = cited ? "Agreement [1]" : "Reviewed agreement.";
     const bytes = await downloadDocxFixture(text);
     const requests: Request[] = [];

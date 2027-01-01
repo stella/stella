@@ -257,4 +257,16 @@ describe("a step's text", () => {
       }
     }
   });
+
+  test("a step cut inside a Google OAuth token drops the unfinished token", () => {
+    const whole = `{"access_token":"${CREDENTIALS.googleOAuth}"}\n`;
+    const cut = whole.slice(0, '{"access_token":"ya29.a0q7Rf'.length);
+    const masked = maskStepText({
+      text: cut,
+      totalBytes: Buffer.byteLength(whole),
+    });
+    expect(masked.text).toBe('{"access_token":"');
+    expect(masked.storedBytes).toBe(Buffer.byteLength('{"access_token":"'));
+    expect(masked.totalBytes).toBe(Buffer.byteLength(whole));
+  });
 });

@@ -1,8 +1,9 @@
 import { panic } from "better-result";
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
 
 import { ITALIAN_DECISION_TYPES } from "@stll/case-law-parsers/it-constitutional";
+import { projectPlainText } from "@stll/legal-ast/document-ast";
 import { flattenInlineText, type Inline } from "@stll/legal-ast/inline";
 import {
   ADMITTED_PROVISION_PROFILES,
@@ -17,19 +18,26 @@ import {
 import { assertProperty } from "@stll/property-testing";
 import { normalizeUnicode } from "@stll/text-normalize";
 
+import { corpusBlockTextProjection } from "@/api/lib/case-law/corpus-plain-text";
 import { caseLawCorpusQueryFields } from "@/api/lib/legal-search/corpus-index-read-contract";
 import {
   caseLawCorpusFilterClauses,
   caseLawCorpusQuery,
   CORPUS_QUERY_LEAF_BUDGET,
   corpusDecisionTypeClause,
+  corpusExcerptTokens,
   corpusFreeTextClause,
   type CorpusFreeTextOptions,
   type CorpusQueryToken,
   type CorpusStemming,
   type CorpusTermExpander,
+  corpusWordQuery,
+  distinctCorpusQueryWords,
+  formatCorpusQueryWords,
   partitionCorpusQueryTokens,
   quoteCorpusValue,
+  readCorpusFreeText,
+  readCorpusQueryWords,
   tokenizeCorpusFreeText,
 } from "@/api/lib/legal-search/corpus-query";
 import {
@@ -1458,4 +1466,166 @@ test("corpus-query/numeric-superscript-index-roundtrip", async () => {
       },
     ),
   );
+});
+
+test("a copied phrase queries the same words as its indexed projection", () => {
+  const printed = "Osoby A B C D oraz   p r á v a   stron";
+  const inlines: Inline[] = [{ type: "text", text: printed }];
+  const block = { inlines, plainText: projectPlainText(inlines) };
+  const indexed = corpusBlockTextProjection([block], "index")(block);
+  expect(indexed).toBe("Osoby A B C D oraz práva stron");
+  expect(tokenizeCorpusFreeText(printed)).toEqual(
+    tokenizeCorpusFreeText(indexed),
+  );
+  expect(tokenizeCorpusFreeText(`"${printed}"`)).toEqual([
+    { type: "phrase", value: indexed },
+  ]);
+});
+
+test("indexing and pasted search normalize hard spaces before folding", () => {
+  const printed = "N á v r h\u00a0s e\u00a0z a m í t á";
+  const inlines: Inline[] = [{ type: "text", text: printed }];
+  const block = { inlines, plainText: projectPlainText(inlines) };
+  const indexed = corpusBlockTextProjection([block], "index")(block);
+  expect(indexed).toBe("N á v r h s e z a m í t á");
+  const published = { inlines, plainText: "Návrhsezamítá" };
+  expect(corpusBlockTextProjection([published], "index")(published)).toBe(
+    published.plainText,
+  );
+  expect(corpusFreeTextClause(printed)).toContain('"Návrhsezamítá"');
+  expect(tokenizeCorpusFreeText(printed)).toEqual(
+    tokenizeCorpusFreeText(indexed),
+  );
+});
+
+test("queries retain both spaced and joined readings", () => {
+  const phrase = corpusFreeTextClause('"x y z q"');
+  expect(phrase).toContain('"x y z q"');
+  expect(phrase).toContain('"xyzq"');
+  const plain = corpusFreeTextClause("x y z q");
+  expect(plain).toContain('"x" AND "y" AND "z" AND "q"');
+  expect(plain).toContain('"xyzq"');
+  const prose = corpusFreeTextClause('"Text x y z q text"');
+  expect(prose).toContain('"Text x y z q text"');
+  expect(prose).toContain('"Text xyzq text"');
+});
+
+test("a pasted phrase searches both stored spacing revisions", () => {
+  const clause = corpusFreeTextClause('"Súd j e p o v i n n ý rozhodnúť"');
+  expect(clause).toContain('"Súd jepovinný rozhodnúť"');
+  expect(clause).toContain('"Súd j e p o v i n n ý rozhodnúť"');
+});
+
+const tenTerms = "alfa beta gama delta epsilon zeta eta theta iota kappa";
+
+test("spacing readings spend each shared term once", () => {
+  const clause = corpusFreeTextClause(`${tenTerms}  x y z q`);
+  expect(clause).toContain('"x" AND "y" AND "z" AND "q"');
+  expect(clause).toContain('"xyzq"');
+  expect(clause?.match(/"[^"]+"/gu)).toHaveLength(15);
+});
+
+test("printed terms win when an additional reading would exceed the budget", () => {
+  const twentyTerms = `${tenTerms} lambda mu nu xi omicron pi rho sigma tau upsilon`;
+  for (const match of ["all", "any"] as const) {
+    expect(corpusFreeTextClause(`${twentyTerms}  x y z q`, { match })).toBe(
+      corpusFreeTextClause(`${twentyTerms} x, y, z, q`, { match }),
+    );
+  }
+});
+
+test("shared terms leave room for the published reading", () => {
+  const clause = corpusFreeTextClause(`${tenTerms} o s v o b o d i l`);
+  expect(clause).toContain('"osvobodil"');
+  expect(clause).toContain('"o" AND "s"');
+});
+
+test("published reading uses available stems", () => {
+  const joined = corpusFreeTextClause("jepovinný", { stemming: SK_STEMMING });
+  expect(
+    corpusFreeTextClause("j e p o v i n n ý", { stemming: SK_STEMMING }),
+  ).toContain(joined ?? panic("Expected joined stems"));
+});
+
+describe("words typed in spaced letters", () => {
+  test("keep their letters beside the word they join to", () => {
+    expect(readCorpusQueryWords("dluh na  x y z q")).toEqual([
+      { type: "term", value: "dluh" },
+      { type: "term", value: "na" },
+      { type: "term", value: "xyzq", printed: "x y z q" },
+    ]);
+    expect(readCorpusQueryWords('dluh "x y z q" soud')).toEqual([
+      { type: "term", value: "dluh" },
+      { type: "phrase", value: "xyzq", printed: '"x y z q"' },
+      { type: "term", value: "soud" },
+    ]);
+    expect(readCorpusQueryWords("dluh nájemném")).toEqual([
+      { type: "term", value: "dluh" },
+      { type: "term", value: "nájemném" },
+    ]);
+  });
+
+  test("are asked for in both spellings, one word at a time", () => {
+    const [, word] = readCorpusQueryWords("dluh  x y z q");
+    const query = corpusWordQuery(
+      word ?? panic("Expected the spaced word"),
+      (text) =>
+        corpusFreeTextClause(text) ?? panic("Expected a clause for the word"),
+    );
+    expect(query).toStartWith('(("xyzq")) OR (');
+    expect(query).toContain('"x" AND "y" AND "z" AND "q"');
+  });
+
+  test("are marked in an excerpt only where they stand side by side", () => {
+    expect(corpusExcerptTokens("dluh  x y z q")).toEqual([
+      { type: "term", value: "dluh" },
+      { type: "term", value: "xyzq" },
+      { type: "phrase", value: "x y z q" },
+    ]);
+  });
+
+  test("a word met twice keeps the letters of either place", () => {
+    expect(
+      distinctCorpusQueryWords(readCorpusQueryWords("xyzq soud  x y z q")),
+    ).toEqual([
+      { type: "term", value: "xyzq", printed: "x y z q" },
+      { type: "term", value: "soud" },
+    ]);
+  });
+
+  test("a query written back asks for every word it was read from", async () => {
+    const letters = fc
+      .array(fc.constantFrom("x", "y", "q", "ž", "í", "e\u0301", "a", "v"), {
+        minLength: 2,
+        maxLength: 8,
+      })
+      .map((parts) => parts.join(" "));
+    const part = fc.oneof(
+      letters,
+      fc.constantFrom("dluh", "na", "§ 2", "soud,", "se"),
+      letters.map((phrase) => `"${phrase}"`),
+      letters.map((phrase) => `„dluh  ${phrase}“`),
+    );
+    const text = fc
+      .array(fc.tuple(part, fc.constantFrom(" ", "  ")), {
+        minLength: 1,
+        maxLength: 5,
+      })
+      .map((parts) => parts.flat().join(""));
+    await assertProperty(
+      "a query written back asks for every word it was read from",
+      fc.property(text, (raw) => {
+        const words = readCorpusQueryWords(raw);
+        expect(words.map(({ type, value }) => ({ type, value }))).toEqual([
+          ...tokenizeCorpusFreeText(raw),
+        ]);
+        const printed = (query: string) =>
+          readCorpusFreeText(query).printed.tokens;
+        const written = formatCorpusQueryWords(words);
+        const letterOf = (query: string) =>
+          printed(query).flatMap(({ value }) => value.split(" "));
+        expect(letterOf(written)).toEqual(letterOf(raw));
+      }),
+    );
+  });
 });

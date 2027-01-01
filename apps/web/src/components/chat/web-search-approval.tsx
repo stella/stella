@@ -19,13 +19,18 @@ import { CHAT_LOCAL_HARNESS_NAMES } from "@/components/chat/chat-run-target-menu
 import type { ApprovalToolName } from "@/components/chat/chat-ui-tools-types";
 import { RecoverableErrorStatus } from "@/components/recoverable-error-status";
 import { useStoreStandingPermission } from "@/features/chat/chat-agent-permissions";
+import { useStandingPermissions } from "@/features/chat/standing-permissions";
+import { showsStandingPermissions } from "@/features/chat/standing-permissions.logic";
 import { usePermissions } from "@/hooks/use-permissions";
 import { detached } from "@/lib/detached";
 
 const PermissionLink = () => {
   const t = useTranslations();
-  const allowed = usePermissions({ chat: ["create"] });
-  if (!allowed) {
+  // Settings shows no such list while nothing is allowed.
+  const list = useStandingPermissions({
+    read: usePermissions({ chat: ["create"] }),
+  });
+  if (!showsStandingPermissions(list)) {
     return null;
   }
   const label = t("settings.connections.browserSiteAllowed");
@@ -185,7 +190,7 @@ export const WebSearchApproval = ({
             )}
           </p>
         )}
-        {children}
+        <div className="-mx-3 empty:hidden">{children}</div>
         {failed && (
           <RecoverableErrorStatus
             className="text-destructive"

@@ -34,7 +34,6 @@ import {
 import { decisionDocketGrammarForCountry } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { mapWithConcurrency } from "@stll/concurrency";
 import { COUNTRY_CODES } from "@stll/country-codes";
-import { decisionBodyContent } from "@stll/decision-reader/reader-text-pieces.logic";
 import { decisionParagraphNumbering } from "@stll/legal-ast/court-paragraph-number";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { corpusTokens } from "@stll/legal-morphology/corpus-tokens";
@@ -79,8 +78,6 @@ import type { readWorkspaceMembersHandler } from "@/api/handlers/workspaces/work
 import { arrayOrEmpty } from "@/api/lib/array";
 import type { SafeId } from "@/api/lib/branded-types";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
-import { parseCachedDecisionAst } from "@/api/lib/case-law/decision-ast-normalization";
-import { resolvedDecisionBodyOf } from "@/api/lib/case-law/decision-body-payload";
 import { normalizePublicDecisionLanguage } from "@/api/lib/case-law/decision-language";
 import { DECISION_READ_STATUS } from "@/api/lib/case-law/decision-read-vocabulary";
 import {
@@ -109,10 +106,9 @@ import {
   loadCurrentExtractedContents,
   resolveCurrentFileSourceField,
 } from "@/api/lib/document-content-provenance";
-import { scannedDocxToMarkdown } from "@/api/lib/file-scan/document-parsers";
-import { readStoredFile } from "@/api/lib/file-scan/stored-file";
+import { versionForRead } from "@/api/lib/entity-versions/shown-version";
+import type { ShownVersion } from "@/api/lib/entity-versions/shown-version";
 import { LEGAL_FILE_READERS } from "@/api/lib/files/read-legal-file";
-import { createFileKey } from "@/api/lib/files/utils";
 import { externalRefFromColumns } from "@/api/lib/imports/external-ref";
 import { storedCorpusValidationFailure } from "@/api/lib/legal-search/corpus-storage";
 import type { MergedSearchPart } from "@/api/lib/legal-search/merged-search-part";
@@ -152,12 +148,12 @@ import {
   ACTION_COST_CALL_KIND,
   actionRequestObserver,
 } from "@/api/lib/usage/action-costs/context";
-import { withTimeout } from "@/api/lib/with-timeout";
 import { authorizedWorkspaceIds } from "@/api/lib/workspaces/authorized-workspace-ids";
 import { resolveCourtFilter } from "@/api/mcp/case-law-court-filter";
 import { decisionBlockDeepLink } from "@/api/mcp/case-law-decision-link";
 import {
-  decisionEditions,
+  decisionBodyText,
+  type decisionEditions,
   decisionOutline,
   type LocatedDecisionBlock,
   locateDecisionBlocks,
@@ -189,6 +185,11 @@ import {
   SEARCH_CASE_LAW_INPUT_NORMALIZATION,
   SEARCH_CASE_LAW_TOOL,
 } from "@/api/mcp/case-law-search-input";
+import {
+  readDocxVersionMarkdown,
+  readEarlierVersionText,
+  shownVersionGoneResult,
+} from "@/api/mcp/document-version-text";
 import { hasEffectiveAuthority } from "@/api/mcp/effective-authority";
 import {
   countryInputSchema,
@@ -245,7 +246,6 @@ import {
   structuredEgressPlan,
   structuredErrorResult,
   toolDataResult,
-  toPlainCorpusText,
   toPlainTextSnippet,
   validationErrorResult,
 } from "@/api/mcp/tool-utils";
@@ -253,10 +253,7 @@ import {
   defineChatProjectionMcpToolOutput,
   defineValibotMcpTool,
 } from "@/api/mcp/valibot-tool-definition";
-import {
-  docxWindowTextCache,
-  extractedWindowTextCache,
-} from "@/api/mcp/window-read-cache";
+import { extractedWindowTextCache } from "@/api/mcp/window-read-cache";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { openMcpRead } from "@/api/mcp/write-tool-authority";
 
@@ -1339,7 +1336,7 @@ type LoadCurrentVersionDocxMarkdownProps = {
 type DocxMarkdownOutcome =
   | { kind: "not-docx" }
   | { kind: "markdown"; text: string }
-  | { kind: "unavailable" };
+  | { kind: "unavailable"; retryable: boolean };
 
 /**
  * Convert the entity's CURRENT version file to folio's structure-preserving
@@ -1368,48 +1365,13 @@ const loadCurrentVersionDocxMarkdown = async ({
   }
 
   // Access and the current version were resolved above on every request.
-  const cacheKey = JSON.stringify([
-    context.organizationId,
-    document.workspaceId,
-    file.id,
-    document.currentVersion.id,
-    "markdown",
-  ]);
-  const cached = docxWindowTextCache.get(cacheKey);
-  if (cached !== undefined) {
-    recordReadWork("cacheHits");
-    return { kind: "markdown", text: cached };
-  }
-
-  const markdownResult = await Result.tryPromise({
-    try: async () =>
-      await (context.testDependencies?.withTimeout ?? withTimeout)(
-        async (signal) => {
-          const stored = await readStoredFile({
-            key: createFileKey({
-              organizationId: context.organizationId,
-              workspaceId: document.workspaceId,
-              fileId: file.id,
-              mimeType: DOCX_MIME_TYPE,
-            }),
-            mimeType: DOCX_MIME_TYPE,
-            signal,
-          });
-          return await scannedDocxToMarkdown(stored);
-        },
-        {
-          label: "read_content_across_matters:docx-to-markdown",
-          timeoutMs: LIMITS.docxMarkdownConversionTimeoutMs,
-        },
-      ),
-    catch: (cause) => cause,
+  return await readDocxVersionMarkdown({
+    fileId: file.id,
+    organizationId: context.organizationId,
+    versionId: document.currentVersion.id,
+    withTimeout: context.testDependencies?.withTimeout,
+    workspaceId: document.workspaceId,
   });
-
-  if (Result.isError(markdownResult)) {
-    return { kind: "unavailable" };
-  }
-  docxWindowTextCache.set(cacheKey, markdownResult.value);
-  return { kind: "markdown", text: markdownResult.value };
 };
 
 type ReadCachedExtractedWindowOptions = {
@@ -1573,6 +1535,83 @@ const readLegalContentWindow = async ({
   });
 };
 
+type ReadShownContentOptions = {
+  context: AuthorizedMcpRequestContext;
+  cursor: string | undefined;
+  document: Pick<CurrentDocument, "name" | "workspaceId"> &
+    Pick<ReadContentProjection, "kind">;
+  entityId: SafeId<"entity">;
+  shown: ShownVersion;
+};
+
+/**
+ * The content of the version on screen. It never answers from another version:
+ * one that cannot be read is said to be unreadable.
+ */
+const readShownContent = async ({
+  context,
+  cursor,
+  document,
+  entityId,
+  shown,
+}: ReadShownContentOptions) => {
+  const read =
+    shown.type === "unavailable"
+      ? ({ type: "gone" } as const)
+      : await readEarlierVersionText({
+          organizationId: context.organizationId,
+          scopedDb: context.scopedDb,
+          version: shown,
+          withTimeout: context.testDependencies?.withTimeout,
+        });
+  switch (read.type) {
+    case "text":
+      return documentContentWindow({
+        cursor,
+        entityId,
+        kind: document.kind,
+        missingText: read.missingText,
+        name: document.name,
+        text: read.text,
+        workspaceId: brandPersistedWorkspaceId(document.workspaceId),
+      });
+    case "gone":
+      return shownVersionGoneResult();
+    case "unreadable":
+      return structuredErrorResult({
+        code: "conflict",
+        message:
+          "The version of this document on screen is not the current one, and its text could not be read.",
+        hint: read.retryable
+          ? "Retry once. If it fails again, tell the user that this version cannot be read. Do not answer from another version."
+          : "Tell the user that this version cannot be read. Do not answer from another version.",
+        retryable: read.retryable,
+      });
+    default:
+      read satisfies never;
+      return panic(`Unhandled version read: ${String(read)}`);
+  }
+};
+
+const docxMarkdownCursorUnavailableResult = (retryable: boolean) =>
+  structuredErrorResult(
+    retryable
+      ? {
+          code: "internal_error",
+          message:
+            "Could not continue reading this document's Markdown conversion.",
+          hint: "Retry the request with the same cursor.",
+          retryable: true,
+        }
+      : {
+          code: "conflict",
+          message:
+            "This document exceeds processing limits and its Markdown conversion cannot be read.",
+          hint: "Tell the user that this document is too large to read in full.",
+          retryable: false,
+        },
+  );
+
 const handleReadContentAcrossMattersTool: TypedMcpToolHandler<
   v.InferInput<typeof READ_CONTENT_ACROSS_MATTERS_PROJECTION>
 > = async ({ args, context }) => {
@@ -1613,7 +1652,7 @@ const handleReadContentAcrossMattersTool: TypedMcpToolHandler<
           },
         },
         currentVersion: {
-          columns: { createdAt: true, id: true },
+          columns: { createdAt: true, id: true, versionNumber: true },
           with: {
             fields: {
               columns: { content: true, id: true, propertyId: true },
@@ -1628,6 +1667,25 @@ const handleReadContentAcrossMattersTool: TypedMcpToolHandler<
   if (!document?.currentVersion) {
     return notFoundResult("Document not found or not accessible");
   }
+  const asked = versionForRead({
+    entityId,
+    shownVersion: context.shownVersion,
+  });
+  if (asked.type === "shown") {
+    return await readShownContent({
+      context,
+      cursor,
+      document,
+      entityId,
+      shown: asked.version,
+    });
+  }
+  // Every path below answers from this version or refuses.
+  context.onCurrentVersionRead?.({
+    entityId,
+    versionId: document.currentVersion.id,
+    versionNumber: document.currentVersion.versionNumber,
+  });
   const currentDocument = {
     currentVersion: document.currentVersion,
     extractedContent: document.extractedContent,
@@ -1658,13 +1716,7 @@ const handleReadContentAcrossMattersTool: TypedMcpToolHandler<
   });
 
   if (docxOutcome.kind === "unavailable" && cursor !== undefined) {
-    return structuredErrorResult({
-      code: "internal_error",
-      message:
-        "Could not continue reading this document's Markdown conversion.",
-      hint: "Retry the request with the same cursor.",
-      retryable: true,
-    });
+    return docxMarkdownCursorUnavailableResult(docxOutcome.retryable);
   }
 
   const extractedCacheKey = JSON.stringify([
@@ -2657,49 +2709,6 @@ const DECISION_TEXT_HOLD_TEXT = {
   string
 >;
 
-/** Keep AST text behavior while including the reader's plaintext fallback. */
-const decisionBodyText = (read: ReadCaseLawDecisionSuccess) => {
-  const resolved = resolvedDecisionBodyOf(read);
-  const ast = resolved?.ast ?? parseCachedDecisionAst(read.documentAst);
-  if (ast === null || ast.blocks.length === 0) {
-    return { blocks: null, text: read.fulltext, editions: null };
-  }
-  const editions = decisionEditions(ast);
-  if (editions) {
-    return { blocks: ast.blocks, text: editions.text, editions };
-  }
-  const projection =
-    resolved?.projection ??
-    decisionBodyContent({
-      ast,
-      fulltext: read.fulltext,
-      textFields: read.textFields,
-    });
-  // An AST with no printed text already used the plaintext source, page
-  // boundaries and outline behavior. Keep that existing response shape.
-  if (projection.content.type === "fulltext") {
-    const previousText = toPlainCorpusText({
-      blocks: ast.blocks,
-      fulltext: null,
-    });
-    if (previousText === null || previousText.length === 0) {
-      return { blocks: null, text: read.fulltext, editions: null };
-    }
-  }
-  const parsedBlocks = ast.blocks;
-  const selectedBlocks =
-    projection.content.type === "fulltext"
-      ? [...ast.blocks, ...projection.fulltextBlocks]
-      : parsedBlocks;
-  const astText = toPlainCorpusText({ blocks: selectedBlocks, fulltext: null });
-  const blocks = astText !== null && astText.length > 0 ? selectedBlocks : null;
-  return {
-    blocks,
-    text: blocks === null ? read.fulltext : astText,
-    editions: null,
-  };
-};
-
 /** What to tell a caller whose id reached the decision it moved to. */
 const movedDecisionMessage = ({
   id,
@@ -3619,10 +3628,32 @@ const handleSetPracticeJurisdictionsTool: TypedMcpToolHandler<
   );
 };
 
-type CaseLawCoverageToolSource = Exclude<
+type CaseLawCoverageToolCountry = Exclude<
   Awaited<ReturnType<typeof defaultReadCaseLawCoverageHandler>>,
   { message: string }
->["countries"][number]["sources"][number];
+>["countries"][number];
+type CaseLawCoverageToolSource = CaseLawCoverageToolCountry["sources"][number];
+
+// Keep the pair opaque here so a searchable count cannot replace its numerator.
+type CoverageHeadline<Stored> = Pick<
+  CaseLawCoverageToolCountry,
+  | "country"
+  | "health"
+  | "latestSourceSyncAt"
+  | "sourcesBehind"
+  | "censusVerdict"
+> & { stored: Stored };
+
+const caseLawCoverageHeadline = <Stored>(
+  entry: CoverageHeadline<Stored>,
+): CoverageHeadline<Stored> => ({
+  country: entry.country,
+  health: entry.health,
+  latestSourceSyncAt: entry.latestSourceSyncAt,
+  sourcesBehind: entry.sourcesBehind,
+  censusVerdict: entry.censusVerdict,
+  stored: entry.stored,
+});
 
 /** A source's verdict with its reasons as a plain list, as the tool states them. */
 const caseLawCoverageToolCompleteness = (
@@ -3660,7 +3691,8 @@ const caseLawCoverageToolSource = (source: CaseLawCoverageToolSource) => {
     edition: source.edition,
     lastSyncAt: source.lastSyncAt,
     health: source.health,
-    healthSentence: caseLawSourceHealthSentence(source.health),
+    storedAsOf: source.storedAsOf ?? null,
+    healthSentence: caseLawSourceHealthSentence(source),
     completeness: caseLawCoverageToolCompleteness(source.completeness),
     completenessSentences: [
       caseLawSourceCompletenessSentence(source.completeness),
@@ -3717,19 +3749,17 @@ const handleCaseLawCoverageTool: TypedMcpToolHandler<
   }
   return toolDataResult({
     asOf: coverage.generatedAt,
+    totals: { stored: coverage.totals.stored },
     freshness: coverage.freshness,
     ingestionRun: coverage.ingestionRun,
     ingestionRunSentence: caseLawIngestionRunSentence(coverage.ingestionRun),
     countries: countries.map((entry) => {
+      const headline = caseLawCoverageHeadline(entry);
       switch (entry.availability) {
         case "in-preparation":
           return {
-            country: entry.country,
+            ...headline,
             availability: entry.availability,
-            health: entry.health,
-            latestSourceSyncAt: entry.latestSourceSyncAt,
-            sourcesBehind: entry.sourcesBehind,
-            censusVerdict: entry.censusVerdict,
             decisions: entry.stored.decisions,
             decisionYearFrom: null,
             decisionYearTo: null,
@@ -3738,12 +3768,8 @@ const handleCaseLawCoverageTool: TypedMcpToolHandler<
           };
         case "searchable":
           return {
-            country: entry.country,
+            ...headline,
             availability: entry.availability,
-            health: entry.health,
-            latestSourceSyncAt: entry.latestSourceSyncAt,
-            sourcesBehind: entry.sourcesBehind,
-            censusVerdict: entry.censusVerdict,
             decisions: entry.searchable,
             decisionYearFrom: entry.decisionYearFrom,
             decisionYearTo: entry.decisionYearTo,

@@ -1,4 +1,6 @@
+// parser-output-unchanged: Recorded PDF readers retain the same text and ranges after distinguishing positioned word gaps.
 import { panic, Result, TaggedError } from "better-result";
+// parser-output-unchanged: a failed engine load states a typed error; every file that is read gives the same text.
 // parser-output-unchanged: span bounds read in a loop (from Infinity and -Infinity) instead of spread Math.min/max arguments; same values.
 /** Shared court text layer. Preserve the font, position and baseline of
  * each printed character for the paragraph and footnote readers. */
@@ -11,6 +13,7 @@ import { initSync, PdfDocument } from "@stll/pdf-engine";
 import enginePath from "@stll/pdf-engine/darkline.wasm" with { type: "file" };
 import { LETTER_ON_PAGE, lettersOnPage } from "@stll/pdf-engine/letters-shown";
 import { sha256Hex } from "@stll/sha256/bun";
+import { collapsePrintedSpacing } from "@stll/text-normalize";
 
 type Box = { x: number; y: number; width: number; height: number };
 type PdfTextChar = {
@@ -209,15 +212,27 @@ const printedLine = (row: PdfTextChar[]): PdfTextLine => {
       const gap = gapBetween(previous, glyph);
       if (gap > 0.3 * previous.fontSize) {
         const { x, width } = previous.bbox;
-        span.chars.push({
-          char: " ",
-          fontName: previous.fontName,
-          fontSize: previous.fontSize,
-          baseline: previous.baseline,
-          bbox: { ...previous.bbox, x: x + width, width: gap },
-        });
-        span.text += " ";
-        line.text += " ";
+        const count =
+          gap > previous.fontSize &&
+          LETTER.test(previous.char) &&
+          LETTER.test(glyph.char)
+            ? 2
+            : 1;
+        for (let i = 0; i < count; i++) {
+          span.chars.push({
+            char: " ",
+            fontName: previous.fontName,
+            fontSize: previous.fontSize,
+            baseline: previous.baseline,
+            bbox: {
+              ...previous.bbox,
+              x: x + width + (i * gap) / count,
+              width: gap / count,
+            },
+          });
+          span.text += " ";
+          line.text += " ";
+        }
       }
     }
     if (!span || span.fontName !== fontName || span.fontSize !== fontSize) {
@@ -317,10 +332,19 @@ const readPage = ({
 
 export class UnreadableCourtPdfError extends TaggedError(
   "UnreadableCourtPdfError",
-)<{ message: string; cause: unknown }> {}
+)<{
+  message: string;
+  cause: unknown;
+}> {}
+
+/** The PDF engine did not load: no file was read, so none is at fault. */
+export class CourtPdfEngineError extends TaggedError("CourtPdfEngineError")<{
+  message: string;
+  cause: unknown;
+}> {}
 
 /** The refusal inside what a court PDF reader threw, or what it threw. */
-export const courtPdfFailure = (thrown: unknown): unknown =>
+const courtPdfFailure = (thrown: unknown): unknown =>
   thrown instanceof Error && thrown.cause instanceof UnreadableCourtPdfError
     ? thrown.cause
     : thrown;
@@ -356,12 +380,73 @@ export const courtPdfOutcome = async <T>(
   return panic("Reading a court PDF failed", attempted.error);
 };
 
-let initialized = false;
-const openCourtPdf = async (pdfBytes: Uint8Array) => {
-  if (!initialized) {
-    initSync({ module: await Bun.file(enginePath).arrayBuffer() });
-    initialized = true;
+/** A cause chain is read this deep at most: a malformed one may loop. */
+const CAUSE_DEPTH = 6;
+
+const engineFailureIn = (thrown: unknown): CourtPdfEngineError | undefined => {
+  let current = thrown;
+  for (let depth = 0; depth < CAUSE_DEPTH; depth++) {
+    if (current instanceof CourtPdfEngineError) {
+      return current;
+    }
+    current = current instanceof Error ? current.cause : undefined;
   }
+  return undefined;
+};
+
+/**
+ * One court file's outcome, whatever its format: what `read` makes of it, or
+ * why it gave no text, which the source records as that file's own. An engine
+ * that did not load goes on: it says nothing about the file, and a decision
+ * recorded without a text would say that it does.
+ */
+export const courtFileOutcome = async <T>(
+  read: () => Promise<T>,
+): Promise<Result<T, unknown>> => {
+  const attempted = await Result.tryPromise({
+    try: read,
+    catch: (cause) => cause,
+  });
+  if (Result.isOk(attempted)) {
+    return Result.ok(attempted.value);
+  }
+  const engineFailure = engineFailureIn(attempted.error);
+  return engineFailure === undefined
+    ? Result.err(courtPdfFailure(attempted.error))
+    : panic("The court PDF engine did not load", engineFailure);
+};
+
+/** Loads the engine once; a load that failed is tried again at the next file. */
+export const courtPdfEngineLoader = (
+  readEngine: () => Promise<ArrayBuffer>,
+) => {
+  let loaded = false;
+  return async (): Promise<void> => {
+    if (loaded) {
+      return;
+    }
+    const load = await Result.tryPromise({
+      try: async () => initSync({ module: await readEngine() }),
+      catch: (cause) =>
+        new CourtPdfEngineError({
+          message: "The court PDF engine did not load",
+          cause,
+        }),
+    });
+    load.unwrap("The court PDF engine did not load.");
+    loaded = true;
+  };
+};
+
+/** The one engine every court PDF is opened with; a test makes its load fail. */
+export const courtPdfEngine = {
+  load: courtPdfEngineLoader(
+    async () => await Bun.file(enginePath).arrayBuffer(),
+  ),
+};
+
+const openCourtPdf = async (pdfBytes: Uint8Array) => {
+  await courtPdfEngine.load();
   return Result.try({
     try: () => new PdfDocument(pdfBytes),
     catch: (cause) =>
@@ -477,22 +562,16 @@ const PUA_BULLET_MAP: Record<string, string> = {
 };
 const PUA_BULLET_RE = /[\uF02D\uF076\uF0A7\uF0A8\uF0B7\uF0FC]/gu;
 
-/**
- * Normalize text from PDF spans.
- *
- * - Replace \u00A0 (non-breaking space) with regular space.
- *   Some PDFs use &nbsp; within lines, which prevents the
- *   browser from wrapping at natural word boundaries.
- * - Map Symbol/Wingdings Private-Use Area bullet codepoints to standard Unicode.
- * - Collapse multiple spaces to single.
- * - Trim whitespace.
- */
-export const normalizeSpanText = (text: string): string =>
+/** A no-break space occupies one position, like a tracking space. Keep
+ * the offsets used to match font spans until we have read the whole line. */
+export const printedSpanText = (text: string): string =>
   text
-    .replace(/\u00A0/gu, " ")
+    .replaceAll("\u00a0", " ")
     .replace(PUA_BULLET_RE, (ch) => PUA_BULLET_MAP[ch] ?? ch)
-    .replace(/ {2,}/gu, " ")
     .trim();
+
+export const normalizeSpanText = (text: string): string =>
+  collapsePrintedSpacing(printedSpanText(text));
 
 // ── Bold detection ───────────────────────────────────────
 

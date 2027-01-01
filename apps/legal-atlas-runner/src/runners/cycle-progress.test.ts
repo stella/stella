@@ -616,6 +616,7 @@ describe("stalled-source causes", () => {
       source_unreachable: [1, 0, 0, 0, 0],
       publisher_refusal: [0, 1, 0, 0, 0],
       adapter_error: [0, 0, 1, 0, 0],
+      detail_identity_failure: [0, 0, 1, 0, 0],
       deadline: [0, 0, 0, 1, 0],
       internal_error: [0, 0, 0, 0, 1],
     } as const satisfies Record<IngestionStopKind, readonly number[]>;
@@ -624,6 +625,9 @@ describe("stalled-source causes", () => {
       expect(steps.at(THRESHOLD - 2)?.health.stalledAdapterCount).toBe(0);
       const health = steps.at(-1)?.health;
       expect(health?.stalledAdapterCount).toBe(1);
+      expect(health?.stalledAdapterStopKinds).toEqual({
+        "test-source": stopKind,
+      });
       expect([
         health?.sourceUnreachableCount,
         health?.publisherRefusalCount,

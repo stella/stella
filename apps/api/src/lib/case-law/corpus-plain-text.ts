@@ -1,5 +1,6 @@
 import { inDocumentTarget } from "@stll/case-law-parsers/note-call-links";
 import {
+  blockSpacingReading,
   hasInlineChildren,
   type Inline,
   plainTextOf,
@@ -121,9 +122,11 @@ export const corpusBlockTextProjection = (
     const projected = noteLabels.size
       ? noteCallsAsText(inlines, noteLabels)
       : undefined;
-    return projected !== undefined || purpose === "index"
-      ? projectPlainText(projected ?? inlines)
-      : plainText;
+    if (projected === undefined && purpose === "read") {
+      return plainText;
+    }
+    const { reading } = blockSpacingReading({ inlines, plainText });
+    return projectPlainText(projected ?? inlines, reading);
   };
   return (block) => {
     if (purpose === "read" && noteLabels.size === 0) {

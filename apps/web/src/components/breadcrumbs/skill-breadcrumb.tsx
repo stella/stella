@@ -3,8 +3,10 @@ import { getRouteApi, useMatch } from "@tanstack/react-router";
 import { SKILL_FILE_NAME } from "@stll/skills/format";
 import { BidiText } from "@stll/ui/bidi-text";
 import { BreadcrumbItem, BreadcrumbSeparator } from "@stll/ui/breadcrumb";
+import { SkillMark } from "@stll/ui/skill-mark";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import { NameWithSwitcher } from "@/components/breadcrumbs/name-with-switcher";
 import { BreadcrumbQueryContent } from "@/components/breadcrumbs/query-content";
 import { BreadcrumbLink, KEPT_CRUMB } from "@/components/breadcrumbs/shared";
 import { SkillFileSwitcher } from "@/components/breadcrumbs/skill-file-switcher";
@@ -13,6 +15,7 @@ import { FULL_SCREEN_ROOT } from "@/components/inspector/skill-history/full-scre
 import { useSkillView } from "@/components/inspector/skill-history/use-skill-view";
 import { useFormattingLocale } from "@/i18n/formatting-context";
 import { useSkillLabel } from "@/lib/knowledge/built-in-skills";
+import { skillPageView } from "@/lib/knowledge/skill-file-address";
 import { queryView } from "@/lib/query-view.logic";
 
 const skillRoute = getRouteApi("/knowledge/tools_/skills/$skillId");
@@ -25,10 +28,12 @@ export const SkillBreadcrumb = () => {
   // The review of the skill's changes shares this crumb and shows no file.
   const page = useMatch({
     from: "/knowledge/tools_/skills/$skillId",
-    select: ({ search: { draft, file, fullScreen } }) => ({
-      fullScreen: fullScreen === true,
-      looksAtDraft: draft === true,
-      openPath: file,
+    select: ({ search }) => ({
+      looksAtDraft: search.draft === true,
+      currentPath:
+        skillPageView(search) === "text" && search.proposalId === undefined
+          ? (search.file ?? SKILL_FILE_NAME)
+          : null,
     }),
     shouldThrow: false,
   });
@@ -43,7 +48,7 @@ export const SkillBreadcrumb = () => {
     return <BreadcrumbQueryContent view={skillView} />;
   }
   const skill = skillView.items;
-  const currentPath = page?.openPath ?? SKILL_FILE_NAME;
+  const currentPath = page?.currentPath ?? null;
   const switcher =
     page !== undefined ? (
       <SkillFiles
@@ -54,8 +59,7 @@ export const SkillBreadcrumb = () => {
       />
     ) : null;
   // The page is the skill's until one of its files takes its place.
-  const showsFile =
-    page !== undefined && (page.fullScreen || page.openPath !== undefined);
+  const showsFile = currentPath !== null && currentPath !== SKILL_FILE_NAME;
   return (
     <>
       <BreadcrumbQueryContent view={skillView} />
@@ -65,6 +69,11 @@ export const SkillBreadcrumb = () => {
         keepsName
         to="/knowledge/tools/skills/$skillId"
       >
+        <SkillMark
+          className="me-1.5 align-middle"
+          icon={skill.icon}
+          size={16}
+        />
         {skillLabel({
           skillDisplayName: skill.name,
           skillId: skill.id,
@@ -75,10 +84,14 @@ export const SkillBreadcrumb = () => {
         <>
           <BreadcrumbSeparator className="shrink-0" />
           <BreadcrumbItem {...KEPT_CRUMB}>
-            <TruncatedText className="text-foreground font-semibold">
-              <BidiText>{currentPath.split("/").at(-1)}</BidiText>
-            </TruncatedText>
-            {switcher}
+            <NameWithSwitcher switcher={switcher}>
+              <TruncatedText
+                aria-current="page"
+                className="text-foreground font-medium"
+              >
+                <BidiText>{currentPath.split("/").at(-1)}</BidiText>
+              </TruncatedText>
+            </NameWithSwitcher>
           </BreadcrumbItem>
         </>
       )}
@@ -89,7 +102,7 @@ export const SkillBreadcrumb = () => {
 type SkillFilesProps = Omit<
   Parameters<typeof skillSwitcherFiles>[0],
   "locale"
-> & { currentPath: string; skillId: string };
+> & { currentPath: string | null; skillId: string };
 
 /** The way to the skill's files, beside the name of what is on screen. */
 const SkillFiles = ({ currentPath, skillId, ...files }: SkillFilesProps) => {

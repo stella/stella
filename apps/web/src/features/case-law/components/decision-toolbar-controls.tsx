@@ -7,7 +7,10 @@ import { useTranslations } from "use-intl";
 
 import type { DecisionSort, SearchExcerpt } from "@stll/api-contract/search";
 
-import { ToolbarSelect } from "@/components/public-law-table/public-law-results-toolbar";
+import {
+  ToolbarSortSelect,
+  ViewChoiceGroup,
+} from "@/components/public-law-table/public-law-results-toolbar";
 import {
   DECISION_SORT_LABEL_KEYS,
   offeredDecisionSorts,
@@ -29,7 +32,7 @@ export const DecisionSortControl = ({
   const t = useTranslations();
 
   return (
-    <ToolbarSelect
+    <ToolbarSortSelect
       label={t("common.sort")}
       onValueChange={onSortChange}
       options={offeredDecisionSorts(order).map((sort) => ({
@@ -59,7 +62,7 @@ const EXCERPT_OPTIONS = [
 type OfferedExcerpt = (typeof EXCERPT_OPTIONS)[number]["value"];
 true satisfies SearchExcerpt extends OfferedExcerpt ? true : never;
 
-export const DecisionExcerptControl = ({
+export const DecisionExcerptChoice = ({
   excerpt,
   onExcerptChange,
 }: {
@@ -69,7 +72,7 @@ export const DecisionExcerptControl = ({
   const t = useTranslations();
 
   return (
-    <ToolbarSelect
+    <ViewChoiceGroup
       label={t("caseLaw.results.excerpt.label")}
       onValueChange={onExcerptChange}
       options={EXCERPT_OPTIONS.map((option) => ({

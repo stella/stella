@@ -16,6 +16,7 @@ import {
 import { Button } from "@stll/ui/button";
 import { ColorPicker, ColorPickerContent } from "@stll/ui/color-picker";
 import { FaceLabelPending } from "@stll/ui/control-face";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { EntityActions } from "@stll/ui/entity-actions";
 import { openFilePicker } from "@stll/ui/file-picker";
@@ -54,6 +55,7 @@ import { toCalculationValue } from "@/lib/workspaces/calculations";
 import { EntryNameEditor } from "@/routes/_protected.workspaces/$workspaceId/-components/entry-name-editor";
 import { KanbanCard } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-card";
 import { KanbanCardsPending } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-card.pending";
+import { kanbanColumnRestingStyle } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-column-tint.logic";
 import type { KanbanSelection } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-selection";
 import type { KanbanDraggedCard } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-selection.logic";
 import {
@@ -223,11 +225,19 @@ export const KanbanColumn = ({
       ? `0 0 0 2px color-mix(in srgb, ${color} 55%, transparent)`
       : undefined;
 
-  const taskFooterPlacement =
-    entities.length === 0 && !entitiesPending ? "start" : "end";
+  // Its place depends on whether the column holds cards, so it waits for them
+  // rather than jump from the foot to the head of an empty column.
+  const taskFooterPlacement = entities.length === 0 ? "start" : "end";
   const taskFooter =
-    taskOnly && onCreate ? (
-      <div className="px-2 pb-2">
+    taskOnly && onCreate && !entitiesPending ? (
+      <div
+        className={cn(
+          "pb-2",
+          // In an empty column it starts right under the header, over the
+          // body's own padding.
+          taskFooterPlacement === "start" ? "-mt-2" : "px-2",
+        )}
+      >
         <KanbanCellAction onClick={onCreate}>
           {t("tasks.newTask")}
         </KanbanCellAction>
@@ -246,18 +256,13 @@ export const KanbanColumn = ({
       // the Tailwind classes above (which also flip for a file drag).
       data-drag-over={isEntityDragOver ? "true" : "false"}
       ref={columnRef}
-      style={
-        activeAccentBackground || activeAccentRing
-          ? {
-              ...(activeAccentBackground
-                ? { backgroundColor: activeAccentBackground }
-                : undefined),
-              ...(activeAccentRing
-                ? { boxShadow: activeAccentRing }
-                : undefined),
-            }
-          : undefined
-      }
+      style={{
+        ...kanbanColumnRestingStyle(color),
+        ...(activeAccentBackground
+          ? { backgroundColor: activeAccentBackground }
+          : undefined),
+        ...(activeAccentRing ? { boxShadow: activeAccentRing } : undefined),
+      }}
     >
       {closestColumnEdge && !isDragging && (
         <div
@@ -328,7 +333,6 @@ export const KanbanColumn = ({
           />
         }
       />
-      {taskFooterPlacement === "start" ? taskFooter : null}
       <EntityActions
         actions={
           onCreate
@@ -344,6 +348,7 @@ export const KanbanColumn = ({
         label={t("tasks.newTask")}
         render={<div className={KANBAN_COLUMN_BODY_CLASS} ref={scrollRef} />}
       >
+        {taskFooterPlacement === "start" ? taskFooter : null}
         {isFileDragOver && (
           <div className="border-primary/40 bg-primary/5 text-muted-foreground mb-2 flex items-center gap-2 rounded-lg border border-dashed p-3 text-xs">
             <FileUpIcon className="text-primary/60 size-4 shrink-0" />
@@ -511,14 +516,23 @@ export const KanbanColumnActions = ({
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogClose render={<Button variant="ghost" />}>
-                {t("common.cancel")}
-              </AlertDialogClose>
-              <AlertDialogClose
-                render={<Button onClick={onDeleteAll} variant="destructive" />}
-              >
-                {t("workspaces.kanban.deleteAll")}
-              </AlertDialogClose>
+              <DecisionBar
+                footer
+                cancel={
+                  <AlertDialogClose render={<Button variant="outline" />}>
+                    {t("common.cancel")}
+                  </AlertDialogClose>
+                }
+                main={
+                  <AlertDialogClose
+                    render={
+                      <Button onClick={onDeleteAll} variant="destructive" />
+                    }
+                  >
+                    {t("workspaces.kanban.deleteAll")}
+                  </AlertDialogClose>
+                }
+              />
             </AlertDialogFooter>
           </AlertDialogPopup>
         </AlertDialog>

@@ -37,7 +37,10 @@ import {
   BROWSE_WEB_TOOL_NAME,
   BROWSER_CONTROL_TOOL_NAME,
 } from "@stll/api-contract/browser-control";
-import type { ChatConsultRequest } from "@stll/api-contract/chat-consult";
+import {
+  CHAT_CONSULT_ERROR_CODE,
+  type ChatConsultRequest,
+} from "@stll/api-contract/chat-consult";
 import type { ChatContextNotice } from "@stll/api-contract/chat-context-notice";
 import {
   CHAT_LOCAL_RUN_NOTICES_METADATA_KEY,
@@ -54,11 +57,13 @@ import {
 } from "@stll/api-contract/chat-member-wait";
 import {
   CHAT_LOCAL_RUN_CONTEXT_METADATA_KEY,
+  CHAT_LOCAL_RUN_FAILED_HARNESS_METADATA_KEY,
   CHAT_LOCAL_RUN_FILES_NOT_SHARED_METADATA_KEY,
   CHAT_LOCAL_RUN_LIMIT_METADATA_KEY,
   CHAT_LOCAL_RUN_MODEL_METADATA_KEY,
   type ChatLocalRunContext,
   chatLocalRunContextSchema,
+  chatLocalRunFailedHarnessOf,
   chatLocalRunFilePartsOf,
   chatLocalRunFilesNotSharedSchema,
   chatLocalRunLimitSchema,
@@ -212,7 +217,8 @@ import {
 import type { ChatPassageStamper } from "@/api/handlers/chat/passage-stamper";
 import { guardProviderHistory } from "@/api/handlers/chat/provider-history";
 import type { GuardedProviderHistory } from "@/api/handlers/chat/provider-history";
-import { stampReasoningProvenance } from "@/api/handlers/chat/reasoning-provenance-stamp";
+import { createAnswerReasoningStamp } from "@/api/handlers/chat/reasoning-provenance-stamp";
+import type { AnswerReasoningStamp } from "@/api/handlers/chat/reasoning-provenance-stamp";
 import {
   consultSynthesisInstructions,
   localRunInstructions,
@@ -374,6 +380,7 @@ import type {
   LocalRunAttachment,
   MessageFileAttachment,
 } from "@/api/lib/desktop-runner/control";
+import { readCompletionRunMatterIds } from "@/api/lib/desktop-runner/run-matters";
 import { ModelOutputModeratedError } from "@/api/lib/errors/provider-call-error";
 import { kindWithProviderSetup } from "@/api/lib/errors/provider-call-failure";
 import { streamProviderRequest } from "@/api/lib/errors/provider-request";
@@ -544,6 +551,9 @@ type StreamChatProps = {
    */
   answerQuoteChecker?: AnswerQuoteChecker | undefined;
   usedSkillIds?: ReadonlySet<SafeId<"agentSkill">> | undefined;
+  /** The earlier version the answer went by, asked once all reads have run. */
+  versionMetadata?:
+    (() => Pick<ChatMessageMetadata, "answeredFromVersion">) | undefined;
   /** Resolve changes once all of the answer's skill loads have run. */
   readSkillLawNotices?:
     | (() => Promise<NonNullable<ChatMessageMetadata["skillLawNotices"]>>)
@@ -1063,6 +1073,7 @@ export const streamChat = async ({
   passageStamper = knownDecisionPassageStamper(NO_DECISION_PASSAGE_NUMBERS),
   answerQuoteChecker = NO_ANSWER_QUOTE_CHECKER,
   usedSkillIds,
+  versionMetadata,
   readSkillLawNotices,
   resolveAssistantTextRefs,
   resolveAssistantToolInputRefs,
@@ -1306,6 +1317,7 @@ export const streamChat = async ({
   });
   let servedTurnModel =
     cloud === undefined ? undefined : turnModelOf(cloud.primaryModel);
+  const reasoningStamp = createAnswerReasoningStamp(messages);
   const attemptsOver = (history: readonly ChatMessage[]) =>
     runChatAttempts({
       abortController: run.control.providerAbortController,
@@ -1319,6 +1331,7 @@ export const streamChat = async ({
       historyNotice,
       onModelDispatched: (model) => {
         servedTurnModel = turnModelOf(model);
+        reasoningStamp.answerWith(model);
       },
       source: answerSource,
       externalMcpToolSource: connectorToolSource,
@@ -1331,6 +1344,7 @@ export const streamChat = async ({
       resume: preparedResume,
       browse: browseTurn.value.turn,
       safeDb,
+      scopedMatterIds,
       surfaces: {
         // The provider's copy only: persistence keeps the stored parts.
         messages: guardProviderHistory({
@@ -1409,6 +1423,7 @@ export const streamChat = async ({
   const production = produceChatTurn({
     answerQuoteChecker,
     usedSkillIds,
+    versionMetadata,
     readSkillLawNotices,
     answerSoFar: "none",
     contextNotice,
@@ -1428,6 +1443,7 @@ export const streamChat = async ({
     run,
     runId,
     safeDb,
+    beforeChunk: reasoningStamp.beforeChunk,
     source: keepWaitingCallInputs({
       calls: connectorCalls,
       source: stream,
@@ -1442,17 +1458,16 @@ export const streamChat = async ({
         answerSource.type === "consult" &&
         answerSource.plan.synthesizer.kind === "local"
       )
-        ? stampReasoningProvenance({
-            message: {
+        ? reasoningStamp.stamp(
+            {
               ...message,
               metadata: { ...message.metadata, turnModel: servedTurnModel },
             },
-            model: {
+            {
               provider: servedTurnModel.provider,
               modelId: servedTurnModel.model,
             },
-            initialMessages: messages,
-          })
+          )
         : message,
     storedHistory,
     thirdPartyBoundary,
@@ -1481,6 +1496,37 @@ type TurnProductionSettlement = {
   resumeSnapshot: ChatMessageMetadata["resumeSnapshot"];
   terminalChunk: StreamChunk | undefined;
   finished: Promise<unknown> | undefined;
+};
+
+type FinishedAnswerMetadataOptions = {
+  answerQuoteChecker: AnswerQuoteChecker;
+  event: StreamedTurnEnd;
+  readSkillLawNotices: StreamChatProps["readSkillLawNotices"];
+};
+
+/** What viewers learn of an answer only once it is finished. */
+const finishedAnswerMetadata = async ({
+  answerQuoteChecker,
+  event: { outcome, responseMessage },
+  readSkillLawNotices,
+}: FinishedAnswerMetadataOptions) => {
+  const quoteCheck = await answerQuoteChecker(responseMessage);
+  const lawRead =
+    outcome.type === "completed" && readSkillLawNotices
+      ? await Result.tryPromise(readSkillLawNotices)
+      : undefined;
+  if (lawRead?.isErr()) {
+    logger.warn("chat.skill_law_notices_unavailable", { count: 1 });
+  }
+  const notices = lawRead?.isOk() ? lawRead.value : [];
+  const { answeredFromVersion } = responseMessage.metadata;
+  return {
+    ...(answeredFromVersion === undefined ? {} : { answeredFromVersion }),
+    ...(quoteCheck.type === "checked"
+      ? { answerQuotes: quoteCheck.checks }
+      : {}),
+    ...(notices.length > 0 ? { skillLawNotices: notices } : {}),
+  };
 };
 
 /**
@@ -1536,23 +1582,12 @@ async function* deliverTurnOutput({
   }
   if (settlement.event !== undefined) {
     const { outcome, responseMessage } = settlement.event;
-    const quoteCheck = await answerQuoteChecker(responseMessage);
-    const lawRead =
-      outcome.type === "completed" && readSkillLawNotices
-        ? await Result.tryPromise(readSkillLawNotices)
-        : undefined;
-    if (lawRead?.isErr()) {
-      logger.warn("chat.skill_law_notices_unavailable", { count: 1 });
-    }
-    const notices = lawRead?.isOk() ? lawRead.value : undefined;
-    const hasNotices = (notices?.length ?? 0) > 0;
-    if (quoteCheck.type === "checked" || hasNotices) {
-      const metadata = {
-        ...(quoteCheck.type === "checked"
-          ? { answerQuotes: quoteCheck.checks }
-          : {}),
-        ...(hasNotices ? { skillLawNotices: notices } : {}),
-      };
+    const metadata = await finishedAnswerMetadata({
+      answerQuoteChecker,
+      event: settlement.event,
+      readSkillLawNotices,
+    });
+    if (Object.keys(metadata).length > 0) {
       settlement.event = {
         outcome,
         responseMessage: attachTerminalTurnOutcome({
@@ -1639,6 +1674,9 @@ type ProduceChatTurnOptions = {
   dismissesAwaited: boolean;
   /** See `ProcessServerChatStreamProps.answerSoFar`. */
   answerSoFar: ChatTurnAnswerSoFar;
+  /** Reads the answer so far before the next chunk joins it, where a turn's
+   *  answer can pass from one model to another. */
+  beforeChunk?: AnswerReasoningStamp["beforeChunk"] | undefined;
   /** Names who answered the finished turn on its message. */
   stampAnswer: (
     message: StreamChatFinishEvent["responseMessage"],
@@ -1648,6 +1686,7 @@ type ProduceChatTurnOptions = {
   passageStamper: ChatPassageStamper;
   answerQuoteChecker: AnswerQuoteChecker;
   usedSkillIds?: StreamChatProps["usedSkillIds"];
+  versionMetadata?: StreamChatProps["versionMetadata"];
   readSkillLawNotices?: StreamChatProps["readSkillLawNotices"];
   resolveAssistantTextRefs: ((text: string) => string) | undefined;
   resolveAssistantToolInputRefs: AssistantToolInputRefResolver | undefined;
@@ -1664,9 +1703,10 @@ const turnSettlementHandlers = ({
   settlement,
   stampAnswer,
   usedSkillIds,
+  versionMetadata = () => ({}),
 }: Pick<
   ProduceChatTurnOptions,
-  "contextNotice" | "stampAnswer" | "usedSkillIds"
+  "contextNotice" | "stampAnswer" | "usedSkillIds" | "versionMetadata"
 > & {
   settlement: TurnProductionSettlement;
 }): Pick<ProcessServerChatStreamProps, "onFinish" | "onRelease"> => ({
@@ -1674,6 +1714,7 @@ const turnSettlementHandlers = ({
     const { pendingLawSkillIds: _pendingLawSkillIds, ...metadata } = {
       ...event.responseMessage.metadata,
       ...contextNotice.metadata(),
+      ...versionMetadata(),
     };
     const finished = stampAnswer({ ...event.responseMessage, metadata });
     settlement.event = {
@@ -1690,6 +1731,7 @@ const turnSettlementHandlers = ({
       metadata: {
         ...answer.metadata,
         ...contextNotice.metadata(),
+        ...versionMetadata(),
         ...(usedSkillIds && usedSkillIds.size > 0
           ? { pendingLawSkillIds: [...usedSkillIds] }
           : {}),
@@ -1728,7 +1770,9 @@ const readTurnTiming = async ({
  * `ChatTurnRun.pump`).
  */
 export const produceChatTurn = ({
+  beforeChunk,
   usedSkillIds,
+  versionMetadata,
   answerQuoteChecker,
   readSkillLawNotices,
   answerSoFar,
@@ -1794,6 +1838,7 @@ export const produceChatTurn = ({
   });
   const timingPhase: { status: "running" | "settled" } = { status: "running" };
   const processedStream = processTurnForPersistence({
+    beforeChunk,
     visualOrigin,
     // Delivery detach does not reach the producer; Stop, ownership and budgets do.
     abortSignal:
@@ -1819,6 +1864,7 @@ export const produceChatTurn = ({
       settlement,
       stampAnswer,
       usedSkillIds,
+      versionMetadata,
     }),
     owningAssistantMessageId,
     restorationPairs,
@@ -2481,6 +2527,7 @@ type RunChatAttemptsProps = {
   resume: RunAgentResumeItem[] | undefined;
   browse: BrowseWebTurn | undefined;
   safeDb: SafeDb;
+  scopedMatterIds: readonly SafeId<"workspace">[];
   surfaces: GuardedChatSurfaces;
   thirdPartyBoundary: ChatThirdPartyBoundary;
   threadId: SafeId<"chatThread">;
@@ -2586,7 +2633,7 @@ type RunSourceAttemptsProps<TType extends ChatAnswerSource["type"]> = Omit<
   "source"
 > & { source: Extract<ChatAnswerSource, { type: TType }> };
 
-const runConsultChatAttempt = async function* ({
+export const runConsultChatAttempt = async function* ({
   abortController,
   abortSignal,
   modelAdmission,
@@ -2598,6 +2645,7 @@ const runConsultChatAttempt = async function* ({
   promptCacheKey,
   runId,
   safeDb,
+  scopedMatterIds,
   source: { cloud, participants, plan: consultPlan },
   surfaces,
   thirdPartyBoundary,
@@ -2610,6 +2658,36 @@ const runConsultChatAttempt = async function* ({
   const usesLocal =
     consultPlan.workers.some((worker) => worker.kind === "local") ||
     consultPlan.synthesizer.kind === "local";
+  let localConsultWorkspaceIds: readonly SafeId<"workspace">[] = [];
+  if (usesLocal) {
+    const resolvedMatters = await readCompletionRunMatterIds({
+      safeDb,
+      threadId,
+      workspaceId,
+      scopedMatterIds,
+      attachmentFileIds:
+        participants.attachments === undefined
+          ? []
+          : participants.attachments.map((attachment) => attachment.fileId),
+    });
+    if (
+      Result.isError(resolvedMatters) ||
+      resolvedMatters.value.type === "unavailable"
+    ) {
+      yield {
+        type: EventType.RUN_ERROR,
+        code: Result.isError(resolvedMatters)
+          ? CHAT_CONSULT_ERROR_CODE.providerError
+          : CHAT_CONSULT_ERROR_CODE.entitlementDenied,
+        message: Result.isError(resolvedMatters)
+          ? "Unable to resolve matter scope for local consult."
+          : "Access to the chat or its attachments ended before the run started.",
+        timestamp: Temporal.Now.instant().epochMilliseconds,
+      };
+      return;
+    }
+    localConsultWorkspaceIds = resolvedMatters.value.workspaceIds;
+  }
   const localDeps = usesLocal
     ? createDefaultLocalConsultDeps({
         metering: {
@@ -2624,6 +2702,9 @@ const runConsultChatAttempt = async function* ({
         ...(participants.attachments === undefined
           ? {}
           : { attachments: participants.attachments }),
+        ...(localConsultWorkspaceIds.length === 0
+          ? {}
+          : { workspaceIds: localConsultWorkspaceIds }),
         ...(participants.toolRun === undefined
           ? {}
           : { toolRun: participants.toolRun }),
@@ -2662,6 +2743,12 @@ const runConsultChatAttempt = async function* ({
     return;
   }
 
+  const synthesisSystem = guardedConsultSynthesisPrompt({
+    answers: consultOutcome.synthesisInstructions,
+    baseSystem: surfaces.system,
+    tenantWorkspaceIds: surfaces.tenantWorkspaceIds,
+  });
+
   if (consultOutcome.synthesizer.kind === "local") {
     if (localDeps === undefined) {
       return;
@@ -2671,10 +2758,7 @@ const runConsultChatAttempt = async function* ({
       stream: streamLocalConsultSynthesis({
         deps: localDeps,
         target: consultOutcome.synthesizer.target,
-        instructions: consultSynthesisInstructions(
-          surfaces.system,
-          consultOutcome.synthesisInstructions,
-        ),
+        instructions: synthesisSystem,
         evidence: buildConsultEvidenceSnapshot(surfaces.messages),
         runId,
         threadId,
@@ -2720,13 +2804,7 @@ const runConsultChatAttempt = async function* ({
       state: synthesisState,
       surfaces: {
         ...surfaces,
-        system: guardModelSystemPrompt({
-          system: consultSynthesisInstructions(
-            surfaces.system,
-            consultOutcome.synthesisInstructions,
-          ),
-          workspaceIds: surfaces.tenantWorkspaceIds,
-        }),
+        system: synthesisSystem,
       },
       thirdPartyBoundary,
       threadId,
@@ -3266,6 +3344,25 @@ export const guardedLoopRecoveryPrompts = ({
 ];
 
 /**
+ * A consult's synthesis prompt is the already-guarded base prompt plus the
+ * participants' answers. Those are model-written, so a hit is redacted, for a
+ * synthesizer in the cloud and for one on a computer.
+ */
+export const guardedConsultSynthesisPrompt = ({
+  answers,
+  baseSystem,
+  tenantWorkspaceIds,
+}: {
+  answers: string;
+  baseSystem: GuardedSystemPrompt;
+  tenantWorkspaceIds: readonly SafeId<"workspace">[];
+}): GuardedSystemPrompt =>
+  redactModelSystemPrompt({
+    system: consultSynthesisInstructions(baseSystem, answers),
+    workspaceIds: tenantWorkspaceIds,
+  });
+
+/**
  * Compaction replaces history with a model-written summary, text that never
  * passed the ingress guard, so the replacement is re-guarded (redact mode, as
  * for any model-authored surface). Returns undefined when compaction left the
@@ -3673,12 +3770,15 @@ const normalizeRunErrorChunk = (chunk: RunErrorChunk): RunErrorChunk => {
     kind === "local_runner_limit_reached"
       ? localRunLimitFromChunk(chunk)
       : undefined;
+  const harness = chatLocalRunFailedHarnessOf(chunk.metadata);
   return {
     type: EventType.RUN_ERROR,
     ...(chunk.timestamp === undefined ? {} : { timestamp: chunk.timestamp }),
     ...aiRunFailure(kind),
     ...(usage === undefined ? {} : { usage }),
-    ...(providerDiagnostic === undefined && limit === undefined
+    ...(providerDiagnostic === undefined &&
+    limit === undefined &&
+    harness === null
       ? {}
       : {
           metadata: {
@@ -3686,6 +3786,9 @@ const normalizeRunErrorChunk = (chunk: RunErrorChunk): RunErrorChunk => {
             ...(limit === undefined
               ? {}
               : { [CHAT_LOCAL_RUN_LIMIT_METADATA_KEY]: limit }),
+            ...(harness === null
+              ? {}
+              : { [CHAT_LOCAL_RUN_FAILED_HARNESS_METADATA_KEY]: harness }),
           },
         }),
   };
@@ -4762,6 +4865,7 @@ const failedRunDetails = ({ chunk, sourceChunk }: FailedRunDetailsOptions) => {
   }
   const providerDiagnostic = providerDiagnosticFromChunk(chunk);
   const limit = localRunLimitFromChunk(chunk);
+  const harness = chatLocalRunFailedHarnessOf(chunk.metadata);
   return {
     chunk,
     usage: tokenUsageFromTerminalChunk(chunk),
@@ -4770,6 +4874,7 @@ const failedRunDetails = ({ chunk, sourceChunk }: FailedRunDetailsOptions) => {
       error: classifyRunErrorChunk(sourceChunk),
       ...(providerDiagnostic === undefined ? {} : { providerDiagnostic }),
       ...(limit === undefined ? {} : { limitResetsAt: limit.resetsAt }),
+      ...(harness === null ? {} : { harness }),
     } as const satisfies ChatTurnOutcome,
   };
 };
@@ -5246,6 +5351,8 @@ type ProcessTurnForPersistenceProps = Omit<
   owningAssistantMessageId: SafeId<"chatMessage"> | undefined;
   /** Filled while the stream runs; read once the response message ends. */
   restorationPairs: readonly ChatAnonRestoration[];
+  /** See `ProduceChatTurnOptions.beforeChunk`. */
+  beforeChunk: ProduceChatTurnOptions["beforeChunk"];
 };
 
 /**
@@ -5257,57 +5364,73 @@ type ProcessTurnForPersistenceProps = Omit<
  * own copy.
  */
 const processTurnForPersistence = ({
+  beforeChunk,
   visualOrigin,
   initialMessages,
   owningAssistantMessageId,
   restorationPairs,
+  source,
   ...stream
 }: ProcessTurnForPersistenceProps): AsyncIterable<PublicStreamChunk> => {
   const initialMessageIds = new Set(initialMessages.map(({ id }) => id));
   const processorRef: { current: ChatStreamProcessor | null } = {
     current: null,
   };
+  const capture = (streamed: UIMessage): ChatMessage | null => {
+    const allMessages =
+      processorRef.current === null ? [] : processorRef.current.getMessages();
+    const turnActivityParts = allMessages
+      .filter(
+        (entry) =>
+          entry.role === "activity" && !initialMessageIds.has(entry.id),
+      )
+      .flatMap((entry) =>
+        entry.parts.filter((part) => part.type === "activity"),
+      );
+    const streamedWithActivities =
+      turnActivityParts.length === 0
+        ? streamed
+        : {
+            ...streamed,
+            parts: [...turnActivityParts, ...streamed.parts],
+          };
+    const convertedMessage = toChatMessage(
+      withLocalRunFileParts(streamedWithActivities),
+      visualOrigin,
+    );
+    return convertedMessage === null
+      ? null
+      : attachRestorationMetadata({
+          message: withLocalRunAnswerMetadata(
+            convertedMessage,
+            streamedWithActivities,
+          ),
+          restorationPairs,
+        });
+  };
   const { processor, message } = createStreamMessageCapture({
     initialMessages,
-    capture: (streamed) => {
-      const allMessages =
-        processorRef.current === null ? [] : processorRef.current.getMessages();
-      const turnActivityParts = allMessages
-        .filter(
-          (entry) =>
-            entry.role === "activity" && !initialMessageIds.has(entry.id),
-        )
-        .flatMap((entry) =>
-          entry.parts.filter((part) => part.type === "activity"),
-        );
-      const streamedWithActivities =
-        turnActivityParts.length === 0
-          ? streamed
-          : {
-              ...streamed,
-              parts: [...turnActivityParts, ...streamed.parts],
-            };
-      const convertedMessage = toChatMessage(
-        withLocalRunFileParts(streamedWithActivities),
-        visualOrigin,
-      );
-      return convertedMessage === null
-        ? null
-        : attachRestorationMetadata({
-            message: withLocalRunAnswerMetadata(
-              convertedMessage,
-              streamedWithActivities,
-            ),
-            restorationPairs,
-          });
-    },
+    capture,
   });
   processorRef.current = processor;
+  const mapMessageId = createTurnMessageIdMapper(owningAssistantMessageId);
+  const readAnswer = (): ChatMessage | null => {
+    const id = mapMessageId(ASSISTANT_RESPONSE_MESSAGE_ID_SENTINEL);
+    const streamed = processor.getMessages().find((entry) => entry.id === id);
+    return streamed === undefined ? null : capture(streamed);
+  };
   return processServerChatStream({
     ...stream,
+    source:
+      beforeChunk === undefined
+        ? source
+        : mapChunks(source, (chunk) => {
+            beforeChunk(readAnswer);
+            return chunk;
+          }),
     getResponseMessage: message,
     initialMessages,
-    mapMessageId: createTurnMessageIdMapper(owningAssistantMessageId),
+    mapMessageId,
     processor,
   });
 };

@@ -951,7 +951,12 @@ pub async fn transcribe_start_live(
 
     let recorder =
       crate::dictation_engine::Recorder::start(dictation::microphone_choice())
-        .ok_or_else(|| "the microphone could not be opened".to_string())?;
+        .map_err(|failure| match failure {
+          crate::dictation_engine::OpenFailure::LidClosed => "lidClosed".to_string(),
+          crate::dictation_engine::OpenFailure::Microphone => {
+            "the microphone could not be opened".to_string()
+          }
+        })?;
     let state = app.state::<TranscribeState>();
     state.pending_live_start.store(false, Ordering::SeqCst);
     let job = state.next_job.fetch_add(1, Ordering::SeqCst) + 1;
@@ -1088,13 +1093,35 @@ pub fn transcribe_stop(
   Ok(())
 }
 
-/// Opens the Settings window on its General tab, where the account lives,
-/// from the Transcribe sidebar footer.
+/// Which Settings view the Transcribe window asks to open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SettingsTarget {
+  /// The General tab, where the account lives.
+  General,
+  /// Dictation, focused on the microphone choice.
+  Microphone,
+}
+
+impl SettingsTarget {
+  const fn view(self) -> crate::SettingsView {
+    match self {
+      Self::General => crate::SettingsView::Tab(crate::PreferencesTab::General),
+      Self::Microphone => crate::SettingsView::Microphone,
+    }
+  }
+}
+
+/// Opens the Settings window from the Transcribe window: on General for the
+/// account in the sidebar footer, or on Dictation's microphone choice.
 #[tauri::command]
-pub fn transcribe_open_settings(app: AppHandle, window: Window) -> Result<(), String> {
+pub fn transcribe_open_settings(
+  app: AppHandle,
+  window: Window,
+  target: SettingsTarget,
+) -> Result<(), String> {
   require_window(&window)?;
-  // The footer's account opens where the account is linked and reconnected.
-  crate::ensure_main_window(&app, crate::PreferencesTab::General);
+  crate::show_settings(&app, target.view());
   Ok(())
 }
 
@@ -2952,5 +2979,17 @@ mod tests {
     assert_eq!(result, Err(Failure::Cloud));
     assert_eq!(emitted.len(), 1);
     assert_eq!(emitted[0].text, "First chunk.");
+  }
+
+  #[test]
+  fn settings_target_opens_the_requested_view() {
+    let general: SettingsTarget = serde_json::from_str("\"general\"").unwrap();
+    let microphone: SettingsTarget = serde_json::from_str("\"microphone\"").unwrap();
+    assert_eq!(
+      general.view(),
+      crate::SettingsView::Tab(crate::PreferencesTab::General)
+    );
+    assert_eq!(microphone.view(), crate::SettingsView::Microphone);
+    assert!(serde_json::from_str::<SettingsTarget>("\"other\"").is_err());
   }
 }

@@ -19,6 +19,7 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -29,10 +30,10 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
 import { useExternalSyncEffect, useKeyedState } from "@stll/ui/effects";
 import { Heading } from "@stll/ui/heading";
 import {
-  ChevronDownIcon,
   PencilIcon,
   PlusIcon,
   RotateCcwIcon,
@@ -54,7 +55,6 @@ import { Tabs, TabsList, TabsPanel, TabsTab } from "@stll/ui/tabs";
 import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
-import { cn } from "@stll/ui/utils";
 
 import { EditConflict } from "@/components/edit-conflict";
 import { InlineEdit } from "@/components/inline-edit";
@@ -683,43 +683,55 @@ const ClauseLeaveDialog = ({
           <AlertDialogDescription>{description}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogClose render={<Button variant="ghost" />}>
-            {t("common.goBackToEditing")}
-          </AlertDialogClose>
-          {(leaveDialog === "failed" || leaveDialog === "review") && (
-            <Button onClick={onBack} variant="destructive">
-              {t("clauses.leaveAndDiscard")}
-            </Button>
-          )}
-          {leaveDialog !== "review" && (
-            <Button
-              onClick={() => {
-                detached(
-                  leaveWithoutVersion(),
-                  "clause-detail.leave-without-version",
-                );
-              }}
-              variant="ghost"
-              disabled={savingVersion}
-              disabledReason={t("common.saving")}
-            >
-              {t("clauses.leaveWithoutVersion")}
-            </Button>
-          )}
-          <Button
-            disabled={savingVersion || reviewStatus !== "resolved"}
-            disabledReason={
-              savingVersion ? t("common.saving") : t("common.finishReview")
+          <DecisionBar
+            footer
+            cancel={
+              <AlertDialogClose render={<Button variant="outline" />}>
+                {t("common.goBackToEditing")}
+              </AlertDialogClose>
             }
-            onClick={() => {
-              detached(
-                saveVersionAndLeave(),
-                "clause-detail.save-version-and-leave",
-              );
-            }}
-          >
-            {t("clauses.saveVersionAndLeave")}
-          </Button>
+            others={[
+              leaveDialog !== "review" && (
+                <Button
+                  key="leave"
+                  onClick={() => {
+                    detached(
+                      leaveWithoutVersion(),
+                      "clause-detail.leave-without-version",
+                    );
+                  }}
+                  variant="outline"
+                  disabled={savingVersion}
+                  disabledReason={t("common.saving")}
+                >
+                  {t("clauses.leaveWithoutVersion")}
+                </Button>
+              ),
+            ]}
+            destructive={
+              (leaveDialog === "failed" || leaveDialog === "review") && (
+                <Button onClick={onBack} variant="destructive">
+                  {t("clauses.leaveAndDiscard")}
+                </Button>
+              )
+            }
+            main={
+              <Button
+                disabled={savingVersion || reviewStatus !== "resolved"}
+                disabledReason={
+                  savingVersion ? t("common.saving") : t("common.finishReview")
+                }
+                onClick={() => {
+                  detached(
+                    saveVersionAndLeave(),
+                    "clause-detail.save-version-and-leave",
+                  );
+                }}
+              >
+                {t("clauses.saveVersionAndLeave")}
+              </Button>
+            }
+          />
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>
@@ -826,9 +838,7 @@ const useClauseDetails = ({
           onClick={() => setDetailsOpen(!detailsOpen)}
         >
           {t("common.details")}
-          <ChevronDownIcon
-            className={cn("size-3.5", detailsOpen && "rotate-180")}
-          />
+          <DisclosureChevron className="size-3.5" open={detailsOpen} />
         </Button>
       </div>
     ),
@@ -1140,19 +1150,26 @@ const ClauseHeader = ({
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
-                <AlertDialogClose render={<Button variant="ghost" />}>
-                  {t("common.cancel")}
-                </AlertDialogClose>
-                <Button
-                  disabled={deleteClause.isPending}
-                  disabledReason={t("common.deleting")}
-                  onClick={() => {
-                    deleteClause.mutate();
-                  }}
-                  variant="destructive"
-                >
-                  {t("common.delete")}
-                </Button>
+                <DecisionBar
+                  footer
+                  cancel={
+                    <AlertDialogClose render={<Button variant="outline" />}>
+                      {t("common.cancel")}
+                    </AlertDialogClose>
+                  }
+                  main={
+                    <Button
+                      disabled={deleteClause.isPending}
+                      disabledReason={t("common.deleting")}
+                      onClick={() => {
+                        deleteClause.mutate();
+                      }}
+                      variant="destructive"
+                    >
+                      {t("common.delete")}
+                    </Button>
+                  }
+                />
               </AlertDialogFooter>
             </AlertDialogPopup>
           </AlertDialog>
@@ -1346,9 +1363,7 @@ const ClauseUsageNotesField = ({
         variant="muted"
         onClick={() => setNotesOpen(!notesOpen)}
       >
-        <ChevronDownIcon
-          className={cn("size-3.5", !notesOpen && "-rotate-90 rtl:rotate-90")}
-        />
+        <DisclosureChevron className="size-3.5" open={notesOpen} />
         {t("clauses.usageNotes")}
       </Button>
       <div hidden={!notesOpen}>{content}</div>
@@ -1643,19 +1658,26 @@ const VariantRow = ({
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
-                <AlertDialogClose render={<Button variant="ghost" />}>
-                  {t("common.cancel")}
-                </AlertDialogClose>
-                <Button
-                  disabled={deleteVariant.isPending}
-                  disabledReason={t("common.deleting")}
-                  onClick={() => {
-                    deleteVariant.mutate();
-                  }}
-                  variant="destructive"
-                >
-                  {t("common.delete")}
-                </Button>
+                <DecisionBar
+                  footer
+                  cancel={
+                    <AlertDialogClose render={<Button variant="outline" />}>
+                      {t("common.cancel")}
+                    </AlertDialogClose>
+                  }
+                  main={
+                    <Button
+                      disabled={deleteVariant.isPending}
+                      disabledReason={t("common.deleting")}
+                      onClick={() => {
+                        deleteVariant.mutate();
+                      }}
+                      variant="destructive"
+                    >
+                      {t("common.delete")}
+                    </Button>
+                  }
+                />
               </AlertDialogFooter>
             </AlertDialogPopup>
           </AlertDialog>
@@ -1675,18 +1697,25 @@ const VariantRow = ({
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
-                <AlertDialogClose render={<Button variant="ghost" />}>
-                  {t("common.cancel")}
-                </AlertDialogClose>
-                <Button
-                  disabled={promoting}
-                  disabledReason={t("common.saving")}
-                  onClick={() => {
-                    detached(handlePromote(), "clause-detail.promote");
-                  }}
-                >
-                  {t("clauses.useAsMainBody")}
-                </Button>
+                <DecisionBar
+                  footer
+                  cancel={
+                    <AlertDialogClose render={<Button variant="outline" />}>
+                      {t("common.cancel")}
+                    </AlertDialogClose>
+                  }
+                  main={
+                    <Button
+                      disabled={promoting}
+                      disabledReason={t("common.saving")}
+                      onClick={() => {
+                        detached(handlePromote(), "clause-detail.promote");
+                      }}
+                    >
+                      {t("clauses.useAsMainBody")}
+                    </Button>
+                  }
+                />
               </AlertDialogFooter>
             </AlertDialogPopup>
           </AlertDialog>
@@ -1864,16 +1893,25 @@ const VariantFormDialogBody = ({
         </div>
       </DialogPanel>
       <DialogFooter>
-        <DialogClose render={<Button variant="ghost" />}>
-          {t("common.cancel")}
-        </DialogClose>
-        <Button
-          disabled={saving || !label.trim()}
-          disabledReason={saving ? t("common.saving") : t("common.enterName")}
-          onClick={handleSave}
-        >
-          {t("common.save")}
-        </Button>
+        <DecisionBar
+          footer
+          cancel={
+            <DialogClose render={<Button variant="outline" />}>
+              {t("common.cancel")}
+            </DialogClose>
+          }
+          main={
+            <Button
+              disabled={saving || !label.trim()}
+              disabledReason={
+                saving ? t("common.saving") : t("common.enterName")
+              }
+              onClick={handleSave}
+            >
+              {t("common.save")}
+            </Button>
+          }
+        />
       </DialogFooter>
     </DialogPopup>
   );
@@ -2064,18 +2102,25 @@ const VersionRow = ({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="ghost" />}>
-              {t("common.cancel")}
-            </AlertDialogClose>
-            <Button
-              disabled={restoring}
-              disabledReason={t("common.restoring")}
-              onClick={() => {
-                detached(handleRestore(), "clause-detail.restore");
-              }}
-            >
-              {t("clauses.restoreVersion")}
-            </Button>
+            <DecisionBar
+              footer
+              cancel={
+                <AlertDialogClose render={<Button variant="outline" />}>
+                  {t("common.cancel")}
+                </AlertDialogClose>
+              }
+              main={
+                <Button
+                  disabled={restoring}
+                  disabledReason={t("common.restoring")}
+                  onClick={() => {
+                    detached(handleRestore(), "clause-detail.restore");
+                  }}
+                >
+                  {t("clauses.restoreVersion")}
+                </Button>
+              }
+            />
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>

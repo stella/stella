@@ -228,6 +228,7 @@ import { publicRowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
 import { readOnlineIndexesReady } from "@/api/lib/db/online-index-readiness";
 import type { OnlineIndexName } from "@/api/lib/db/online-index-readiness";
 import { POSTGRES_INTEGER_MAX } from "@/api/lib/db/postgres-integer";
+import { requestAbortRefusal } from "@/api/lib/errors/request-abort";
 import type { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
 import { blendedRankSql } from "@/api/lib/legal-search/authority-sql";
@@ -313,10 +314,14 @@ import {
   caseLawCorpusFilterClauses,
   type CaseLawCorpusFilters,
   caseLawCorpusQuery,
-  type CorpusQueryToken,
+  corpusExcerptTokens,
+  type CorpusQueryWord,
   type CorpusTermExpander,
-  formatCorpusQueryTokens,
+  corpusWordQuery,
+  distinctCorpusQueryWords,
   partitionCorpusFunctionWords,
+  readCorpusFreeText,
+  readCorpusQueryWords,
   tokenizeCorpusFreeText,
 } from "@/api/lib/legal-search/corpus-query";
 import {
@@ -364,6 +369,10 @@ import {
 } from "@/api/lib/legal-search/legal-alternatives";
 import { buildPgFtsSearchSql } from "@/api/lib/legal-search/pg-fts-query";
 import { readPublicLawCountry } from "@/api/lib/legal-search/public-law-country";
+import {
+  publicReadTimeoutError,
+  publicReadTimeoutResponse,
+} from "@/api/lib/legal-search/public-read-timeout";
 import { createPublicSearchAnswers } from "@/api/lib/legal-search/public-search-answers";
 import {
   blendStableCitationAuthority,
@@ -439,7 +448,6 @@ import {
 import {
   allTermsHeld,
   copiesShownSinceRead,
-  distinctRequiredTerms,
   fewDecisionsHoldEveryWord,
   type HitTerms,
   hitTermsFromCoverage,
@@ -1353,6 +1361,7 @@ export const caseLawSearchPlan = ({
       m.sort_key,
       m.citation_count,
       m.citation_authority,
+      ${ftsSearch.readingIndex} AS term_reading,
       ${match === "any" ? ftsSearch.termMatches : sql`NULL::boolean[]`} AS term_matches,
       d.created_at
     FROM matched m
@@ -1576,7 +1585,7 @@ type PresentPostgresSearchPageOptions = {
   sort: SearchSort;
   relaxed: boolean;
   /** The words the search required, as `queryUsed` holds them. */
-  queryTerms: readonly CorpusQueryToken[];
+  queryReadings: ReturnType<typeof readCorpusFreeText>["readings"];
   hasMore: boolean;
   /** Decisions a reference named: nothing was read of the words they hold. */
   namedIds: ReadonlySet<string>;
@@ -1650,7 +1659,7 @@ const presentPostgresSearchPage = async ({
   decisionTypeResultRaw,
   sourceResultRaw,
   languageResultRaw,
-  queryTerms,
+  queryReadings,
 }: PresentPostgresSearchPageOptions) => {
   const countResult = arrayOrEmpty(countResultRaw);
   const describedFacets = describedFacetsOf(body, isFirstPage);
@@ -1674,6 +1683,11 @@ const presentPostgresSearchPage = async ({
     const caseNumberType = primaryReferenceTypeFromStored(
       row["case_number_type"],
     );
+    const reading = row["term_reading"];
+    const queryTerms =
+      typeof reading === "number" && queryReadings[reading]
+        ? queryReadings[reading].tokens
+        : panic("Search row has no matching query reading");
     const wordsHeld = () =>
       namedIds.has(String(row["decision_id"]))
         ? NO_HIT_TERMS
@@ -2109,7 +2123,7 @@ export const searchPostgresDecisions = async (
     isFirstPage,
     sort,
     relaxed,
-    queryTerms: tokenizeCorpusFreeText(interpretation.queryUsed),
+    queryReadings: readCorpusFreeText(interpretation.queryUsed).readings,
     hasMore,
     namedIds: shownByName,
     resultRows,
@@ -2285,7 +2299,7 @@ type ResolvedCorpusIndexQuery = {
    * than the page it sits beside.
    */
   facetQueries: () => CorpusFacetQuery | null;
-  termQueries: (tokens: readonly CorpusQueryToken[]) => string[];
+  termQueries: (words: readonly CorpusQueryWord[]) => string[];
 };
 
 /** Mode, dictionary, and shadow accounting are the shared resolver's. */
@@ -2381,25 +2395,26 @@ const resolveCorpusIndexQuery = ({
             type: resolved.type,
           },
     facetQueries,
-    termQueries: (tokens) => {
+    termQueries: (words) => {
       if (resolved.type === "empty" || !expanderByQuery.has(resolved.query)) {
         return panic("Term coverage requires an executed corpus query");
       }
       const expand = expanderByQuery.get(resolved.query);
-      return [
-        ...new Map(tokens.map((token) => [token.value, token])).values(),
-      ].map(
-        (token) =>
-          buildCorpusIndexQuery({
-            body: { ...body, query: formatCorpusQueryTokens([token]) },
-            jurisdictionClause,
-            contract,
-            fields,
-            expand,
-            functionWords,
-            legalAlternatives,
-            queryVariant,
-          }) ?? panic("Required term built to an empty coverage query"),
+      return distinctCorpusQueryWords(words).map((word) =>
+        corpusWordQuery(
+          word,
+          (query) =>
+            buildCorpusIndexQuery({
+              body: { ...body, query },
+              jurisdictionClause,
+              contract,
+              fields,
+              expand,
+              functionWords,
+              legalAlternatives,
+              queryVariant,
+            }) ?? panic("Required term built to an empty coverage query"),
+        ),
       );
     },
   };
@@ -4839,6 +4854,11 @@ export const readsCaseLawHitWords = (
   legalSearchReads(projection).hitWords === LEGAL_SEARCH_HIT_WORDS.everyHit ||
   caseLawHitGroup("all_terms", order) !== caseLawHitGroup("some_terms", order);
 
+const DESCRIPTION_TIMEOUT_SINK = failureSink({
+  event: "case_law.search_description.timed_out",
+  expected: [],
+});
+
 const TERM_DECISION_COUNTS_SKIPPED_SINK = failureSink({
   event: "case_law.search_term_decision_counts.skipped",
   expected: [],
@@ -5547,7 +5567,7 @@ const answerCorpusIndexSearch = async (
     jurisdiction: body.country,
     language: body.language,
   });
-  const excerptTokens = tokenizeCorpusFreeText(body.query);
+  const excerptTokens = corpusExcerptTokens(body.query);
   const projected = legalSearchReads(body.projection);
   const indexRanking = caseLawIndexRanking({ generation, indexId });
   const scopeOf = (scoped: SearchDecisionsBody): string =>
@@ -5819,9 +5839,25 @@ const answerCorpusIndexSearch = async (
         )
       : ({ status: "skipped" } as const);
     if (outcome.status === "unavailable") {
+      // A read the request itself ended says nothing of the index, whether it
+      // was the source registry's or the index's own. Told by the reason the
+      // request ended with: an index that fails as its caller leaves is down.
+      if (
+        signal !== undefined &&
+        requestAbortRefusal(signal, outcome.error) !== null
+      ) {
+        signal.throwIfAborted();
+      }
+      const timeout = publicReadTimeoutError(outcome.error);
       return {
         parts: CASE_LAW_ANSWER_PARTS_NOT_DUE,
-        answer: searchIndexUnavailableResponse(outcome.error),
+        answer:
+          timeout === null
+            ? searchIndexUnavailableResponse(outcome.error)
+            : publicReadTimeoutResponse({
+                sink: DESCRIPTION_TIMEOUT_SINK,
+                cause: timeout,
+              }),
       };
     }
     report(0, emptyCorpusIndexScan());
@@ -5926,10 +5962,10 @@ const answerCorpusIndexSearch = async (
   const byId = new Map(pageRows.value.flatMap((rows) => [...rows]));
 
   const requiredTerms = partitionCorpusFunctionWords(
-    tokenizeCorpusFreeText(body.query),
+    readCorpusQueryWords(body.query),
     interpretation.functionWords,
   ).required;
-  const checkedTerms = distinctRequiredTerms(requiredTerms);
+  const checkedTerms = distinctCorpusQueryWords(requiredTerms);
   // Every page reads each decision's words off the copy it shows: a ranked
   // page off the decision field, one aggregation per word over its own
   // decisions; a passage page from the scan, reading again only a decision

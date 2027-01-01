@@ -7,7 +7,7 @@ export { buildPohodaXml } from "./pohoda";
 export { buildPeppolSkFiles } from "./peppol-sk";
 export { buildUblFiles } from "./ubl";
 export {
-  invoiceXmlPaymentConflicts,
+  invoiceXmlExportConflicts,
   quantityText,
   variableSymbolOf,
   type InvoiceExportAdvanceDeduction,

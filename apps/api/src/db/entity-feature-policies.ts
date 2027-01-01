@@ -86,7 +86,7 @@ export const entityFeaturePolicies = (
   for (const column of candidates) {
     if (column.name === "list_item_type") {
       conditions.push(
-        sql`((SELECT coalesce(nullif(current_setting('app.enabled_features', true), ''), '[]')::jsonb ? ${LEGAL_LISTS_FEATURE_ID}) OR ${column} IS NULL OR ${column} = 'task')`,
+        sql`(${column} IS NULL OR ${column} = 'task' OR coalesce(nullif(current_setting('app.enabled_features', true), ''), '[]')::jsonb ? ${LEGAL_LISTS_FEATURE_ID})`,
       );
       continue;
     }

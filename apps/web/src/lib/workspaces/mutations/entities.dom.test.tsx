@@ -617,3 +617,39 @@ test("kanban card commits close the editor and settle each tab with the real obs
     ]),
   );
 });
+
+test("a Kanban task follows inspector typing and cancellation without saving", async () => {
+  const { TaskNameField } =
+    await import("@/components/workspaces/tasks/task-name-field");
+  const entry = {
+    ...entity("A"),
+    kind: "task" as const,
+    name: "First",
+    fields: {},
+  };
+  const view = await mount(() => (
+    <>
+      <section data-testid="task-card">
+        <KanbanCard entity={entry} workspaceId="matter" draggable={false} />
+      </section>
+      <section data-testid="task-editor">
+        <TaskNameField
+          tabId={entry.entityId}
+          autoEdit={false}
+          updatedAt={entry.createdAt}
+          name={entry.name}
+          onRename={async () => await Promise.resolve(null)}
+        />
+      </section>
+    </>
+  ));
+  const editor = within(view.getByTestId("task-editor"));
+  fireEvent.click(editor.getByRole("button"));
+  const input = await editor.findByRole("textbox");
+  const card = view.getByTestId("task-card");
+  fireEvent.change(input, { target: { value: "Second" } });
+  expect(card.textContent).toContain("Second");
+  fireEvent.keyDown(input, { key: "Escape" });
+  expect(card.textContent).toContain("First");
+  expect(requests).toHaveLength(0);
+});

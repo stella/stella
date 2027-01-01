@@ -1,4 +1,3 @@
-import { toKebabCase } from "@better-auth/core/utils/string";
 import { panic } from "better-result";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -26,7 +25,7 @@ import {
   type Program,
   walk,
 } from "../packages/scripts/src/syntax-tree";
-import { AUTH_ROUTE_EFFECTS } from "./auth-client-routes";
+import { AUTH_ROUTE_EFFECTS, toKebabCase } from "./auth-client-routes";
 
 // The census reads the TypeScript compiler's view of a module: an optional
 // chain is no node of its own, a method is one node, and a parameter is the

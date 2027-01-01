@@ -36,6 +36,7 @@ import {
 } from "@stll/api-contract/legal-resolve";
 import { LEGISLATION_DOCUMENT_STATUSES } from "@stll/api-contract/legislation-status";
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
+import { exclusiveEndSchema } from "@stll/api-contract/provision-wording-on-day";
 import { publicCountryUnavailableSchema } from "@stll/api-contract/public-country-capability";
 import { LEGISLATION_SEARCH_MATCH_TYPES } from "@stll/api-contract/search";
 import {
@@ -1755,10 +1756,18 @@ const {
   v.pipe(v.string(), v.maxLength(maxBytes)),
 );
 
+const caseLawStoredCountProjection = v.strictObject({
+  decisions: v.number(),
+  asOf: v.nullable(v.string()),
+});
+
 /** Coverage keeps grouped court rows explicit when the public data has no names. */
 const CASE_LAW_COVERAGE_COUNTRIES_PROJECTION = projectionBranch(
   v.strictObject({
     asOf: v.string(),
+    totals: v.strictObject({
+      stored: caseLawStoredCountProjection,
+    }),
     // refresh_pending: the figures are the last permitted answer, not a fresh one.
     freshness: v.strictObject({
       status: v.picklist(Object.values(CASE_LAW_COVERAGE_FRESHNESS)),
@@ -1779,6 +1788,7 @@ const CASE_LAW_COVERAGE_COUNTRIES_PROJECTION = projectionBranch(
         latestSourceSyncAt: v.nullable(v.string()),
         sourcesBehind: v.pipe(v.number(), v.integer(), v.minValue(0)),
         censusVerdict: v.picklist(CENSUS_VERDICTS),
+        stored: caseLawStoredCountProjection,
         decisions: v.number(),
         decisionYearFrom: v.nullable(v.number()),
         decisionYearTo: v.nullable(v.number()),
@@ -1798,6 +1808,7 @@ const CASE_LAW_COVERAGE_COUNTRIES_PROJECTION = projectionBranch(
               ),
             ]),
             lastSyncAt: v.nullable(v.string()),
+            storedAsOf: v.nullable(v.string()),
             health: caseLawSourceHealthProjection,
             healthSentence: v.string(),
             completeness: caseLawSourceCompletenessProjection,
@@ -2489,7 +2500,7 @@ const STATUTE_VERSION_PROJECTION = v.strictObject({
   // whether the version is in force.
   status: v.picklist(LEGISLATION_DOCUMENT_STATUSES),
   versionValidFrom: v.nullable(v.string()),
-  versionValidTo: v.nullable(v.string()),
+  versionValidTo: exclusiveEndSchema,
   ...statuteExpressionLabel,
 });
 
@@ -2519,7 +2530,7 @@ export const SEARCH_LEGISLATION_PROJECTION = v.union([
           wordingCheck: wordingDateSchema,
           windowEnd: statuteExpressionLabel.windowEnd,
           versionValidFrom: v.nullable(v.string()),
-          versionValidTo: v.nullable(v.string()),
+          versionValidTo: exclusiveEndSchema,
           eli: v.string(),
           language: v.string(),
           match: v.strictObject({
@@ -2618,7 +2629,7 @@ export const READ_STATUTE_PROJECTION = v.strictObject({
     title: v.string(),
     truncated: v.boolean(),
     versionValidFrom: v.nullable(v.string()),
-    versionValidTo: v.nullable(v.string()),
+    versionValidTo: exclusiveEndSchema,
     ...statuteExpressionLabel,
     // Always a page; the declared type still admits the null released clients
     // accept.

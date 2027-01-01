@@ -47,12 +47,9 @@ on:
       - packages/agent-engine/**
       - packages/scripts/src/agent-local-runner*.ts
       - packages/scripts/src/e2e-local-runner.ts
-      - apps/desktop/src-tauri/Cargo.toml
-      - apps/desktop/src-tauri/Cargo.lock
-      - apps/desktop/src-tauri/examples/runner_stand_in.rs
-      - apps/desktop/src-tauri/src/desktop_runner/**
-      - apps/desktop/src-tauri/src/harness_sidecar/**
-      - apps/desktop/src-tauri/src/runner_protocol.rs
+      # The whole crate: the stand-in links all of it, and this is the only
+      # build of it on Linux.
+      - apps/desktop/src-tauri/**
       # The packages, the API and the web app, by name: whatever is about chats
       # or local runs.
       - packages/*chat*/src/**
@@ -61,6 +58,7 @@ on:
       - packages/api-contract/src/**/*desktop-runner*
       - apps/api/src/**/*chat*
       - apps/api/src/**/*chat*/**
+      - apps/api/src/**/*Chat*
       - apps/api/src/**/*local-run*
       - apps/api/src/**/*local-run*/**
       - apps/api/src/**/*desktop-runner*
@@ -191,7 +189,7 @@ jobs:
           --path "$RUNNER_TEMP/local-run-stand-in"
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@a43312a4b9e72a1461684d256f0e98eb5c322a22
+        uses: stella/.github/actions/setup-bun-cached@6bc4fa5aed484467e7fbfcb3921b6a80bdd6846e
         with:
           install-cache: none
           bun-version-file: "package.json"

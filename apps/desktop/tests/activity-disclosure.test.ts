@@ -262,7 +262,7 @@ describe("the activity disclosure", () => {
     );
     for (const message of [
       messages.aiDraftConsent,
-      messages.disclosure.sent.aiDrafts,
+      messages.disclosure.sent.aiDraftsDetail,
     ]) {
       expect(message).toContain("{inputs}");
       expect(message).toContain("{provider}");

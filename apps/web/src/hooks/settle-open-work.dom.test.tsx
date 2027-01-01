@@ -48,7 +48,8 @@ const { createUnconfirmedEdits } =
   await import("@/components/docx/unconfirmed-edits");
 
 const messages = await loadLocaleMessages("en");
-const { confirm: LEAVE, goBackToEditing: STAY } = messages.common;
+const LEAVE = messages.session.leaveAction;
+const { goBackToEditing: STAY } = messages.common;
 
 const histories: ReturnType<typeof createBrowserHistory>[] = [];
 afterEach(async () => {
@@ -301,7 +302,7 @@ test("work that another guard's save has stored is not asked about", async () =>
 const PARKED = { surface: "playbook-editor", guard: "unload" } as const;
 const MESSAGE = {
   surface: "chat-draft",
-  guard: "silent-reload",
+  guard: "unload",
   isDirty: true,
 } as const;
 const SAVING = {
@@ -319,7 +320,7 @@ for (const {
   name,
   options,
   isAsked,
-  question = messages.common.unsavedLeaveConfirm,
+  question = messages.common.leaveUnsavedDescription,
 } of [
   {
     name: "a parked editor with unsaved text",
@@ -339,6 +340,15 @@ for (const {
   {
     name: "a message the app filled in",
     options: { ...MESSAGE, isOwnWork: () => false },
+    isAsked: false,
+  },
+  {
+    name: "a message that holds only a file",
+    options: {
+      ...MESSAGE,
+      isOwnWork: () => false,
+      isLostOnClose: () => true,
+    },
     isAsked: false,
   },
   {
@@ -827,7 +837,7 @@ test.each([
       await upload;
     });
 
-    await screen.findByText(messages.common.unsavedLeaveConfirm);
+    await screen.findByText(messages.common.leaveUnsavedDescription);
     expect(change).not.toHaveBeenCalled();
     await press(STAY);
     expect(await outcome).toEqual({ type: "stayed" });

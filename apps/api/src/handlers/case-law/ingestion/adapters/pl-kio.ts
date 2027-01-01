@@ -1,3 +1,5 @@
+// parser-output-unchanged: explicit script policies preserve the existing treatment of both HTML tags.
+// parser-output-unchanged: Publisher holds affect request timing and refused reads only.
 import { panic, Result } from "better-result";
 import { Buffer } from "node:buffer";
 
@@ -16,6 +18,7 @@ import {
 import {
   type PublisherPageError,
   type PublisherPageEvidence,
+  readLivePublisherPage,
   readPublisherTextPage,
   unavailablePublisherPageCause,
 } from "@stll/case-law-adapters/publisher-page";
@@ -38,7 +41,6 @@ import {
 } from "@stll/case-law-ingestion-core/case-law-consts";
 import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/ingestion-diagnostics-sink";
 import {
-  defineSourceAdapter,
   EMPTY_AST,
   encodeSourceRawEnvelope,
   excludedSourceSurface,
@@ -84,6 +86,7 @@ import {
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { readPublisherHold } from "@stll/case-law-ingestion-core/publisher-page";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
+import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import { parsePlDecisionContent } from "@stll/case-law-parsers/pl-courts";
 import { readPlKioLayout } from "@stll/case-law-parsers/pl-kio-layout";
 import {
@@ -1011,7 +1014,7 @@ const plKioParserOptions = (
 ) =>
   ({
     htmlExpansionBudget: PL_KIO_HTML_BUDGET,
-    superscripts: true,
+    scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
     loadHtml: (html: string) =>
       loadPlKioHtmlForParser(
         html,
@@ -1600,7 +1603,8 @@ const listPage = async ({
       }),
     );
   }
-  return readPublisherTextPage({
+  return await readLivePublisherPage({
+    signal,
     ...requested.outcome.value,
     adapterKey: ADAPTER_KEYS.PL_KIO,
     cursor,

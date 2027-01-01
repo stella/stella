@@ -24,6 +24,8 @@ import {
   AlertDialogTitle,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
 import {
   useDebouncedCallback,
   useExternalSyncEffect,
@@ -31,14 +33,14 @@ import {
   useLayoutSyncEffect,
   useMountEffect,
 } from "@stll/ui/effects";
+import { useElementSize } from "@stll/ui/effects-dom";
 import { Heading } from "@stll/ui/heading";
-import { ChevronDownIcon, PencilIcon, PlusIcon } from "@stll/ui/icons";
-import { Input } from "@stll/ui/input";
+import { ChevronDownIcon, ListIcon, PlusIcon } from "@stll/ui/icons";
 import { Label } from "@stll/ui/label";
+import { ListGroupHeader } from "@stll/ui/list";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 import { ReorderHandle, ReorderList } from "@stll/ui/reorder-handle";
 import { ReviewOutOfDateNotice } from "@stll/ui/review-out-of-date-notice";
-import { ReviewSeverityDot } from "@stll/ui/review-severity-dot";
 import {
   Select,
   SelectItem,
@@ -46,20 +48,15 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@stll/ui/select";
+import { Sheet, SheetHeader, SheetPanel, SheetPopup } from "@stll/ui/sheet";
 import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
-import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { useReferencePassageTexts } from "@/components/ai-suggestions/document-review-passage-texts";
-import {
-  POSITION_SEVERITY_LEVEL,
-  SEVERITY_LABEL_KEYS,
-} from "@/components/ai-suggestions/review-position-row";
 import { BlockingFields } from "@/components/blocking-form";
 import { EditConflict } from "@/components/edit-conflict";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import Tooltip from "@/components/tooltip";
 import { LeaveConfirmDialog } from "@/features/knowledge/leave-confirm-dialog";
 import type { PlaybookSnapshot } from "@/features/knowledge/playbook-editor/playbook-editor-sync.logic";
 import {
@@ -114,7 +111,12 @@ import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { useFormatter } from "@/i18n/formatting-context";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
-import { APIError, toAPIError, unwrapApiResponse } from "@/lib/errors/api";
+import {
+  APIError,
+  isUnconfirmedWriteError,
+  toAPIError,
+  unwrapApiResponse,
+} from "@/lib/errors/api";
 import { userErrorFromThrown, userErrorMessage } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
@@ -139,13 +141,14 @@ import {
   playbookDetailOptions,
 } from "@/lib/knowledge/queries";
 import { queryView } from "@/lib/query-view.logic";
+import { readUnlessOffline } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { usePlaybookNavStore } from "@/stores/knowledge/playbook-nav-store";
 
 import { usePlaybookPaneLifecycle } from "./use-playbook-pane-lifecycle";
 
-const PLAYBOOK_JUMP_TOP_OFFSET_PX = 24;
+const PLAYBOOK_JUMP_TOP_OFFSET_PX = 1;
 // Saves from a chat in this browser invalidate the detail at once; this
 // brings in the rest (the CLI, MCP, another browser) while an editor is open.
 const OPEN_EDITOR_REFETCH_INTERVAL_MS = 30_000;
@@ -220,6 +223,8 @@ type PlaybookEditorHost =
       type: "page";
       onBack: () => void;
       onSaved: () => void;
+      /** Checks a contract against the saved playbook of this name. */
+      onCheck?: ((name: string) => void) | undefined;
       tourAnchors: PlaybookEditorTourAnchors;
     }
   | {
@@ -229,6 +234,15 @@ type PlaybookEditorHost =
       isTabOpen: (tabId: string) => boolean;
       onClose: () => void;
     };
+
+/** Beside a chat there is none: the chat itself takes the contract. */
+const checkOf = (
+  host: PlaybookEditorHost,
+  name: string,
+): (() => void) | undefined => {
+  const onCheck = host.type === "page" ? host.onCheck : undefined;
+  return onCheck === undefined ? undefined : () => onCheck(name);
+};
 
 type PlaybookEditorProps = {
   organizationId: string;
@@ -442,7 +456,9 @@ const readEditorServer = async ({
         queryKey: options.queryKey,
         exact: true,
       });
-      return await queryClient.query({ ...options, staleTime: 0 });
+      return await readUnlessOffline(
+        async () => await queryClient.query({ ...options, staleTime: 0 }),
+      );
     },
     catch: (error) => error,
   });
@@ -883,6 +899,7 @@ const CreationFields = ({
 };
 
 const PlaybookTitle = ({
+  existing,
   name,
   nameId,
   nameInputRef,
@@ -891,47 +908,47 @@ const PlaybookTitle = ({
 }: {
   name: string;
   nameId: string;
-  nameInputRef: RefObject<HTMLInputElement | null>;
+  existing: boolean;
+  nameInputRef: RefObject<HTMLTextAreaElement | null>;
   attemptedSave: boolean;
   onNameChange: (value: string) => void;
 }) => {
   const t = useTranslations();
   const nameMissing = name.trim() === "";
+  const shown = name || t("knowledge.playbooks.namePlaceholder");
   return (
-    <div className="flex items-center gap-1">
+    <Heading
+      level={1}
+      aria-label={existing ? shown : undefined}
+      variant="title"
+      balance={false}
+      className="min-w-0 flex-1 wrap-anywhere"
+    >
       <Label className="sr-only" htmlFor={nameId}>
         {t("common.name")}
       </Label>
-      <div className="relative min-w-0 text-xl font-medium sm:text-2xl">
-        <span
-          aria-hidden
-          className="invisible block overflow-hidden whitespace-pre"
-        >
-          {name || t("knowledge.playbooks.namePlaceholder")}
-        </span>
-        <Input
-          aria-invalid={attemptedSave && nameMissing}
-          inline
-          className="absolute inset-0 w-full min-w-0 [&_input]:mx-0 [&_input]:px-0"
-          id={nameId}
-          maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
-          onChange={(e) => {
-            onNameChange(e.target.value);
-          }}
-          ref={nameInputRef}
-          placeholder={t("knowledge.playbooks.namePlaceholder")}
-          value={name}
-        />
-      </div>
-      <Button
-        variant="muted"
-        size="icon-xs"
-        aria-label={t("common.edit")}
-        onClick={() => nameInputRef.current?.focus()}
-      >
-        <PencilIcon className="text-muted-foreground size-3.5" />
-      </Button>
-    </div>
+      <Textarea
+        inline
+        rows={1}
+        aria-invalid={attemptedSave && nameMissing}
+        tabIndex={existing ? -1 : undefined}
+        className={cn(existing && "peer not-focus-within:sr-only")}
+        id={nameId}
+        maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
+        onChange={(e) => onNameChange(e.target.value.replace(/[\r\n]+/gu, " "))}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
+        }}
+        ref={nameInputRef}
+        placeholder={t("knowledge.playbooks.namePlaceholder")}
+        value={name}
+      />
+
+      {existing && <bdi className="peer-focus-within:hidden">{shown}</bdi>}
+    </Heading>
   );
 };
 
@@ -953,20 +970,38 @@ const PlaybookDetailsToggle = ({
         ? t("billing.invoices.allDocuments")
         : (documentTypes.find((type) => type.key === documentTypeKey)?.label ??
           t("common.unavailable"))}
-      <span aria-hidden>·</span>
       <Button
-        variant="muted"
-        size="inline"
+        className="ms-auto flex items-center"
+        variant="plain"
         aria-expanded={detailsOpen}
         onClick={onToggle}
       >
-        {t("common.details")}
-        <ChevronDownIcon
-          className={cn("size-3.5", detailsOpen && "rotate-180")}
-        />
+        <span className="flex items-center">
+          {t("common.details")}
+          <span className="grid size-7 place-items-center pointer-coarse:size-11">
+            <DisclosureChevron className="size-4" open={detailsOpen} />
+          </span>
+        </span>
       </Button>
     </>
   );
+};
+
+const usePinnedToolbar = (page: boolean) => {
+  // On narrow pages only the actions stay pinned. Reserve the actual height
+  // for focus and outline jumps, including when a translation wraps.
+  const [header, setHeader] = useState<HTMLDivElement | null>(null);
+  const [actions, setActions] = useState<HTMLDivElement | null>(null);
+  const headerSize = useElementSize(header);
+  const actionsSize = useElementSize(actions);
+  const pinnedHeight = page
+    ? Math.max(headerSize?.height ?? 0, actionsSize?.height ?? 0)
+    : 0;
+  return {
+    headerRef: page ? setHeader : null,
+    actionsRef: page ? setActions : null,
+    pinnedHeight,
+  };
 };
 
 const PlaybookEditorForm = ({
@@ -991,8 +1026,11 @@ const PlaybookEditorForm = ({
   const canDelete = usePermissions({ playbook: ["delete"] });
   const canApprove = usePermissions({ playbook: ["approve"] });
   const scrollRef = useRef<HTMLDivElement>(null);
+  const { headerRef, actionsRef, pinnedHeight } = usePinnedToolbar(
+    host.type === "page",
+  );
   const scrollTopRef = useRef(0);
-  const nameInputRef = useRef<HTMLInputElement>(null);
+  const nameInputRef = useRef<HTMLTextAreaElement>(null);
   // The page and a pane can show the same playbook at once, so field ids are
   // scoped to this form.
   const fieldIdPrefix = useId();
@@ -1054,6 +1092,9 @@ const PlaybookEditorForm = ({
   const [versionHistoryOpen, setVersionHistoryOpen] = useState(false);
   const [positions, setPositions] = useState(initial.draft.positions);
   const [detailsOpen, setDetailsOpen] = useState(initial.detailsOpen);
+  const outlineTitleId = useId();
+  const outlineTitle = useRef<HTMLHeadingElement>(null);
+  const [outlineOpen, setOutlineOpen] = useState(false);
   const [openIds, setOpenIds] = useState(initial.openIds);
   // Cards that show their errors before any save attempt (see
   // `revealErrorsOnLeave`).
@@ -1254,7 +1295,7 @@ const PlaybookEditorForm = ({
 
   const setOpen = (sourceId: string, open: boolean) => {
     setOpenIds((prev) => {
-      const next = new Set(prev);
+      const next = open ? new Set<string>() : new Set(prev);
       if (open) {
         next.add(sourceId);
       } else {
@@ -1384,24 +1425,30 @@ const PlaybookEditorForm = ({
     });
   };
 
+  const scrollToPosition = (sourceId: string) => {
+    requestAnimationFrame(() => {
+      const container = scrollRef.current;
+      const target = container?.querySelector<HTMLElement>(
+        `[data-position-id="${CSS.escape(sourceId)}"]`,
+      );
+      if (!container || !target) {
+        return;
+      }
+      container.scrollTo({
+        behavior: "smooth",
+        top: resolvePlaybookScrollTop({
+          containerScrollTop: container.scrollTop,
+          containerTop: container.getBoundingClientRect().top,
+          targetTop: target.getBoundingClientRect().top,
+          topOffset: pinnedHeight + PLAYBOOK_JUMP_TOP_OFFSET_PX,
+        }),
+      });
+    });
+  };
+
   const jumpToPosition = (sourceId: string) => {
     setOpen(sourceId, true);
-    const container = scrollRef.current;
-    const target = container?.querySelector<HTMLElement>(
-      `[data-position-id="${CSS.escape(sourceId)}"]`,
-    );
-    if (!container || !target) {
-      return;
-    }
-    container.scrollTo({
-      behavior: "smooth",
-      top: resolvePlaybookScrollTop({
-        containerScrollTop: container.scrollTop,
-        containerTop: container.getBoundingClientRect().top,
-        targetTop: target.getBoundingClientRect().top,
-        topOffset: PLAYBOOK_JUMP_TOP_OFFSET_PX,
-      }),
-    });
+    scrollToPosition(sourceId);
   };
 
   // The pane rebases. The page keeps the refused draft and pins the
@@ -1581,7 +1628,7 @@ const PlaybookEditorForm = ({
     });
     const first = invalidIds.at(0);
     if (first !== undefined) {
-      jumpToPosition(first);
+      scrollToPosition(first);
     }
   };
 
@@ -1716,6 +1763,10 @@ const PlaybookEditorForm = ({
       organizationId,
       playbookId,
       onReadError: (error) => {
+        // Read only after a refused or failed save, which has its own notice.
+        if (isUnconfirmedWriteError(error)) {
+          return;
+        }
         notifyUserError(error, t("common.unexpectedError"), {
           description: userErrorFromThrown(error, t("common.unexpectedError")),
         });
@@ -1882,8 +1933,20 @@ const PlaybookEditorForm = ({
 
   const toolbar = (
     <PlaybookEditorToolbar
+      headerRef={headerRef}
+      actionsRef={actionsRef}
+      basics={tourAnchors.basics}
+      onRename={
+        canSave
+          ? () => {
+              nameInputRef.current?.focus();
+              nameInputRef.current?.select();
+            }
+          : undefined
+      }
       title={
         <PlaybookTitle
+          existing={isEdit}
           name={name}
           nameId={nameId}
           nameInputRef={nameInputRef}
@@ -1914,6 +1977,7 @@ const PlaybookEditorForm = ({
       busyReason={saveDisabledReason}
       canApprove={canApprove}
       canDelete={canDelete}
+      onCheck={checkOf(host, name)}
       deleteOpen={deleteOpen}
       isDirty={isDirty}
       isEdit={isEdit}
@@ -1958,7 +2022,7 @@ const PlaybookEditorForm = ({
     />
   );
   const editor = (
-    <div className="@container flex min-h-0 flex-1 flex-col">
+    <div className="@container flex min-h-0 flex-1 flex-col pointer-coarse:[&_button:has(>svg:only-child)]:min-w-11 pointer-coarse:[&_button:not([role=switch])]:min-h-11">
       {host.type === "pane" && (
         <div className="mx-auto w-full max-w-5xl shrink-0 px-4 py-2 @lg:px-6">
           {toolbar}
@@ -1966,14 +2030,18 @@ const PlaybookEditorForm = ({
       )}
       <div
         className="min-h-0 flex-1 overflow-y-auto"
+        style={{
+          scrollPaddingTop: pinnedHeight,
+          "--playbook-pinned": `${pinnedHeight}px`,
+        }}
         onScroll={(event) => {
           scrollTopRef.current = event.currentTarget.scrollTop;
         }}
         ref={scrollRef}
       >
-        <div className="mx-auto w-full max-w-5xl space-y-6 p-4 @lg:p-6">
-          <div className="space-y-6" {...tourAnchors.basics}>
-            {host.type === "page" && toolbar}
+        <div className="mx-auto w-full max-w-5xl p-4 @lg:p-6">
+          {host.type === "page" && toolbar}
+          <div className="space-y-6">
             {/* Once the fresher copy has loaded, a form without edits has already
               followed it; the notice stays only over unsaved edits. */}
             <PlaybookConflictNotice
@@ -2068,66 +2136,108 @@ const PlaybookEditorForm = ({
               </div>
             </div>
           </div>
-          <div className="flex items-start gap-8">
+          <div className="mt-4 flex items-start gap-8">
             <div className="min-w-0 flex-1 space-y-2">
-              <div className="flex items-center justify-between">
-                <Heading level={2} variant="label">
-                  {t("knowledge.playbooks.starters.positionCount", {
-                    count: positions.length,
-                  })}
-                </Heading>
+              <ListGroupHeader className="-mx-1 justify-between">
+                <div className="flex items-center gap-2">
+                  <div className="shrink-0 @3xl:hidden">
+                    <Button
+                      size="inline"
+                      variant="muted"
+                      className="w-fit shrink-0"
+                      onClick={() => setOutlineOpen(true)}
+                    >
+                      <ListIcon className="size-4" />
+                      <span>
+                        {t("knowledge.playbooks.starters.positionCount", {
+                          count: positions.length,
+                        })}
+                      </span>
+                    </Button>
+                    <Sheet open={outlineOpen} onOpenChange={setOutlineOpen}>
+                      <SheetPopup
+                        initialFocus={outlineTitle}
+                        aria-labelledby={outlineTitleId}
+                        side="inline-end"
+                        closeLabel={t("common.close")}
+                      >
+                        <SheetHeader>
+                          <Heading
+                            level={2}
+                            variant="section"
+                            id={outlineTitleId}
+                            ref={outlineTitle}
+                            tabIndex={-1}
+                          >
+                            {t("knowledge.playbooks.outline")}
+                          </Heading>
+                        </SheetHeader>
+                        <SheetPanel>
+                          <OutlineRail
+                            compact
+                            canReorder={canSave}
+                            onJump={(id) => {
+                              setOutlineOpen(false);
+                              jumpToPosition(id);
+                            }}
+                            positions={positions}
+                            onMove={movePosition}
+                            openIds={openIds}
+                          />
+                        </SheetPanel>
+                      </SheetPopup>
+                    </Sheet>
+                  </div>
+                  <Heading
+                    level={2}
+                    variant="label"
+                    className="hidden @3xl:block"
+                  >
+                    {t("knowledge.playbooks.starters.positionCount", {
+                      count: positions.length,
+                    })}
+                  </Heading>
+                </div>
                 <AddPositionMenu
                   onAdd={addPosition}
                   tourAttributes={tourAnchors.addPosition}
                 />
-              </div>
-
+              </ListGroupHeader>
               {positions.length > 0 && (
-                <ReorderList
-                  disabled={!canSave}
-                  disabledReason={t("errors.api.forbidden")}
-                  itemIds={positions.map((p) => p.sourceId)}
-                  moveUpLabel={t("common.moveUp")}
-                  moveDownLabel={t("common.moveDown")}
-                  onMove={movePosition}
-                >
-                  <ul className="divide-y border-y">
-                    {positions.map((position, index) => (
-                      <PositionEditor
-                        canReorder={canSave}
-                        decision={positionDecisions?.get(position.sourceId)}
-                        errors={errorsById.get(position.sourceId) ?? {}}
-                        index={index}
-                        key={position.sourceId}
-                        onChange={(next) =>
-                          updatePosition(position.sourceId, next)
-                        }
-                        onConvertMode={() => convertMode(position.sourceId)}
-                        onFocusLeave={() =>
-                          revealErrorsOnLeave(position.sourceId)
-                        }
-                        onDuplicate={() => duplicateAt(position.sourceId)}
-                        onOpenChange={(open) =>
-                          setOpen(position.sourceId, open)
-                        }
-                        onRemove={() => removePosition(position.sourceId)}
-                        open={openIds.has(position.sourceId)}
-                        organizationId={organizationId}
-                        passageTexts={passageTexts}
-                        position={position}
-                        showErrors={
-                          attemptedSave || revealedIds.has(position.sourceId)
-                        }
-                        sources={
-                          positionSources === undefined
-                            ? []
-                            : resolvePositionSources(position, positionSources)
-                        }
-                        total={positions.length}
-                      />
-                    ))}
-                  </ul>
-                </ReorderList>
+                <ul className="grid grid-cols-[minmax(0,1fr)_fit-content(32%)_auto] gap-x-1 divide-y border-y @lg:gap-x-2">
+                  {positions.map((position, index) => (
+                    <PositionEditor
+                      canReorder={canSave}
+                      decision={positionDecisions?.get(position.sourceId)}
+                      errors={errorsById.get(position.sourceId) ?? {}}
+                      index={index}
+                      key={position.sourceId}
+                      onChange={(next) =>
+                        updatePosition(position.sourceId, next)
+                      }
+                      onConvertMode={() => convertMode(position.sourceId)}
+                      onFocusLeave={() =>
+                        revealErrorsOnLeave(position.sourceId)
+                      }
+                      onDuplicate={() => duplicateAt(position.sourceId)}
+                      onOpenChange={(open) => setOpen(position.sourceId, open)}
+                      onRemove={() => removePosition(position.sourceId)}
+                      open={openIds.has(position.sourceId)}
+                      organizationId={organizationId}
+                      passageTexts={passageTexts}
+                      position={position}
+                      showErrors={
+                        attemptedSave || revealedIds.has(position.sourceId)
+                      }
+                      sources={
+                        positionSources === undefined
+                          ? []
+                          : resolvePositionSources(position, positionSources)
+                      }
+                      total={positions.length}
+                    />
+                  ))}
+                </ul>
               )}
             </div>
 
@@ -2161,19 +2271,26 @@ const PlaybookEditorForm = ({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="ghost" />}>
-              {t("common.cancel")}
-            </AlertDialogClose>
-            <AlertDialogClose
-              render={
-                <Button
-                  onClick={confirmConvertToExtract}
-                  variant="destructive"
-                />
+            <DecisionBar
+              footer
+              cancel={
+                <AlertDialogClose render={<Button variant="outline" />}>
+                  {t("common.cancel")}
+                </AlertDialogClose>
               }
-            >
-              {t("knowledge.playbooks.convertToExtract")}
-            </AlertDialogClose>
+              main={
+                <AlertDialogClose
+                  render={
+                    <Button
+                      onClick={confirmConvertToExtract}
+                      variant="destructive"
+                    />
+                  }
+                >
+                  {t("knowledge.playbooks.extractOnlyBadge")}
+                </AlertDialogClose>
+              }
+            />
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>
@@ -2247,7 +2364,7 @@ const AddPositionMenu = ({
         <MenuItem onClick={() => onAdd("extract")}>
           <div className="flex flex-col">
             <span className="text-sm font-medium">
-              {t("knowledge.playbooks.addExtractPosition")}
+              {t("knowledge.playbooks.extractOnlyBadge")}
             </span>
             <span className="text-muted-foreground text-xs">
               {t("knowledge.playbooks.addExtractPositionHint")}
@@ -2262,6 +2379,7 @@ const AddPositionMenu = ({
 // ── Sticky outline rail ───────────────────────────────
 
 const OutlineRail = ({
+  compact = false,
   canReorder,
   positions,
   onJump,
@@ -2272,17 +2390,28 @@ const OutlineRail = ({
   positions: readonly Position[];
   onJump: (id: string) => void;
   onMove: (from: number, to: number) => void;
+  compact?: boolean;
   openIds: ReadonlySet<string>;
 }) => {
   const t = useTranslations();
   return (
     <nav
       aria-label={t("knowledge.playbooks.outline")}
-      className="sticky top-6 hidden h-fit w-60 shrink-0 @3xl:block"
+      className={cn(
+        compact
+          ? "[&_button]:min-h-11 [&_button]:min-w-11"
+          : "sticky top-[calc(var(--playbook-pinned)+1.5rem)] hidden h-fit w-64 shrink-0 @3xl:block",
+      )}
     >
-      <p className="text-muted-foreground mb-2 px-2 text-xs">
+      <Heading
+        level={2}
+        variant="note"
+        tone="muted"
+        hidden={compact}
+        className="mb-2 px-2"
+      >
         {t("knowledge.playbooks.outline")}
-      </p>
+      </Heading>
       <ReorderList
         disabled={!canReorder}
         disabledReason={t("errors.api.forbidden")}
@@ -2327,10 +2456,6 @@ const OutlinePosition = ({
   const name =
     position.issue.trim() || t("knowledge.playbooks.untitledPosition");
   const rank = format.number(index + 1);
-  const importance =
-    position.mode === "graded"
-      ? t(SEVERITY_LABEL_KEYS[position.severity])
-      : t("knowledge.playbooks.extractOnlyBadge");
   return (
     <li
       ref={rowRef}
@@ -2349,40 +2474,29 @@ const OutlinePosition = ({
           total: format.number(count),
         })}
       />
-      <Tooltip
-        content={importance}
-        render={
-          <Button
-            onClick={() => onJump(position.sourceId)}
-            variant="ghost"
-            size="sm"
-            className="min-w-0 flex-1"
-          />
-        }
+      <Button
+        variant="plain"
+        aria-current={expanded ? "location" : undefined}
+        onClick={() => onJump(position.sourceId)}
+        className="min-w-0 flex-1"
       >
-        <span className="flex min-w-0 flex-1 items-center gap-2 py-2 text-start text-xs">
-          <span className="text-muted-foreground w-4 shrink-0 text-xs tabular-nums">
+        <span className="text-desc flex min-w-0 items-baseline gap-2 py-2 text-start">
+          <span className="text-muted-foreground w-4 shrink-0 text-end tabular-nums">
             {rank}
           </span>
-          <TruncatedText
+          <bdi
             className={cn(
-              "flex-1",
+              "min-w-0 flex-1 wrap-anywhere",
               expanded ? "font-medium" : "text-muted-foreground",
             )}
-            dir="auto"
           >
             {name}
-          </TruncatedText>
-          {!position.enabled && <span>{t("knowledge.mcp.off")}</span>}
-          {position.enabled && position.mode === "graded" && (
-            <span className="flex shrink-0" role="img" aria-label={importance}>
-              <ReviewSeverityDot
-                level={POSITION_SEVERITY_LEVEL[position.severity]}
-              />
-            </span>
+          </bdi>
+          {!position.enabled && (
+            <span className="sr-only">{t("knowledge.mcp.off")}</span>
           )}
         </span>
-      </Tooltip>
+      </Button>{" "}
     </li>
   );
 };

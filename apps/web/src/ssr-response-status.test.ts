@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  applyDocumentStatus,
   documentStatus,
   markRetryableDocumentFailure,
   RETRYABLE_DOCUMENT_RETRY_AFTER_SECONDS,
@@ -29,15 +30,33 @@ describe("ssrStatusFromHeader", () => {
 
 describe("documentStatus", () => {
   test("a status the route asked for wins over the router's", () => {
-    expect(documentStatus(new Headers(ssrStatusHeaders(503)), 200)).toBe(503);
+    expect(documentStatus(new Headers(ssrStatusHeaders(503)), 200)).toEqual({
+      status: 503,
+      source: "header",
+    });
   });
 
   test("without a valid request the router's status stands", () => {
-    expect(documentStatus(new Headers(), 500)).toBe(500);
+    expect(documentStatus(new Headers(), 500)).toEqual({
+      status: 500,
+      source: "router",
+    });
     expect(
       documentStatus(new Headers({ [SSR_STATUS_HEADER]: "700" }), 200),
-    ).toBe(200);
+    ).toEqual({ status: 200, source: "router" });
   });
+});
+
+test("only a valid 503 marker supplies a default retry delay", () => {
+  for (const headers of [
+    new Headers(),
+    new Headers(ssrStatusHeaders(700)),
+    new Headers(ssrStatusHeaders(502)),
+  ]) {
+    applyDocumentStatus(headers, 503);
+    expect(headers.has("Retry-After")).toBe(false);
+    expect(headers.has(SSR_STATUS_HEADER)).toBe(false);
+  }
 });
 
 describe("markRetryableDocumentFailure", () => {
@@ -53,7 +72,7 @@ describe("markRetryableDocumentFailure", () => {
       isRetryable,
       routerStatus: 500,
     });
-    expect(documentStatus(headers, 500)).toBe(503);
+    expect(applyDocumentStatus(headers, 500)).toBe(503);
     expect(headers.get("Retry-After")).toBe(
       String(RETRYABLE_DOCUMENT_RETRY_AFTER_SECONDS),
     );
@@ -67,7 +86,7 @@ describe("markRetryableDocumentFailure", () => {
       isRetryable,
       routerStatus: 500,
     });
-    expect(documentStatus(headers, 500)).toBe(500);
+    expect(applyDocumentStatus(headers, 500)).toBe(500);
     expect(headers.has("Retry-After")).toBe(false);
   });
 
@@ -84,7 +103,7 @@ describe("markRetryableDocumentFailure", () => {
         isRetryable,
         routerStatus,
       });
-      expect(documentStatus(headers, routerStatus)).toBe(routerStatus);
+      expect(applyDocumentStatus(headers, routerStatus)).toBe(routerStatus);
     }
   });
 
@@ -96,6 +115,6 @@ describe("markRetryableDocumentFailure", () => {
       isRetryable,
       routerStatus: 500,
     });
-    expect(documentStatus(headers, 500)).toBe(502);
+    expect(applyDocumentStatus(headers, 500)).toBe(502);
   });
 });

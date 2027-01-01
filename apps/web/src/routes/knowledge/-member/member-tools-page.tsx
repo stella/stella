@@ -1,5 +1,3 @@
-import { lazy, Suspense } from "react";
-
 import { useQueryClient, useSuspenseQueries } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
@@ -7,6 +5,7 @@ import { useTranslations } from "use-intl";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { stellaToast } from "@stll/ui/toast";
 
+import { framePart } from "@/components/frame-part";
 import {
   ToolsCataloguePageColumn,
   ToolsCataloguePending,
@@ -28,11 +27,19 @@ import { hasOrganizationManagementAccess } from "@/lib/organization/role-assignm
 import { organizationSettingsOptions } from "@/queries/organization-settings";
 import type { CatalogueBrowserFilterKind } from "@/routes/knowledge/-components/catalogue/catalogue-browser";
 
-const LazyCatalogueBrowser = lazy(async () => {
-  const module =
-    await import("@/routes/knowledge/-components/catalogue/catalogue-browser");
-  return { default: module.CatalogueBrowserWithRouteData };
-});
+const LazyCatalogueBrowser = framePart(
+  async () => {
+    const module =
+      await import("@/routes/knowledge/-components/catalogue/catalogue-browser");
+    return { default: module.CatalogueBrowserWithRouteData };
+  },
+  "inline",
+  ({ canCreateSkills, canManageCustomTools }) => (
+    <ToolsCataloguePending
+      addAction={canCreateSkills || canManageCustomTools ? "addCustom" : null}
+    />
+  ),
+);
 
 const toolsRouteApi = getRouteApi("/knowledge/tools");
 
@@ -100,28 +107,18 @@ export function MemberToolsPage({
 
   return (
     <ToolsCataloguePageColumn>
-      <Suspense
-        fallback={
-          <ToolsCataloguePending
-            addAction={
-              canCreateSkills || canManageCustomTools ? "addCustom" : null
-            }
-          />
-        }
-      >
-        <LazyCatalogueBrowser
-          canCreateSkills={canCreateSkills}
-          canManageCustomTools={canManageCustomTools}
-          initialKind={initialKind}
-          initialSlug={initialSlug}
-          // The browser reads both search params once, on mount, so a link that
-          // changes either one remounts it rather than leaving the previous
-          // filter or detail panel in place.
-          key={`${initialKind ?? "all"}:${initialSlug ?? ""}`}
-          organizationId={organizationId}
-          practiceJurisdictions={settings.practiceJurisdictions}
-        />
-      </Suspense>
+      <LazyCatalogueBrowser
+        canCreateSkills={canCreateSkills}
+        canManageCustomTools={canManageCustomTools}
+        initialKind={initialKind}
+        initialSlug={initialSlug}
+        // The browser reads both search params once, on mount, so a link that
+        // changes either one remounts it rather than leaving the previous
+        // filter or detail panel in place.
+        key={`${initialKind ?? "all"}:${initialSlug ?? ""}`}
+        organizationId={organizationId}
+        practiceJurisdictions={settings.practiceJurisdictions}
+      />
     </ToolsCataloguePageColumn>
   );
 }

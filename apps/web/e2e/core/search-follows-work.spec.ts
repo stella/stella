@@ -9,12 +9,17 @@ import {
   openGlobalSearch,
   searchTitles,
 } from "../helpers/global-search";
-import { matterAgenda, openMatterInfo } from "../helpers/matter-page";
+import {
+  deleteMatterFromInfo,
+  matterAgenda,
+  openMatterInfo,
+} from "../helpers/matter-page";
 import { test } from "../helpers/own-organization-test";
 import { apiAnswer, openBrowserOf } from "../helpers/people";
 import { expectRefused } from "../helpers/refusal";
 import type { ApiOk } from "../helpers/route-mock";
 import { expect } from "../helpers/test";
+import { typedConfirmation } from "../helpers/typed-confirmation";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import { createTestWorkspace } from "../helpers/workspace";
 
@@ -235,16 +240,7 @@ test(
       // The matter goes with its task; its client is then on no matter.
       await page.goto(`/workspaces/${matterId}`, { waitUntil: "commit" });
       await openMatterInfo(page, ready);
-      await page
-        .getByRole("button", { name: "Delete matter", exact: true })
-        .click(ready);
-      const deleteMatter = page.getByRole("alertdialog");
-      await deleteMatter
-        .getByRole("textbox", { name: "Type the name to confirm", exact: true })
-        .fill(RENAMED_MATTER);
-      await deleteMatter
-        .getByRole("button", { name: "Delete", exact: true })
-        .click(ready);
+      await deleteMatterFromInfo(page, RENAMED_MATTER, ready);
       await page.waitForURL(/\/workspaces\/?$/u, ready);
       await expect
         .poll(async () => await searchTitles(request, NEW_WORD), {
@@ -255,15 +251,14 @@ test(
 
       await page.goto(`/contacts/${contactId}`, { waitUntil: "commit" });
       await openDeleteContact(page);
-      const deleteContact = page.getByRole("alertdialog", {
-        name: "Delete contact",
+      const deleteContact = typedConfirmation({
+        action: "Delete",
+        field: "name",
+        page,
+        text: RENAMED_CLIENT,
       });
-      await deleteContact
-        .getByRole("textbox", { name: "Type the name to confirm", exact: true })
-        .fill(RENAMED_CLIENT);
-      await deleteContact
-        .getByRole("button", { name: "Delete", exact: true })
-        .click(ready);
+      await deleteContact.field.fill(RENAMED_CLIENT);
+      await deleteContact.confirm.click(ready);
       await expect(page).toHaveURL(/\/contacts\/?$/u, ready);
       expect((await contacts()).map(({ id }) => id)).not.toContain(contactId);
       expectRefused({

@@ -21,6 +21,7 @@ mod activity_setup;
 mod activity_store;
 mod activity_titles;
 mod activity_window;
+mod ai_sign_in_notice;
 mod app_data;
 mod app_exit;
 mod app_lifecycle;
@@ -89,6 +90,8 @@ mod dictation_join;
 mod dictation_language;
 mod dictation_learned;
 mod dictation_live;
+#[cfg(dictation)]
+mod dictation_live_input;
 mod dictation_local_cleanup;
 mod dictation_media;
 mod dictation_microphone;
@@ -96,6 +99,8 @@ mod dictation_model_download;
 mod dictation_models;
 mod dictation_notice;
 mod dictation_pacing;
+#[cfg(any(dictation, test))]
+mod dictation_paste;
 mod dictation_pauses;
 mod dictation_preview;
 mod dictation_retype;
@@ -183,6 +188,9 @@ mod updater;
 mod window_placement;
 
 include!("command_manifest.rs");
+
+#[cfg(test)]
+mod window_permissions;
 
 macro_rules! generate_stella_handler {
   ($($path:path => $name:literal),* $(,)?) => {
@@ -417,6 +425,7 @@ pub fn run() {
       dictation_notice::listen_for_clicks(&handle);
       chatgpt_auth_commands::manage(&handle);
       claude_code_auth_commands::manage(&handle);
+      ai_sign_in_notice::start(&handle);
       activity::start(handle.clone(), Arc::clone(&activity_manager), Arc::clone(&sampler_health));
       transcribe_history::start_retention_sweep(handle.clone());
       {
@@ -713,12 +722,13 @@ pub fn run() {
       }
 
       tracing::info!("stella desktop started");
+      dictation::started(&handle);
       Ok(())
     })
     .on_page_load(app_window::page_loading)
     .on_window_event(app_window::window_event)
     .invoke_handler(with_stella_commands!(generate_stella_handler))
-    .build(tauri::generate_context!())
+    .build(app_context())
     .expect("error while building stella desktop")
     .run(|app, event| match event {
       #[cfg(target_os = "macos")]
@@ -729,6 +739,11 @@ pub fn run() {
         }
       }
       tauri::RunEvent::Exit => {
+        #[cfg(dictation)]
+        {
+          dictation::drop_temporary_last(app);
+          dictation_paste::delivery::quit();
+        }
         app_exit::exiting(app);
         keep_awake::global().release_for_exit();
         // Sound a dictation lowered or paused comes back.
@@ -747,6 +762,12 @@ pub fn run() {
       }
       _ => {}
     });
+}
+
+/// The app's configuration, bundled pages and window permissions. A function
+/// because the macro embeds the property list and so expands only once.
+fn app_context<R: tauri::Runtime>() -> tauri::Context<R> {
+  tauri::generate_context!()
 }
 
 /// The settings window's size. The browser harness reads these lines and
@@ -786,23 +807,46 @@ impl PreferencesTab {
 /// coding agents: their whole group, or one agent's card. The ids are
 /// `AGENT_SETTINGS_FOCUS` in `src/mainview/settings-pages.ts`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AgentSettingsRow {
+  Codex,
+  ClaudeCode,
+  Antigravity,
+}
+
+impl AgentSettingsRow {
+  const fn id(self) -> &'static str {
+    match self {
+      Self::Codex => "row-codex",
+      Self::ClaudeCode => "row-claude-code",
+      Self::Antigravity => "row-antigravity",
+    }
+  }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AgentSettingsFocus {
   All,
   Harness(harness_release::ManagedHarness),
+  /// Scrolls to and highlights the row without auto-starting a sign-in flow.
+  Row(AgentSettingsRow),
 }
 
 impl AgentSettingsFocus {
   #[cfg(test)]
-  const ALL: [Self; 3] = [
+  const ALL: [Self; 6] = [
     Self::All,
     Self::Harness(harness_release::ManagedHarness::Codex),
     Self::Harness(harness_release::ManagedHarness::ClaudeCode),
+    Self::Row(AgentSettingsRow::Codex),
+    Self::Row(AgentSettingsRow::ClaudeCode),
+    Self::Row(AgentSettingsRow::Antigravity),
   ];
 
   const fn id(self) -> &'static str {
     match self {
       Self::All => "agents",
       Self::Harness(harness) => harness.id(),
+      Self::Row(row) => row.id(),
     }
   }
 }

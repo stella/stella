@@ -15,6 +15,7 @@ import {
 } from "@stll/ui/alert-dialog";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { ReviewOutOfDateNotice } from "@stll/ui/review-out-of-date-notice";
 import { cn } from "@stll/ui/utils";
 
@@ -200,15 +201,22 @@ export const TextConflictNotice = ({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="ghost" />}>
-              {t("common.goBackToEditing")}
-            </AlertDialogClose>
-            <Button
-              onClick={() => detached(load(), "skill-text.load-latest")}
-              variant="destructive"
-            >
-              {t("knowledge.agentSkills.textConflict.loadLatest")}
-            </Button>
+            <DecisionBar
+              footer
+              cancel={
+                <AlertDialogClose render={<Button variant="outline" />}>
+                  {t("common.goBackToEditing")}
+                </AlertDialogClose>
+              }
+              main={
+                <Button
+                  onClick={() => detached(load(), "skill-text.load-latest")}
+                  variant="destructive"
+                >
+                  {t("knowledge.agentSkills.textConflict.loadLatest")}
+                </Button>
+              }
+            />
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>

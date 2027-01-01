@@ -115,7 +115,9 @@ export const PlaybooksPagePending = (props: PlaybooksPagePendingProps) => {
               </List>
             </ListGroup>
           )}
-          {(canCreate || !isLibrary) && (
+          {/* How many playbooks the library holds is not known yet, so the
+              ready-made ones under them arrive with the page. */}
+          {!isLibrary && (
             <ListGroup>
               <ListGroupHeader>
                 <ListGroupHeading>

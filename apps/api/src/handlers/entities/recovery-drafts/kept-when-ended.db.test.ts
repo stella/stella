@@ -382,6 +382,9 @@ const seed = async () => {
   const ask = async (
     ending: keyof typeof attempt,
     by: keyof typeof actors = "owner",
+    memberRole: AuthorizedMemberRole = sessionMemberRole(
+      by === "owner" ? "owner" : "member",
+    ),
   ) => {
     const userId = actors[by];
     const targets = {
@@ -399,7 +402,7 @@ const seed = async () => {
     return await askEndingText.handler(
       createTestHandlerContext<Parameters<typeof askEndingText.handler>[0]>({
         workspaceId,
-        memberRole: sessionMemberRole(by === "owner" ? "owner" : "member"),
+        memberRole,
         session: { activeOrganizationId: organizationId },
         user: { id: userId, email: `${userId}@example.test` },
         params: { workspaceId },
@@ -1007,6 +1010,44 @@ describe("before saved text ends", () => {
     expect(told).not.toContain("Ludmila");
     // The address holds the id too.
     expect(told).not.toContain(matter.actors.author);
+  });
+
+  const DELETES = {
+    "deleting the document": "delete",
+    "deleting its folder": "delete",
+    "withdrawing the version": "update",
+  } as const satisfies Record<(typeof endings)[number], "delete" | "update">;
+  const mayOnly = (action: "delete" | "update") =>
+    authorizedMemberRole({
+      role: "member",
+      credential: {
+        type: "attenuated",
+        permissions: { workspace: ["read"], entity: [action] },
+      },
+    });
+
+  test.each(endings)("%s is asked about by its own right", async (ending) => {
+    const matter = await seed();
+    await matter.edit("saved");
+    const right = DELETES[ending];
+
+    for (const memberRole of [sessionMemberRole("member"), mayOnly(right)]) {
+      // db-await-in-loop: two people ask, one after the other.
+      const answer = await matter.ask(ending, "colleague", memberRole);
+      expect(answer).toMatchObject({
+        endingText: { kept: { names: ["author"] } },
+      });
+    }
+    for (const memberRole of [
+      sessionMemberRole("external"),
+      sessionMemberRole("intern"),
+      mayOnly(right === "delete" ? "update" : "delete"),
+    ]) {
+      // db-await-in-loop: three people ask, one after the other.
+      const answer = await matter.ask(ending, "colleague", memberRole);
+      expect(answer).toMatchObject({ code: 403 });
+      expect(JSON.stringify(answer)).not.toContain("author");
+    }
   });
 
   test("the answer to one question opens no other deletion", async () => {

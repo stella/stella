@@ -5,11 +5,15 @@
  * so a quotation verified live is the one verified after a reload.
  */
 
+import { normalizeNumericIndices } from "@stll/text-normalize";
+
 import { courtParagraphNumber } from "./court-paragraph-number";
-import { hasBlockInlines, plainTextOf } from "./document-ast";
-import type { Block } from "./document-ast";
+import { blockSpacingReading, hasBlockInlines } from "./document-ast";
+import type { Block, InlineBlock } from "./document-ast";
+import { flattenInlineText } from "./inline";
 import { foldQuoteText } from "./quote-fold";
-import { locateQuote } from "./quote-locate";
+import { foldQuotedText, locateQuote } from "./quote-locate";
+import type { FoldedQuotedText } from "./quote-locate";
 
 /**
  * Where a quotation in an answer sits in a decision, when it sits there word
@@ -75,32 +79,41 @@ export const answerQuoteKey = (quote: string): string =>
 export const answerQuoteHasEvidence = (quote: string): boolean =>
   quotePieces(quote).some((piece) => piece.length >= MIN_EVIDENCE_LENGTH);
 
+// "505⁹9" is no way to write an index: read as "505^99" it would stand for
+// another article.
+const RAISED_INSIDE_NUMBER = /[⁰¹²³⁴⁵⁶⁷⁸⁹]\p{Nd}/u;
+
 /**
- * The quotation's place in a decision, or null unless every piece of it is
- * the decision's text, in order. Matching tolerates only what a faithful copy
- * changes (quote marks, dashes, spacing; see `locateQuote`), so a located
- * quote is a verified one: any other difference is a misquote.
+ * The texts of a decision a quotation is copied from. Both delimit a raised
+ * index ("505^9"), so "5059" never stands for it. The first keeps the letter
+ * spacing the court printed; the second is the text the corpus hands to a
+ * model, whose spaced words are joined.
  */
-export const locateQuoteInBlocks = (
-  quote: string,
+const QUOTED_TEXTS = [
+  ({ inlines }: InlineBlock) => flattenInlineText(inlines),
+  (block: InlineBlock) => blockSpacingReading(block).plainText,
+] as const;
+
+type OpenTextRun = {
+  segments: { block: Block; start: number }[];
+  text: string;
+};
+
+type TextRun = {
+  segments: OpenTextRun["segments"];
+  text: FoldedQuotedText;
+};
+
+/**
+ * Adjacent text blocks form runs. A non-text block ends a run, so its
+ * omitted contents cannot be mistaken for contiguous source text.
+ */
+const textRunsOf = (
   blocks: readonly Block[],
-): LocatedQuote | null => {
-  if (!answerQuoteHasEvidence(quote)) {
-    return null;
-  }
-  const pieces = quotePieces(quote);
-  // Adjacent text blocks form runs. A non-text block ends a run, so its
-  // omitted contents cannot be mistaken for contiguous source text.
-  const runs: {
-    segments: { block: Block; start: number }[];
-    text: string;
-  }[] = [];
-  let run:
-    | {
-        segments: { block: Block; start: number }[];
-        text: string;
-      }
-    | undefined;
+  textOf: (block: InlineBlock) => string,
+): TextRun[] => {
+  const runs: OpenTextRun[] = [];
+  let run: OpenTextRun | undefined;
   for (const block of blocks) {
     if (!hasBlockInlines(block)) {
       run = undefined;
@@ -113,8 +126,33 @@ export const locateQuoteInBlocks = (
       run.text += "\n";
     }
     run.segments.push({ block, start: run.text.length });
-    run.text += plainTextOf(block.inlines);
+    run.text += textOf(block);
   }
+  return runs.map(({ segments, text }) => ({
+    segments,
+    text: foldQuotedText(text),
+  }));
+};
+
+const runsByBlocks = new WeakMap<readonly Block[], Map<number, TextRun[]>>();
+
+/** One decision answers many quotations, so each of its texts is built once. */
+const runsOf = (
+  blocks: readonly Block[],
+  index: number,
+  textOf: (block: InlineBlock) => string,
+): readonly TextRun[] => {
+  const built = runsByBlocks.get(blocks) ?? new Map<number, TextRun[]>();
+  runsByBlocks.set(blocks, built);
+  const runs = built.get(index) ?? textRunsOf(blocks, textOf);
+  built.set(index, runs);
+  return runs;
+};
+
+const locatePieces = (
+  pieces: readonly string[],
+  runs: readonly TextRun[],
+): LocatedQuote | null => {
   let runIndex = 0;
   let from = 0;
   let first: Block | undefined;
@@ -155,4 +193,30 @@ export const locateQuoteInBlocks = (
   return first === undefined
     ? null
     : { anchorId: first.anchorId, paragraph: courtParagraphNumber(first) };
+};
+
+/**
+ * The quotation's place in a decision, or null unless every piece of it is
+ * the decision's text, in order. Matching tolerates only what a faithful copy
+ * changes (quote marks, dashes, spacing, the sign of a raised index; see
+ * `locateQuote`), so a located quote is a verified one: any other difference
+ * is a misquote.
+ */
+export const locateQuoteInBlocks = (
+  quote: string,
+  blocks: readonly Block[],
+): LocatedQuote | null => {
+  if (!answerQuoteHasEvidence(quote)) {
+    return null;
+  }
+  const pieces = quotePieces(
+    RAISED_INSIDE_NUMBER.test(quote) ? quote : normalizeNumericIndices(quote),
+  );
+  for (const [index, textOf] of QUOTED_TEXTS.entries()) {
+    const located = locatePieces(pieces, runsOf(blocks, index, textOf));
+    if (located !== null) {
+      return located;
+    }
+  }
+  return null;
 };

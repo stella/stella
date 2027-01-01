@@ -502,6 +502,23 @@ test("reopening the same cited query scrolls back to its first match while Find 
   }
 });
 
+test("repeated Escape leaves the find bar open while a single Escape closes it", async () => {
+  const screen = renderReaders([
+    { initialQuery: "odpovědnost", name: "decision" },
+  ]);
+  await waitFor(() => expect(highlights.size).toBe(2));
+  const input = screen.getByRole("searchbox");
+  fireEvent.keyDown(input, { key: "Escape", repeat: true });
+  expect(screen.queryByRole("searchbox")).not.toBeNull();
+  expect(highlights.has("stella-inspector-find-decision")).toBe(true);
+
+  fireEvent.keyDown(input, { key: "Escape", repeat: false });
+  await waitFor(() =>
+    expect(screen.queryByRole("searchbox") === null).toBe(true),
+  );
+  expect(highlights.has("stella-inspector-find-decision")).toBe(false);
+});
+
 test("Escape inside one pane leaves its neighbor's find bar and highlights intact", async () => {
   const screen = renderReaders([
     { initialQuery: "odpovědnost", name: "decision" },
@@ -566,46 +583,70 @@ const readerAst = (blocks: DocumentAst["blocks"]) =>
     version: 1,
   }) satisfies DocumentAst;
 
-test("a letter-spaced heading still marks a find for the collapsed word", async () => {
-  const spaced = "O d ů v o d n ě n í :";
-  const screen = renderReaders([
-    {
-      content: (
-        <DecisionText
-          surface="development"
-          decision={textDecision({
-            documentAst: readerAst([
-              {
-                anchorId: "p-1",
-                id: "b1",
-                inlines: [{ text: spaced, type: "text" }],
-                level: 2,
-                plainText: spaced,
-                type: "heading",
-              },
-            ]),
-          })}
-          decisionId="decision"
-        />
+test.each([
+  {
+    spaced: "x\u00a0y\u00a0z\u00a0q",
+    plainText: "xyzq",
+    query: "y",
+    joins: 0,
+  },
+  {
+    spaced: "O d ů v o d n ě n í :",
+    plainText: "Odůvodnění:",
+    query: "Odůvodnění",
+    joins: 10,
+  },
+  {
+    spaced: "Text x y z q text",
+    plainText: "Text xyzq text",
+    query: "xyzq",
+    joins: 3,
+  },
+])(
+  "find marks the drawn heading $plainText",
+  async ({ spaced, plainText, query, joins }) => {
+    const screen = renderReaders([
+      {
+        content: (
+          <DecisionText
+            surface="development"
+            decision={textDecision({
+              documentAst: readerAst([
+                {
+                  anchorId: "p-1",
+                  id: "b1",
+                  inlines: [{ text: spaced, type: "text" }],
+                  level: 2,
+                  plainText,
+                  type: "heading",
+                },
+              ]),
+            })}
+            decisionId="decision"
+          />
+        ),
+        initialQuery: query,
+        name: "decision",
+      },
+    ]);
+    expect(
+      screen.container.querySelectorAll(
+        '[data-reader-elided="letter-spacing"]',
       ),
-      initialQuery: "odůvodnění",
-      name: "decision",
-    },
-  ]);
-  expect(
-    screen.container.querySelectorAll('[data-reader-elided="letter-spacing"]'),
-  ).toHaveLength(10);
-  await waitFor(() =>
-    expect(screen.getByText(matchCounter(1, 1))).toBeTruthy(),
-  );
-  const range = activeRange("decision");
-  expect(range).toBeDefined();
-  const drawn = range?.cloneContents();
-  for (const elided of drawn?.querySelectorAll("[data-reader-elided]") ?? []) {
-    elided.remove();
-  }
-  expect(drawn?.textContent).toBe("Odůvodnění");
-});
+    ).toHaveLength(joins);
+    await waitFor(() =>
+      expect(screen.getByText(matchCounter(1, 1))).toBeTruthy(),
+    );
+    const range = activeRange("decision");
+    expect(range).toBeDefined();
+    const drawn = range?.cloneContents();
+    for (const elided of drawn?.querySelectorAll("[data-reader-elided]") ??
+      []) {
+      elided.remove();
+    }
+    expect(drawn?.textContent).toBe(query);
+  },
+);
 
 test("a run-on caption still marks a find inside a caption line", async () => {
   const caption = [

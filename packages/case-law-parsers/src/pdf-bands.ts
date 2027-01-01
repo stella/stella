@@ -1,3 +1,4 @@
+// parser-output-unchanged: The enrolled band readers retain their recorded styled runs and note offsets.
 // parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: lists are appended one element at a time and minima read in a loop (from Infinity) instead of spread call arguments; same values.
 // parser-output-unchanged: parser primitives moved to @stll/legal-ast without behavior changes.
@@ -44,6 +45,7 @@ import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import {
   buildFontStyleRanges,
   normalizeSpanText,
+  printedSpanText,
   readPdfTextPages,
   readStandalonePdfTextPages,
 } from "@stll/case-law-parsers/court-pdf-text";
@@ -60,8 +62,9 @@ import {
   POINT_MARKERS,
   type PointMarkers,
 } from "@stll/legal-ast/hard-wrapped-lines";
+import { whitespaceEdits } from "@stll/legal-ast/inline-line";
 import { AUTHORITY_PARAGRAPH_NUMBER_RE } from "@stll/legal-ast/printed-paragraph-labels";
-import { collapseSpacedLetters } from "@stll/text-normalize";
+import { collapsePrintedSpacing } from "@stll/text-normalize";
 
 export type PdfFootnoteReference = {
   readonly label: string;
@@ -307,8 +310,17 @@ const bodyFontSizeOf = (
  */
 const runsOfLine = (line: ExtractedLine): PdfRun[] => {
   const ranges = buildFontStyleRanges(line.spans, line.text);
+  const read = collapsePrintedSpacing(line.text);
+  const edits =
+    read === line.text
+      ? undefined
+      : (whitespaceEdits(line.text, read) ??
+        panic("Letter spacing changed printed characters"));
   const runs = ranges.flatMap((range) => {
-    const text = collapseSpacedLetters(line.text.slice(range.start, range.end));
+    const text =
+      edits === undefined
+        ? line.text.slice(range.start, range.end)
+        : edits.slice(range.start, range.end).join("");
     return text.length === 0
       ? []
       : [
@@ -735,7 +747,7 @@ const extractedLineOf = (
   marks?: readonly LineMark[],
 ): ExtractedLine => ({
   spans: line.spans,
-  text: normalizeSpanText(line.text),
+  text: printedSpanText(line.text),
   x: line.bbox.x,
   right: line.bbox.x + line.bbox.width,
   y: line.bbox.y,

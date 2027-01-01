@@ -75,6 +75,7 @@ import { readBounded } from "@/api/lib/db/read-bounded";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { handoffCommittedEntityDeletionCleanupBatch } from "@/api/lib/entity-deletion-cleanup-handoff";
 import { enqueueEntityDeletionCleanup } from "@/api/lib/entity-deletion-cleanup-queue";
+import { docxParserRefusalHandlerError } from "@/api/lib/errors/handler-error-resolution";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { createUserFileThumbnailKey, type FileKey } from "@/api/lib/file-key";
 import { scannedDocxToMarkdown } from "@/api/lib/file-scan/document-parsers";
@@ -700,10 +701,11 @@ export const hydrateFilePart = async ({
         Result.tryPromise({
           try: async () =>
             headOf(
-              await scannedDocxToMarkdown(stored),
+              await scannedDocxToMarkdown(stored, undefined, "interactive"),
               LIMITS.chatContextFileMaxChars,
             ),
           catch: (cause) =>
+            docxParserRefusalHandlerError(cause) ??
             new ChatError({
               message: "Failed to extract text from chat DOCX attachment",
               cause,

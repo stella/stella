@@ -643,7 +643,11 @@ const useLiveRecordingStart = ({
       }),
     );
     if (Result.isError(result)) {
-      desk.send({ type: "liveFailed" });
+      desk.send(
+        result.error.cause === "lidClosed"
+          ? { type: "liveFailed", reason: "lidClosed" }
+          : { type: "liveFailed" },
+      );
       if (chosen.destination === "cloud") {
         reloadModel();
       }
@@ -1029,6 +1033,7 @@ const ChooseScreen = ({
   liveStart: StartDeskState["live"];
 }) => {
   const t = useTranslations("transcribe");
+  const tDictationNotice = useTranslations("dictation.notice");
   const [dragging, setDragging] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const [chooseFailed, setChooseFailed] = useState(false);
@@ -1096,13 +1101,13 @@ const ChooseScreen = ({
   })();
   const canChoose = usable && !choosing;
   let dropZoneClassName =
-    "border-border bg-muted/20 relative flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-hidden rounded-xl border-2 border-dashed p-6 text-center";
+    "border-border bg-muted-subtle relative flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-hidden rounded-xl border-2 border-dashed p-6 text-center";
   if (dragging) {
     dropZoneClassName =
-      "border-foreground-disabled bg-muted/60 relative flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-hidden rounded-xl border-2 border-dashed p-6 text-center";
+      "border-foreground-disabled bg-muted relative flex min-h-0 flex-1 flex-col items-center justify-center gap-3 overflow-hidden rounded-xl border-2 border-dashed p-6 text-center";
   } else if (canChoose) {
     dropZoneClassName =
-      "border-border bg-muted/20 hover:border-foreground/25 hover:bg-muted/35 relative flex min-h-0 flex-1 cursor-pointer flex-col items-center justify-center gap-3 overflow-hidden rounded-xl border-2 border-dashed p-6 text-center";
+      "border-border bg-muted-subtle hover:border-foreground/25 hover:bg-muted relative flex min-h-0 flex-1 cursor-pointer flex-col items-center justify-center gap-3 overflow-hidden rounded-xl border-2 border-dashed p-6 text-center";
   }
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 px-7 py-6">
@@ -1167,13 +1172,30 @@ const ChooseScreen = ({
             </PopoverPopup>
           </Popover>
         </div>
-        {liveStart === "failed" ? (
-          <p
-            className="text-destructive max-w-md text-xs text-pretty"
-            role="alert"
-          >
-            {t("live.failed")}
-          </p>
+        {liveStart === "failed" || liveStart === "lidClosed" ? (
+          <div className="flex max-w-md flex-col items-center gap-2">
+            <p className="text-destructive text-xs text-pretty" role="alert">
+              {liveStart === "lidClosed"
+                ? tDictationNotice("lidClosedBody")
+                : t("live.failed")}
+            </p>
+            {liveStart === "lidClosed" ? (
+              <Button
+                className="relative z-10"
+                onClick={() => {
+                  invoke("transcribe_open_settings", {
+                    target: "microphone",
+                  }).catch((error: unknown) => {
+                    report(DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed, error);
+                  });
+                }}
+                size="sm"
+                variant="outline"
+              >
+                {tDictationNotice("chooseMicrophone")}
+              </Button>
+            ) : null}
+          </div>
         ) : null}
         {notice.type === "refused" ? (
           <p
@@ -2250,13 +2272,12 @@ const StatusRow = ({
             {liveLabel}
           </span>
           <DotScope
-            className="h-5 w-28 min-w-0 shrink"
+            className="h-6 min-w-0 flex-1"
             loudnessRef={loudnessRef}
             phase={
               stopping ? DOT_SCOPE_PHASES.finishing : DOT_SCOPE_PHASES.listening
             }
           />
-          <div className="flex-1" />
           <div className="flex items-center gap-2">
             <Button
               disabled={stopping || togglingPause}

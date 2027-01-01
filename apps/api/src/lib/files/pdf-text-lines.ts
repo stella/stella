@@ -3,10 +3,6 @@ import * as v from "valibot";
 
 import { SubprocessError } from "@/api/lib/errors/tagged-errors";
 import {
-  hasNativePdfWorker,
-  readDarklinePages,
-} from "@/api/lib/files/darkline";
-import {
   PDF_WORKER_OPERATION,
   pdfGlyphPagesSchema,
   pdfLayoutPagesSchema,
@@ -93,8 +89,6 @@ export const readPdfPages = textReader(
   pdfPagesSchema,
 );
 
-// The text-only CLI does not supply coordinates. Use the same isolated
-// Darkline document worker on every platform for layout-sensitive readers.
 export const readIsolatedPdfLayoutPages = textReader(
   PDF_WORKER_OPERATION.layoutPages,
   pdfLayoutPagesSchema,
@@ -110,7 +104,9 @@ export const readIsolatedPdfGlyphPages = (pageNumbers: readonly number[]) =>
     JSON.stringify(pageNumbers),
   ]);
 
-const readWorkerTextPages = textReader(
+// All page text must follow the viewer's drawn glyphs. The published CLI can
+// substitute ActualText from a marked-content property for the drawn text.
+export const readIsolatedPdfTextPages = textReader(
   PDF_WORKER_OPERATION.textPages,
   pdfTextPagesSchema,
 );
@@ -120,22 +116,6 @@ export const readPdfOpeningPages = (pageLimit: number) =>
   textReader(PDF_WORKER_OPERATION.textPages, pdfTextPagesSchema, [
     String(pageLimit),
   ]);
-
-/** Every PDF page, including empty ones, parsed outside the caller's event loop. */
-export const readIsolatedPdfTextPages = async (
-  bytes: Uint8Array,
-  timeoutMs: number,
-  workerOptions: PdfTextWorkerOptions = {},
-): Promise<Result<string[], SubprocessError>> => {
-  if (hasNativePdfWorker()) {
-    return await readDarklinePages({
-      stdin: new Blob([new Uint8Array(bytes)]),
-      timeoutMs,
-      ...workerOptions,
-    });
-  }
-  return await readWorkerTextPages(bytes, timeoutMs, workerOptions);
-};
 
 export const readPdfTextLines = async (
   bytes: Uint8Array,

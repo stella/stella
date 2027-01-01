@@ -62,20 +62,32 @@ const headerName = (contents: string): string | null => {
   return (quoted?.[2] ?? value).trim();
 };
 
+/** The form the desktop stores: Windows' verbatim prefix is dropped. */
+const plainPath = (resolved: string) =>
+  resolved.startsWith("\\\\?\\") && !resolved.startsWith("\\\\?\\UNC\\")
+    ? resolved.slice(4)
+    : resolved;
+
 /**
- * Whether the folder still holds the skill the desktop listed: its `SKILL.md`
- * is a regular file whose header still names it. The name links and redacts
- * the folder, so one that changed since must not load under the old one.
+ * Whether the folder still holds the skill the desktop listed: its path is
+ * still canonical (no link anywhere on the way), and its `SKILL.md` is a
+ * regular file whose header still names it. The name links and redacts the
+ * folder, so one that changed since must not load under the old one.
  */
 const holdsSkill = async (folder: string, name: string) =>
   withinBudget(
     Result.tryPromise(async () => {
       const skillFile = path.join(folder, SKILL_FILE);
-      const [entry, file] = await Promise.all([
+      const [entry, resolved, file] = await Promise.all([
         lstat(folder),
+        realpath(folder),
         lstat(skillFile),
       ]);
-      if (!entry.isDirectory() || !file.isFile()) {
+      if (
+        !entry.isDirectory() ||
+        plainPath(resolved) !== folder ||
+        !file.isFile()
+      ) {
         return false;
       }
       // Read no further than the desktop allows a skill file to be: it may

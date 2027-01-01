@@ -16,6 +16,7 @@ import {
   type StatuteQueryIntent,
 } from "@stll/api-contract/statute-query-intent";
 import { createStatuteRouteParams } from "@stll/api-contract/statute-route";
+import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { LandingEmpty, LandingRowsPending } from "@stll/ui/landing";
 
@@ -47,10 +48,11 @@ import {
   lawHomeDescriptor,
   type LawScope,
   statuteCountryOf,
-} from "@/routes/law/-law-home/jurisdictions";
+} from "@/routes/law/-law-home/jurisdictions.logic";
 import { LawDatabaseStatus } from "@/routes/law/-law-home/law-database-status";
 import { LawEntryBox } from "@/routes/law/-law-home/law-entry-box";
 import {
+  LawHomeHeadingLinkLabel,
   LawHomeShell,
   LawHomeSignalsLabel,
   LawHomeTopCourtsLabel,
@@ -87,6 +89,57 @@ const wantsStatutes = (
 };
 
 const routeApi = getRouteApi("/law/");
+
+type LawHomeBrowseProps = {
+  countryParam: ReturnType<typeof toCaseLawCountryParam>;
+  statuteCountry: ReturnType<typeof statuteCountryOf>;
+};
+
+/** The ways into the database are tapped first on a phone: full touch height. */
+const BROWSE_LINK_CLASS_NAME = "pointer-coarse:min-h-11";
+
+const LawHomeBrowse = ({
+  countryParam,
+  statuteCountry,
+}: LawHomeBrowseProps) => {
+  const t = useTranslations();
+
+  return (
+    <nav className="flex flex-wrap items-center gap-2">
+      <Button
+        className={BROWSE_LINK_CLASS_NAME}
+        render={<Link params={{ country: countryParam }} to="/law/$country" />}
+        size="sm"
+        variant="outline"
+      >
+        {t("caseLaw.browse.courts")}
+      </Button>
+      {statuteCountry !== null && (
+        <Button
+          className={BROWSE_LINK_CLASS_NAME}
+          render={
+            <Link
+              params={{ country: statuteCountry }}
+              to="/law/$country/statutes"
+            />
+          }
+          size="sm"
+          variant="outline"
+        >
+          {t("statutes.title")}
+        </Button>
+      )}
+      <Button
+        className={BROWSE_LINK_CLASS_NAME}
+        render={<Link to="/law/coverage" />}
+        size="sm"
+        variant="outline"
+      >
+        {t("caseLaw.coverage.title")}
+      </Button>
+    </nav>
+  );
+};
 
 export function LawHomePage() {
   const t = useTranslations();
@@ -133,11 +186,13 @@ export function LawHomePage() {
       : `${historyOwner.userId}:${historyOwner.organizationId}:${scope}`;
   const [editedHistoryId, setEditedHistoryId] = useState<string | null>(null);
   // Nothing searched or opened here yet: the column has nothing to say, so
-  // the others take its room. A failed read or import still says so. Only a
-  // known reader has a history, so nobody else sees one load.
+  // the others take its room. A failed read or import still says so. The
+  // loader reads the history before the page is drawn; where it is still on
+  // its way (a reload of the server's paint), the column joins once it has
+  // something to show, instead of coming and going for a reader without one.
   const isHistoryUnused =
     historyId === null ||
-    (history.status === "ready" &&
+    (history.status !== "error" &&
       !hasHistory &&
       editedHistoryId !== historyId &&
       historyImport.type !== "error");
@@ -312,30 +367,10 @@ export function LawHomePage() {
   return (
     <LawHomeShell
       browse={
-        <nav className="flex flex-wrap items-center gap-x-6 text-sm">
-          <Link
-            className="inline-flex min-h-11 items-center underline-offset-4 hover:underline"
-            params={{ country: countryParam }}
-            to="/law/$country"
-          >
-            {t("caseLaw.browse.courts")}
-          </Link>
-          {statuteCountry !== null && (
-            <Link
-              className="inline-flex min-h-11 items-center underline-offset-4 hover:underline"
-              params={{ country: statuteCountry }}
-              to="/law/$country/statutes"
-            >
-              {t("statutes.title")}
-            </Link>
-          )}
-          <Link
-            className="inline-flex min-h-11 items-center underline-offset-4 hover:underline"
-            to="/law/coverage"
-          >
-            {t("caseLaw.coverage.title")}
-          </Link>
-        </nav>
+        <LawHomeBrowse
+          countryParam={countryParam}
+          statuteCountry={statuteCountry}
+        />
       }
       entry={
         <LawEntryBox
@@ -378,11 +413,9 @@ export function LawHomePage() {
             search={{ country: countryParam }}
             to="/law/cases"
           >
-            {topCourtRows.length === 0 ? (
+            <LawHomeHeadingLinkLabel>
               <LawHomeTopCourtsLabel />
-            ) : (
-              t("lawHome.newFromHighestCourts")
-            )}
+            </LawHomeHeadingLinkLabel>
           </Link>
         ),
         rows: topCourtRows.map(({ decision }) => (
@@ -399,11 +432,13 @@ export function LawHomePage() {
                   params={{ country: statuteCountry }}
                   to="/law/$country/statutes"
                 >
-                  {signalRows.length === 0 ? (
-                    <LawHomeSignalsLabel />
-                  ) : (
-                    t("lawHome.newAndChangedLaws")
-                  )}
+                  <LawHomeHeadingLinkLabel>
+                    {signalRows.length === 0 ? (
+                      <LawHomeSignalsLabel />
+                    ) : (
+                      t("lawHome.newAndChangedLaws")
+                    )}
+                  </LawHomeHeadingLinkLabel>
                 </Link>
               ),
               rows: signalRowsOf(statuteCountry),

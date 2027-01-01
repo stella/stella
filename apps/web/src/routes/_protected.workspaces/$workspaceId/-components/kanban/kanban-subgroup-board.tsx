@@ -32,6 +32,7 @@ import {
   KanbanColumnSwatch,
   KanbanColumnTitle,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-column";
+import { kanbanColumnRestingStyle } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-column-tint.logic";
 import type { KanbanSelection } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-selection";
 import type { KanbanDraggedCard } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-selection.logic";
 import {
@@ -333,10 +334,11 @@ const WorkspaceKanbanColumnHeading = ({
   return (
     <div
       className={cn(
-        "group/column bg-muted/20 relative w-full rounded-lg transition-opacity",
+        "group/column bg-muted-subtle relative w-full rounded-lg transition-opacity",
         isDragging && "opacity-40",
       )}
       ref={headingRef}
+      style={kanbanColumnRestingStyle(column.color)}
     >
       {closestEdge && !isDragging && (
         <div
@@ -407,7 +409,7 @@ const SubgroupIdentity = ({ group }: { group: KanbanGroup }) => {
     return (
       <UserIdentity
         as="span"
-        avatarClassName="size-5 shrink-0 text-[0.5rem]"
+        avatarClassName="size-5 shrink-0 text-(length:--avatar-initials-xs)"
         className="max-w-80 gap-2"
         image={group.image}
         name={group.label}

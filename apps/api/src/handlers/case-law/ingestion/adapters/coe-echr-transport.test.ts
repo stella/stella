@@ -203,17 +203,14 @@ test("the publisher total preserves refusal classification and does not retry", 
       });
     }),
   );
-  const total = await Result.tryPromise(
-    async () => await coeEchrAdapter.getTotalCount(AbortSignal.timeout(1000)),
-  );
+  const total = await coeEchrAdapter.getTotalCount(AbortSignal.timeout(1000));
   expect(total).toMatchObject({
-    status: "error",
-    error: {
-      cause: {
-        stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
-        httpStatus: 403,
-        retryAfter: "864000",
-      },
+    type: "probe-failed",
+    errorTag: "unreadable-payload",
+    refusal: {
+      stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+      httpStatus: 403,
+      retryAfter: "864000",
     },
   });
   expect(requests).toBe(1);
@@ -243,62 +240,86 @@ test("the publisher total classifies a challenge with an invalid UTF-8 byte as a
   expect(marker).toBeGreaterThan(0);
   body[marker] = 0xff;
   fetchState.set(asFetchMock(async () => new Response(body)));
-  const total = await Result.tryPromise(
-    async () => await coeEchrAdapter.getTotalCount(AbortSignal.timeout(1000)),
-  );
+  const total = await coeEchrAdapter.getTotalCount(AbortSignal.timeout(1000));
   expect(total).toMatchObject({
-    status: "error",
-    error: {
-      cause: {
-        stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
-        responseStatus: 200,
-      },
+    type: "probe-failed",
+    errorTag: "unreadable-payload",
+    refusal: {
+      stopKind: INGESTION_STOP_KIND.PUBLISHER_REFUSAL,
+      responseStatus: 200,
     },
   });
 });
 
-test("a daily HUDOC window includes afternoon decisions and excludes the next midnight", async () => {
-  const day = Temporal.PlainDate.from("2018-04-05");
-  fetchState.set(
-    asFetchMock(async (input: string | URL | Request) => {
-      const url = new URL(
-        input instanceof Request ? input.url : input.toString(),
-      );
-      const query = url.searchParams.get("query") ?? "";
-      const rows = [
-        {
-          ...english,
-          columns: { ...english.columns, kpdate: "2018-04-05T12:00:00" },
-        },
-        {
-          ...english,
-          columns: {
-            ...english.columns,
-            itemid: "001-181822",
-            kpdate: "2018-04-06T00:00:00",
-          },
-        },
-      ];
-      const { end, operator } =
-        /kpdate(?<operator><=?)"(?<end>[^"]+)"/u.exec(query)?.groups ?? {};
-      if (end === undefined) {
-        panic("Expected a HUDOC upper date bound");
-      }
-      const cutoff = Temporal.Instant.from(end);
-      const included = rows.filter(({ columns }) => {
-        const compared = Temporal.Instant.compare(`${columns.kpdate}Z`, cutoff);
-        return compared < 0 || (compared === 0 && operator === "<=");
-      });
-      return Response.json({ resultcount: included.length, results: included });
-    }),
-  );
-  const page = await listHudocWindowPage({
-    window: { from: day, to: day, language: "ENG" },
-    page: 0,
-    pageSize: 200,
+/** The listing as the publisher answers it: both bounds are days, compared by
+ * day, and a day named by either bound is in the answer. Its dates carry
+ * midnight; a row with another time is this test's own assumption. */
+const answerByDay = (kpdates: readonly string[]) =>
+  asFetchMock(async (input: string | URL | Request) => {
+    const url = new URL(
+      input instanceof Request ? input.url : input.toString(),
+    );
+    const { from, operator, to } =
+      /kpdate>="(?<from>\d{4}-\d{2}-\d{2})[^"]*" AND kpdate(?<operator><=?)"(?<to>\d{4}-\d{2}-\d{2})/u.exec(
+        url.searchParams.get("query") ?? "",
+      )?.groups ?? {};
+    if (from === undefined || to === undefined || operator === undefined) {
+      panic("Expected both HUDOC date bounds");
+    }
+    const results = kpdates.flatMap((kpdate, index) => {
+      const day = kpdate.slice(0, 10);
+      return from <= day && day <= to
+        ? [
+            {
+              ...english,
+              columns: {
+                ...english.columns,
+                itemid: `001-18182${index + 1}`,
+                kpdate,
+              },
+            },
+          ]
+        : [];
+    });
+    return Response.json({ resultcount: results.length, results });
   });
-  expect(page.count).toBe(1);
-  expect(page.rows.map((row) => row.sourceDocumentId)).toEqual(["001-181821"]);
+
+test("neighbouring HUDOC windows list each decision once, in its own day's window", async () => {
+  fetchState.set(
+    answerByDay([
+      "2018-04-04T00:00:00",
+      "2018-04-05T00:00:00",
+      "2018-04-05T12:00:00",
+      "2018-04-06T00:00:00",
+      "2018-04-07T00:00:00",
+    ]),
+  );
+  const idsListed = async (from: string, to: string) => {
+    const page = await listHudocWindowPage({
+      window: {
+        from: Temporal.PlainDate.from(from),
+        to: Temporal.PlainDate.from(to),
+        language: "ENG",
+      },
+      page: 0,
+      pageSize: 200,
+    });
+    expect(page.count).toBe(page.rows.length);
+    return page.rows.map((row) => row.sourceDocumentId);
+  };
+  expect(await idsListed("2018-04-04", "2018-04-05")).toEqual([
+    "001-181821",
+    "001-181822",
+    "001-181823",
+  ]);
+  expect(await idsListed("2018-04-05", "2018-04-05")).toEqual([
+    "001-181822",
+    "001-181823",
+  ]);
+  expect(await idsListed("2018-04-06", "2018-04-07")).toEqual([
+    "001-181824",
+    "001-181825",
+  ]);
 });
 
 test("a single over-cap day stops with a named diagnostic before requesting child windows", async () => {

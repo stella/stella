@@ -38,6 +38,7 @@ import type { ChatThreadId, ChatThreadRef } from "@/lib/chat-thread-ref";
 import { getChatThreadKey, matchesChatThreadKey } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
 import { emitDevCanaryError } from "@/lib/dev-canary";
+import { readUnlessOffline } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
 import type { SafeId } from "@/lib/safe-id";
 import { LifecycleRegistry } from "@/stores/lifecycle-registry";
@@ -765,6 +766,13 @@ const findBusyChatRuntimeEntryForThread = ({
   return undefined;
 };
 
+/** Whether a message of the chat is on its way or its turn still runs here. */
+export const isChatSendUnderway = (threadId: string): boolean =>
+  [...chatRuntimeRegistry.values()].some(
+    (entry) =>
+      entry.threadId === threadId && hasInFlightChatRuntimeWork(entry.runtime),
+  );
+
 const isChatThreadQueryKey = (queryKey: unknown): boolean =>
   Array.isArray(queryKey) &&
   queryKey.at(0) === "chat" &&
@@ -1220,10 +1228,13 @@ export const acquireChatRuntime = ({
   storedThreadReaders.set(
     runtime,
     async () =>
-      await queryClient.query({
-        ...chatThreadOptions({ activeOrganizationId, context, key }),
-        staleTime: 0,
-      }),
+      await readUnlessOffline(
+        async () =>
+          await queryClient.query({
+            ...chatThreadOptions({ activeOrganizationId, context, key }),
+            staleTime: 0,
+          }),
+      ),
   );
   builtRuntimes.set(runtime, {
     key: registryKey,

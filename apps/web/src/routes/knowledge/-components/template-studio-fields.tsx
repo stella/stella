@@ -10,6 +10,7 @@ import type { DirectiveRange } from "@stll/folio-react";
 import { isClauseSlotName } from "@stll/template-conditions";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -1407,7 +1408,7 @@ export const FieldFace = ({
                 {t("templates.aiAdaptHint")}
               </p>
               <AIPromptInput
-                className="bg-muted/40 focus-within:ring-ring/40 rounded-md border px-2.5 py-2 focus-within:ring-1"
+                className="bg-muted-subtle focus-within:ring-ring/40 rounded-md border px-2.5 py-2 focus-within:ring-1"
                 mentionExtension={fieldMention}
                 onChange={(value) => onUpdate({ aiPrompt: value || undefined })}
                 placeholder={t(
@@ -1423,7 +1424,7 @@ export const FieldFace = ({
           {valueSource === "ai" ? (
             <>
               <AIPromptInput
-                className="bg-muted/40 focus-within:ring-ring/40 rounded-md border px-2.5 py-2 focus-within:ring-1"
+                className="bg-muted-subtle focus-within:ring-ring/40 rounded-md border px-2.5 py-2 focus-within:ring-1"
                 mentionExtension={fieldMention}
                 onChange={(value) => onUpdate({ aiPrompt: value })}
                 placeholder={t("templates.studio.aiPromptPlaceholder")}
@@ -1669,23 +1670,32 @@ const SaveRecipeDialog = ({
               </div>
             </DialogPanel>
             <DialogFooter>
-              <DialogClose render={<Button type="button" variant="ghost" />}>
-                {t("common.cancel")}
-              </DialogClose>
-              <Button
-                disabled={trimmed === "" || saving}
-                disabledReason={
-                  saving ? t("common.saving") : t("common.enterName")
+              <DecisionBar
+                footer
+                cancel={
+                  <DialogClose
+                    render={<Button type="button" variant="outline" />}
+                  >
+                    {t("common.cancel")}
+                  </DialogClose>
                 }
-                type="submit"
-              >
-                {saving ? (
-                  <Loader label={t("common.loading")} size="sm" />
-                ) : (
-                  <BookmarkPlusIcon />
-                )}
-                {t("common.save")}
-              </Button>
+                main={
+                  <Button
+                    disabled={trimmed === "" || saving}
+                    disabledReason={
+                      saving ? t("common.saving") : t("common.enterName")
+                    }
+                    type="submit"
+                  >
+                    {saving ? (
+                      <Loader label={t("common.loading")} size="sm" />
+                    ) : (
+                      <BookmarkPlusIcon />
+                    )}
+                    {t("common.save")}
+                  </Button>
+                }
+              />
             </DialogFooter>
           </BlockingFields>
         </Form>
@@ -1759,7 +1769,7 @@ const ClauseSlotEditor = ({
           />
         }
       >
-        <span className="hover:bg-muted/60 text-muted-foreground flex w-full items-center gap-1.5 rounded-sm px-1 py-0.5">
+        <span className="hover:bg-muted text-muted-foreground flex w-full items-center gap-1.5 rounded-sm px-1 py-0.5">
           <TruncatedText
             className="text-xs whitespace-pre"
             dir="auto"
@@ -1830,7 +1840,7 @@ const FieldPathEditor = ({
           />
         }
       >
-        <span className="hover:bg-muted/60 text-muted-foreground flex w-full items-center gap-1.5 rounded-sm px-1 py-0.5">
+        <span className="hover:bg-muted text-muted-foreground flex w-full items-center gap-1.5 rounded-sm px-1 py-0.5">
           <TruncatedText
             className="text-xs whitespace-pre"
             hint={false}

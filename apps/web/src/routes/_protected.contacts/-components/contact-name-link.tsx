@@ -13,7 +13,7 @@ export const ContactNameLink = ({
   displayName,
 }: ContactNameLinkProps) => (
   <Link
-    className="block max-w-xs font-medium hover:underline"
+    className="block font-medium hover:underline md:max-w-xs"
     onClick={(event) => event.stopPropagation()}
     params={{ contactId }}
     to="/contacts/$contactId"

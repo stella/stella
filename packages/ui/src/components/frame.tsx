@@ -5,7 +5,7 @@ import { cn } from "../lib/utils";
 const Frame = ({ className, ...props }: React.ComponentProps<"div">) => (
   <div
     className={cn(
-      "bg-muted/72 relative flex flex-col rounded-2xl p-1",
+      "bg-muted relative flex flex-col rounded-2xl p-1",
       "*:[[data-slot=frame-panel]+[data-slot=frame-panel]]:mt-1",
       className,
     )}
@@ -17,7 +17,7 @@ const Frame = ({ className, ...props }: React.ComponentProps<"div">) => (
 const FramePanel = ({ className, ...props }: React.ComponentProps<"div">) => (
   <div
     className={cn(
-      "bg-background relative rounded-xl border bg-clip-padding p-5 shadow-xs/5 before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-xl)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
+      "bg-background before:shadow-edge relative rounded-xl border bg-clip-padding p-5 shadow-xs/5 before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-xl)-1px)]",
       className,
     )}
     data-slot="frame-panel"

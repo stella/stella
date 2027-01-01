@@ -15,6 +15,7 @@ import { composerReferenceStates } from "../../src/routes/dev/-visual-metadata";
 import { findControlsOverText } from "../helpers/control-over-text";
 import {
   expect,
+  ROW_VIEWPORTS,
   stableBoundingBox,
   test,
   waitForStableGeometry,
@@ -120,6 +121,77 @@ test("the long draft scrolls above the composer's control row", async ({
     geometry.box.right - geometry.box.left - 20,
   );
   expect(await findControlsOverText(section)).toEqual([]);
+});
+
+const [PHONE_VIEWPORT, DESKTOP_VIEWPORT] = ROW_VIEWPORTS;
+
+// A skill's name says what the message asks for: it is cut only when it is
+// longer than its line, never at a fixed share of it.
+const UNCUT_SKILL_NAMES = [
+  {
+    where: "a docked chat's field",
+    section: "chat-composer-reference:short-skill",
+    name: "pravni-vyklad",
+    viewport: DESKTOP_VIEWPORT,
+  },
+  {
+    where: "a phone's field",
+    section: "chat-composer-reference:reply-skill",
+    name: "Navrhnout odpověď",
+    viewport: PHONE_VIEWPORT,
+  },
+  {
+    where: "a wide field",
+    section: "chat-composer-reference:long-skill",
+    name: "Posouzení nabídek ve veřejné zakázce 2026",
+    viewport: DESKTOP_VIEWPORT,
+  },
+  {
+    where: "a sent message",
+    section: "sent-skill",
+    name: "Posouzení nabídek ve veřejné zakázce 2026",
+    viewport: DESKTOP_VIEWPORT,
+  },
+];
+
+for (const { where, section, name, viewport } of UNCUT_SKILL_NAMES) {
+  test.describe(`a skill's name in ${where}`, () => {
+    test.use({ viewport });
+
+    test("is not cut", async ({ page }) => {
+      await page.goto("/dev?visual=chat-composer-reference", {
+        waitUntil: "domcontentloaded",
+      });
+      const bench = page.locator(`[data-playground-section="${section}"]`);
+      const label = bench.locator(`${CHIP} [data-slot="truncated-text"]`);
+      await expect(label).toHaveText(name);
+      await waitForStableGeometry(page, bench);
+      const widths = await label.evaluate((element) => ({
+        client: element.clientWidth,
+        scroll: element.scrollWidth,
+      }));
+      expect(widths.scroll).toBeLessThanOrEqual(widths.client);
+    });
+  });
+}
+
+test("an empty composer has nothing to scroll", async ({ page }) => {
+  await page.goto("/dev?visual=chat-composer-reference", {
+    waitUntil: "domcontentloaded",
+  });
+  const section = page.locator(
+    '[data-playground-section="chat-composer-reference:empty"]',
+  );
+  const viewport = section.locator('[data-slot="scroll-area-viewport"]');
+  await expect(
+    section.locator('[data-slot="composer-text"] [data-slot="truncated-text"]'),
+  ).toBeVisible();
+  await waitForStableGeometry(page, section);
+  const heights = await viewport.evaluate((element) => ({
+    client: element.clientHeight,
+    scroll: element.scrollHeight,
+  }));
+  expect(heights.scroll).toBe(heights.client);
 });
 
 // A chip clamped to the line still leaves room for the space and caret after

@@ -248,8 +248,6 @@
     "documentActions": "Dokumendi toimingud",
     "downloadRedline": "Laadi alla redline",
     "dropToUploadVersion": "Kukutage uue versioonina üleslaadimiseks",
-    "editLatestVersionDescription": "See ei ole praegune versioon. Brauseris muutmiseks määrake see esmalt uusimaks versiooniks ja seejärel avage see muutmiseks.",
-    "editLatestVersionTitle": "Muutmiseks määra see uusimaks versiooniks",
     "fileUnchanged": "Fail jäi muutmata.",
     "generatingRedline": "Redline-võrdluse koostamine…",
     "hideVersionList": "Peida versiooniajalugu",
@@ -265,6 +263,8 @@
     "noFileInVersion": "Selles versioonis pole faili",
     "noFullScreenPreview": "Sellel failitüübil pole täisekraani eelvaadet.",
     "noLabel": "Silt puudub",
+    "olderVersionShown": "Versioon {version, number}. Praegune on versioon {currentVersion, number}.",
+    "openCurrent": "Ava praegune",
     "peopleInDocument": "{count, plural, one {Dokumendis on # inimene} other {Dokumendis on # inimest}}",
     "recoveryDraftExpiry": "Koopia saab alla laadida kuni {expiresAt}.",
     "recoveryDraftKeptUntil": "Säilib kuni {keptUntil}",
@@ -288,6 +288,7 @@
     "uploadedAs": "Üles laaditud nimega {name}",
     "uploadedBy": "Üles laadinud",
     "versionHistory": "Versiooniajalugu",
+    "versionUnknown": "Ei õnnestunud kontrollida, kas see on praegune versioon.",
     "viewVersionHistory": "Kuva üksikasjad ja ajalugu",
     "viewing": "Vaatamisel",
     "wordOpenFailed": "Seda dokumenti ei saanud siin avada.",
@@ -637,7 +638,7 @@
       "high": "Kõrge",
       "low": "Madal",
       "medium": "Keskmine",
-      "none": "Puudub",
+      "none": "Prioriteedita",
       "urgent": "Kiire"
     },
     "queue": {
@@ -728,21 +729,51 @@
       "reasonPlaceholder": "Muudatuse põhjus (valikuline)"
     },
     "copyToMatter": {
+      "alreadyMoved": "Juba teisaldatud: {name}",
+      "alreadyMovedMore": "Juba teisaldatud: {name} ja veel {count, number}",
       "copied": "Kopeeritud toimikusse",
+      "copiedCount": "{count, plural, one {# üksus} other {# üksust}} kopeeritud toimikusse „{matter}“",
+      "copiedTo": "Kopeeritud toimikusse „{matter}“",
+      "copiedWithoutFiles": "Ilma {count, plural, one {selle failita} other {nende failideta}}: {files}.",
+      "copiedWithoutValues": "Ilma {count, plural, one {selle veeru} other {nende veergude}} andmeteta: {columns}.",
       "copyOption": "Kopeeri (säilita originaal)",
       "description": "Kopeeri või teisalda \"{name}\" teise toimikusse",
       "descriptionCount": "Kopeeri või teisalda {count, plural, one {# üksus} other {# üksust}} teise toimikusse",
       "dragFolder": "Lohista kausta teisaldamiseks",
+      "fileInColumn": "{fileName} (veerus „{columnName}“)",
+      "fileLost": "Fail „{fileName}“ läheks kaotsi: toimikus „{matter}“ ei ole veergu „{columnName}“.",
+      "fileLostUnnamed": "Fail „{fileName}“ läheks kaotsi: teises toimikus ei ole veergu „{columnName}“.",
+      "fileWithoutColumn": "Faili \"{fileName}\" ei saa teisaldada, sest teises toimikus ei ole failiveergu \"{columnName}\". Selle asemel saate kopeerida: koopias seda faili ei ole, originaalis säilib kõik.",
+      "filesGroup": "{count, plural, one {See fail läheks} other {Need failid läheksid}} kaotsi:",
+      "filesLost": "{count, plural, one {See fail läheks kaotsi, sest toimikus „{matter}“ ei ole selle jaoks veergu} other {Need failid läheksid kaotsi, sest toimikus „{matter}“ ei ole nende jaoks veerge}}:",
+      "filesLostUnnamed": "{count, plural, one {See fail läheks kaotsi, sest teises toimikus ei ole selle jaoks veergu} other {Need failid läheksid kaotsi, sest teises toimikus ei ole nende jaoks veerge}}:",
+      "filesStay": "Koopias {count, plural, one {seda faili ei ole, originaalis jääb see alles} other {neid faile ei ole, originaalis jäävad need alles}}.",
+      "filesWithoutColumn": "{count, plural, one {# faili} other {# faili}} ei saa teisaldada, sest teises toimikus ei ole nende failiveerge: {files}. Selle asemel saate kopeerida: koopias neid faile ei ole, originaalis säilib kõik.",
       "goToMatter": "Mine toimikusse",
+      "lossReason": "Toimikus „{matter}“ ei ole nende andmete jaoks veerge.",
+      "lossReasonUnnamed": "Teises toimikus ei ole nende andmete jaoks veerge.",
+      "lossTitle": "Teisaldamine kustutab need andmed",
       "menuItem": "Kopeeri/Teisalda toimikusse",
+      "mixedTitle": "Mõnda üksust ei saa kadudeta teisaldada",
+      "moreNames": "veel {count, number}",
+      "moreRows": "ja veel {count, number}",
+      "moveAndDelete": "Teisalda ja kustuta andmed",
       "moveButton": "Teisalda",
+      "moveCount": "Teisalda {count, plural, one {# üksus} other {# üksust}}",
+      "moveCountAndDelete": "Teisalda {count, plural, one {# üksus} other {# üksust}} ja kustuta andmed",
       "moveFolder": "Teisalda kaust",
       "moveFolderTo": "Teisalda kaust asukohta",
       "moveOption": "Teisalda (kustuta originaal)",
       "moved": "Teisaldatud toimikusse",
+      "movedCount": "{count, plural, one {# üksus} other {# üksust}} teisaldatud toimikusse „{matter}“",
+      "movedTo": "Teisaldatud toimikusse „{matter}“",
       "noOtherMatters": "Teisi toimikuid pole saadaval",
       "notMovedCount": "{count, plural, one {# üksust ei teisaldatud} other {# üksust ei teisaldatud}}",
       "operation": "Toiming",
+      "refusedDocument": "Seda dokumenti ei saa teisaldada",
+      "refusedFolder": "Seda kausta ei saa teisaldada",
+      "refusedItem": "Seda üksust ei saa teisaldada",
+      "refusedSeveral": "Mõnda üksust ei saa teisaldada",
       "rootFolder": "(Juurkaust)",
       "sourceChanged": "Üksust muudeti teisaldamise ajal. Proovige uuesti.",
       "sourceFolderHoldsListItems": "Selles kaustas on loendisse kuuluvaid üksusi. Võtke need kaustast välja ja teisaldage kaust uuesti.",
@@ -764,7 +795,11 @@
       "unsavedOwnDesktopEdit": "Teie muudatused dokumendis \"{documentName}\", mis on tehtud stella töölauarakenduses, pole versioonina salvestatud. Lõpetage muutmine rakenduses. Kui see pole võimalik, laadige arvutis olev koopia üles uue versioonina ja teisaldage dokument hiljem.",
       "unsavedOwnDraft": "Teil on dokumendis \"{documentName}\" muudatusi, mis pole versioonina salvestatud. Avage dokument, salvestage või tühistage need ja teisaldage see uuesti.",
       "unsavedRecoveryDraft": "Dokumendil \"{documentName}\" on salvestatud mustand veerus \"{columnName}\", mida teises toimikus ei ole. Lisage sinna see failiveerg ja teisaldage dokument uuesti.",
-      "unsavedSharedEdit": "Dokumendis \"{documentName}\" on ühiseid muudatusi, mis pole versioonina salvestatud. Avage dokument, salvestage need versioonina ja teisaldage see uuesti."
+      "unsavedSharedEdit": "Dokumendis \"{documentName}\" on ühiseid muudatusi, mis pole versioonina salvestatud. Avage dokument, salvestage need versioonina ja teisaldage see uuesti.",
+      "valuesAndFilesStay": "Koopias neid andmeid ega {count, plural, one {faili} other {faile}} ei ole, originaalis jäävad need alles.",
+      "valuesGroup": "Need andmed kustutataks:",
+      "valuesNotConfirmed": "Seda üksust ei teisaldatud. Teises toimikus ei ole {count, plural, one {seda veergu} other {neid veerge}}, mistõttu teisaldamine kustutaks {count, plural, one {selle} other {nende}} andmed: {columns}. Teisaldage see uuesti ja kinnitage.",
+      "valuesStay": "Koopias neid andmeid ei ole, originaalis jäävad need alles."
     },
     "create": {
       "matterName": "Toimiku nimi",
@@ -775,9 +810,22 @@
     "deleteFromMatter": "Kustuta toimikust…",
     "deleteItem": "Kustuta element",
     "deleteItems": "Kustuta {count, plural, one {# element} other {# elementi}}",
+    "deleteMatter": {
+      "changed": "Loend just muutus. Vaadake see üle ja kinnitage uuesti.",
+      "changedToNobody": "Midagi just muutus. Kinnitage uuesti.",
+      "checkFailed": "Avaldamata muudatusi ei saanud kontrollida.",
+      "checking": "Avaldamata muudatuste kontrollimine…",
+      "nextName": "{names}, {name}",
+      "own": "Kustutatakse ka teie avaldamata muudatused.",
+      "people": "Kustutatakse ka avaldamata muudatused: {names}",
+      "peopleAndMore": "Kustutatakse ka avaldamata muudatused: {names} <more>ja veel {count, plural, one {#} other {#}}</more>",
+      "title": "Kas kustutada toimik „{name}“?",
+      "typeName": "Kinnitamiseks sisestage toimiku nimi",
+      "unnamed": "{count, plural, one {Kustutatakse ka # teise inimese avaldamata muudatused.} other {Kustutatakse ka # teise inimese avaldamata muudatused.}}",
+      "yours": "teie"
+    },
     "deleteUndoHint": "Kustutamise saab tagasi võtta, kuni teade on nähtav. Pärast teate sulgemist on kustutamine lõplik.",
     "deleteWorkspace": "Kustuta toimik",
-    "deleteWorkspaceConfirmDescription": "Kas olete kindel, et soovite selle toimiku kustutada? Seda toimingut ei saa tagasi võtta.",
     "deletedItem": "Kustutatud: {name}",
     "deletingWorkspace": "Toimiku kustutamine",
     "documentNaming": {
@@ -855,7 +903,6 @@
         "action": "Muuda töölauarakenduses",
         "authRequiredDescription": "Värskenda stella ja logi enne töölaual redigeerimise kasutamist uuesti sisse.",
         "authRequiredTitle": "Seanss on aegunud",
-        "draftConflict": "Enne mustandi kustutamist laadige see alla ja kontrollige, et koopia avaneb.",
         "editInApplication": "Muuda rakenduses <bdi>{application}</bdi>",
         "editLocallyPrompt": "Muutke faili kohalikult ja sünkroonige muudatused rakendusega stella.",
         "notOpenedDescription": "stella desktop ei kinnitanud, et <bdi>{application}</bdi> avanes. Käivita stella desktop ja proovi uuesti.",
@@ -887,7 +934,6 @@
         "signReason": "Allkirjastamine kasutab teie arvutis olevat sertifikaati, seega toimub see stella desktopis.",
         "update": "Uuenda stella desktop"
       },
-      "docxInspection": "Vaadake see koopia enne jagamist üle. Peidetud vorminguid: {hidden}. Kommentaare: {comments}. Metaandmevälju: {metadata}.",
       "docxInspectionUnavailable": "Koopiat ei saanud analüüsida. Vaadake see enne jagamist üle.",
       "downloadAs": "Laadi alla kujul…",
       "downloadAsZip": "Laadi alla .zip-fail",
@@ -1019,7 +1065,36 @@
         "uploadAsNewDocumentHere": "Laadi siia üles uue dokumendina"
       },
       "versionUploadFailed": "Versiooni üleslaadimine ebaõnnestus",
-      "versionUploaded": "Uus versioon üles laaditud"
+      "versionUploaded": "Uus versioon üles laaditud",
+      "wordDownload": {
+        "open": "Ava Wordis",
+        "places": {
+          "body": "põhitekst",
+          "comment": "kommentaar",
+          "endnote": "lõpumärkus",
+          "equation": "võrrand",
+          "footer": "jalus",
+          "footnote": "allmärkus",
+          "header": "päis",
+          "textBox": "tekstiväli"
+        },
+        "recipient": "Neid näevad kõik, kellele faili saadate.",
+        "recipientHidden": "Seda näevad kõik, kellele faili saadate.",
+        "title": {
+          "all": "Dokumendis on veel muudatusi, kommentaare ja peidetud teksti",
+          "changes": "Dokumendis on veel jälitatud muudatusi",
+          "changesComments": "Dokumendis on veel muudatusi ja kommentaare",
+          "changesHidden": "Dokumendis on veel muudatusi ja peidetud teksti",
+          "comments": "Dokumendis on veel kommentaare",
+          "commentsHidden": "Dokumendis on veel kommentaare ja peidetud teksti",
+          "hidden": "Dokumendis on veel peidetud teksti"
+        },
+        "where": {
+          "changes": "Muudatused: {places}",
+          "comments": "Kommentaarid: {places}",
+          "hidden": "Peidetud tekst: {places}"
+        }
+      }
     },
     "filesystem": {
       "collapseAll": "Ahenda kõik kaustad",
@@ -1191,6 +1266,7 @@
         "title": "Mida soovite jälgida?"
       }
     },
+    "manualRedactionTitle": "Märgitud alad",
     "matterActions": "Toimiku toimingud",
     "matterInfo": "Toimiku andmed",
     "mattersCount": "{count, plural, one {# toimik} other {# toimikut}}",
@@ -1346,6 +1422,8 @@
       "totalThisWeek": "Kokku sel nädalal",
       "upcomingTasks": "Tulevane agenda"
     },
+    "partLoadNamed": "Laadimine ebaõnnestus: {name}",
+    "partSearch": "Otsing",
     "parties": {
       "addParty": "Lisa osapool",
       "changeClient": "Muuda klienti",
@@ -1391,6 +1469,19 @@
         "refusedTooLong": "See lõik on märkimiseks liiga pikk. Valige lühem."
       },
       "backToPeek": "Tagasi sirvimisrežiimi",
+      "contentEditor": {
+        "arrow": "Joonista nool",
+        "edit": "Muuda PDF-i",
+        "editText": "Muuda teksti",
+        "ellipse": "Joonista ellips",
+        "failed": "Muudatust ei saanud rakendada. Proovi teist valikut või lühemat teksti.",
+        "image": "Lisa pilt",
+        "images": "Pildi teisaldamiseks lohista seda, asendamiseks klõpsa sellel",
+        "ink": "Joonista vabakäeliselt",
+        "line": "Joonista joon",
+        "rectangle": "Joonista ristkülik",
+        "text": "Lisa tekst"
+      },
       "evidence": "Põhjendus",
       "hiddenText": {
         "heading": "Peidetud tekst",
@@ -1529,6 +1620,9 @@
     "playbooks": {
       "autoRun": "Automaatne käivitamine",
       "autoRunHint": "Tuvastab ja käivitab automaatselt iga playbooki, mis vastab dokumentide tüüpidele",
+      "autoRunNoMatch": "Ükski playbook ei vasta selle toimiku dokumentidele",
+      "autoRunRefusal": "{name}: {reason}",
+      "autoRunRefused": "{count, plural, one {# playbooki ei käivitatud} other {# playbooki ei käivitatud}}",
       "autoRunStarted": "Käivitatakse {count, plural, one {# playbook} other {# playbooki}}",
       "projection": "Näita tulemusi kujul",
       "projectionColumns": "Tabeli veerud",
@@ -1578,6 +1672,8 @@
       "extractEntityType": "Eralda teave",
       "extractionPlaceholder": "Kirjelda, mida otsida. Teise veeru viitamiseks tipi @.",
       "fileColumnCannotBeDeleted": "Failiveerg on kohustuslik ja seda ei saa kustutada.",
+      "formatInUse": "{columnCount, select, one {{optionCount, select, one {Vormingut ei saa muuta seni, kuni veeru {columns} tingimus kasutab valikut {options}.} other {Vormingut ei saa muuta seni, kuni veeru {columns} tingimus kasutab valikuid {options}.}}} other {{optionCount, select, one {Vormingut ei saa muuta seni, kuni veergude {columns} tingimused kasutavad valikut {options}.} other {Vormingut ei saa muuta seni, kuni veergude {columns} tingimused kasutavad valikuid {options}.}}}}",
+      "formatInUseRestore": "Taasta algne vorming",
       "ifNoMatchFound": "Kui vastet ei leitud",
       "keepEmpty": "Jäta tühjaks",
       "markAllAsLocked": "Lukusta kõik lahtrid",
@@ -1591,6 +1687,9 @@
       "newColumnName": "Veeru nimi",
       "noPropertiesFound": "Omadusi ei leitud",
       "noRowsToProcess": "Töödeldavaid ridu pole.",
+      "optionInUse": "{columnCount, select, one {Seda kasutab veeru {columns} tingimus.} other {Seda kasutavad veergude {columns} tingimused.}}",
+      "optionInUseRestore": "Taasta valik",
+      "optionInUseRestoreName": "Taasta algne nimi",
       "optionsLabel": "Valikud",
       "person": "Isik",
       "readingFrom": "AI loeb:",

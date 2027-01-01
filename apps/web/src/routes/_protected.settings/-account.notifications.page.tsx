@@ -15,10 +15,7 @@ import type {
   NotificationChannelSet,
   NotificationPreferencesResponse,
 } from "@stll/api-contract/notification-preferences";
-import {
-  listedNotificationKinds,
-  NOTIFICATION_KIND,
-} from "@stll/api-contract/notifications";
+import { listedNotificationKinds } from "@stll/api-contract/notifications";
 import type { NotificationKind } from "@stll/api-contract/notifications";
 import { GridRow, RowsGrid, RowsSection } from "@stll/ui/rows";
 import type { RowsGridColumn } from "@stll/ui/rows";
@@ -29,6 +26,7 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import {
   NOTIFICATION_CHANNEL_LABELS,
   NOTIFICATION_KIND_LABELS,
+  notificationKindDescription,
 } from "@/lib/notifications/notification-kind-labels.logic";
 import { resourceMutation } from "@/lib/workspace-realtime";
 import { NotificationsPageShell } from "@/routes/_protected.settings/-account.notifications.pending";
@@ -55,6 +53,7 @@ const KindRow = ({
   kind: NotificationKind;
 }) => {
   const t = useTranslations();
+  const description = notificationKindDescription(kind);
   const queryClient = useQueryClient();
   const options = usePreferencesQuery();
   const savePreference = resourceMutation({
@@ -93,12 +92,7 @@ const KindRow = ({
       checked={NOTIFICATION_CHANNELS.map((channel) =>
         pending?.channel === channel ? pending.enabled : channels[channel],
       )}
-      description={
-        kind === NOTIFICATION_KIND.TASK_ASSIGNED ||
-        kind === NOTIFICATION_KIND.INBOX_ITEM_PASSED_ON
-          ? undefined
-          : t(NOTIFICATION_KIND_LABELS[kind].description)
-      }
+      description={description === undefined ? undefined : t(description)}
       onChange={(column, enabled) => {
         const channel =
           NOTIFICATION_CHANNELS[column] ??

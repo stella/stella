@@ -13,10 +13,6 @@ import type {
   ChatToolExecutionAuditContext,
   ExternalMcpToolIdentity,
 } from "@/api/handlers/chat/tools/chat-tool-execution-audit";
-import {
-  getExternalMcpToolDefinitionsForConnector,
-  selectAllowedExternalMcpToolDefinitions,
-} from "@/api/handlers/chat/tools/external-mcp-tool-definitions";
 import { normalizeExternalMcpToolsForChat } from "@/api/handlers/chat/tools/external-mcp-tools-normalization";
 import { stripLazyToolFlag } from "@/api/handlers/chat/tools/lazy-tool-flag";
 import { captureError, detached } from "@/api/lib/analytics/capture";
@@ -443,7 +439,9 @@ const loadConnectorTools = async ({
       }
       client = clientOutcome.client;
 
-      const tools = await loadMcpConnectorTools({ client, row });
+      const tools = await client.tools({
+        callToolTimeoutMs: MCP_TOOL_EXECUTION_REQUEST_TIMEOUT_MS,
+      });
       const normalized = normalizeExternalMcpToolsForChat({
         allowedTools: row.allowedTools,
         connectorSlug: row.slug,
@@ -631,33 +629,6 @@ const syncCachedToolsFromDiscovery = ({
       userId,
     });
   }, "external-mcp-tools.sync-cached-tools");
-};
-
-const loadMcpConnectorTools = async ({
-  client,
-  row,
-}: {
-  client: MCPClient;
-  row: LoadedMcpConnection;
-}): Promise<AnyServerTool[]> => {
-  const definitions = getExternalMcpToolDefinitionsForConnector(row);
-  if (definitions === null) {
-    return await client.tools({
-      callToolTimeoutMs: MCP_TOOL_EXECUTION_REQUEST_TIMEOUT_MS,
-    });
-  }
-
-  const allowedDefinitions = selectAllowedExternalMcpToolDefinitions({
-    allowedTools: row.allowedTools,
-    definitions,
-  });
-  if (allowedDefinitions.length === 0) {
-    return [];
-  }
-
-  return await client.tools(allowedDefinitions, {
-    callToolTimeoutMs: MCP_TOOL_EXECUTION_REQUEST_TIMEOUT_MS,
-  });
 };
 
 export const buildExternalMcpSystemHint = (

@@ -573,7 +573,7 @@ const ConditionFieldEditor = ({
           <Label className="text-sm" id={instructionsId} render={<span />}>
             {t("templates.studio.conditionAiInstructionsLabel")}
           </Label>
-          <div className="border-input bg-background focus-within:border-ring focus-within:ring-ring/24 rounded-lg border px-2.5 py-2 focus-within:ring-[3px]">
+          <div className="border-input bg-background focus-within:border-ring focus-within:ring-ring-soft rounded-lg border px-2.5 py-2 focus-within:ring-[3px]">
             <AIPromptInput
               labelledBy={instructionsId}
               mentionExtension={fieldMention}
@@ -1033,7 +1033,7 @@ const ConditionAiBuilder = ({
         <Label className="text-sm" id={instructionsId} render={<span />}>
           {t("templates.studio.conditionAiInstructionsLabel")}
         </Label>
-        <div className="border-input bg-background focus-within:border-ring focus-within:ring-ring/24 rounded-lg border px-2.5 py-2 focus-within:ring-3">
+        <div className="border-input bg-background focus-within:border-ring focus-within:ring-ring-soft rounded-lg border px-2.5 py-2 focus-within:ring-3">
           <AIPromptInput
             labelledBy={instructionsId}
             mentionExtension={fieldMention}

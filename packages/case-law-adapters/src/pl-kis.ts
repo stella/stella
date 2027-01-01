@@ -1,3 +1,4 @@
+// parser-output-unchanged: [pl-kis] a PDF engine that did not load stops the read; every file that is read, or that no reader opens, gives the same decision.
 import { panic, Result } from "better-result";
 
 import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
@@ -16,7 +17,6 @@ import {
 import type { TextField } from "@stll/case-law-ingestion-core/decision-text";
 import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/ingestion-diagnostics-sink";
 import {
-  defineSourceAdapter,
   EMPTY_AST,
   encodeSourceRawEnvelope,
   excludedSourceSurface,
@@ -52,9 +52,10 @@ import {
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import type { ReadOutcome } from "@stll/case-law-ingestion-core/read-outcome";
 import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
+import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import { readStoredDocumentObject } from "@stll/case-law-ingestion-core/stored-document-replay";
 import {
-  courtPdfFailure,
+  courtFileOutcome,
   unsettledCourtPdf,
 } from "@stll/case-law-parsers/court-pdf-text";
 import {
@@ -67,6 +68,7 @@ import type {
 } from "@stll/case-law-parsers/pl-kis";
 import { toMetadataUrl } from "@stll/case-law-parsers/sanitize-url";
 import { AST_STRUCTURE_DEGRADED } from "@stll/case-law-parsers/validate-ast";
+// parser-output-unchanged: the adapter definition is imported from its own module; parsed output is unchanged.
 // parser-output-unchanged: fetch-stage telemetry and document-stage metadata only; parser decision fields are unchanged.
 // parser-output-unchanged: typed publisher reads classify HTTP and body failures without changing parsed decision output.
 // parser-output-unchanged: Reconciliation revision projections classify listing inputs without changing parsed decision output.
@@ -1548,10 +1550,9 @@ const readDocument = async (
   if (pdfBytes === undefined || !isPdf(pdfBytes)) {
     return { type: "none" };
   }
-  const read = await Result.tryPromise({
-    try: async () => await parsePlKisDocumentPdf({ ...input, pdfBytes }),
-    catch: courtPdfFailure,
-  });
+  const read = await courtFileOutcome(
+    async () => await parsePlKisDocumentPdf({ ...input, pdfBytes }),
+  );
   if (Result.isOk(read)) {
     return { type: "read", output: read.value, from: "pdf" };
   }

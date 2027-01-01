@@ -174,6 +174,7 @@ import {
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
+import { columnsOfPlaybook } from "@/api/lib/workflow/playbook-columns";
 
 import aggregateChains from "./aggregate-chain-entries/registry.gen";
 import type { AggregateLockHolder } from "./aggregate-lock-definition";
@@ -2400,6 +2401,11 @@ const workspaceKeyed = ({
   second: sql`hashtext(${id.workspaceId})`,
   order: [aggregate, id.workspaceId],
 });
+/** The second key and lock order of an aggregate several strings identify. */
+const partsKeyed = (aggregate: AggregateName, parts: readonly string[]) => ({
+  second: sql`hashtext(${JSON.stringify(parts)})`,
+  order: [aggregate, ...parts],
+});
 const LEGISLATION_ADDRESS_NAMESPACE = 0x0f_10_cc_ba;
 const LEGISLATION_WORK_NAMESPACE = 0x0f_10_cc_ad;
 const advisoryResource = (options: AdvisoryIdentityOptions) => {
@@ -2418,13 +2424,11 @@ const advisoryResource = (options: AdvisoryIdentityOptions) => {
     case "legislationAmendmentWork":
       return {
         first: sql`${LEGISLATION_WORK_NAMESPACE}::integer`,
-        second: sql`hashtext(${JSON.stringify([options.id.sourceId, options.id.eli, options.id.language])})`,
-        order: [
-          options.aggregate,
+        ...partsKeyed(options.aggregate, [
           options.id.sourceId,
           options.id.eli,
           options.id.language,
-        ],
+        ]),
       };
     case "chatOwnerStoredContentEgress": {
       const key = chatOwnerStoredContentEgressKey(options.id);
@@ -2439,16 +2443,23 @@ const advisoryResource = (options: AdvisoryIdentityOptions) => {
         first: sql`${CHAT_STORED_CONTENT_EGRESS_LOCK_NAMESPACE}::integer`,
         ...hashedId(options),
       };
+    case "fileChatStart":
+      return {
+        first: sql`${0x0f_10_cc_bc}::integer`,
+        ...partsKeyed(options.aggregate, [
+          options.id.userId,
+          options.id.entityId,
+          options.id.propertyId,
+        ]),
+      };
     case "desktopBatch":
       return {
         first: sql`${0x0f_10_cc_ac}::integer`,
-        second: sql`hashtext(${JSON.stringify([options.id.organizationId, options.id.userId, options.id.idempotencyKey])})`,
-        order: [
-          options.aggregate,
+        ...partsKeyed(options.aggregate, [
           options.id.organizationId,
           options.id.userId,
           options.id.idempotencyKey,
-        ],
+        ]),
       };
     case "organizationDataBoxes":
       return {
@@ -4774,6 +4785,9 @@ export const lockCaseLawDecisionSnapshot = async ({
       citationKey: decisions.citationKey,
       country: decisions.country,
       court: decisions.court,
+      courtId: decisions.courtId,
+      storedCaseNumber: decisions.caseNumber,
+      ecli: decisions.ecli,
       docketFamilyKey: decisions.docketFamilyKey,
       language: decisions.language,
       decisionDate: decisions.decisionDate,
@@ -4811,6 +4825,10 @@ export const lockCaseLawReconciliationItem = async ({
         revivalCount: items.revivalCount,
         lastError: items.lastError,
         waitingOnPartHold: items.waitingOnPartHold,
+        parserBrakeReason: items.parserBrakeReason,
+        parserBrakeAttempts: items.parserBrakeAttempts,
+        parserBrakeVersion: items.parserBrakeVersion,
+        parserBrakeSha256: items.parserBrakeSha256,
         payload: sql<unknown>`CASE WHEN ${items.payloadHash} IS NULL OR NOT starts_with(${items.payloadHash}, ${currentHashPrefix}) THEN ${items.payload} ELSE NULL END`,
         payloadHash: items.payloadHash,
         listingObservedAt: items.listingObservedAt,
@@ -6169,6 +6187,48 @@ export const lockSellerProfileForIssue = async ({
     )
     .for("no key update");
 };
+
+/**
+ * Held by whoever adds or renames a document type of the organization, so its
+ * names and their number stand until the transaction ends.
+ */
+export const lockOrganizationDocumentTypes = async (
+  tx: ExecuteTransaction,
+  organizationId: SafeId<"organization">,
+): Promise<void> => {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtext(${organizationId}))`,
+  );
+};
+
+/** The columns of the matter a playbook run takes over, held for the run. */
+export const lockPlaybookColumns = async (
+  tx: Pick<PgAsyncDatabase<PgQueryResultHKT>, "select">,
+  {
+    workspaceId,
+    playbookId,
+    sourceIds,
+  }: {
+    workspaceId: SafeId<"workspace">;
+    playbookId: SafeId<"playbookDefinition">;
+    sourceIds: readonly string[];
+  },
+) =>
+  await tx
+    .select({
+      id: properties.id,
+      playbookSourceId: properties.playbookSourceId,
+      tool: properties.tool,
+      content: properties.content,
+    })
+    .from(properties)
+    .where(
+      and(
+        eq(properties.workspaceId, workspaceId),
+        columnsOfPlaybook(playbookId, sourceIds),
+      ),
+    )
+    .for("update");
 
 /**
  * Held by everyone who changes which series of a document type there are, and
@@ -8854,6 +8914,35 @@ export const lockListColumnProperty = async ({
       )
       .for("key share")
   ).at(0);
+
+/**
+ * Keeps the columns a transfer writes into until its values are stored; false
+ * when one of them is gone or being deleted. A deletion takes the columns of a
+ * pair in its own order, so waiting for it here could deadlock.
+ */
+export const lockTransferTargetColumns = async ({
+  tx,
+  workspaceId,
+  propertyIds,
+}: {
+  tx: Transaction;
+  workspaceId: SafeId<"workspace">;
+  propertyIds: readonly SafeId<"property">[];
+}) => {
+  const held = await tx
+    .select({ id: properties.id })
+    .from(properties)
+    .where(
+      and(
+        eq(properties.workspaceId, workspaceId),
+        inArray(properties.id, [...propertyIds]),
+      ),
+    )
+    .orderBy(asc(properties.id))
+    .limit(propertyIds.length)
+    .for("key share", { skipLocked: true });
+  return held.length === propertyIds.length;
+};
 
 /** Capture the values a list edit will replace after competing edits commit. */
 export const lockLegalListForUpdate = async (tx: Transaction, target: SQL) =>

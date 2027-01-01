@@ -1,4 +1,4 @@
-import { lazy, Suspense, useId, useState } from "react";
+import { useId, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
@@ -12,6 +12,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { contentDir } from "@stll/ui/use-content-dir";
 
 import { DocumentIcon } from "@/components/document-icon";
+import { framePart } from "@/components/frame-part";
 import { SearchHitIcon } from "@/components/search-dialog-results";
 import { getEntityLocation } from "@/components/search-dialog.logic";
 import {
@@ -38,25 +39,37 @@ import {
   selectAuthorizedSearchPreviewData,
 } from "@/lib/search.logic";
 
-const NativeDocumentPreview = lazy(async () => {
-  const { SearchDocumentPreview } =
-    await import("@/components/search-document-preview");
-  return { default: SearchDocumentPreview };
-});
+const NativeDocumentPreview = framePart(
+  async () => {
+    const { SearchDocumentPreview } =
+      await import("@/components/search-document-preview");
+    return { default: SearchDocumentPreview };
+  },
+  "inline",
+  () => <SearchPagePending />,
+);
 
-const ChatPreview = lazy(async () => {
-  const { SearchChatPreview } =
-    await import("@/components/search-chat-preview");
-  return { default: SearchChatPreview };
-});
+const ChatPreview = framePart(
+  async () => {
+    const { SearchChatPreview } =
+      await import("@/components/search-chat-preview");
+    return { default: SearchChatPreview };
+  },
+  "inline",
+  () => <SearchTextPreviewSkeleton />,
+);
 
 // The same email HTML viewer the inspector renders, so an email previews as
 // a message, not as extracted text.
-const EmailPreview = lazy(async () => {
-  const { EmailHtmlViewer } =
-    await import("@/components/inspector/email-html-viewer");
-  return { default: EmailHtmlViewer };
-});
+const EmailPreview = framePart(
+  async () => {
+    const { EmailHtmlViewer } =
+      await import("@/components/inspector/email-html-viewer");
+    return { default: EmailHtmlViewer };
+  },
+  "inline",
+  () => <SearchTextPreviewSkeleton />,
+);
 
 const ignoreSearchPreviewAttachment = (): undefined => undefined;
 
@@ -241,15 +254,13 @@ const SearchPreviewBody = (props: SearchPreviewBodyProps) => {
   if (emailPreviewTarget) {
     return (
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <Suspense fallback={<SearchTextPreviewSkeleton />}>
-          <EmailPreview
-            entityId={emailPreviewTarget.entityId}
-            fieldId={emailPreviewTarget.fieldId}
-            key={emailPreviewTarget.fieldId}
-            onOpenAttachment={ignoreSearchPreviewAttachment}
-            workspaceId={emailPreviewTarget.workspaceId}
-          />
-        </Suspense>
+        <EmailPreview
+          entityId={emailPreviewTarget.entityId}
+          fieldId={emailPreviewTarget.fieldId}
+          key={emailPreviewTarget.fieldId}
+          onOpenAttachment={ignoreSearchPreviewAttachment}
+          workspaceId={emailPreviewTarget.workspaceId}
+        />
       </div>
     );
   }
@@ -257,16 +268,14 @@ const SearchPreviewBody = (props: SearchPreviewBodyProps) => {
   if (nativePreviewTarget) {
     return (
       <div className="min-h-0 flex-1 overflow-hidden">
-        <Suspense fallback={<SearchPagePending />}>
-          <NativeDocumentPreview
-            controls={props.controls}
-            fallback={<SearchPagePending />}
-            key={`${hit.id}:${searchTextQueryKey(searchText)}`}
-            noMatchFallback={<SearchTextPreview {...props} />}
-            searchText={searchText}
-            target={nativePreviewTarget}
-          />
-        </Suspense>
+        <NativeDocumentPreview
+          controls={props.controls}
+          fallback={<SearchPagePending />}
+          key={`${hit.id}:${searchTextQueryKey(searchText)}`}
+          noMatchFallback={<SearchTextPreview {...props} />}
+          searchText={searchText}
+          target={nativePreviewTarget}
+        />
       </div>
     );
   }
@@ -398,12 +407,10 @@ const SearchTextPreview = ({
         </div>
       )}
       {renderContent?.type === "chat-messages" && (
-        <Suspense fallback={<SearchTextPreviewSkeleton />}>
-          <ChatPreview
-            messages={renderContent.messages}
-            searchText={searchText}
-          />
-        </Suspense>
+        <ChatPreview
+          messages={renderContent.messages}
+          searchText={searchText}
+        />
       )}
       {renderContent?.type === "highlighted-html" && (
         <div

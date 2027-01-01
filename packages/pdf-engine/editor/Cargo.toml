@@ -2,13 +2,19 @@
 name = "stella-pdf-edit"
 version = "0.1.0"
 edition = "2024"
+build = "../build.rs"
 [workspace]
 exclude = ["upstream"]
 [lib]
 crate-type = ["cdylib", "rlib"]
+[features]
+content = ["dep:flate2", "dep:serde_json", "dep:skrifa"]
 [dependencies]
 reader-core = { path = "upstream/crates/core", default-features = false }
 reader-ops = { path = "upstream/crates/ops", default-features = false }
+flate2 = { version = "1", optional = true }
+skrifa = { version = "0.49", optional = true }
+serde_json = { version = "1", optional = true }
 wasm-bindgen = "=0.2.130"
 [profile.release]
 panic = "abort"

@@ -1,7 +1,8 @@
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
-import { CheckIcon, ExternalLinkIcon, LockIcon } from "@stll/ui/icons";
+import { CheckIcon, LockIcon } from "@stll/ui/icons";
+import { LeavesAppMark } from "@stll/ui/leaves-app-mark";
 
 import { focusBrowserExtensionTab } from "@/features/chat/browser-control/browser-extension-bridge";
 import { usePendingBrowserSignIn } from "@/features/chat/browser-control/browser-sign-in-handoff";
@@ -47,7 +48,7 @@ export const BrowserSignInCard = () => {
           }}
           size="xs"
         >
-          <ExternalLinkIcon className="size-3" />
+          <LeavesAppMark className="size-3" />
           {t("chat.browserSignIn.openTab")}
         </Button>
         <Button onClick={pending.resume} size="xs" variant="outline">

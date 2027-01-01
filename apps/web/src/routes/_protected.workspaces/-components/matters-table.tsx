@@ -276,7 +276,7 @@ const TeamCell = ({ workspace }: CellProps) => (
       maxVisible={MAX_VISIBLE_AVATARS}
       members={workspace.members}
       size="size-5 sm:size-6"
-      textSize="text-[0.55rem] sm:text-3xs"
+      textSize="text-(length:--avatar-initials-xs) sm:text-3xs"
     />
   </div>
 );
@@ -347,9 +347,9 @@ const MattersTableRow = ({
       render={
         <TableRow
           className={cn(
-            "hover:bg-accent/30 cursor-pointer outline-none",
+            "hover:bg-muted-subtle cursor-pointer outline-none",
             "focus-visible:ring-ring focus-visible:ring-2 focus-visible:ring-inset",
-            focusIndex === globalIndex && "bg-accent/50",
+            focusIndex === globalIndex && "bg-muted",
           )}
           onClick={(event) => {
             if (

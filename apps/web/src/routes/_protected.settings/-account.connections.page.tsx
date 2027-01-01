@@ -1,17 +1,21 @@
 import { useRef } from "react";
 
-import { Link, useRouterState } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { SearchField } from "@stll/ui/search-field";
 
 import { CollectionEmpty } from "@/components/collection-empty";
 import { toSearchQuery } from "@/components/collection-empty.logic";
+import { showsStandingPermissions } from "@/features/chat/standing-permissions.logic";
 import { LawSuggestionsOnComputerGroup } from "@/features/law-suggestions/law-suggestions-on-computer-group";
 import { usePermissions } from "@/hooks/use-permissions";
 import { externalApiOrigin } from "@/lib/api-origins";
 import { ConnectionsPageShell } from "@/routes/_protected.settings/-account.connections.pending";
-import { AlwaysAllowed } from "@/routes/_protected.settings/-components/account/connections/always-allowed";
+import {
+  AlwaysAllowedGroup,
+  useAlwaysAllowed,
+} from "@/routes/_protected.settings/-components/account/connections/always-allowed";
 import {
   AppsGroup,
   useConnectedApps,
@@ -37,10 +41,6 @@ import { usePageFilter } from "@/routes/_protected.settings/-components/settings
 /** The connections page: its shell (`ConnectionsPageShell`) with the lists. */
 export function ConnectionsPage() {
   const t = useTranslations();
-  const atPermissions = useRouterState({
-    select: ({ location }) =>
-      location.hash === "settings.connections.browserSiteAllowed",
-  });
   const [typed, setTyped] = usePageFilter();
   const searchFieldRef = useRef<HTMLInputElement>(null);
   const trimmedQuery = toSearchQuery(typed);
@@ -60,8 +60,12 @@ export function ConnectionsPage() {
     <AssistantRow key={brand} brand={brand} restricted={apps.restricted} />
   ));
   const showSites = sites.visible.length > 0;
-  const showPermissions = usePermissions({ chat: ["create"] });
+  const alwaysAllowed = useAlwaysAllowed({
+    query: trimmedQuery,
+    read: usePermissions({ chat: ["create"] }),
+  });
   const noMatch = !showIntegrations &&
+    !showsStandingPermissions(alwaysAllowed) &&
     !showApps &&
     !showSites &&
     !sharepoint.visible && (
@@ -117,9 +121,9 @@ export function ConnectionsPage() {
           showAdd={canAdd && !isSearching}
         />
       )}
+      <AlwaysAllowedGroup list={alwaysAllowed} />
       {!isSearching && (
         <DesktopConnectionGroup>
-          {showPermissions && <AlwaysAllowed defaultOpen={atPermissions} />}
           <LawSuggestionsOnComputerGroup />
           <ClientSetupGroups
             restricted={apps.restricted}
@@ -129,12 +133,7 @@ export function ConnectionsPage() {
           </ClientSetupGroups>
         </DesktopConnectionGroup>
       )}
-      {isSearching &&
-        (showPermissions ? (
-          <AlwaysAllowed query={trimmedQuery} noMatch={noMatch} />
-        ) : (
-          noMatch
-        ))}
+      {isSearching && noMatch}
       {!isSearching && <BrowserExtensionGroup />}
       {showSites && <BrowserSitesGroup sites={sites} />}
     </ConnectionsPageShell>

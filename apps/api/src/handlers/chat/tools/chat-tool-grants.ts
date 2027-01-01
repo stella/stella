@@ -3,6 +3,7 @@ import { and, eq, or } from "drizzle-orm";
 
 import {
   type ChatToolGrantScope,
+  type ConnectorGrantCoverage,
   isGrantableChatTool,
 } from "@stll/api-contract/chat-tool-grants";
 
@@ -11,6 +12,8 @@ import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   chatToolGrants,
   MCP_CONNECTION_WRITE_POLICY,
+  type McpConnectionWritePolicy,
+  mcpConnectorAuthorizationReviews,
   mcpConnectors,
   mcpUserConnections,
 } from "@/api/db/schema";
@@ -25,6 +28,7 @@ import type { ChatTool, ChatToolMap } from "@/api/lib/chat/chat-tool-types";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { LIMITS } from "@/api/lib/limits";
 import { readCachedMcpTools } from "@/api/lib/mcp-upstream/cached-tools";
+import { connectionSuppliesTools } from "@/api/lib/mcp-upstream/connections";
 import {
   dynamicToolNamespacePrefix,
   isExternalMcpToolName,
@@ -39,69 +43,158 @@ import {
  */
 const CHAT_TOOL_GRANTS_MAX = 500;
 
-export type StoredChatToolGrant = {
+type StoredGrantScope = {
   id: SafeId<"chatToolGrant">;
   scope: ChatToolGrantScope;
   chatThreadId: SafeId<"chatThread"> | null;
-  toolName: string | null;
-  mcpConnectorId: SafeId<"mcpConnector"> | null;
-  /** Sanitized connector slug its tool names carry; null for a tool grant. */
-  mcpConnectorToolNamespace: string | null;
 };
 
-/** The user's `always` grants plus the grants given in this conversation. */
-export const loadChatToolGrants = async ({
+/** A grant on one of stella's own steps, by its name. */
+type StoredStepGrant = StoredGrantScope & {
+  toolName: string;
+  mcpConnectorId: null;
+  mcpConnectorToolNamespace: null;
+  mcpConnectorName: null;
+  mcpConnectorCovers: null;
+};
+
+/** A grant on the tools of one connected service. */
+type StoredConnectorGrant = StoredGrantScope & {
+  toolName: null;
+  mcpConnectorId: SafeId<"mcpConnector">;
+  /** Sanitized connector slug its tool names carry. */
+  mcpConnectorToolNamespace: string;
+  /** The connector's name as people read it. */
+  mcpConnectorName: string;
+  /** What the grant covers of the connector while the user's connection keeps
+   *  its present setting; null without a connection. */
+  mcpConnectorCovers: Exclude<ConnectorGrantCoverage, "nothing"> | null;
+};
+
+export type StoredChatToolGrant = StoredStepGrant | StoredConnectorGrant;
+
+type StoredGrantRow = StoredGrantScope & {
+  toolName: string | null;
+  mcpConnectorId: SafeId<"mcpConnector"> | null;
+  mcpConnectorSlug: string | null;
+  mcpConnectorName: string | null;
+  writePolicy: McpConnectionWritePolicy | null;
+};
+
+/** The row's one subject: the table's check allows a step or a connector,
+ *  never both, and a connector takes its grants along when it is deleted. */
+const storedGrantOf = ({
+  id,
+  scope,
   chatThreadId,
-  organizationId,
-  safeDb,
-  userId,
-}: {
-  chatThreadId: SafeId<"chatThread">;
+  toolName,
+  mcpConnectorId,
+  mcpConnectorSlug,
+  mcpConnectorName,
+  writePolicy,
+}: StoredGrantRow): StoredChatToolGrant => {
+  if (toolName !== null) {
+    return {
+      id,
+      scope,
+      chatThreadId,
+      toolName,
+      mcpConnectorId: null,
+      mcpConnectorToolNamespace: null,
+      mcpConnectorName: null,
+      mcpConnectorCovers: null,
+    };
+  }
+  if (
+    mcpConnectorId === null ||
+    mcpConnectorSlug === null ||
+    mcpConnectorName === null
+  ) {
+    return panic("A stored chat tool grant names neither a step nor a service");
+  }
+  return {
+    id,
+    scope,
+    chatThreadId,
+    toolName: null,
+    mcpConnectorId,
+    mcpConnectorToolNamespace: sanitizeToolNamePart(mcpConnectorSlug),
+    mcpConnectorName,
+    mcpConnectorCovers:
+      writePolicy === null ? null : storedConnectorCoverage(writePolicy),
+  };
+};
+
+/** What a stored grant covers of a service, by the connection's setting. */
+const storedConnectorCoverage = (writePolicy: McpConnectionWritePolicy) =>
+  writePolicy === MCP_CONNECTION_WRITE_POLICY.allowWrites
+    ? "everything"
+    : "reading";
+
+type StoredGrantsOf = {
+  chatThreadId: SafeId<"chatThread"> | null;
   organizationId: SafeId<"organization">;
-  safeDb: SafeDb;
   userId: SafeId<"user">;
-}) =>
-  await safeDb(async (tx): Promise<StoredChatToolGrant[]> => {
-    const read = await readBounded(
-      tx
-        .select({
-          id: chatToolGrants.id,
-          scope: chatToolGrants.scope,
-          chatThreadId: chatToolGrants.chatThreadId,
-          toolName: chatToolGrants.toolName,
-          mcpConnectorId: chatToolGrants.mcpConnectorId,
-          mcpConnectorSlug: mcpConnectors.slug,
-        })
-        .from(chatToolGrants)
-        .leftJoin(
-          mcpConnectors,
-          eq(mcpConnectors.id, chatToolGrants.mcpConnectorId),
-        )
-        .where(
-          and(
-            eq(chatToolGrants.organizationId, organizationId),
-            eq(chatToolGrants.userId, userId),
-            or(
-              eq(chatToolGrants.scope, "always"),
-              eq(chatToolGrants.chatThreadId, chatThreadId),
-            ),
+};
+
+/**
+ * The user's `always` grants, plus the grants given in one conversation when
+ * the caller names it.
+ */
+export const readChatToolGrants = async (
+  tx: Transaction,
+  { chatThreadId, organizationId, userId }: StoredGrantsOf,
+): Promise<StoredChatToolGrant[]> => {
+  const read = await readBounded(
+    tx
+      .select({
+        id: chatToolGrants.id,
+        scope: chatToolGrants.scope,
+        chatThreadId: chatToolGrants.chatThreadId,
+        toolName: chatToolGrants.toolName,
+        mcpConnectorId: chatToolGrants.mcpConnectorId,
+        mcpConnectorSlug: mcpConnectors.slug,
+        mcpConnectorName: mcpConnectors.displayName,
+        writePolicy: mcpUserConnections.writePolicy,
+      })
+      .from(chatToolGrants)
+      .leftJoin(
+        mcpConnectors,
+        eq(mcpConnectors.id, chatToolGrants.mcpConnectorId),
+      )
+      .leftJoin(
+        mcpUserConnections,
+        and(
+          eq(mcpUserConnections.connectorId, chatToolGrants.mcpConnectorId),
+          eq(mcpUserConnections.organizationId, organizationId),
+          eq(mcpUserConnections.userId, userId),
+        ),
+      )
+      .where(
+        and(
+          eq(chatToolGrants.organizationId, organizationId),
+          eq(chatToolGrants.userId, userId),
+          or(
+            eq(chatToolGrants.scope, "always"),
+            chatThreadId === null
+              ? undefined
+              : eq(chatToolGrants.chatThreadId, chatThreadId),
           ),
         ),
-      CHAT_TOOL_GRANTS_MAX,
-    );
-    if (read.type === "overflow") {
-      return panic(
-        "Stored chat tool grants exceed their per-conversation bound",
-      );
-    }
-    return read.rows.map(({ mcpConnectorSlug, ...grant }) => ({
-      ...grant,
-      mcpConnectorToolNamespace:
-        mcpConnectorSlug === null
-          ? null
-          : sanitizeToolNamePart(mcpConnectorSlug),
-    }));
-  });
+      ),
+    CHAT_TOOL_GRANTS_MAX,
+  );
+  if (read.type === "overflow") {
+    return panic("Stored chat tool grants exceed their per-conversation bound");
+  }
+  return read.rows.map(storedGrantOf);
+};
+
+export const loadChatToolGrants = async ({
+  safeDb,
+  ...of
+}: StoredGrantsOf & { safeDb: SafeDb }) =>
+  await safeDb(async (tx) => await readChatToolGrants(tx, of));
 
 export type ChatToolGrantSubjectResolution =
   | { type: "tool"; toolName: string }
@@ -131,6 +224,22 @@ const exposedToolConnectors = (
 };
 
 /**
+ * What a grant given on one of a connection's tools covers of the service:
+ * everything where the connection allows writes, else the tools the service
+ * declares read-only, so nothing where this tool is not one of them.
+ */
+const connectorGrantCoverage = ({
+  toolIsReadOnly,
+  writePolicy,
+}: {
+  toolIsReadOnly: boolean;
+  writePolicy: McpConnectionWritePolicy;
+}): ConnectorGrantCoverage => {
+  const covers = storedConnectorCoverage(writePolicy);
+  return covers === "reading" && !toolIsReadOnly ? "nothing" : covers;
+};
+
+/**
  * What a grant for `toolName` covers. Only a name in the external connector
  * namespace that exactly one loaded connector exposes is covered through that
  * connector; such a name is never covered by name. Any other tool is covered
@@ -156,16 +265,14 @@ export const resolveChatToolGrantSubject = ({
   if (owner === undefined || owner === null) {
     return { type: "not-grantable" };
   }
-  const writePolicy =
-    owner.writePolicy ?? MCP_CONNECTION_WRITE_POLICY.askBeforeWriting;
-  if (writePolicy !== MCP_CONNECTION_WRITE_POLICY.allowWrites) {
-    const isReadOnly =
-      owner.readOnlyExposedToolNames?.includes(toolName) === true;
-    if (!isReadOnly) {
-      return { type: "not-grantable" };
-    }
-  }
-  return { type: "mcp-connector", connectorId: owner.connectorId };
+  const covers = connectorGrantCoverage({
+    toolIsReadOnly: owner.readOnlyExposedToolNames?.includes(toolName) === true,
+    writePolicy:
+      owner.writePolicy ?? MCP_CONNECTION_WRITE_POLICY.askBeforeWriting,
+  });
+  return covers === "nothing"
+    ? { type: "not-grantable" }
+    : { type: "mcp-connector", connectorId: owner.connectorId };
 };
 
 /**
@@ -301,8 +408,9 @@ const withGrantDecision = ({
 
 /**
  * What a grant for `toolName` covers outside a turn, where no connector tools
- * are loaded: the tool itself, or the one enabled connector of this user whose
- * namespace the name carries. Null when the name cannot hold a grant.
+ * are loaded: the tool itself, or the connector whose namespace the name
+ * carries, where this user's connection to it supplies tools. Null when the
+ * name cannot hold a grant.
  */
 export const resolveStoredGrantSubject = async ({
   organizationId,
@@ -316,7 +424,11 @@ export const resolveStoredGrantSubject = async ({
   userId: SafeId<"user">;
 }): Promise<
   | { type: "tool"; toolName: string }
-  | { type: "mcp-connector"; connectorId: SafeId<"mcpConnector"> }
+  | {
+      type: "mcp-connector";
+      connectorId: SafeId<"mcpConnector">;
+      covers: Exclude<ConnectorGrantCoverage, "nothing">;
+    }
   | null
 > => {
   if (!isGrantableChatTool(toolName)) {
@@ -338,11 +450,18 @@ export const resolveStoredGrantSubject = async ({
         mcpConnectors,
         eq(mcpConnectors.id, mcpUserConnections.connectorId),
       )
+      .leftJoin(
+        mcpConnectorAuthorizationReviews,
+        and(
+          eq(mcpConnectorAuthorizationReviews.connectorId, mcpConnectors.id),
+          eq(mcpConnectorAuthorizationReviews.organizationId, organizationId),
+        ),
+      )
       .where(
         and(
           eq(mcpUserConnections.organizationId, organizationId),
           eq(mcpUserConnections.userId, userId),
-          eq(mcpUserConnections.enabled, true),
+          connectionSuppliesTools,
         ),
       ),
     LIMITS.mcpGatewayConnectorsMax,
@@ -362,23 +481,36 @@ export const resolveStoredGrantSubject = async ({
   if (!matched) {
     return null;
   }
-  if (matched.writePolicy !== MCP_CONNECTION_WRITE_POLICY.allowWrites) {
-    const cachedMatches = readCachedMcpTools(matched.cachedTools).filter(
-      (cached) =>
-        cached.exposedName === toolName ||
-        namespaceMcpToolName({
-          connectorSlug: matched.slug,
-          toolName: cached.rawName,
-        }) === toolName,
-    );
+  const cachedMatches = readCachedMcpTools(matched.cachedTools).filter(
+    (cached) =>
+      cached.exposedName === toolName ||
+      namespaceMcpToolName({
+        connectorSlug: matched.slug,
+        toolName: cached.rawName,
+      }) === toolName,
+  );
+  const covers = connectorGrantCoverage({
     // Fail closed if no cached entry matches or if any colliding entry is not
     // explicitly marked readOnlyHint: true.
-    if (
-      cachedMatches.length === 0 ||
-      cachedMatches.some((cached) => cached.readOnlyHint !== true)
-    ) {
-      return null;
-    }
-  }
-  return { type: "mcp-connector", connectorId };
+    toolIsReadOnly:
+      cachedMatches.length > 0 &&
+      cachedMatches.every((cached) => cached.readOnlyHint === true),
+    writePolicy: matched.writePolicy,
+  });
+  return covers === "nothing"
+    ? null
+    : { type: "mcp-connector", connectorId, covers };
+};
+
+/**
+ * What a grant given now on `toolName` would cover of the service it belongs
+ * to, by the rule that stores the grant; nothing for any other tool.
+ */
+export const readConnectorGrantCoverage = async (
+  options: Parameters<typeof resolveStoredGrantSubject>[0],
+): Promise<ConnectorGrantCoverage> => {
+  const subject = isExternalMcpToolName(options.toolName)
+    ? await resolveStoredGrantSubject(options)
+    : null;
+  return subject?.type === "mcp-connector" ? subject.covers : "nothing";
 };

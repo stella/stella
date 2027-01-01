@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 
 import { PRESENTATION_PREFS_COOKIE } from "../../src/lib/account/presentation-prefs/preferences";
 import { E2E_API_ORIGIN } from "./api";
+import { endSession } from "./end-session";
 import { signInWithEmailOtp } from "./sign-in";
 import { expect } from "./test";
 
@@ -19,7 +20,7 @@ export const signInAsNewAccount = async (
   page: Page,
   { baseURL, email, locale }: SignInAsNewAccountOptions,
 ) => {
-  await page.context().clearCookies();
+  await endSession(page);
   await signInWithEmailOtp(page.request, email);
   await page.context().addCookies([
     {

@@ -183,7 +183,7 @@ const AuditValue = ({ value }: { value: unknown }) => {
   }
   if (isStructuredAuditValue(value)) {
     return (
-      <pre className="bg-muted/50 rounded-md p-2 font-mono wrap-anywhere whitespace-pre-wrap">
+      <pre className="bg-muted-subtle rounded-md p-2 font-mono wrap-anywhere whitespace-pre-wrap">
         <bdi>{text}</bdi>
       </pre>
     );

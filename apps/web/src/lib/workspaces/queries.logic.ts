@@ -3,6 +3,7 @@ import type { MatterActivityFilters } from "@stll/api-contract/matter-activity";
 import { entitiesKeys } from "@/lib/workspaces/queries/entities.logic";
 import {
   workspacesListKey,
+  workspacesNavigationRootKey,
   workspacesRootKey,
 } from "@/lib/workspaces/workspaces-list-keys.logic";
 
@@ -38,7 +39,7 @@ export type WorkspaceNavigationCaller = {
 export const workspacesKeys = {
   all: workspacesRootKey(),
   list: workspacesListKey,
-  navigationAll: () => [...workspacesKeys.all, "navigation"],
+  navigationAll: workspacesNavigationRootKey,
   navigation: ({ organizationId, userId }: WorkspaceNavigationCaller) => [
     ...workspacesKeys.navigationAll(),
     organizationId,

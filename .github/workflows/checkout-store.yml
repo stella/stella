@@ -1,0 +1,32 @@
+name: Store checkout copy
+
+defaults:
+  run:
+    shell: bash
+
+# CI checkouts start from this copy and download what changed since. Without it
+# they download everything, so a missing or old copy costs time and nothing else.
+on:
+  schedule:
+    - cron: "41 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  store:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: write # delete the copy this one replaces
+    steps:
+      - name: Store the copy
+        timeout-minutes: 10
+        uses: stella/.github/actions/partial-clone-store@6bc4fa5aed484467e7fbfcb3921b6a80bdd6846e

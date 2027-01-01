@@ -7,6 +7,7 @@
 
 import { Result } from "better-result";
 
+import { readBilingualManifestForHandler } from "@/api/handlers/bilingual-translations/read-manifest";
 import { prepareBilingualTranslationBodySchema } from "@/api/handlers/bilingual-translations/schemas";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
@@ -27,10 +28,12 @@ import {
 import { workspaceParams } from "@/api/lib/custom-schema";
 import { loadEntityVersionDocxBuffer } from "@/api/lib/entity-versions/load-entity-version-file-buffer";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { readScannedBilingualDocx } from "@/api/lib/file-scan/document-parsers";
+import { createRequestBudget } from "@/api/lib/load/request-budget";
+import {
+  REQUEST_WORK_LIMIT_MS,
+  requestTimeoutFor,
+} from "@/api/lib/load/request-time-limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-
-const PREPARE_TIMEOUT_MS = 150_000;
 
 const config = {
   effect: "write",
@@ -50,6 +53,7 @@ const config = {
   params: workspaceParams({}),
   body: prepareBilingualTranslationBodySchema,
   requiresUsage: { actionType: "doc_review", modelTask: "chat" },
+  requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
 } satisfies WorkspaceHandlerConfig;
 
 const prepareBilingualTranslation = createSafeHandler(
@@ -64,6 +68,11 @@ const prepareBilingualTranslation = createSafeHandler(
     workspaceId,
     getOrgAISettings,
   }) {
+    const budget = createRequestBudget({
+      workMs: REQUEST_WORK_LIMIT_MS,
+      signal: request.signal,
+    });
+
     const {
       managedAIResidency,
       orgAIConfig,
@@ -90,26 +99,22 @@ const prepareBilingualTranslation = createSafeHandler(
         workspaceId,
         entityId: body.entityId,
         fileFieldId: body.fieldId,
+        signal: budget.signal,
       }),
     );
 
-    const manifest = await Result.tryPromise({
-      try: async () => await readScannedBilingualDocx(loaded.scanned),
-      catch: (cause) => cause,
+    const manifest = await readBilingualManifestForHandler({
+      file: loaded.scanned,
+      budget,
+      source: "bilingual-prepare",
     });
     if (Result.isError(manifest)) {
-      captureError(
-        manifest.error,
-        handlerErrorContext(
-          "bilingualtranslations.prepareBilingualTranslation.manifest_error",
-          { source: "bilingual-prepare" },
-        ),
-      );
       return Result.err(
-        new HandlerError({
-          status: 422,
-          message: "The document could not be read",
-        }),
+        manifest.error ??
+          new HandlerError({
+            status: 422,
+            message: "The document could not be read",
+          }),
       );
     }
     const { units, dropped } = flattenBilingualRows(manifest.value);
@@ -139,10 +144,7 @@ const prepareBilingualTranslation = createSafeHandler(
       orgAIConfig,
       managedAIResidency,
       promptCachingEnabled,
-      abortSignal: AbortSignal.any([
-        request.signal,
-        AbortSignal.timeout(PREPARE_TIMEOUT_MS),
-      ]),
+      abortSignal: budget.signal,
       scopeKey: loaded.entityVersionId,
       sourceDocument: units,
       usageMetering: {
@@ -185,11 +187,13 @@ const prepareBilingualTranslation = createSafeHandler(
         ),
       );
       return Result.err(
-        new HandlerError({
-          status: 502,
-          code: "internal_error",
-          message: "The translation could not be prepared. Try again.",
-        }),
+        budget.explain(
+          new HandlerError({
+            status: 502,
+            code: "internal_error",
+            message: "The translation could not be prepared. Try again.",
+          }),
+        ),
       );
     }
 

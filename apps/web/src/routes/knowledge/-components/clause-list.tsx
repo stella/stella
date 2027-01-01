@@ -156,6 +156,7 @@ export const ClauseList = ({
       downloadFile(
         exportBlob(format, response.data, 2),
         `clauses-export.${format}`,
+        "non-word",
       );
     });
 
@@ -357,7 +358,7 @@ const ClauseRow = ({
     <li>
       <Button className="w-full" onClick={onSelect} variant="plain">
         <ClauseRowBody
-          className="hover:bg-muted/50"
+          className="hover:bg-muted-subtle"
           meta={
             <>
               {categoryName ?? t("common.uncategorized")}

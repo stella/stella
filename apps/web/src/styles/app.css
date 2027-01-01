@@ -29,6 +29,13 @@
 :root {
   --untinted-background: var(--background);
   --untinted-sidebar: var(--sidebar);
+  --drag-preview-shadow: 0 2px 8px
+    color-mix(in srgb, var(--color-neutral-900) 12%, transparent);
+}
+
+.dark {
+  --drag-preview-shadow: 0 2px 8px
+    color-mix(in srgb, var(--color-black) 36%, transparent);
 }
 
 @source "../../../../packages/decision-reader/src/**/*.{ts,tsx}";
@@ -57,12 +64,19 @@
   pointer-events: none !important;
 }
 
+/* The sky shows from tablet width up. A phone's page is all content, so the
+ * tint would sit under the text and the buttons; it keeps the plain
+ * background at every hour. */
 .auth-gradient {
-  background: linear-gradient(
-    to bottom,
-    var(--background) 40%,
-    var(--auth-gradient-end)
-  );
+  background: var(--background);
+
+  @variant sm {
+    background: linear-gradient(
+      to bottom,
+      var(--background) 40%,
+      var(--auth-gradient-end)
+    );
+  }
 }
 
 /* Keep the sign-in columns on one line unless the permissions need the
@@ -93,14 +107,18 @@
   }
 }
 
-/* The canvas continues the frame. What a phone shows past the frame's last
+/* The canvas continues the frame. What a device shows past the frame's last
  * pixel (under the browser toolbar, in the bottom safe area) is the colour
- * the gradient ends on, so the page has no edge. The document does not
+ * the frame ends on, so the page has no edge. The document does not
  * rubber-band either: a bounce at the top would show that same end colour
  * above the frame's start. */
 html:has(.auth-gradient) {
-  background-color: var(--auth-gradient-end);
+  background-color: var(--background);
   overscroll-behavior-y: none;
+
+  @variant sm {
+    background-color: var(--auth-gradient-end);
+  }
 }
 
 html:has(.auth-gradient) body {

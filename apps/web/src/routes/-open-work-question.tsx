@@ -56,11 +56,17 @@ export const OpenWorkQuestion = () => {
   const [risk, setRisk] = useState<LeaveRisk>("unsaved-changes");
   const waitForCommit = useCommitWait();
   const { view: wait, showWait } = useWaitView();
-  const commitAndAsk = useLatestCallback(async (question: LeaveQuestion) => {
-    setRisk(question.risk);
-    await waitForCommit();
-    return question.isAtRisk() ? await ask() : "leave";
-  });
+  const commitAndAsk = useLatestCallback(
+    async ({ readRisk }: LeaveQuestion) => {
+      await waitForCommit();
+      const current = readRisk();
+      if (current === null) {
+        return "leave";
+      }
+      setRisk(current);
+      return await ask();
+    },
+  );
   useExternalSyncEffect(
     () => registerOpenWorkQuestion({ ask: commitAndAsk, showWait }),
     [commitAndAsk, showWait],

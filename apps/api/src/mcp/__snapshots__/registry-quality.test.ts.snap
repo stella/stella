@@ -1113,7 +1113,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "openWorldHint": "Verify a decision quotation is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Check a quote in one stored decision; resolve docket/ECLI with resolve_case_law_decision first. Exact preserves wording/case/diacritics, normalizes whitespace, quotes, dashes, soft/line-end hyphens and č. j. spacing; returns occurrenceCount and the first 20 occurrences per ordered ellipsis segment, paragraph labels/links and original UTF-16 offsets. Only exact: verified:true; all others:false. Report fuzzy as an altered quote, never confirmed: closest token-edit passage, similarity >= 0.75; not_found: lower. Differences go passage→quote (added/dropped tokens). cannot_verify: unreadable text, not quote absence. No publisher fetch; read_case_law_decision gives context.",
+    "description": "Check a quote in one stored decision; resolve docket/ECLI with resolve_case_law_decision first. Exact preserves wording/case/diacritics, normalizes whitespace, quotes, dashes, soft/line-end hyphens and č. j. spacing; returns occurrenceCount and the first 20 occurrences per ordered ellipsis segment, paragraph labels/links and original UTF-16 offsets. Only exact: verified:true; all others:false. Report fuzzy as an altered quote, never confirmed: closest token-edit passage, similarity >= 0.75; not_found: lower. onlyGapsDiffer: same letters, any similarity. Differences go passage→quote. cannot_verify: unreadable text, not quote absence. Context: read_case_law_decision.",
     "annotations": {
       "title": "Verify a decision quotation",
       "destructiveHint": false,
@@ -1352,7 +1352,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "openWorldHint": "Search legislation is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Search legislation in one country: ELI, title, language, document type, publication status, effective date and a matched snippet. Filters: document type, status, language, and an effective-date range (ISO YYYY-MM-DD). \`as_of\` selects stored wording by date. Undated hits carry date_unchecked. No facets are returned; \`total\` is not counted, so page with nextCursor. A hit is metadata only: pass its \`eli\` to read_statute for the text, the outline of anchors and the consolidated versions. Use \`url\` for the stella reader when served, otherwise the publisher; \`source_url\` is the publisher source.",
+    "description": "Search legislation in one country: ELI, title, language, document type, publication status, effective date and a matched snippet. Filters: document type, status, language, and an effective-date range (ISO YYYY-MM-DD). \`as_of\` selects stored wording by date. Undated hits carry date_unchecked. No facets are returned; \`total\` is not counted, so page with nextCursor. A hit is metadata only: pass its \`eli\` to read_statute for the text, the outline of anchors and the consolidated versions. \`versionValidTo\`, \`windowEnd.on\` are exclusive: first day not covered. Use \`url\` for the stella reader when served, otherwise the publisher; \`source_url\` is the publisher source.",
     "annotations": {
       "title": "Search legislation",
       "destructiveHint": false,
@@ -1476,7 +1476,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "openWorldHint": "Read statute is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read one statute by ELI for \`as_of\` (default today). wordingCheck flags original wording or an unchecked date. Dates, \`pendingChanges\`, \`versions\`, \`outline\` (anchors for read_statute_provisions; divisions first, \`outlineOmitted\` counts the rest) and text; nextCursor pages omit both. \`query\` pages \`matches\`: each provision holding the phrase, with anchor, headingPath, snippet; nextCursor continues. Barred AI use: \`textWithheldReason\` replaces text and snippets. \`url\`: stella reader when served, else publisher; \`source_url\`: publisher.",
+    "description": "Read one statute by ELI for \`as_of\` (default today). wordingCheck flags original wording or an unchecked date. Dates, \`pendingChanges\`, \`versions\`, \`outline\` (anchors for read_statute_provisions; divisions first, \`outlineOmitted\` counts the rest) and text; nextCursor pages omit both. \`query\` pages \`matches\`: each provision holding the phrase, with anchor, headingPath, snippet; nextCursor continues. Barred AI use: \`textWithheldReason\` replaces text and snippets. \`versionValidTo\`, \`windowEnd.on\` are exclusive: first day not covered. \`url\`: stella reader when served, else publisher; \`source_url\`: publisher.",
     "annotations": {
       "title": "Read statute",
       "destructiveHint": false,
@@ -1535,7 +1535,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "openWorldHint": "Read statute provisions is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read statute provisions: items[] entries are { eli, anchor } with optional as_of and language, or consolidation_id from read_provision_history for an exact consolidation. consolidation_id and as_of are mutually exclusive. Use publisher anchors from read_statute's outline (par_1729, par_1729-odst_1). Entries return in input order: found carries text and governingText (enclosing units' lead-in and closing wording; governingTextTruncated if cut); invalid, not_found, uncovered_date (no applicable consolidation or inconsistent publisher dates), provision_not_found, text_withheld (AI use barred) and unavailable (provision not checked) carry messages. Continue long text with nextTextCursor as text_cursor on that entry until null. \`url\`: stella reader when served, else publisher; \`source_url\`: publisher.",
+    "description": "Read statute provisions: items[] entries are { eli, anchor } with optional as_of and language, or consolidation_id (from read_provision_history, never with as_of) for an exact consolidation. Anchors: read_statute's outline (par_1729, par_1729-odst_1). In input order: found carries text and governingText (enclosing units' lead-in and closing wording; governingTextTruncated if cut); invalid, not_found, uncovered_date (no applicable consolidation or inconsistent publisher dates), provision_not_found, text_withheld (AI use barred) and unavailable (provision not checked) carry messages. Long text: pass nextTextCursor as that entry's text_cursor until null. \`versionValidTo\`, \`windowEnd.on\` are exclusive: first day not covered. \`url\`: stella reader when served, else publisher; \`source_url\`: publisher.",
     "annotations": {
       "title": "Read statute provisions",
       "destructiveHint": false,
@@ -1617,7 +1617,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "openWorldHint": "Read provision history is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read one provision's wording in each consolidation of the work, newest validity window first, to compare wordings without downloading whole statutes. Takes the work's \`eli\` and an \`anchor\` from read_statute's outline. A consolidation that does not carry the anchor is left out of \`items\`; an unavailable one was not checked. Pass the returned nextCursor back as cursor for older versions. Long wording returns nextTextCursor on its item; pass it back as text_cursor with the same eli, anchor, and version-page cursor until it is null. Items carry governingText as read_statute_provisions does. \`url\`: stella reader when served, else publisher; \`source_url\`: publisher.",
+    "description": "Read one provision's wording in each consolidation of the work, newest validity window first, to compare wordings without downloading whole statutes. Takes the work's \`eli\` and an \`anchor\` from read_statute's outline. A consolidation that does not carry the anchor is left out of \`items\`; an unavailable one was not checked. Pass the returned nextCursor back as cursor for older versions. Long wording returns nextTextCursor on its item; pass it back as text_cursor with the same eli, anchor, and version-page cursor until it is null. Items carry governingText as read_statute_provisions does. \`versionValidTo\`, \`windowEnd.on\` are exclusive: first day not covered. \`url\`: stella reader when served, else publisher; \`source_url\`: publisher.",
     "annotations": {
       "title": "Read provision history",
       "destructiveHint": false,
@@ -1884,7 +1884,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "openWorldHint": "Resolve a statute provision is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Resolve one statute provision from a citation or structured gazette identity and section. Supported countries: CZE, SVK; other countries return country_unavailable. Omit as_of for today. resolved: provision, readerUrl, recorded dates, documentStatus, wordingCheck, versionStatus and blocks; not_found gives reason and basis; incomplete_identifier lists missing parts; ambiguous lists candidates without choosing. Open through readerUrl; supply missing parts and retry. For unknown_document use search_legislation; for section syntax or missing wording check read_statute. Add missing stella:search (search) or stella:read (read) through OAuth consent before recovery calls.",
+    "description": "Resolve one statute provision from a citation or structured gazette identity and section. Supported countries: CZE, SVK; other countries return country_unavailable. Omit as_of for today. resolved: provision, readerUrl, recorded dates, documentStatus, wordingCheck, versionStatus and blocks. \`versionValidTo\`, \`windowEnd.on\` are exclusive: first day not covered. \`inForce.to\` repeats versionValidTo. not_found gives reason and basis; incomplete_identifier lists missing parts; ambiguous lists candidates without choosing. Open through readerUrl; supply missing parts and retry. For unknown_document use search_legislation; for section syntax or missing wording check read_statute. Add missing stella:search (search) or stella:read (read) through OAuth consent before recovery calls.",
     "annotations": {
       "title": "Resolve a statute provision",
       "destructiveHint": false,
@@ -4301,7 +4301,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "destructiveHint": "Delete matter can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Delete matter is confined to the private workspace or a bounded computation."
     },
-    "description": "Permanently delete a matter with its documents, tasks, fields and chat history; irreversible. Refused (409) when it has time, expenses or invoices: archive it instead.",
+    "description": "Permanently delete a matter and everything in it, chats and unpublished changes included. Refused (409) when it has time, expenses or invoices: archive it instead.",
     "annotations": {
       "title": "Delete matter",
       "destructiveHint": true,
@@ -4324,6 +4324,11 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
         "confirm": {
           "type": "boolean",
           "description": "Must be true to run this irreversible operation. Set it only after a human user has explicitly approved the deletion."
+        },
+        "confirmed_unsaved_text": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The value a 409 refusal gives, once the person agrees."
         }
       }
     }
@@ -9034,7 +9039,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
 exports[`MCP registry quality (advanced surface) output schema digest snapshot 1`] = `
 {
   "add_matter_member": "be74ae7c3fbfe548",
-  "case_law_coverage": "26777fa54db690f8",
+  "case_law_coverage": "c9276b2b902e842b",
   "check_counterparty": "d4927cf73a25d422",
   "compare_documents": "b132e3c5f37c0446",
   "compare_documents_download": "655e815a4653e25a",
@@ -9078,7 +9083,7 @@ exports[`MCP registry quality (advanced surface) output schema digest snapshot 1
   "prepare_file_comparison": "58e2d7f73b7bd38e",
   "prepare_file_comparison_from_links": "68211a3c43f632f1",
   "preview_case_law_results": "660a096fe08f5a36",
-  "preview_cited_provision": "f0b8d69d3a4e5df6",
+  "preview_cited_provision": "a951231b7648856e",
   "preview_template_conditions": "5c7c457dbeb3e295",
   "read_capability": "800f20c524469791",
   "read_case_law_citations": "92e8bfb0293e84e5",
@@ -9091,15 +9096,15 @@ exports[`MCP registry quality (advanced surface) output schema digest snapshot 1
   "read_file_delivery_text": "ce7b471be8e91a2d",
   "read_guidance": "39b525e32b00af26",
   "read_library_section": "af9b18a1813b7132",
-  "read_provision_history": "9fb09c9a73fc8463",
+  "read_provision_history": "8b03bec6ac09bd88",
   "read_site_notes": "447918b474b9b5be",
-  "read_statute": "4762d87c3b3aa3ea",
-  "read_statute_provisions": "73200836dad785a0",
+  "read_statute": "a8b06e3a5f459987",
+  "read_statute_provisions": "8369dc3383bdecaf",
   "reformat_into_template": "c73c93e43347389d",
   "reformat_into_template_download": "a8e88c186dff0203",
   "remove_matter_member": "13005eb10688870d",
-  "resolve_case_law_decision": "08d1c65c6ca943eb",
-  "resolve_law_citation": "0d9047d9913de887",
+  "resolve_case_law_decision": "5dfd4da6851e6e6b",
+  "resolve_law_citation": "4afc094a2f94e2a5",
   "resolve_rate": "abbcf8f41f0fcd97",
   "run_document_review": "c898ef02481a481d",
   "run_playbook": "2b88b16eb8d63576",
@@ -9117,7 +9122,7 @@ exports[`MCP registry quality (advanced surface) output schema digest snapshot 1
   "search_boe_legislation": "5a1d05a4de52f5ff",
   "search_case_law": "ebd35d0497958b79",
   "search_guidance": "9197db51c08a32ad",
-  "search_legislation": "e43e29d4886ec254",
+  "search_legislation": "899cd81963b25747",
   "search_library": "6e980b728f269981",
   "search_memory": "a2eeb1031fee66b3",
   "set_field_value": "154646e7c6e49d34",
@@ -9126,7 +9131,7 @@ exports[`MCP registry quality (advanced surface) output schema digest snapshot 1
   "update_organization_settings": "dbf786b872dd3cbb",
   "update_reader_annotation": "689d0bcf121c2cdc",
   "upload_document_version": "170edb100f6711f5",
-  "verify_quote": "3ef175069ea06af5",
+  "verify_quote": "27e184ae77963ad5",
   "write_capability": "b259d63ef197ef05",
 }
 `;
@@ -10244,7 +10249,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "openWorldHint": "Verify a decision quotation is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Check a quote in one stored decision; resolve docket/ECLI with resolve_case_law_decision first. Exact preserves wording/case/diacritics, normalizes whitespace, quotes, dashes, soft/line-end hyphens and č. j. spacing; returns occurrenceCount and the first 20 occurrences per ordered ellipsis segment, paragraph labels/links and original UTF-16 offsets. Only exact: verified:true; all others:false. Report fuzzy as an altered quote, never confirmed: closest token-edit passage, similarity >= 0.75; not_found: lower. Differences go passage→quote (added/dropped tokens). cannot_verify: unreadable text, not quote absence. No publisher fetch; read_case_law_decision gives context.",
+    "description": "Check a quote in one stored decision; resolve docket/ECLI with resolve_case_law_decision first. Exact preserves wording/case/diacritics, normalizes whitespace, quotes, dashes, soft/line-end hyphens and č. j. spacing; returns occurrenceCount and the first 20 occurrences per ordered ellipsis segment, paragraph labels/links and original UTF-16 offsets. Only exact: verified:true; all others:false. Report fuzzy as an altered quote, never confirmed: closest token-edit passage, similarity >= 0.75; not_found: lower. onlyGapsDiffer: same letters, any similarity. Differences go passage→quote. cannot_verify: unreadable text, not quote absence. Context: read_case_law_decision.",
     "annotations": {
       "title": "Verify a decision quotation",
       "destructiveHint": false,
@@ -10483,7 +10488,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "openWorldHint": "Search legislation is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Search legislation in one country: ELI, title, language, document type, publication status, effective date and a matched snippet. Filters: document type, status, language, and an effective-date range (ISO YYYY-MM-DD). \`as_of\` selects stored wording by date. Undated hits carry date_unchecked. No facets are returned; \`total\` is not counted, so page with nextCursor. A hit is metadata only: pass its \`eli\` to read_statute for the text, the outline of anchors and the consolidated versions. Use \`url\` for the stella reader when served, otherwise the publisher; \`source_url\` is the publisher source.",
+    "description": "Search legislation in one country: ELI, title, language, document type, publication status, effective date and a matched snippet. Filters: document type, status, language, and an effective-date range (ISO YYYY-MM-DD). \`as_of\` selects stored wording by date. Undated hits carry date_unchecked. No facets are returned; \`total\` is not counted, so page with nextCursor. A hit is metadata only: pass its \`eli\` to read_statute for the text, the outline of anchors and the consolidated versions. \`versionValidTo\`, \`windowEnd.on\` are exclusive: first day not covered. Use \`url\` for the stella reader when served, otherwise the publisher; \`source_url\` is the publisher source.",
     "annotations": {
       "title": "Search legislation",
       "destructiveHint": false,
@@ -10607,7 +10612,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "openWorldHint": "Read statute is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read one statute by ELI for \`as_of\` (default today). wordingCheck flags original wording or an unchecked date. Dates, \`pendingChanges\`, \`versions\`, \`outline\` (anchors for read_statute_provisions; divisions first, \`outlineOmitted\` counts the rest) and text; nextCursor pages omit both. \`query\` pages \`matches\`: each provision holding the phrase, with anchor, headingPath, snippet; nextCursor continues. Barred AI use: \`textWithheldReason\` replaces text and snippets. \`url\`: stella reader when served, else publisher; \`source_url\`: publisher.",
+    "description": "Read one statute by ELI for \`as_of\` (default today). wordingCheck flags original wording or an unchecked date. Dates, \`pendingChanges\`, \`versions\`, \`outline\` (anchors for read_statute_provisions; divisions first, \`outlineOmitted\` counts the rest) and text; nextCursor pages omit both. \`query\` pages \`matches\`: each provision holding the phrase, with anchor, headingPath, snippet; nextCursor continues. Barred AI use: \`textWithheldReason\` replaces text and snippets. \`versionValidTo\`, \`windowEnd.on\` are exclusive: first day not covered. \`url\`: stella reader when served, else publisher; \`source_url\`: publisher.",
     "annotations": {
       "title": "Read statute",
       "destructiveHint": false,
@@ -10666,7 +10671,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "openWorldHint": "Read statute provisions is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read statute provisions: items[] entries are { eli, anchor } with optional as_of and language, or consolidation_id from read_provision_history for an exact consolidation. consolidation_id and as_of are mutually exclusive. Use publisher anchors from read_statute's outline (par_1729, par_1729-odst_1). Entries return in input order: found carries text and governingText (enclosing units' lead-in and closing wording; governingTextTruncated if cut); invalid, not_found, uncovered_date (no applicable consolidation or inconsistent publisher dates), provision_not_found, text_withheld (AI use barred) and unavailable (provision not checked) carry messages. Continue long text with nextTextCursor as text_cursor on that entry until null. \`url\`: stella reader when served, else publisher; \`source_url\`: publisher.",
+    "description": "Read statute provisions: items[] entries are { eli, anchor } with optional as_of and language, or consolidation_id (from read_provision_history, never with as_of) for an exact consolidation. Anchors: read_statute's outline (par_1729, par_1729-odst_1). In input order: found carries text and governingText (enclosing units' lead-in and closing wording; governingTextTruncated if cut); invalid, not_found, uncovered_date (no applicable consolidation or inconsistent publisher dates), provision_not_found, text_withheld (AI use barred) and unavailable (provision not checked) carry messages. Long text: pass nextTextCursor as that entry's text_cursor until null. \`versionValidTo\`, \`windowEnd.on\` are exclusive: first day not covered. \`url\`: stella reader when served, else publisher; \`source_url\`: publisher.",
     "annotations": {
       "title": "Read statute provisions",
       "destructiveHint": false,
@@ -10748,7 +10753,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "openWorldHint": "Read provision history is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read one provision's wording in each consolidation of the work, newest validity window first, to compare wordings without downloading whole statutes. Takes the work's \`eli\` and an \`anchor\` from read_statute's outline. A consolidation that does not carry the anchor is left out of \`items\`; an unavailable one was not checked. Pass the returned nextCursor back as cursor for older versions. Long wording returns nextTextCursor on its item; pass it back as text_cursor with the same eli, anchor, and version-page cursor until it is null. Items carry governingText as read_statute_provisions does. \`url\`: stella reader when served, else publisher; \`source_url\`: publisher.",
+    "description": "Read one provision's wording in each consolidation of the work, newest validity window first, to compare wordings without downloading whole statutes. Takes the work's \`eli\` and an \`anchor\` from read_statute's outline. A consolidation that does not carry the anchor is left out of \`items\`; an unavailable one was not checked. Pass the returned nextCursor back as cursor for older versions. Long wording returns nextTextCursor on its item; pass it back as text_cursor with the same eli, anchor, and version-page cursor until it is null. Items carry governingText as read_statute_provisions does. \`versionValidTo\`, \`windowEnd.on\` are exclusive: first day not covered. \`url\`: stella reader when served, else publisher; \`source_url\`: publisher.",
     "annotations": {
       "title": "Read provision history",
       "destructiveHint": false,
@@ -11015,7 +11020,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "openWorldHint": "Resolve a statute provision is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Resolve one statute provision from a citation or structured gazette identity and section. Supported countries: CZE, SVK; other countries return country_unavailable. Omit as_of for today. resolved: provision, readerUrl, recorded dates, documentStatus, wordingCheck, versionStatus and blocks; not_found gives reason and basis; incomplete_identifier lists missing parts; ambiguous lists candidates without choosing. Open through readerUrl; supply missing parts and retry. For unknown_document use search_legislation; for section syntax or missing wording check read_statute. Add missing stella:search (search) or stella:read (read) through OAuth consent before recovery calls.",
+    "description": "Resolve one statute provision from a citation or structured gazette identity and section. Supported countries: CZE, SVK; other countries return country_unavailable. Omit as_of for today. resolved: provision, readerUrl, recorded dates, documentStatus, wordingCheck, versionStatus and blocks. \`versionValidTo\`, \`windowEnd.on\` are exclusive: first day not covered. \`inForce.to\` repeats versionValidTo. not_found gives reason and basis; incomplete_identifier lists missing parts; ambiguous lists candidates without choosing. Open through readerUrl; supply missing parts and retry. For unknown_document use search_legislation; for section syntax or missing wording check read_statute. Add missing stella:search (search) or stella:read (read) through OAuth consent before recovery calls.",
     "annotations": {
       "title": "Resolve a statute provision",
       "destructiveHint": false,
@@ -13432,7 +13437,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "destructiveHint": "Delete matter can overwrite, delete, cancel, revoke, or otherwise irreversibly change existing state.",
       "openWorldHint": "Delete matter is confined to the private workspace or a bounded computation."
     },
-    "description": "Permanently delete a matter with its documents, tasks, fields and chat history; irreversible. Refused (409) when it has time, expenses or invoices: archive it instead.",
+    "description": "Permanently delete a matter and everything in it, chats and unpublished changes included. Refused (409) when it has time, expenses or invoices: archive it instead.",
     "annotations": {
       "title": "Delete matter",
       "destructiveHint": true,
@@ -13455,6 +13460,11 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
         "confirm": {
           "type": "boolean",
           "description": "Must be true to run this irreversible operation. Set it only after a human user has explicitly approved the deletion."
+        },
+        "confirmed_unsaved_text": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "The value a 409 refusal gives, once the person agrees."
         }
       }
     }
@@ -17677,7 +17687,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
 exports[`MCP registry quality (default surface) output schema digest snapshot 1`] = `
 {
   "add_matter_member": "be74ae7c3fbfe548",
-  "case_law_coverage": "26777fa54db690f8",
+  "case_law_coverage": "c9276b2b902e842b",
   "check_counterparty": "d4927cf73a25d422",
   "compare_documents": "b132e3c5f37c0446",
   "compare_documents_download": "655e815a4653e25a",
@@ -17718,7 +17728,7 @@ exports[`MCP registry quality (default surface) output schema digest snapshot 1`
   "prepare_file_comparison": "58e2d7f73b7bd38e",
   "prepare_file_comparison_from_links": "68211a3c43f632f1",
   "preview_case_law_results": "660a096fe08f5a36",
-  "preview_cited_provision": "f0b8d69d3a4e5df6",
+  "preview_cited_provision": "a951231b7648856e",
   "preview_template_conditions": "5c7c457dbeb3e295",
   "read_case_law_citations": "92e8bfb0293e84e5",
   "read_case_law_decision": "463ecbc67b5fa716",
@@ -17728,15 +17738,15 @@ exports[`MCP registry quality (default surface) output schema digest snapshot 1`
   "read_document": "14385e881d093b20",
   "read_file_delivery_text": "ce7b471be8e91a2d",
   "read_guidance": "39b525e32b00af26",
-  "read_provision_history": "9fb09c9a73fc8463",
+  "read_provision_history": "8b03bec6ac09bd88",
   "read_site_notes": "447918b474b9b5be",
-  "read_statute": "4762d87c3b3aa3ea",
-  "read_statute_provisions": "73200836dad785a0",
+  "read_statute": "a8b06e3a5f459987",
+  "read_statute_provisions": "8369dc3383bdecaf",
   "reformat_into_template": "c73c93e43347389d",
   "reformat_into_template_download": "a8e88c186dff0203",
   "remove_matter_member": "13005eb10688870d",
-  "resolve_case_law_decision": "08d1c65c6ca943eb",
-  "resolve_law_citation": "0d9047d9913de887",
+  "resolve_case_law_decision": "5dfd4da6851e6e6b",
+  "resolve_law_citation": "4afc094a2f94e2a5",
   "resolve_rate": "abbcf8f41f0fcd97",
   "run_playbook": "2b88b16eb8d63576",
   "save_clause": "636b5bfc7ea2c39a",
@@ -17753,14 +17763,14 @@ exports[`MCP registry quality (default surface) output schema digest snapshot 1`
   "search_boe_legislation": "5a1d05a4de52f5ff",
   "search_case_law": "ebd35d0497958b79",
   "search_guidance": "9197db51c08a32ad",
-  "search_legislation": "e43e29d4886ec254",
+  "search_legislation": "899cd81963b25747",
   "set_field_value": "154646e7c6e49d34",
   "set_practice_jurisdictions": "4e44ee132be91e3c",
   "submit_feedback": "814866a1751f02b0",
   "update_organization_settings": "dbf786b872dd3cbb",
   "update_reader_annotation": "689d0bcf121c2cdc",
   "upload_document_version": "170edb100f6711f5",
-  "verify_quote": "3ef175069ea06af5",
+  "verify_quote": "27e184ae77963ad5",
 }
 `;
 
@@ -19839,7 +19849,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "openWorldHint": "Verify a decision quotation is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Check a quote in one stored decision; resolve docket/ECLI with resolve_case_law_decision first. Exact preserves wording/case/diacritics, normalizes whitespace, quotes, dashes, soft/line-end hyphens and č. j. spacing; returns occurrenceCount and the first 20 occurrences per ordered ellipsis segment, paragraph labels/links and original UTF-16 offsets. Only exact: verified:true; all others:false. Report fuzzy as an altered quote, never confirmed: closest token-edit passage, similarity >= 0.75; not_found: lower. Differences go passage→quote (added/dropped tokens). cannot_verify: unreadable text, not quote absence. No publisher fetch; read_case_law_decision gives context.",
+    "description": "Check a quote in one stored decision; resolve docket/ECLI with resolve_case_law_decision first. Exact preserves wording/case/diacritics, normalizes whitespace, quotes, dashes, soft/line-end hyphens and č. j. spacing; returns occurrenceCount and the first 20 occurrences per ordered ellipsis segment, paragraph labels/links and original UTF-16 offsets. Only exact: verified:true; all others:false. Report fuzzy as an altered quote, never confirmed: closest token-edit passage, similarity >= 0.75; not_found: lower. onlyGapsDiffer: same letters, any similarity. Differences go passage→quote. cannot_verify: unreadable text, not quote absence. Context: read_case_law_decision.",
     "annotations": {
       "title": "Verify a decision quotation",
       "destructiveHint": false,
@@ -20078,7 +20088,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "openWorldHint": "Search legislation is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Search legislation in one country: ELI, title, language, document type, publication status, effective date and a matched snippet. Filters: document type, status, language, and an effective-date range (ISO YYYY-MM-DD). \`as_of\` selects stored wording by date. Undated hits carry date_unchecked. No facets are returned; \`total\` is not counted, so page with nextCursor. A hit is metadata only: pass its \`eli\` to read_statute for the text, the outline of anchors and the consolidated versions. Use \`url\` for the stella reader when served, otherwise the publisher; \`source_url\` is the publisher source.",
+    "description": "Search legislation in one country: ELI, title, language, document type, publication status, effective date and a matched snippet. Filters: document type, status, language, and an effective-date range (ISO YYYY-MM-DD). \`as_of\` selects stored wording by date. Undated hits carry date_unchecked. No facets are returned; \`total\` is not counted, so page with nextCursor. A hit is metadata only: pass its \`eli\` to read_statute for the text, the outline of anchors and the consolidated versions. \`versionValidTo\`, \`windowEnd.on\` are exclusive: first day not covered. Use \`url\` for the stella reader when served, otherwise the publisher; \`source_url\` is the publisher source.",
     "annotations": {
       "title": "Search legislation",
       "destructiveHint": false,
@@ -20202,7 +20212,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "openWorldHint": "Read statute is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read one statute by ELI for \`as_of\` (default today). wordingCheck flags original wording or an unchecked date. Dates, \`pendingChanges\`, \`versions\`, \`outline\` (anchors for read_statute_provisions; divisions first, \`outlineOmitted\` counts the rest) and text; nextCursor pages omit both. \`query\` pages \`matches\`: each provision holding the phrase, with anchor, headingPath, snippet; nextCursor continues. Barred AI use: \`textWithheldReason\` replaces text and snippets. \`url\`: stella reader when served, else publisher; \`source_url\`: publisher.",
+    "description": "Read one statute by ELI for \`as_of\` (default today). wordingCheck flags original wording or an unchecked date. Dates, \`pendingChanges\`, \`versions\`, \`outline\` (anchors for read_statute_provisions; divisions first, \`outlineOmitted\` counts the rest) and text; nextCursor pages omit both. \`query\` pages \`matches\`: each provision holding the phrase, with anchor, headingPath, snippet; nextCursor continues. Barred AI use: \`textWithheldReason\` replaces text and snippets. \`versionValidTo\`, \`windowEnd.on\` are exclusive: first day not covered. \`url\`: stella reader when served, else publisher; \`source_url\`: publisher.",
     "annotations": {
       "title": "Read statute",
       "destructiveHint": false,
@@ -20261,7 +20271,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "openWorldHint": "Read statute provisions is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read statute provisions: items[] entries are { eli, anchor } with optional as_of and language, or consolidation_id from read_provision_history for an exact consolidation. consolidation_id and as_of are mutually exclusive. Use publisher anchors from read_statute's outline (par_1729, par_1729-odst_1). Entries return in input order: found carries text and governingText (enclosing units' lead-in and closing wording; governingTextTruncated if cut); invalid, not_found, uncovered_date (no applicable consolidation or inconsistent publisher dates), provision_not_found, text_withheld (AI use barred) and unavailable (provision not checked) carry messages. Continue long text with nextTextCursor as text_cursor on that entry until null. \`url\`: stella reader when served, else publisher; \`source_url\`: publisher.",
+    "description": "Read statute provisions: items[] entries are { eli, anchor } with optional as_of and language, or consolidation_id (from read_provision_history, never with as_of) for an exact consolidation. Anchors: read_statute's outline (par_1729, par_1729-odst_1). In input order: found carries text and governingText (enclosing units' lead-in and closing wording; governingTextTruncated if cut); invalid, not_found, uncovered_date (no applicable consolidation or inconsistent publisher dates), provision_not_found, text_withheld (AI use barred) and unavailable (provision not checked) carry messages. Long text: pass nextTextCursor as that entry's text_cursor until null. \`versionValidTo\`, \`windowEnd.on\` are exclusive: first day not covered. \`url\`: stella reader when served, else publisher; \`source_url\`: publisher.",
     "annotations": {
       "title": "Read statute provisions",
       "destructiveHint": false,
@@ -20343,7 +20353,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "openWorldHint": "Read provision history is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read one provision's wording in each consolidation of the work, newest validity window first, to compare wordings without downloading whole statutes. Takes the work's \`eli\` and an \`anchor\` from read_statute's outline. A consolidation that does not carry the anchor is left out of \`items\`; an unavailable one was not checked. Pass the returned nextCursor back as cursor for older versions. Long wording returns nextTextCursor on its item; pass it back as text_cursor with the same eli, anchor, and version-page cursor until it is null. Items carry governingText as read_statute_provisions does. \`url\`: stella reader when served, else publisher; \`source_url\`: publisher.",
+    "description": "Read one provision's wording in each consolidation of the work, newest validity window first, to compare wordings without downloading whole statutes. Takes the work's \`eli\` and an \`anchor\` from read_statute's outline. A consolidation that does not carry the anchor is left out of \`items\`; an unavailable one was not checked. Pass the returned nextCursor back as cursor for older versions. Long wording returns nextTextCursor on its item; pass it back as text_cursor with the same eli, anchor, and version-page cursor until it is null. Items carry governingText as read_statute_provisions does. \`versionValidTo\`, \`windowEnd.on\` are exclusive: first day not covered. \`url\`: stella reader when served, else publisher; \`source_url\`: publisher.",
     "annotations": {
       "title": "Read provision history",
       "destructiveHint": false,
@@ -20610,7 +20620,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "openWorldHint": "Resolve a statute provision is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Resolve one statute provision from a citation or structured gazette identity and section. Supported countries: CZE, SVK; other countries return country_unavailable. Omit as_of for today. resolved: provision, readerUrl, recorded dates, documentStatus, wordingCheck, versionStatus and blocks; not_found gives reason and basis; incomplete_identifier lists missing parts; ambiguous lists candidates without choosing. Open through readerUrl; supply missing parts and retry. For unknown_document use search_legislation; for section syntax or missing wording check read_statute. Add missing stella:search (search) or stella:read (read) through OAuth consent before recovery calls.",
+    "description": "Resolve one statute provision from a citation or structured gazette identity and section. Supported countries: CZE, SVK; other countries return country_unavailable. Omit as_of for today. resolved: provision, readerUrl, recorded dates, documentStatus, wordingCheck, versionStatus and blocks. \`versionValidTo\`, \`windowEnd.on\` are exclusive: first day not covered. \`inForce.to\` repeats versionValidTo. not_found gives reason and basis; incomplete_identifier lists missing parts; ambiguous lists candidates without choosing. Open through readerUrl; supply missing parts and retry. For unknown_document use search_legislation; for section syntax or missing wording check read_statute. Add missing stella:search (search) or stella:read (read) through OAuth consent before recovery calls.",
     "annotations": {
       "title": "Resolve a statute provision",
       "destructiveHint": false,
@@ -21813,7 +21823,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
 
 exports[`MCP registry quality (anonymized surface) output schema digest snapshot 1`] = `
 {
-  "case_law_coverage": "26777fa54db690f8",
+  "case_law_coverage": "c9276b2b902e842b",
   "fetch": "138ebd7b984c2503",
   "get_usage": "ea4d10de7624015d",
   "list_case_law_courts": "152b6e8f5dd79098",
@@ -21830,7 +21840,7 @@ exports[`MCP registry quality (anonymized surface) output schema digest snapshot
   "lookup_business_registry": "0c0c26c865a662a5",
   "open_case_law_decision": "a5db1eb346af5a45",
   "preview_case_law_results": "660a096fe08f5a36",
-  "preview_cited_provision": "f0b8d69d3a4e5df6",
+  "preview_cited_provision": "a951231b7648856e",
   "preview_template_conditions": "5c7c457dbeb3e295",
   "read_case_law_citations": "92e8bfb0293e84e5",
   "read_case_law_decision": "463ecbc67b5fa716",
@@ -21839,20 +21849,20 @@ exports[`MCP registry quality (anonymized surface) output schema digest snapshot
   "read_content_across_matters": "0b76dca116feb958",
   "read_document": "14385e881d093b20",
   "read_guidance": "39b525e32b00af26",
-  "read_provision_history": "9fb09c9a73fc8463",
+  "read_provision_history": "8b03bec6ac09bd88",
   "read_site_notes": "447918b474b9b5be",
-  "read_statute": "4762d87c3b3aa3ea",
-  "read_statute_provisions": "73200836dad785a0",
-  "resolve_case_law_decision": "08d1c65c6ca943eb",
-  "resolve_law_citation": "0d9047d9913de887",
+  "read_statute": "a8b06e3a5f459987",
+  "read_statute_provisions": "8369dc3383bdecaf",
+  "resolve_case_law_decision": "5dfd4da6851e6e6b",
+  "resolve_law_citation": "4afc094a2f94e2a5",
   "resolve_rate": "abbcf8f41f0fcd97",
   "search": "c659f1338112ba76",
   "search_across_matters": "9823851d15280dde",
   "search_boe_legislation": "5a1d05a4de52f5ff",
   "search_case_law": "ebd35d0497958b79",
   "search_guidance": "9197db51c08a32ad",
-  "search_legislation": "e43e29d4886ec254",
-  "verify_quote": "3ef175069ea06af5",
+  "search_legislation": "899cd81963b25747",
+  "verify_quote": "27e184ae77963ad5",
 }
 `;
 
@@ -22480,7 +22490,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
       "openWorldHint": "Verify a decision quotation is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Check a quote in one stored decision; resolve docket/ECLI with resolve_case_law_decision first. Exact preserves wording/case/diacritics, normalizes whitespace, quotes, dashes, soft/line-end hyphens and č. j. spacing; returns occurrenceCount and the first 20 occurrences per ordered ellipsis segment, paragraph labels/links and original UTF-16 offsets. Only exact: verified:true; all others:false. Report fuzzy as an altered quote, never confirmed: closest token-edit passage, similarity >= 0.75; not_found: lower. Differences go passage→quote (added/dropped tokens). cannot_verify: unreadable text, not quote absence. No publisher fetch; read_case_law_decision gives context.",
+    "description": "Check a quote in one stored decision; resolve docket/ECLI with resolve_case_law_decision first. Exact preserves wording/case/diacritics, normalizes whitespace, quotes, dashes, soft/line-end hyphens and č. j. spacing; returns occurrenceCount and the first 20 occurrences per ordered ellipsis segment, paragraph labels/links and original UTF-16 offsets. Only exact: verified:true; all others:false. Report fuzzy as an altered quote, never confirmed: closest token-edit passage, similarity >= 0.75; not_found: lower. onlyGapsDiffer: same letters, any similarity. Differences go passage→quote. cannot_verify: unreadable text, not quote absence. Context: read_case_law_decision.",
     "annotations": {
       "title": "Verify a decision quotation",
       "destructiveHint": false,
@@ -22719,7 +22729,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
       "openWorldHint": "Search legislation is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Search legislation in one country: ELI, title, language, document type, publication status, effective date and a matched snippet. Filters: document type, status, language, and an effective-date range (ISO YYYY-MM-DD). \`as_of\` selects stored wording by date. Undated hits carry date_unchecked. No facets are returned; \`total\` is not counted, so page with nextCursor. A hit is metadata only: pass its \`eli\` to read_statute for the text, the outline of anchors and the consolidated versions. Use \`url\` for the stella reader when served, otherwise the publisher; \`source_url\` is the publisher source.",
+    "description": "Search legislation in one country: ELI, title, language, document type, publication status, effective date and a matched snippet. Filters: document type, status, language, and an effective-date range (ISO YYYY-MM-DD). \`as_of\` selects stored wording by date. Undated hits carry date_unchecked. No facets are returned; \`total\` is not counted, so page with nextCursor. A hit is metadata only: pass its \`eli\` to read_statute for the text, the outline of anchors and the consolidated versions. \`versionValidTo\`, \`windowEnd.on\` are exclusive: first day not covered. Use \`url\` for the stella reader when served, otherwise the publisher; \`source_url\` is the publisher source.",
     "annotations": {
       "title": "Search legislation",
       "destructiveHint": false,
@@ -22843,7 +22853,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
       "openWorldHint": "Read statute is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read one statute by ELI for \`as_of\` (default today). wordingCheck flags original wording or an unchecked date. Dates, \`pendingChanges\`, \`versions\`, \`outline\` (anchors for read_statute_provisions; divisions first, \`outlineOmitted\` counts the rest) and text; nextCursor pages omit both. \`query\` pages \`matches\`: each provision holding the phrase, with anchor, headingPath, snippet; nextCursor continues. Barred AI use: \`textWithheldReason\` replaces text and snippets. \`url\`: stella reader when served, else publisher; \`source_url\`: publisher.",
+    "description": "Read one statute by ELI for \`as_of\` (default today). wordingCheck flags original wording or an unchecked date. Dates, \`pendingChanges\`, \`versions\`, \`outline\` (anchors for read_statute_provisions; divisions first, \`outlineOmitted\` counts the rest) and text; nextCursor pages omit both. \`query\` pages \`matches\`: each provision holding the phrase, with anchor, headingPath, snippet; nextCursor continues. Barred AI use: \`textWithheldReason\` replaces text and snippets. \`versionValidTo\`, \`windowEnd.on\` are exclusive: first day not covered. \`url\`: stella reader when served, else publisher; \`source_url\`: publisher.",
     "annotations": {
       "title": "Read statute",
       "destructiveHint": false,
@@ -22902,7 +22912,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
       "openWorldHint": "Read statute provisions is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read statute provisions: items[] entries are { eli, anchor } with optional as_of and language, or consolidation_id from read_provision_history for an exact consolidation. consolidation_id and as_of are mutually exclusive. Use publisher anchors from read_statute's outline (par_1729, par_1729-odst_1). Entries return in input order: found carries text and governingText (enclosing units' lead-in and closing wording; governingTextTruncated if cut); invalid, not_found, uncovered_date (no applicable consolidation or inconsistent publisher dates), provision_not_found, text_withheld (AI use barred) and unavailable (provision not checked) carry messages. Continue long text with nextTextCursor as text_cursor on that entry until null. \`url\`: stella reader when served, else publisher; \`source_url\`: publisher.",
+    "description": "Read statute provisions: items[] entries are { eli, anchor } with optional as_of and language, or consolidation_id (from read_provision_history, never with as_of) for an exact consolidation. Anchors: read_statute's outline (par_1729, par_1729-odst_1). In input order: found carries text and governingText (enclosing units' lead-in and closing wording; governingTextTruncated if cut); invalid, not_found, uncovered_date (no applicable consolidation or inconsistent publisher dates), provision_not_found, text_withheld (AI use barred) and unavailable (provision not checked) carry messages. Long text: pass nextTextCursor as that entry's text_cursor until null. \`versionValidTo\`, \`windowEnd.on\` are exclusive: first day not covered. \`url\`: stella reader when served, else publisher; \`source_url\`: publisher.",
     "annotations": {
       "title": "Read statute provisions",
       "destructiveHint": false,
@@ -22984,7 +22994,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
       "openWorldHint": "Read provision history is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Read one provision's wording in each consolidation of the work, newest validity window first, to compare wordings without downloading whole statutes. Takes the work's \`eli\` and an \`anchor\` from read_statute's outline. A consolidation that does not carry the anchor is left out of \`items\`; an unavailable one was not checked. Pass the returned nextCursor back as cursor for older versions. Long wording returns nextTextCursor on its item; pass it back as text_cursor with the same eli, anchor, and version-page cursor until it is null. Items carry governingText as read_statute_provisions does. \`url\`: stella reader when served, else publisher; \`source_url\`: publisher.",
+    "description": "Read one provision's wording in each consolidation of the work, newest validity window first, to compare wordings without downloading whole statutes. Takes the work's \`eli\` and an \`anchor\` from read_statute's outline. A consolidation that does not carry the anchor is left out of \`items\`; an unavailable one was not checked. Pass the returned nextCursor back as cursor for older versions. Long wording returns nextTextCursor on its item; pass it back as text_cursor with the same eli, anchor, and version-page cursor until it is null. Items carry governingText as read_statute_provisions does. \`versionValidTo\`, \`windowEnd.on\` are exclusive: first day not covered. \`url\`: stella reader when served, else publisher; \`source_url\`: publisher.",
     "annotations": {
       "title": "Read provision history",
       "destructiveHint": false,
@@ -23251,7 +23261,7 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
       "openWorldHint": "Resolve a statute provision is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_PUBLIC_LAW",
-    "description": "Resolve one statute provision from a citation or structured gazette identity and section. Supported countries: CZE, SVK; other countries return country_unavailable. Omit as_of for today. resolved: provision, readerUrl, recorded dates, documentStatus, wordingCheck, versionStatus and blocks; not_found gives reason and basis; incomplete_identifier lists missing parts; ambiguous lists candidates without choosing. Open through readerUrl; supply missing parts and retry. For unknown_document use search_legislation; for section syntax or missing wording check read_statute. Add missing stella:search (search) or stella:read (read) through OAuth consent before recovery calls.",
+    "description": "Resolve one statute provision from a citation or structured gazette identity and section. Supported countries: CZE, SVK; other countries return country_unavailable. Omit as_of for today. resolved: provision, readerUrl, recorded dates, documentStatus, wordingCheck, versionStatus and blocks. \`versionValidTo\`, \`windowEnd.on\` are exclusive: first day not covered. \`inForce.to\` repeats versionValidTo. not_found gives reason and basis; incomplete_identifier lists missing parts; ambiguous lists candidates without choosing. Open through readerUrl; supply missing parts and retry. For unknown_document use search_legislation; for section syntax or missing wording check read_statute. Add missing stella:search (search) or stella:read (read) through OAuth consent before recovery calls.",
     "annotations": {
       "title": "Resolve a statute provision",
       "destructiveHint": false,
@@ -23370,26 +23380,26 @@ exports[`MCP registry quality (law surface) tool surface snapshot (name, scope, 
 
 exports[`MCP registry quality (law surface) output schema digest snapshot 1`] = `
 {
-  "case_law_coverage": "26777fa54db690f8",
+  "case_law_coverage": "c9276b2b902e842b",
   "fetch": "1124cf7978c47c84",
   "list_case_law_courts": "152b6e8f5dd79098",
   "open_case_law_decision": "a5db1eb346af5a45",
   "preview_case_law_results": "660a096fe08f5a36",
-  "preview_cited_provision": "f0b8d69d3a4e5df6",
+  "preview_cited_provision": "a951231b7648856e",
   "read_case_law_citations": "92e8bfb0293e84e5",
   "read_case_law_decision": "463ecbc67b5fa716",
   "read_case_law_decision_blocks": "197818fe48d8fafb",
   "read_guidance": "39b525e32b00af26",
-  "read_provision_history": "9fb09c9a73fc8463",
-  "read_statute": "4762d87c3b3aa3ea",
-  "read_statute_provisions": "73200836dad785a0",
-  "resolve_case_law_decision": "08d1c65c6ca943eb",
-  "resolve_law_citation": "0d9047d9913de887",
+  "read_provision_history": "8b03bec6ac09bd88",
+  "read_statute": "a8b06e3a5f459987",
+  "read_statute_provisions": "8369dc3383bdecaf",
+  "resolve_case_law_decision": "5dfd4da6851e6e6b",
+  "resolve_law_citation": "4afc094a2f94e2a5",
   "search": "c659f1338112ba76",
   "search_case_law": "ebd35d0497958b79",
   "search_guidance": "9197db51c08a32ad",
-  "search_legislation": "e43e29d4886ec254",
-  "verify_quote": "3ef175069ea06af5",
+  "search_legislation": "899cd81963b25747",
+  "verify_quote": "27e184ae77963ad5",
 }
 `;
 

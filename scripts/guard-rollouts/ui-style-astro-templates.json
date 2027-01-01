@@ -1,0 +1,6 @@
+{
+  "id": "ui-style-astro-templates",
+  "type": "changed-lines",
+  "expiresAt": "2027-01-07T00:00:00.000Z",
+  "check": ["bun", "scripts/lint-astro-templates.ts"]
+}

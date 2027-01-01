@@ -13,6 +13,7 @@ import { getTranslator } from "@/i18n/translator";
 import { confirmInNextDocument } from "@/lib/account/next-document-notice";
 import type { OrganizationDeparture } from "@/lib/account/next-document-notice";
 import { leaveHeldPage, openNextDocument } from "@/lib/account/page-document";
+import { forgetFrameHints } from "@/lib/account/presentation-prefs/frame-hints";
 import { endSessionPage } from "@/lib/account/session-document";
 import {
   SESSION_CHANGE,
@@ -76,7 +77,11 @@ export const changeActiveOrganization = async (
 ) => {
   assertSettled(left);
   const { authClient } = await import("@/lib/auth-client");
-  return await authClient.organization.setActive({ organizationId });
+  const answer = await authClient.organization.setActive({ organizationId });
+  if (!answer.error) {
+    await forgetFrameHints();
+  }
+  return answer;
 };
 
 type OpenOrganizationOptions = {
@@ -140,6 +145,7 @@ export const leaveOrganizationPage = async (
     signalSessionChange(SESSION_CHANGE.updated);
     confirmInNextDocument(departure);
     left.endPage();
+    await forgetFrameHints();
     await openNextDocument(MEMBER_HOME);
   });
 };

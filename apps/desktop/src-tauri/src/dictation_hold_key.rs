@@ -257,6 +257,16 @@ pub enum MenuCommand {
   Cancel,
 }
 
+/// Only the bar of the current hands-free dictation can send these.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Control {
+  Pause,
+  Resume,
+  Discard,
+  Finish,
+}
+
 /// What a dictation does about an input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -267,6 +277,8 @@ pub enum Action {
   Confirm,
   /// The dictation goes on hands-free; confirms it if not confirmed yet.
   Lock,
+  Pause,
+  Resume,
   /// Stop recording and transcribe.
   Finish,
   /// The speaker cancelled the dictation: stop and keep nothing.
@@ -296,6 +308,8 @@ impl Action {
       Self::Start
       | Self::Confirm
       | Self::Lock
+      | Self::Pause
+      | Self::Resume
       | Self::AskCancel
       | Self::KeepRecording => false,
     }
@@ -465,6 +479,44 @@ impl Gesture {
     let (state, stepped) = self.menu_step(command, now);
     self.state = state;
     actions.extend_from_slice(stepped);
+    actions
+  }
+
+  /// Pointer discard always asks, sharing Escape's deadline. Ignore repeated
+  /// clicks before the user has had time to read the question.
+  pub fn control(&mut self, control: Control, now: Duration) -> Vec<Action> {
+    const READ_PROMPT: Duration = Duration::from_millis(500);
+    let mut actions = self.elapse_all(now);
+    let State::Locked { key, cancel } = self.state else {
+      return actions;
+    };
+    match control {
+      Control::Pause => actions.push(Action::Pause),
+      Control::Resume => actions.push(Action::Resume),
+      Control::Finish => {
+        self.state = Self::after_key(key);
+        actions.push(Action::Finish);
+      }
+      Control::Discard => match cancel {
+        CancelConfirm::Recording { started } => {
+          self.state = State::Locked {
+            key,
+            cancel: CancelConfirm::Asking {
+              started,
+              asked: now,
+            },
+          };
+          actions.push(Action::AskCancel);
+        }
+        CancelConfirm::Asking { asked, .. }
+          if now.saturating_sub(asked) >= READ_PROMPT =>
+        {
+          self.state = Self::after_key(key);
+          actions.push(Action::Cancel);
+        }
+        CancelConfirm::Asking { .. } => {}
+      },
+    }
     actions
   }
 
@@ -1085,6 +1137,46 @@ mod tests {
   }
 
   #[test]
+  fn pointer_controls_require_a_lock_and_discard_requires_a_deliberate_confirmation() {
+    for age in [Duration::ZERO, LONG_DICTATION] {
+      let mut gesture = hold_only();
+      gesture.handle(ALONE, START);
+      after_deadline(&mut gesture);
+      for control in [
+        Control::Pause,
+        Control::Resume,
+        Control::Discard,
+        Control::Finish,
+      ] {
+        assert_eq!(gesture.control(control, ms(500)), []);
+      }
+      gesture.handle(Input::Up, ms(600));
+      gesture.menu(MenuCommand::Start, ms(700));
+      let at = ms(700) + age;
+      assert_eq!(gesture.control(Control::Pause, at), [Action::Pause]);
+      assert_eq!(gesture.control(Control::Resume, at), [Action::Resume]);
+      assert_eq!(gesture.control(Control::Discard, at), [Action::AskCancel]);
+      assert_eq!(
+        gesture.control(Control::Discard, at + Duration::from_millis(300)),
+        []
+      );
+      assert_eq!(gesture.claim(), Claim::Locked);
+      assert_eq!(
+        gesture.control(Control::Discard, at + CONFIRM_WINDOW),
+        [Action::KeepRecording, Action::AskCancel]
+      );
+      assert_eq!(
+        gesture.control(
+          Control::Discard,
+          at + CONFIRM_WINDOW + Duration::from_secs(1)
+        ),
+        [Action::Cancel]
+      );
+      assert_eq!(gesture.claim(), Claim::Nothing);
+    }
+  }
+
+  #[test]
   fn a_long_held_dictation_asks_before_escape_cancels_it() {
     let mut gesture = hold_only();
     gesture.handle(ALONE, START);
@@ -1447,6 +1539,7 @@ mod tests {
         current.confirmed = true;
       }
       (Some(current), Action::Lock) => current.confirmed = true,
+      (Some(current), Action::Pause | Action::Resume) => assert!(current.confirmed),
       (Some(current), Action::Finish) => {
         assert!(current.confirmed, "typed a dictation never confirmed");
         *dictation = None;

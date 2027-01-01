@@ -10,6 +10,7 @@ import {
 import { CHAT_RUN_TARGET_KIND } from "@stll/api-contract/chat-run-target";
 import { CHAT_THREAD_EXPECTATION } from "@stll/api-contract/chat-thread-state";
 import { DESKTOP_RUNNER_FEATURE_ID } from "@stll/api-contract/desktop-runner";
+import { CHAT_HISTORY_CHANGED_ERROR_CODE } from "@stll/api-contract/error";
 import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/refusal-constants";
 import { mapWithConcurrency } from "@stll/concurrency";
 
@@ -134,7 +135,12 @@ export const queueDispositionOfRefusal = (
   if (code === CHAT_LOCAL_RUN_REFUSAL.approvalsAboveLimit) {
     return { type: "place-changed" };
   }
-  if (statusCode !== undefined && TRANSIENT_SEND_STATUSES.has(statusCode)) {
+  // The chat changed between the send's read of it and its acceptance: the
+  // next try reads the chat as it is then.
+  if (
+    code === CHAT_HISTORY_CHANGED_ERROR_CODE ||
+    (statusCode !== undefined && TRANSIENT_SEND_STATUSES.has(statusCode))
+  ) {
     return { type: "retry-later" };
   }
   if (statusCode === USAGE_LIMIT_STATUS) {
@@ -458,7 +464,8 @@ const refusedHold = (
  * drain clears that hold under the thread lock right before calling send. A
  * sender that loses a race or dies leaves the message queued; a refusal before
  * acceptance holds the queue with its reason, except one that may pass on its
- * own (admission, an outage), which the sweep retries.
+ * own (admission, an outage, a chat that changed meanwhile), which the sweep
+ * retries.
  */
 const sendNextQueuedChatMessage = async ({
   dependencies,

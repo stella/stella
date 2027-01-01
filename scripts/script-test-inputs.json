@@ -256,6 +256,9 @@
     "scripts/ci-static-checks.test.ts": ["**"],
     "scripts/ci-store-save.test.ts": ["**"],
     "scripts/ci-windows-dry-run-result.test.ts": ["**"],
+    "scripts/ci/check-powershell-scripts.test.ts": [
+      "scripts/guard-rollouts/**"
+    ],
     "scripts/cla-workflow.test.ts": ["**"],
     "scripts/cli-contract-derived.test.ts": ["**"],
     "scripts/cli-page-end.test.ts": ["**"],
@@ -265,6 +268,7 @@
     "scripts/code-check-affected.test.ts": ["**"],
     "scripts/code-quality-cache-inputs.test.ts": ["**"],
     "scripts/code-quality-task-budget.test.ts": ["**"],
+    "scripts/codemod-decision-bar.test.ts": ["**"],
     "scripts/codemod-icons.test.ts": ["packages/ui/**"],
     "scripts/committed-side-effects-workflows.test.ts": ["**"],
     "scripts/contract-domain-ledger.test.ts": ["**"],
@@ -406,6 +410,7 @@
     "scripts/ledger-membership.test.ts": ["**"],
     "scripts/legal-atlas-image-scope.test.ts": ["**"],
     "scripts/legislation-window-readers.test.ts": ["**"],
+    "scripts/lint-astro-templates.test.ts": ["**"],
     "scripts/lint.test.ts": ["**"],
     "scripts/load-verdict-tables.test.ts": ["**"],
     "scripts/local-readiness-curl.test.ts": ["**"],
@@ -591,6 +596,7 @@
     "scripts/render-web-build-args.test.sh": [
       "scripts/render-web-build-args.sh"
     ],
+    "scripts/repeat-changed-specs.test.ts": ["**"],
     "scripts/report-dependency-malware-failure.test.ts": ["**"],
     "scripts/request-wait-census.test.ts": [
       "apps/api/src/**",
@@ -681,6 +687,7 @@
     "scripts/typecheck-command-probe.test.ts": ["**"],
     "scripts/typescript-compiler-api-imports.test.ts": ["**"],
     "scripts/ui-playground-selection.test.ts": ["**"],
+    "scripts/ui-style-ownership.test.ts": ["**"],
     "scripts/undeclared-api-client-writes.test.ts": ["**"],
     "scripts/unsignalled-skip.test.ts": ["**"],
     "scripts/upload-release-assets.test.ts": [

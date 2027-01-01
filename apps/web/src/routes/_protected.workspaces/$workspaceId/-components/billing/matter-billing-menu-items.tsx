@@ -44,6 +44,7 @@ const TimesheetItems = ({ workspaceId }: { workspaceId: string }) => {
           render={
             <Link
               params={{ workspaceId }}
+              from="/workspaces/$workspaceId/timesheets"
               search={(previous) => ({ view: previous.view, rates: "manage" })}
               to="/workspaces/$workspaceId/timesheets"
             />
@@ -58,6 +59,7 @@ const TimesheetItems = ({ workspaceId }: { workspaceId: string }) => {
           render={
             <Link
               params={{ workspaceId }}
+              from="/workspaces/$workspaceId/timesheets"
               search={(previous) => ({ view: previous.view, codes: "manage" })}
               to="/workspaces/$workspaceId/timesheets"
             />

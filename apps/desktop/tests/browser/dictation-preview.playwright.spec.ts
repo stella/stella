@@ -7,6 +7,7 @@ import { isShownStage, STAGE_LABELS } from "../../src/dictation/preview-stages";
 import type { PreviewStage } from "../../src/dictation/preview-stages";
 import { messageIn } from "../catalog-messages";
 import { bubbleFaults } from "./dictation-bubble";
+import { MICROPHONES } from "./fixtures/desktop-window-snapshots";
 import {
   emitTauriEvent,
   installTauriIpc,
@@ -19,8 +20,22 @@ const PANEL = { width: 380, height: 176 } as const;
 const CHANGED_EVENT = "dictation-preview-changed";
 /** Where a spec puts the snapshot the native side answers with next. */
 const SNAPSHOT_GLOBAL = "__dictationPreviewSnapshot";
+const INPUTS_GLOBAL = "__dictationPreviewInputs";
+const INPUTS = {
+  ...MICROPHONES,
+  chosen: "coreaudio:AA-BB-CC:input",
+  defaultName: "Built-in Microphone",
+};
 
 type Snapshot = {
+  floating?: boolean;
+  id?: number;
+  paused?: boolean;
+  menuOpen?: boolean;
+  switchFailure?: "lidClosed" | "microphone" | null;
+  activeChoice?: string;
+  icon?: string;
+  noSoundDevice?: string;
   stage: PreviewStage;
   text: string;
   anchor: "top" | "bottom";
@@ -28,6 +43,8 @@ type Snapshot = {
   finishKey?: string;
   /** Absent: hidden, as before a long dictation's first cancel. */
   cancel?: "hidden" | "pressAgain";
+  /** Absent: false, as when stella AI answers normally. */
+  cloudWaiting?: boolean;
   /** Absent: not taken, as outside cleanup. */
   skipKey?: "notTaken" | "taken";
 };
@@ -37,6 +54,15 @@ const HIDDEN: Snapshot = { stage: "hidden", text: "", anchor: "top" };
 /** The snapshot as the native side answers it: every field set. */
 const answered = (snapshot: Snapshot) => ({
   finishKey: null,
+  floating: false,
+  paused: false,
+  menuOpen: false,
+  switchFailure: null,
+  activeChoice: null,
+  icon: null,
+  id: null,
+  noSoundDevice: null,
+  cloudWaiting: false,
   cancel: "hidden",
   skipKey: "notTaken",
   ...snapshot,
@@ -64,13 +90,28 @@ const openPanel = async (
   await installTauriIpc(page, {
     windowLabel: "dictation-preview",
     unhandled: "rejectAsUnexpected",
-    arg: { global: SNAPSHOT_GLOBAL, initial: answered(snapshot), language },
+    arg: {
+      global: SNAPSHOT_GLOBAL,
+      initial: answered(snapshot),
+      language,
+      inputsGlobal: INPUTS_GLOBAL,
+      inputs: INPUTS,
+    },
     handlers: (data) => ({
       account_record_use: () => null,
       desktop_report_error: () => null,
       get_desktop_appearance: () => "system",
       get_desktop_language: () => data.language,
       set_desktop_language: () => null,
+      dictation_get_microphones: () => {
+        const next: unknown = Reflect.get(globalThis, data.inputsGlobal);
+        return next ?? data.inputs;
+      },
+      dictation_preview_menu: () => null,
+      dictation_preview_switch: () => null,
+      dictation_preview_control: () => null,
+      dictation_preview_drag: () => null,
+      dictation_preview_regions: () => null,
       dictation_preview_get_snapshot: () => {
         const next: unknown = Reflect.get(globalThis, data.global);
         return next ?? data.initial;
@@ -186,6 +227,27 @@ for (const scheme of ["light", "dark"] as const) {
   });
 }
 
+test("the live bubble keeps its wave size when speech ends", async ({
+  page,
+}) => {
+  await openPanel(page, "light", {
+    ...HIDDEN,
+    text: "Dear Counsel,",
+    stage: "listening",
+  });
+  const wave = page.locator("section canvas");
+  await expect(wave).toBeVisible();
+  const size = async () =>
+    await wave.evaluate(({ clientWidth, clientHeight }) => [
+      clientWidth,
+      clientHeight,
+    ]);
+  const listeningSize = await size();
+  await answer(page, { ...HIDDEN, text: "Dear Counsel,", stage: "finishing" });
+  await expect(card(page)).toContainText("Finishing…");
+  expect(await size()).toEqual(listeningSize);
+});
+
 for (const language of UI_LOCALES) {
   test(`every status stands on one line beside the waves (${language})`, async ({
     page,
@@ -212,7 +274,10 @@ test("a hands-free dictation says how to finish before any text", async ({
   });
   await expect(card(page)).toBeVisible();
   await expect(card(page)).toContainText("Listening hands-free…");
-  await expect(card(page)).toContainText("Press fn to finish, Esc to cancel.");
+  const footer = page.locator('[data-slot="dictation-footer"]');
+  await expect(footer).toContainText("fn Finish");
+  await expect(footer).toContainText("Esc Cancel");
+  await expect(footer.locator("kbd")).toHaveText(["fn", "Esc"]);
 
   await answer(page, {
     stage: "finishing",
@@ -220,8 +285,390 @@ test("a hands-free dictation says how to finish before any text", async ({
     anchor: "top",
   });
   await expect(card(page)).toContainText("Finishing…");
-  await expect(card(page)).not.toContainText("Esc to cancel");
+  await expect(footer).toHaveCount(0);
 });
+
+test("the locked footer stays at the bottom and inside the window across empty, long, and crowded states", async ({
+  page,
+}) => {
+  const longText = [
+    ...Array.from(
+      { length: 12 },
+      () => "The parties agree that the term ends on 31 December.",
+    ),
+    "Last words.",
+  ].join(" ");
+
+  const measureFooter = async () =>
+    await page.evaluate(() => {
+      const section = document.querySelector("section");
+      const footer = section?.querySelector<HTMLElement>(
+        '[data-slot="dictation-footer"]',
+      );
+      const textBox = section?.querySelector<HTMLElement>(
+        ".dictation-preview-text",
+      );
+      if (!section || !footer || !textBox) {
+        return null;
+      }
+      const sectionRect = section.getBoundingClientRect();
+      const footerRect = footer.getBoundingClientRect();
+      const textRect = textBox.getBoundingClientRect();
+      const pairs = Array.from(
+        footer.querySelectorAll<HTMLElement>(":scope > div > span"),
+        (span) => {
+          const rect = span.getBoundingClientRect();
+          const kbd = span.querySelector("kbd")?.getBoundingClientRect();
+          return {
+            height: rect.height,
+            kbdHeight: kbd?.height ?? 0,
+            left: rect.left,
+            right: rect.right,
+          };
+        },
+      );
+      const paragraph = textBox.querySelector("p");
+      let lastLineVisible = false;
+      if (paragraph?.lastChild) {
+        const range = document.createRange();
+        range.selectNodeContents(paragraph.lastChild);
+        const last = [...range.getClientRects()].at(-1);
+        if (last) {
+          lastLineVisible =
+            last.top >= textRect.top - 1 && last.bottom <= textRect.bottom + 1;
+        }
+      }
+      return {
+        sectionBottom: sectionRect.bottom,
+        footerTop: footerRect.top,
+        footerBottom: footerRect.bottom,
+        footerHeight: footerRect.height,
+        textBottom: textRect.bottom,
+        textHeight: textRect.height,
+        overflowing: textBox.dataset["overflowing"],
+        lastLineVisible,
+        pairs,
+      };
+    });
+
+  // 1. Empty text
+  await openPanel(page, "light", {
+    stage: "locked",
+    text: "",
+    anchor: "top",
+    finishKey: "fn",
+  });
+  await expect(page.locator('[data-slot="dictation-footer"]')).toBeVisible();
+  const empty = await measureFooter();
+  expect(empty).not.toBeNull();
+  expect(empty!.sectionBottom).toBeLessThanOrEqual(PANEL.height);
+  expect(empty!.footerBottom).toBeLessThanOrEqual(empty!.sectionBottom);
+  expect(empty!.footerTop).toBeGreaterThanOrEqual(empty!.textBottom - 0.5);
+  expect(empty!.pairs).toHaveLength(2);
+  for (const pair of empty!.pairs) {
+    expect(pair.height).toBeLessThanOrEqual(pair.kbdHeight + 2);
+  }
+
+  // 2. Long text: text gives way with top fade, footer keeps its height at the bottom
+  await answer(page, {
+    stage: "locked",
+    text: longText,
+    anchor: "top",
+    finishKey: "fn",
+  });
+  await expect(page.locator(".dictation-preview-text")).toHaveAttribute(
+    "data-overflowing",
+    "true",
+  );
+  const long = await measureFooter();
+  expect(long).not.toBeNull();
+  expect(long!.sectionBottom).toBeLessThanOrEqual(PANEL.height);
+  expect(long!.footerBottom).toBeLessThanOrEqual(long!.sectionBottom);
+  expect(long!.footerTop).toBeGreaterThanOrEqual(long!.textBottom - 0.5);
+  expect(
+    Math.abs(long!.footerHeight - empty!.footerHeight),
+  ).toBeLessThanOrEqual(1);
+  expect(long!.lastLineVisible).toBe(true);
+
+  // 3. Everything at once: no-sound + waiting + long text + footer
+  await answer(page, {
+    stage: "locked",
+    text: longText,
+    anchor: "top",
+    finishKey: "fn",
+    noSoundDevice: "AirPods Pro 3",
+    cloudWaiting: true,
+  });
+  await expect(card(page)).toContainText("AirPods Pro 3");
+  await expect(card(page)).toContainText("Waiting for stella AI…");
+  const crowded = await measureFooter();
+  expect(crowded).not.toBeNull();
+  expect(crowded!.sectionBottom).toBeLessThanOrEqual(PANEL.height);
+  expect(crowded!.footerBottom).toBeLessThanOrEqual(crowded!.sectionBottom);
+  expect(crowded!.footerTop).toBeGreaterThanOrEqual(crowded!.textBottom - 0.5);
+  expect(
+    Math.abs(crowded!.footerHeight - empty!.footerHeight),
+  ).toBeLessThanOrEqual(1);
+  // At least one line of text (~19px) stays visible above the footer.
+  expect(crowded!.textHeight).toBeGreaterThanOrEqual(19);
+  expect(crowded!.lastLineVisible).toBe(true);
+});
+
+for (const language of UI_LOCALES) {
+  test(`the waiting line keeps to one line of the card (${language})`, async ({
+    page,
+  }) => {
+    await openPanel(
+      page,
+      "light",
+      { stage: "locked", text: "", anchor: "top", cloudWaiting: true },
+      language,
+    );
+    const waiting = page
+      .locator("section")
+      .getByText(messageIn(language, "dictation.preview.waiting"), {
+        exact: true,
+      });
+    await expect(waiting).toBeVisible();
+    const fit = await waiting.evaluate((line) => {
+      const range = document.createRange();
+      range.selectNodeContents(line);
+      const box = line.closest("section")?.getBoundingClientRect();
+      const text = range.getBoundingClientRect();
+      const lineHeight = Number.parseFloat(getComputedStyle(line).lineHeight);
+      return {
+        inside:
+          box !== undefined && text.left >= box.left && text.right <= box.right,
+        oneLine: line.getBoundingClientRect().height < lineHeight * 1.5,
+      };
+    });
+    expect(fit).toEqual({ inside: true, oneLine: true });
+  });
+}
+
+test("German with Ctrl+Win keeps each key and label together on one line", async ({
+  page,
+}) => {
+  await openPanel(
+    page,
+    "light",
+    {
+      stage: "locked",
+      text: "Der Käufer zahlt die Anzahlung innerhalb von zehn Tagen.",
+      anchor: "top",
+      finishKey: "Ctrl+Win",
+    },
+    "de",
+  );
+  const footer = page.locator('[data-slot="dictation-footer"]');
+  await expect(footer).toBeVisible();
+  await expect(footer.locator("kbd")).toHaveText(["Ctrl+Win", "Esc"]);
+  const geometry = await footer.evaluate((el) => {
+    const footerRect = el.getBoundingClientRect();
+    const pairs = Array.from(
+      el.querySelectorAll<HTMLElement>(":scope > div > span"),
+      (span) => {
+        const rect = span.getBoundingClientRect();
+        const kbd = span.querySelector("kbd")?.getBoundingClientRect();
+        return {
+          height: rect.height,
+          kbdHeight: kbd?.height ?? 0,
+          top: rect.top,
+          bottom: rect.bottom,
+          right: rect.right,
+        };
+      },
+    );
+    return { footerRight: footerRect.right, pairs };
+  });
+  expect(geometry.pairs).toHaveLength(2);
+  for (const pair of geometry.pairs) {
+    expect(pair.height).toBeLessThanOrEqual(pair.kbdHeight + 2);
+    expect(pair.right).toBeLessThanOrEqual(geometry.footerRight + 0.5);
+  }
+  // Both pairs sit on the same row.
+  expect(
+    Math.abs((geometry.pairs[0]?.top ?? 0) - (geometry.pairs[1]?.top ?? 0)),
+  ).toBeLessThanOrEqual(1);
+});
+
+test("Arabic RTL orders the footer pairs right-to-left with key before label", async ({
+  page,
+}) => {
+  await openPanel(
+    page,
+    "light",
+    {
+      stage: "locked",
+      text: "",
+      anchor: "top",
+      finishKey: "fn",
+    },
+    "ar",
+  );
+  const footer = page.locator('[data-slot="dictation-footer"]');
+  await expect(footer).toBeVisible();
+  await expect(footer).toHaveCSS("direction", "rtl");
+  const positions = await footer.evaluate((el) =>
+    Array.from(
+      el.querySelectorAll<HTMLElement>(":scope > div > span"),
+      (span) => {
+        const kbd = span.querySelector("kbd")?.getBoundingClientRect();
+        const box = span.getBoundingClientRect();
+        return {
+          boxLeft: box.left,
+          boxRight: box.right,
+          kbdRight: kbd?.right ?? 0,
+        };
+      },
+    ),
+  );
+  expect(positions).toHaveLength(2);
+  // In RTL, the finish pair sits to the right of the cancel pair, and each keycap sits at the right edge of its pair.
+  expect(positions[0]!.boxLeft).toBeGreaterThan(positions[1]!.boxRight);
+  expect(
+    Math.abs(positions[0]!.boxRight - positions[0]!.kbdRight),
+  ).toBeLessThanOrEqual(1);
+  expect(
+    Math.abs(positions[1]!.boxRight - positions[1]!.kbdRight),
+  ).toBeLessThanOrEqual(1);
+});
+
+for (const name of ["⌘", "Ctrl"]) {
+  test(`a key named in Arabic words starts on the right (${name})`, async ({
+    page,
+  }) => {
+    const label = `${name} الأيمن`;
+    await openPanel(
+      page,
+      "light",
+      { stage: "locked", text: "", anchor: "top", finishKey: label },
+      "ar",
+    );
+    const key = page.locator('[data-slot="dictation-footer"] kbd').first();
+    await expect(key).toHaveText(label);
+    const { symbol, word } = await key.evaluate((cap, split) => {
+      const text = cap.firstChild;
+      const left = (start: number, end: number) => {
+        const range = document.createRange();
+        if (text) {
+          range.setStart(text, start);
+          range.setEnd(text, end);
+        }
+        return range.getBoundingClientRect().left;
+      };
+      return {
+        symbol: left(0, split),
+        word: left(split + 1, cap.textContent.length),
+      };
+    }, name.length);
+    expect(symbol).toBeGreaterThan(word);
+  });
+}
+
+for (const stage of ["listening", "finishing"] as const) {
+  test(`the waiting line opens the card before the first words (${stage})`, async ({
+    page,
+  }) => {
+    await openPanel(page, "light", {
+      stage,
+      text: "",
+      anchor: "top",
+      cloudWaiting: true,
+    });
+    await expect(card(page)).toContainText("Waiting for stella AI…");
+    await answer(page, { stage, text: "", anchor: "top" });
+    await expect(card(page)).toHaveCount(0);
+  });
+}
+
+test("a warning beside a password field does not mention waiting", async ({
+  page,
+}) => {
+  await openPanel(page, "light", {
+    stage: "hidden",
+    text: "",
+    anchor: "top",
+    noSoundDevice: "AirPods Pro 3",
+    cloudWaiting: true,
+  });
+  await expect(card(page)).toContainText("AirPods Pro 3");
+  await expect(card(page)).not.toContainText("Waiting for stella AI…");
+});
+
+test("the floating bar says that stella AI is awaited", async ({ page }) => {
+  const waiting = {
+    stage: "listening",
+    text: "",
+    anchor: "top",
+    floating: true,
+  } as const satisfies Snapshot;
+  await openPanel(page, "light", { ...waiting, cloudWaiting: true });
+  const speech = page.locator('[data-slot="dictation-speech"]');
+  await expect(speech).toHaveText("Waiting for stella AI…");
+  await answer(page, waiting);
+  await expect(speech).toHaveCount(0);
+});
+
+for (const [stage, cloudWaiting] of [
+  ["finishing", false],
+  ["cleaningUp", false],
+  ["cleaningUp", true],
+] as const) {
+  test(`a long dictation shows whole lines above its status (${stage}, waiting ${String(cloudWaiting)})`, async ({
+    page,
+  }) => {
+    await openPanel(page, "dark", {
+      stage,
+      cloudWaiting,
+      text: `${"The parties agree. ".repeat(30)}By Friday.`,
+      anchor: "bottom",
+      floating: true,
+      skipKey: "taken",
+    });
+    await expect(page.locator('[data-slot="dictation-status"]')).toBeVisible();
+    const words = page.locator(".dictation-preview-text");
+    await expect(words).toContainText("By Friday.");
+    expect((await words.boundingBox())?.height).toBe(36);
+  });
+}
+
+for (const language of ["cs", "de", "hu", "lt"] as const) {
+  test(`the clean-up status is one quiet line under the words (${language})`, async ({
+    page,
+  }) => {
+    await openPanel(
+      page,
+      "dark",
+      {
+        stage: "cleaningUp",
+        text: "Ahoj.",
+        anchor: "bottom",
+        floating: true,
+        skipKey: "taken",
+      },
+      language,
+    );
+    const status = page.locator('[data-slot="dictation-status"]');
+    const words = page.locator(".dictation-preview-text");
+    await expect(status.locator("kbd")).toHaveText("Esc");
+    const [line, spoken] = [
+      await status.boundingBox(),
+      await words.boundingBox(),
+    ];
+    expect(line?.y).toBeGreaterThanOrEqual(
+      (spoken?.y ?? 0) + (spoken?.height ?? 0),
+    );
+    const parts = await status.locator("p").all();
+    const [label, hint] = await Promise.all(
+      parts.map(async (part) => await part.boundingBox()),
+    );
+    expect(hint?.x).toBeGreaterThan((label?.x ?? 0) + (label?.width ?? 0));
+    expect(await words.evaluate((el) => getComputedStyle(el).color)).not.toBe(
+      await status.evaluate((el) => getComputedStyle(el).color),
+    );
+  });
+}
 
 for (const text of ["", "The hearing is on Thursday."]) {
   test(`cleanup says how to skip it ${text === "" ? "without" : "under"} a preview`, async ({
@@ -235,14 +682,12 @@ for (const text of ["", "The hearing is on Thursday."]) {
     });
     await expect(card(page)).toBeVisible();
     await expect(card(page)).toContainText("Cleaning up…");
-    await expect(card(page)).toContainText(
-      "Press Esc to type the text as heard.",
-    );
+    await expect(card(page)).toContainText("Esc Skip");
     await expect(card(page)).toContainText(text);
 
     // Nothing takes Escape any more; cleanup still runs.
     await answer(page, { stage: "cleaningUp", text, anchor: "top" });
-    await expect(card(page)).not.toContainText("Press Esc");
+    await expect(card(page)).not.toContainText("Skip");
     await expect(card(page)).toContainText("Cleaning up…");
 
     await answer(page, HIDDEN);
@@ -364,3 +809,756 @@ test("under a taskbar icon the card sits on the bottom edge", async ({
     "false",
   );
 });
+
+const floating = {
+  anchor: "bottom",
+  stage: "locked",
+  text: "",
+  floating: true,
+  id: 17,
+} as const satisfies Snapshot;
+
+test("the floating bar keeps its place through speech, silence and private fields", async ({
+  page,
+}) => {
+  await openPanel(page, "light", { ...floating, stage: "listening" });
+  const bar = page.locator('[data-slot="dictation-capsule"]');
+  await expect(bar).toBeVisible();
+  expect(await bar.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe(
+    "none",
+  );
+  const rest = await bar.boundingBox();
+  await answer(page, {
+    ...floating,
+    text: "Please send the updated draft to both parties by Friday.",
+  });
+  const words = page.locator(".dictation-preview-text");
+  await expect(words).toBeVisible();
+  await expect
+    .poll(
+      async () =>
+        await words.evaluate((box) => {
+          const range = document.createRange();
+          range.selectNodeContents(box);
+          const lines = [...range.getClientRects()].filter(
+            (rect) => rect.height < box.clientHeight,
+          );
+          const widest = Math.max(...lines.map((rect) => rect.width));
+          return lines.length === 2 && Math.abs(box.clientWidth - widest) < 1;
+        }),
+    )
+    .toBe(true);
+  const handsFree = await bar.boundingBox();
+  await answer(page, {
+    ...floating,
+    text: `${"The parties agree. ".repeat(30)}By Friday.`,
+  });
+  await expect(words).toContainText("By Friday.");
+  expect(await bar.boundingBox()).toEqual(handsFree);
+  expect(handsFree?.y).toBe(rest?.y);
+  expect(
+    await words.evaluate((box) => {
+      const range = document.createRange();
+      range.selectNodeContents(box);
+      const last = [...range.getClientRects()].at(-1);
+      const rect = box.getBoundingClientRect();
+      return (
+        rect.height === 54 &&
+        last !== undefined &&
+        last.top >= rect.top &&
+        last.bottom <= rect.bottom + 1
+      );
+    }),
+  ).toBe(true);
+  await answer(page, { ...floating, noSoundDevice: "AirPods Max" });
+  await expect(bar).toContainText("AirPods Max");
+  expect((await bar.boundingBox())?.y).toBe(rest?.y);
+  await expect(bar.locator('[data-slot="dictation-wave"]')).toHaveCount(0);
+  await answer(page, {
+    ...floating,
+    stage: "listening",
+    noSoundDevice: "AirPods Max",
+  });
+  await expect(bar.locator('[data-slot="dictation-wave"]')).toHaveAttribute(
+    "data-muted",
+    "true",
+  );
+  await answer(page, {
+    ...floating,
+    stage: "hidden",
+    text: "private",
+    cancel: "pressAgain",
+  });
+  await expect(page.getByText(/Press Esc again/u)).toBeVisible();
+  await expect(page.locator('[data-slot="dictation-speech"] kbd')).toHaveText(
+    "Esc",
+  );
+  // The Esc keycap flows inline with "Press", not stacked on its own flex line.
+  expect(
+    await page.locator('[data-slot="dictation-speech"] p').evaluate((p) => {
+      const kbd = p.querySelector("kbd")?.getBoundingClientRect();
+      const range = document.createRange();
+      if (!kbd || !p.firstChild) {
+        return false;
+      }
+      range.selectNodeContents(p.firstChild);
+      const before = range.getBoundingClientRect();
+      return kbd.left >= before.right - 1 && Math.abs(kbd.top - before.top) < 8;
+    }),
+  ).toBe(true);
+  await expect(page.getByText("private")).toHaveCount(0);
+});
+
+test("floating bar keeps its size and paints dark-surface speech dots on a light desktop", async ({
+  page,
+}) => {
+  await openPanel(page, "light", floating);
+  await page.emulateMedia({
+    colorScheme: "light",
+    reducedMotion: "no-preference",
+  });
+  const bar = page.locator('[data-slot="dictation-capsule"]');
+  const wave = bar.locator('[data-slot="dictation-wave"]');
+  await expect(wave).toBeVisible();
+
+  await expect(bar.locator('[data-slot="dictation-grip"]')).toBeVisible();
+  const collapsed = await bar.boundingBox();
+  expect(collapsed).toEqual({ x: 107, y: 112, width: 166, height: 44 });
+  expect(await wave.boundingBox()).toMatchObject({ width: 44, height: 24 });
+
+  await bar.hover();
+  await expect(bar.getByRole("button")).toHaveCount(3);
+  await expect(wave).toBeHidden();
+  expect(await bar.boundingBox()).toEqual(collapsed);
+  await page.mouse.move(1, 1);
+
+  await emitTauriEvent(page, "dictation-preview-level", { loudness: -16 });
+  await expect
+    .poll(
+      async () =>
+        await wave.evaluate((node) => {
+          if (!(node instanceof HTMLCanvasElement)) {
+            return { rows: 0, warmPixels: 0 };
+          }
+          const ctx = node.getContext("2d");
+          if (!ctx) {
+            return { rows: 0, warmPixels: 0 };
+          }
+          const { data, width, height } = ctx.getImageData(
+            0,
+            0,
+            node.width,
+            node.height,
+          );
+          let rows = 0;
+          let inRow = false;
+          let warmPixels = 0;
+          for (let y = 0; y < height; y += 1) {
+            let rowLit = false;
+            for (let x = 0; x < width; x += 1) {
+              const offset = (y * width + x) * 4;
+              const r = data[offset] ?? 0;
+              const g = data[offset + 1] ?? 0;
+              const b = data[offset + 2] ?? 0;
+              const a = data[offset + 3] ?? 0;
+              if (a > 15) {
+                rowLit = true;
+                if (r > 220 && g > 220 && b > 210) {
+                  warmPixels += 1;
+                }
+              }
+            }
+            if (rowLit && !inRow) {
+              rows += 1;
+            }
+            inRow = rowLit;
+          }
+          return { rows, warmPixels };
+        }),
+    )
+    .toEqual({ rows: 7, warmPixels: expect.any(Number) });
+  expect(
+    await wave.evaluate((node) => {
+      if (!(node instanceof HTMLCanvasElement)) {
+        return 0;
+      }
+      const ctx = node.getContext("2d");
+      if (!ctx) {
+        return 0;
+      }
+      const { data, width, height } = ctx.getImageData(
+        0,
+        0,
+        node.width,
+        node.height,
+      );
+      let warmPixels = 0;
+      for (let i = 0; i < width * height; i += 1) {
+        const offset = i * 4;
+        if (
+          (data[offset + 3] ?? 0) > 15 &&
+          (data[offset] ?? 0) > 220 &&
+          (data[offset + 1] ?? 0) > 220 &&
+          (data[offset + 2] ?? 0) > 210
+        ) {
+          warmPixels += 1;
+        }
+      }
+      return warmPixels;
+    }),
+  ).toBeGreaterThan(20);
+
+  await answer(page, { ...floating, paused: true });
+  await expect(wave).toHaveAttribute("data-muted", "true");
+  expect(await bar.boundingBox()).toEqual(collapsed);
+  await expect
+    .poll(async () =>
+      wave.evaluate((node) => {
+        if (!(node instanceof HTMLCanvasElement)) {
+          return { rows: 0, centered: false };
+        }
+        const ctx = node.getContext("2d");
+        if (!ctx) {
+          return { rows: 0, centered: false };
+        }
+        const { data, width, height } = ctx.getImageData(
+          0,
+          0,
+          node.width,
+          node.height,
+        );
+        let rows = 0;
+        let inRow = false;
+        let minY = height;
+        let maxY = -1;
+        for (let y = 0; y < height; y += 1) {
+          let rowLit = false;
+          for (let x = 0; x < width; x += 1) {
+            if ((data[(y * width + x) * 4 + 3] ?? 0) > 15) {
+              rowLit = true;
+              minY = Math.min(minY, y);
+              maxY = Math.max(maxY, y);
+            }
+          }
+          if (rowLit && !inRow) {
+            rows += 1;
+          }
+          inRow = rowLit;
+        }
+        return {
+          rows,
+          centered:
+            maxY >= minY &&
+            maxY - minY <= 6 &&
+            minY > height / 4 &&
+            maxY < (height * 3) / 4,
+        };
+      }),
+    )
+    .toEqual({ rows: 1, centered: true });
+});
+
+test("Finish always shows hands-free and stays put, and a double click sends one discard", async ({
+  page,
+}) => {
+  await openPanel(page, "dark", floating);
+  const bar = page.locator('[data-slot="dictation-capsule"]');
+  await expect(bar).toBeVisible();
+  const button = (action: string) =>
+    page.getByRole("button", {
+      name: messageIn("en", `dictation.preview.${action}`),
+      exact: true,
+    });
+  await expect(page.getByRole("button")).toHaveCount(1);
+  await expect(button("finish")).toBeVisible();
+  const finishAt = await button("finish").boundingBox();
+  await bar.hover();
+  await expect(page.getByRole("button")).toHaveCount(3);
+  expect(await button("finish").boundingBox()).toEqual(finishAt);
+  await button("pause").hover();
+  await expect(
+    page.locator('[data-slot="tooltip-popup"][data-open]'),
+  ).toHaveText(messageIn("en", "dictation.preview.pause"));
+  await button("pause").click();
+  await answer(page, { ...floating, paused: true });
+  await button("resume").click();
+  await answer(page, floating);
+  await button("discard").dblclick();
+  await answer(page, { ...floating, cancel: "pressAgain" });
+  await expect(page.getByText("Press again to discard")).toBeVisible();
+  await button("finish").click();
+  expect(
+    (await tauriInvocations(page))
+      .filter(
+        ({ command }) =>
+          command.startsWith("dictation_preview_") &&
+          command !== "dictation_preview_get_snapshot" &&
+          command !== "dictation_preview_regions",
+      )
+      .map(({ command, args }) => ({ command, args })),
+  ).toEqual(
+    ["pause", "resume", "discard", "finish"].map((action) => ({
+      command: "dictation_preview_control",
+      args: { id: floating.id, action },
+    })),
+  );
+  expect(
+    await page.evaluate(() => document.activeElement === document.body),
+  ).toBe(true);
+});
+
+const latestRegions = async (page: Page) =>
+  (await tauriInvocations(page)).findLast(
+    ({ command }) => command === "dictation_preview_regions",
+  )?.args;
+
+test("the native hit region stays the bar through hover and a native exit without pointerleave", async ({
+  page,
+}) => {
+  await openPanel(page, "dark", {
+    ...floating,
+    text: "A noninteractive transcript",
+  });
+  const bar = page.locator('[data-slot="dictation-capsule"]');
+  await expect(bar).toBeVisible();
+  const rest = await bar.boundingBox();
+  const expectCapsule = async () => {
+    const bounds = await bar.boundingBox();
+    await expect
+      .poll(async () => await latestRegions(page))
+      .toEqual({
+        id: floating.id,
+        dragging: false,
+        regions: [{ ...bounds, radius: 22 }],
+      });
+  };
+  await expectCapsule();
+  await bar.hover();
+  await expect(bar.getByRole("button")).toHaveCount(3);
+  expect(await bar.boundingBox()).toEqual(rest);
+  await expectCapsule();
+  await emitTauriEvent(page, "dictation-preview-pointer-left");
+  await expect(bar.getByRole("button")).toHaveCount(1);
+  expect(await bar.boundingBox()).toEqual(rest);
+  await expectCapsule();
+  await page.mouse.move(1, 1);
+  await bar.hover();
+  await expect(bar.getByRole("button")).toHaveCount(3);
+  await expectCapsule();
+});
+
+test("dragging the handle reports screen deltas and releases capture in RTL", async ({
+  page,
+}) => {
+  await openPanel(page, "dark", floating, "ar");
+  const bar = page.locator('[data-slot="dictation-capsule"]');
+  await bar.hover();
+  await expect(bar).toHaveCSS("direction", "rtl");
+  const grip = await bar.locator('[data-slot="dictation-grip"]').boundingBox();
+  if (!grip) {
+    throw new TypeError("Expected the drag handle");
+  }
+  await page.mouse.move(grip.x + 3, grip.y + 3);
+  // The listener is in place before the press, which must not outrun it.
+  const pressed = await page.evaluateHandle(() => {
+    const start = { id: 0, x: 0, y: 0 };
+    document.addEventListener(
+      "pointerdown",
+      ({ pointerId, screenX, screenY }) => {
+        Object.assign(start, { id: pointerId, x: screenX, y: screenY });
+      },
+      { capture: true, once: true },
+    );
+    return start;
+  });
+  await page.mouse.down();
+  await expect
+    .poll(async () => await latestRegions(page))
+    .toMatchObject({ dragging: true });
+  // WebKit's test driver reports no usable screen position for its moves, so
+  // the captured pointer is moved with one of its own.
+  await bar.evaluate(
+    (element, start) => {
+      element.dispatchEvent(
+        new PointerEvent("pointermove", {
+          bubbles: true,
+          isPrimary: true,
+          pointerId: start.id,
+          screenX: start.x + 12,
+          screenY: start.y - 11,
+        }),
+      );
+    },
+    await pressed.jsonValue(),
+  );
+  await page.mouse.up();
+  await expect
+    .poll(async () => await latestRegions(page))
+    .toMatchObject({ dragging: false });
+  await expect
+    .poll(async () =>
+      (await tauriInvocations(page))
+        .filter(({ command }) => command === "dictation_preview_drag")
+        .map(({ args }) => args),
+    )
+    .toEqual([
+      { id: floating.id, dx: 12, dy: -11, end: false },
+      { id: floating.id, dx: 0, dy: 0, end: true },
+    ]);
+});
+
+const silentHold = {
+  ...floating,
+  stage: "listening",
+  activeChoice: INPUTS.chosen,
+  noSoundDevice: "AirPods Pro 3",
+} as const satisfies Snapshot;
+
+const microphoneActions = async (page: Page) =>
+  (await tauriInvocations(page))
+    .filter(
+      ({ command }) =>
+        command === "dictation_preview_menu" ||
+        command === "dictation_preview_switch",
+    )
+    .map(({ command, args }) => ({ command, args }));
+
+test("a held warning accepts microphone clicks and returns to click-through after recovery", async ({
+  page,
+}) => {
+  await openPanel(page, "light", silentHold);
+  const bar = page.locator('[data-slot="dictation-capsule"]');
+  await expect(bar).toHaveCSS("pointer-events", "auto");
+  const trigger = bar.getByRole("button", { name: /AirPods Pro 3/u });
+  await trigger.click();
+  const open = {
+    command: "dictation_preview_menu",
+    args: { id: silentHold.id, open: true },
+  };
+  await expect.poll(async () => await microphoneActions(page)).toEqual([open]);
+  await page.setViewportSize({ ...PANEL, height: 280 });
+  await answer(page, { ...silentHold, menuOpen: true });
+  const menu = page.locator('[data-slot="microphone-menu"]');
+  await expect(menu.getByRole("button", { pressed: true })).toContainText(
+    "AirPods Pro 3",
+  );
+  const system = menu.getByRole("button", {
+    name: /System default.*Built-in Microphone/u,
+  });
+  await system.click();
+  expect(
+    await page.evaluate(() => document.activeElement === document.body),
+  ).toBe(true);
+  await expect
+    .poll(async () => await microphoneActions(page))
+    .toEqual([
+      open,
+      {
+        command: "dictation_preview_switch",
+        args: { id: silentHold.id, deviceId: null },
+      },
+    ]);
+  await answer(page, { ...silentHold, switchFailure: "lidClosed" });
+  await expect(menu).toHaveCount(0);
+  await expect(page.locator('[data-slot="dictation-speech"]')).toContainText(
+    /The built-in microphone hears nothing while the lid is closed\./u,
+  );
+  await expect(bar).not.toContainText(/Couldn’t switch/u);
+  await answer(page, { ...silentHold, switchFailure: "microphone" });
+  await expect(bar).toContainText(/Couldn’t switch/u);
+  await trigger.click();
+  await answer(page, { ...silentHold, menuOpen: true });
+  const usb = {
+    id: "usb:desk",
+    name: "Conference Room USB Audio Interface with Beamforming Microphone Array",
+    bluetooth: false,
+  };
+  await page.evaluate(
+    ({ global, inputs }) => {
+      Reflect.set(globalThis, global, inputs);
+    },
+    {
+      global: INPUTS_GLOBAL,
+      inputs: {
+        ...INPUTS,
+        chosen: null,
+        defaultName: usb.name,
+        devices: [
+          ...INPUTS.devices.filter(({ id }) => id === INPUTS.chosen),
+          usb,
+        ],
+      },
+    },
+  );
+  const connected = menu.getByRole("button", { name: usb.name, exact: true });
+  await expect(connected).toBeVisible();
+  await expect(menu.getByRole("button", { pressed: true })).toContainText(
+    "AirPods Pro 3",
+  );
+  await expect(menu.getByText("Built-in Microphone")).toHaveCount(0);
+  await connected.hover();
+  await expect(
+    page.locator('[data-slot="tooltip-popup"][data-open]'),
+  ).toHaveText(usb.name);
+  await connected.click();
+  await expect
+    .poll(async () => await microphoneActions(page))
+    .toEqual([
+      open,
+      {
+        command: "dictation_preview_switch",
+        args: { id: silentHold.id, deviceId: null },
+      },
+      open,
+      {
+        command: "dictation_preview_switch",
+        args: { id: silentHold.id, deviceId: usb.id },
+      },
+    ]);
+  await answer(page, { ...floating, stage: "listening" });
+  await expect(menu).toHaveCount(0);
+  await expect(bar).toHaveCSS("pointer-events", "none");
+  await expect(bar.getByRole("button")).toHaveCount(0);
+  expect(
+    await page.evaluate(() => document.activeElement === document.body),
+  ).toBe(true);
+});
+
+test("pressing outside the RTL microphone menu closes it without changing the input", async ({
+  page,
+}) => {
+  await openPanel(page, "dark", { ...silentHold, menuOpen: true }, "ar");
+  await page.setViewportSize({ ...PANEL, height: 280 });
+  const menu = page.locator('[data-slot="microphone-menu"]');
+  await expect(menu).toHaveCSS("direction", "rtl");
+  await expect(menu.getByRole("button")).toHaveCount(INPUTS.devices.length + 1);
+  const bar = page.locator('[data-slot="dictation-capsule"]');
+  const capsule = { ...(await bar.boundingBox()), radius: 22 };
+  const dropdown = { ...(await menu.boundingBox()), radius: 16 };
+  await expect
+    .poll(async () => await latestRegions(page))
+    .toEqual({
+      id: silentHold.id,
+      dragging: false,
+      regions: [capsule, dropdown],
+    });
+  await page.mouse.click(1, 1);
+  await expect
+    .poll(async () => await microphoneActions(page))
+    .toEqual([
+      {
+        command: "dictation_preview_menu",
+        args: { id: silentHold.id, open: false },
+      },
+    ]);
+  await answer(page, silentHold);
+  await expect(menu).toHaveCount(0);
+  await expect
+    .poll(async () => await latestRegions(page))
+    .toMatchObject({
+      regions: [capsule],
+    });
+  await answer(page, { ...silentHold, menuOpen: true });
+  await expect(menu).toBeVisible();
+  await answer(page, HIDDEN);
+  await expect(menu).toHaveCount(0);
+});
+
+test("stays empty and quiet while mounted idle ahead of a dictation", async ({
+  page,
+}) => {
+  for (const idle of [HIDDEN, { ...HIDDEN, floating: true }]) {
+    await openPanel(page, "dark", idle);
+    const main = page.locator("main.dictation-preview-window");
+    await expect(main).toBeAttached();
+    await expect(main).toHaveText("");
+    await expect(page.locator('[data-slot="dictation-capsule"]')).toHaveCount(
+      0,
+    );
+    await expect(page.locator('[data-slot="dictation-speech"]')).toHaveCount(0);
+    await expect(page.getByRole("button")).toHaveCount(0);
+    await expect(page.locator("[aria-live]")).toHaveText("");
+
+    const snapshotCount = async () =>
+      (await tauriInvocations(page)).filter(
+        ({ command }) => command === "dictation_preview_get_snapshot",
+      ).length;
+    // One read when the panel mounts, one when its listener is live. An idle
+    // panel looks the same before them, so nothing above waits for either.
+    const initialSnapshots = 2;
+    await expect.poll(snapshotCount).toBe(initialSnapshots);
+    await page.evaluate(
+      async () =>
+        await new Promise<void>((resolve) => {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              resolve();
+            });
+          });
+        }),
+    );
+    expect(await snapshotCount()).toBe(initialSnapshots);
+    const commands = (await tauriInvocations(page)).map(
+      ({ command }) => command,
+    );
+    expect(commands).not.toContain("dictation_preview_regions");
+    expect(commands).not.toContain("dictation_get_microphones");
+    expect(commands).not.toContain("dictation_preview_control");
+  }
+});
+
+for (const language of [
+  "ar",
+  "cs",
+  "de",
+  "en",
+  "fr",
+  "hu",
+  "lt",
+  "pl",
+  "sk",
+] as const) {
+  test(`the no-sound sentence stays clear of locked controls at 380 px (${language})`, async ({
+    page,
+  }) => {
+    const shortDevice = "AirPods Pro 3";
+    const longDevice =
+      "Conference Room USB Audio Interface with Beamforming Microphone Array";
+    for (const noSoundDevice of [shortDevice, longDevice]) {
+      await page.mouse.move(1, 1);
+      const lockedSilent = {
+        ...silentHold,
+        stage: "locked",
+        noSoundDevice,
+      } as const satisfies Snapshot;
+      await openPanel(page, "dark", lockedSilent, language);
+      const bar = page.locator('[data-slot="dictation-capsule"]');
+      const noSound = bar.locator('[data-slot="dictation-no-sound"]');
+      const trigger = bar.locator("[data-microphone-trigger]:visible");
+      const buttons = bar.locator('[data-slot="dictation-buttons"]');
+      await expect(noSound).toBeVisible();
+      await expect(buttons).toBeHidden();
+
+      const measure = async () =>
+        await bar.evaluate((capsule) => {
+          const sentence = capsule.querySelector<HTMLElement>(
+            '[data-slot="dictation-no-sound"]',
+          );
+          const chooser = [
+            ...capsule.querySelectorAll<HTMLElement>(
+              "[data-microphone-trigger]",
+            ),
+          ].find((node) => getComputedStyle(node).visibility === "visible");
+          const chevron = chooser?.querySelector("svg");
+          const controls = capsule.querySelector<HTMLElement>(
+            '[data-slot="dictation-buttons"]',
+          );
+          if (!sentence || !chooser) {
+            return null;
+          }
+          const sentenceRect = sentence.getBoundingClientRect();
+          let contentRight = sentenceRect.left;
+          let surroundingTextWidth = 0;
+          for (const child of sentence.childNodes) {
+            if (child instanceof HTMLElement) {
+              contentRight = Math.max(
+                contentRight,
+                child.getBoundingClientRect().right,
+              );
+            } else if (
+              child.nodeType === Node.TEXT_NODE &&
+              child.textContent?.trim()
+            ) {
+              const range = document.createRange();
+              range.selectNodeContents(child);
+              const rect = range.getBoundingClientRect();
+              surroundingTextWidth += rect.width;
+              contentRight = Math.max(contentRight, rect.right);
+            }
+          }
+          const chooserRect = chooser.getBoundingClientRect();
+          return {
+            capsuleRight: capsule.getBoundingClientRect().right,
+            sentenceRight: sentenceRect.right,
+            contentRight,
+            surroundingTextWidth,
+            textContent: sentence.textContent,
+            chooserRight: chooserRect.right,
+            chooserWidth: chooserRect.width,
+            chevronRight: chevron?.getBoundingClientRect().right ?? 0,
+            controlsLeft: controls?.getBoundingClientRect().left ?? 0,
+            controlsRight: controls?.getBoundingClientRect().right ?? 0,
+            finishLeft:
+              capsule
+                .querySelector('[data-action="finish"]')
+                ?.getBoundingClientRect().left ?? 0,
+            finishRight:
+              capsule
+                .querySelector('[data-action="finish"]')
+                ?.getBoundingClientRect().right ?? 0,
+            capsuleLeft: capsule.getBoundingClientRect().left,
+          };
+        });
+
+      const rest = await measure();
+      expect(rest).not.toBeNull();
+      expect(rest!.capsuleRight).toBeLessThanOrEqual(PANEL.width + 0.5);
+      expect(rest!.contentRight).toBeLessThanOrEqual(rest!.sentenceRight + 0.5);
+      expect(rest!.surroundingTextWidth).toBeGreaterThan(20);
+      expect(rest!.chooserWidth).toBeGreaterThanOrEqual(48);
+      expect(rest!.chevronRight).toBeLessThanOrEqual(rest!.sentenceRight + 0.5);
+
+      const name = await trigger.boundingBox();
+      await bar.hover();
+      await expect(buttons).toBeVisible();
+      // Whoever goes for the middle of the name still reaches it.
+      const reached = await page.evaluate(
+        ([x, y]) =>
+          document
+            .elementFromPoint(x, y)
+            ?.closest("[data-microphone-trigger]") instanceof HTMLElement,
+        [
+          (name?.x ?? 0) + (name?.width ?? 0) / 2,
+          (name?.y ?? 0) + (name?.height ?? 0) / 2,
+        ] as const,
+      );
+      expect(reached).toBe(true);
+
+      const hovered = await measure();
+      expect(hovered).not.toBeNull();
+      expect(hovered!.chooserWidth).toBeGreaterThanOrEqual(48);
+      if (language === "ar") {
+        expect(hovered!.controlsLeft).toBeGreaterThanOrEqual(
+          hovered!.finishRight - 0.5,
+        );
+      } else {
+        expect(hovered!.controlsRight).toBeLessThanOrEqual(
+          hovered!.finishLeft + 0.5,
+        );
+      }
+      // Hovering moves neither the bar nor Finish.
+      for (const edge of [
+        "capsuleLeft",
+        "capsuleRight",
+        "finishLeft",
+      ] as const) {
+        expect(hovered![edge]).toBe(rest![edge]);
+      }
+
+      await trigger.click();
+      await expect
+        .poll(async () => await microphoneActions(page))
+        .toEqual([
+          {
+            command: "dictation_preview_menu",
+            args: { id: lockedSilent.id, open: true },
+          },
+        ]);
+
+      await answer(page, { ...lockedSilent, menuOpen: true });
+      await expect(page.locator("#microphone-menu")).toBeVisible();
+      await expect(bar.locator('[data-action="finish"]')).toBeVisible();
+      expect((await measure())?.finishLeft).toBe(rest!.finishLeft);
+    }
+  });
+}

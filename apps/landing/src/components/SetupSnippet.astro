@@ -72,7 +72,7 @@ const {
     border: 1px solid color-mix(in srgb, var(--border) 90%, transparent);
     border-radius: 0.75rem;
     font-family: var(--font-mono, ui-monospace, monospace);
-    font-size: 0.8125rem;
+    font-size: var(--text-desc);
     line-height: 1.6;
     padding: 0.75rem 1rem;
   }
@@ -109,40 +109,44 @@ const {
 
   import { copyToClipboard } from "@stll/clipboard";
 
-  for (const button of document.querySelectorAll<HTMLButtonElement>(
-    "[data-copy-snippet]",
-  )) {
-    button.addEventListener("click", async () => {
-      const text = button.dataset["copySnippet"];
-      if (!text) {
-        return;
-      }
-      const status = button.parentElement?.querySelector("[data-copy-status]");
-      if (Result.isError(await copyToClipboard(text))) {
-        // The clipboard refused (denied permission, insecure context). Say so
-        // where the confirmation would have gone, rather than going quiet.
-        if (status) {
-          status.textContent = button.dataset["copyFailedLabel"] ?? "";
-        }
-        return;
-      }
+  // ClientRouter replaces the snippet buttons on each navigation.
+  document.addEventListener("click", async ({ target }) => {
+    if (!(target instanceof Element)) {
+      return;
+    }
+    const button = target.closest("[data-copy-snippet]");
+    if (!(button instanceof HTMLButtonElement)) {
+      return;
+    }
+    const text = button.dataset["copySnippet"];
+    if (!text) {
+      return;
+    }
+    const status = button.parentElement?.querySelector("[data-copy-status]");
+    if (Result.isError(await copyToClipboard(text))) {
+      // The clipboard refused (denied permission, insecure context). Say so
+      // where the confirmation would have gone, rather than going quiet.
       if (status) {
-        status.textContent = "";
+        status.textContent = button.dataset["copyFailedLabel"] ?? "";
       }
-      button.classList.add("is-copied");
-      const copied = button.dataset["copiedLabel"];
-      if (copied) {
-        button.setAttribute("aria-label", copied);
-        button.setAttribute("title", copied);
+      return;
+    }
+    if (status) {
+      status.textContent = "";
+    }
+    button.classList.add("is-copied");
+    const copied = button.dataset["copiedLabel"];
+    if (copied) {
+      button.setAttribute("aria-label", copied);
+      button.setAttribute("title", copied);
+    }
+    setTimeout(() => {
+      button.classList.remove("is-copied");
+      const label = button.dataset["copyLabel"];
+      if (label) {
+        button.setAttribute("aria-label", label);
+        button.setAttribute("title", label);
       }
-      setTimeout(() => {
-        button.classList.remove("is-copied");
-        const label = button.dataset["copyLabel"];
-        if (label) {
-          button.setAttribute("aria-label", label);
-          button.setAttribute("title", label);
-        }
-      }, 1400);
-    });
-  }
+    }, 1400);
+  });
 </script>

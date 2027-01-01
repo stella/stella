@@ -288,7 +288,7 @@ const PassageParagraph = ({
       }}
       variant="plain"
     >
-      <span className={cn(PASSAGE_PROSE_CLASS, "hover:bg-muted/60 rounded-sm")}>
+      <span className={cn(PASSAGE_PROSE_CLASS, "hover:bg-muted rounded-sm")}>
         {body}
       </span>
     </Button>

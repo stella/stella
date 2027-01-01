@@ -54,15 +54,21 @@ test("the title leads, the main button comes first and the details open last", (
   expect(view.getByRole("heading", { level: 1 }).textContent).toBe(
     "What happened",
   );
+  const label = view.getByText(messages.common.details);
+  const disclosure = label.closest("details");
+  expect(label.closest("summary")).not.toBeNull();
   expect(
-    view.getAllByRole("button").map(({ textContent }) => textContent),
+    [...view.container.querySelectorAll("button, summary")].map(
+      ({ textContent }) => textContent,
+    ),
   ).toEqual([MAIN, QUIET, messages.common.details]);
-  // Closed details stay in the document, hidden, so a page search finds them.
-  const isHidden = () => view.getByText(REFERENCE).closest("[hidden]") !== null;
-  expect(isHidden()).toBe(true);
-
-  fireEvent.click(view.getByRole("button", { name: messages.common.details }));
-  expect(isHidden()).toBe(false);
+  // The reference stays in the document for find-in-page while closed.
+  expect(view.getByText(REFERENCE).closest("details")).toBe(disclosure);
+  expect(disclosure?.open).toBe(false);
+  fireEvent.click(label);
+  expect(disclosure?.open).toBe(true);
+  fireEvent.click(label);
+  expect(disclosure?.open).toBe(false);
 });
 
 test("a message without details has none to open", () => {

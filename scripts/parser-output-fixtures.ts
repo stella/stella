@@ -35,6 +35,7 @@ import { parseSkUsDocumentXhtml } from "@stll/case-law-parsers/sk-us";
 import { load } from "@stll/html";
 import { isDocumentAst } from "@stll/legal-ast/document-ast";
 import { PROVISION_CITATION_GRAMMARS } from "@stll/legal-atlas/provision-citation-grammars";
+import { PdfFixture } from "@stll/pdf-engine/test-fixture";
 
 import {
   assembleAtFindokDecision,
@@ -225,8 +226,22 @@ export const loadFixtureModules = async () => ({
   ...(await import("../apps/api/src/handlers/case-law/ingestion/adapters/courtlistener/test-records")),
 });
 
-const createCollector = async (fixtureRoot: string, warnings: LogRecord[]) => {
-  const outputs = new Map<string, Map<string, unknown>>();
+type FixtureVisitor = (entry: FixtureOutputOptions) => void;
+
+type CollectorOptions = {
+  fixtureRoot: string;
+  warnings: LogRecord[];
+  visit: FixtureVisitor;
+  derivations?: DerivationInput[];
+};
+
+const createCollector = async ({
+  fixtureRoot,
+  warnings,
+  visit,
+  derivations,
+}: CollectorOptions) => {
+  const seen = new Map<string, Set<string>>();
   const adapterFixtures = path.join(
     fixtureRoot,
     INGESTION,
@@ -241,15 +256,16 @@ const createCollector = async (fixtureRoot: string, warnings: LogRecord[]) => {
     recordedClusters,
   } = await loadFixtureModules();
   const addOutput = ({ adapter, fixture, output }: FixtureOutputOptions) => {
-    let rows = outputs.get(adapter);
+    let rows = seen.get(adapter);
     if (rows === undefined) {
-      rows = new Map<string, unknown>();
-      outputs.set(adapter, rows);
+      rows = new Set<string>();
+      seen.set(adapter, rows);
     }
     if (rows.has(fixture)) {
       panic(`Duplicate parser output fixture: ${adapter}/${fixture}`);
     }
-    rows.set(fixture, output);
+    rows.add(fixture);
+    visit({ adapter, fixture, output });
   };
   if (warnings.length > 0) {
     addOutput({
@@ -258,11 +274,9 @@ const createCollector = async (fixtureRoot: string, warnings: LogRecord[]) => {
       output: warnings.splice(0).map(stableDiagnostic),
     });
   }
-  // Every document a write would store, derived once all are parsed.
-  const derivations: DerivationInput[] = [];
   const add = ({ adapter, fixture, decision }: FixtureDecisionOptions) => {
     const result = persistedResult(adapter, decision);
-    derivations.push({ adapter, fixture, result });
+    derivations?.push({ adapter, fixture, result });
     addOutput({
       adapter,
       fixture,
@@ -280,7 +294,7 @@ const createCollector = async (fixtureRoot: string, warnings: LogRecord[]) => {
   }: FixtureSupplementOptions) => {
     // A supplement no judgment absorbs is written as a decision of its own.
     const result = persistedResult(adapter, supplement.document);
-    derivations.push({ adapter, fixture, result });
+    derivations?.push({ adapter, fixture, result });
     addOutput({
       adapter,
       fixture,
@@ -300,7 +314,6 @@ const createCollector = async (fixtureRoot: string, warnings: LogRecord[]) => {
   return {
     fixtureRoot,
     warnings,
-    outputs,
     adapterFixtures,
     parserFixtures,
     AT_RIS_SOURCES,
@@ -312,12 +325,14 @@ const createCollector = async (fixtureRoot: string, warnings: LogRecord[]) => {
     add,
     addSupplement,
     addOutput,
-    derivations,
     seeds,
   };
 };
 
 type CollectorContext = Awaited<ReturnType<typeof createCollector>>;
+
+export const CONFORMANCE_FIXTURE =
+  "conformance (synthetic field census; recorded documents where supplied)";
 
 const collectSeeds = async ({
   CASE_LAW_CONFORMANCE_FIXTURES,
@@ -336,8 +351,7 @@ const collectSeeds = async ({
       seeds.set(key, decision);
       add({
         adapter: key,
-        fixture:
-          "conformance (synthetic field census; recorded documents where supplied)",
+        fixture: CONFORMANCE_FIXTURE,
         decision,
       });
     } finally {
@@ -652,18 +666,34 @@ const collectHungarianDocuments = async ({
         path.join(parserFixtures, "hu-bhgy-decision.docx"),
       ).bytes(),
     ) ?? panic("Invalid hu-bhgy document");
-  for (const [index, row] of huRows.rows.entries()) {
+  const documents = huRows.rows.map((row, index) => ({
+    row,
+    document: huDocument,
+    fixture: `hu-bhgy-listing-2000-gazdasagi.json[${index}]+hu-bhgy-decision.docx`,
+  }));
+  // The RTF has uniform tracking even across the two words "nem jogerős".
+  documents.push({
+    row: huRows.rows.at(0) ?? panic("Missing Hungarian listing row"),
+    document:
+      huBhgyDocumentOf(
+        new TextEncoder().encode(
+          String.raw`{\rtf1\ansi A hat\u225?rozat n e m j o g e r \u337? s.\par}`,
+        ),
+      ) ?? panic("Invalid Hungarian spacing fixture"),
+    fixture: "uniformly spaced words.rtf (synthetic document; census metadata)",
+  });
+  for (const { row, document, fixture } of documents) {
     const built = await assembleHuBhgyDecision({
       row: normalizeHuBhgyRow(row),
-      document: huDocument,
-      rawParts: huBhgyRawPartsOf(row, huDocument),
+      document,
+      rawParts: huBhgyRawPartsOf(row, document),
     });
     if (built.type !== "built") {
-      panic(`hu-bhgy recorded listing row ${index}: ${built.type}`);
+      panic(`hu-bhgy ${fixture}: ${built.type}`);
     }
     add({
       adapter: "hu-bhgy",
-      fixture: `hu-bhgy-listing-2000-gazdasagi.json[${index}]+hu-bhgy-decision.docx`,
+      fixture,
       decision: built.decision,
     });
   }
@@ -1022,7 +1052,26 @@ const collectSlovakCourtDocuments = async ({
 }: CollectorContext) => {
   const seed =
     seeds.get("sk-courts") ?? panic("Missing sk-courts fixture seed");
-  for (const filename of SK_COURTS_DECISION_PDFS) {
+  const pdf = new PdfFixture();
+  const page = pdf.addPage({ size: "a4" });
+  // The wide gap ends the bold span, where trimming it loses the boundary.
+  page.drawText("č í m   ", {
+    x: 72,
+    y: 700,
+    size: 10,
+    font: "Helvetica-Bold",
+  });
+  page.drawText("s p á c h a l", {
+    x: 112,
+    y: 700,
+    size: 10,
+    font: "Helvetica",
+  });
+  for (const filename of [...SK_COURTS_DECISION_PDFS, null]) {
+    const fixture =
+      filename === null
+        ? "wide word gap.pdf (synthetic document; census metadata)"
+        : `${filename} (recorded document; census metadata)`;
     const parsed = (
       await parsePendingDocument(
         {
@@ -1032,19 +1081,17 @@ const collectSlovakCourtDocuments = async ({
           decisionDate: seed.decisionDate ?? null,
           decisionType: seed.decisionType ?? null,
         },
-        new Uint8Array(
-          await Bun.file(path.join(parserFixtures, filename)).arrayBuffer(),
-        ),
+        filename === null
+          ? pdf.bytes()
+          : await Bun.file(path.join(parserFixtures, filename)).bytes(),
       )
-    ).unwrap(
-      "A recorded Slovak court PDF parses as a stored decision document",
-    );
+    ).unwrap("A Slovak court PDF parses as a stored decision document");
     if (parsed === undefined) {
-      panic(`${filename} holds no decision document`);
+      panic(`${fixture} holds no decision document`);
     }
     add({
       adapter: "sk-courts",
-      fixture: `${filename} (recorded document; census metadata)`,
+      fixture,
       decision: { ...seed, ...parsed },
     });
   }
@@ -1064,8 +1111,8 @@ const collectPolishDocuments = async ({
   });
 };
 
-const collectOutputs = async (fixtureRoot: string, warnings: LogRecord[]) => {
-  const context = await createCollector(fixtureRoot, warnings);
+const collectOutputs = async (options: CollectorOptions) => {
+  const context = await createCollector(options);
   await collectSeeds(context);
   await collectCzechDocuments(context);
   await collectSlovakDocuments(context);
@@ -1077,20 +1124,18 @@ const collectOutputs = async (fixtureRoot: string, warnings: LogRecord[]) => {
   await collectRecordedPages(context);
   await collectAustrianRisDocuments(context);
   await collectFindokDocuments(context);
+  context.seeds.clear();
   await collectPolishDocuments(context);
+  if (!options.derivations) {
+    return;
+  }
   for (const { stream, fixture, output } of await deriveFixtureOutputs({
-    derivations: context.derivations,
+    derivations: options.derivations,
     diagnostic: stableDiagnostic,
-    drainWarnings: () => warnings.splice(0),
+    drainWarnings: () => options.warnings.splice(0),
   })) {
     context.addOutput({ adapter: stream, fixture, output });
   }
-  return Object.fromEntries(
-    [...context.outputs].map(([adapter, rows]) => [
-      adapter,
-      Object.fromEntries(rows),
-    ]),
-  );
 };
 
 /**
@@ -1115,9 +1160,7 @@ const FIXTURE_PUBLISHER_GATE = {
     }),
 } as const satisfies PublisherRequestGateImplementation;
 
-export const collectParserOutputs = async (
-  fixtureRoot: string,
-): Promise<Record<string, Record<string, unknown>>> => {
+const replayFixtures = async (options: Omit<CollectorOptions, "warnings">) => {
   // Adapter fixtures answer over HTTP without a corpus row, as under bun test.
   markPublisherGateTestRunner();
   registerPublisherRequestGate(FIXTURE_PUBLISHER_GATE);
@@ -1128,8 +1171,32 @@ export const collectParserOutputs = async (
     }
   });
   try {
-    return await collectOutputs(fixtureRoot, warnings);
+    await collectOutputs({ ...options, warnings });
   } finally {
     resetLogSinkForTesting();
   }
+};
+
+/** Inspect persisted documents without retaining them for citation and review derivation. */
+export const visitParserOutputs = async (
+  fixtureRoot: string,
+  visit: FixtureVisitor,
+) => await replayFixtures({ fixtureRoot, visit });
+
+export const collectParserOutputs = async (
+  fixtureRoot: string,
+): Promise<Record<string, Record<string, unknown>>> => {
+  const outputs = new Map<string, Map<string, unknown>>();
+  await replayFixtures({
+    fixtureRoot,
+    derivations: [],
+    visit: ({ adapter, fixture, output }) => {
+      const rows = outputs.get(adapter) ?? new Map<string, unknown>();
+      rows.set(fixture, output);
+      outputs.set(adapter, rows);
+    },
+  });
+  return Object.fromEntries(
+    [...outputs].map(([adapter, rows]) => [adapter, Object.fromEntries(rows)]),
+  );
 };

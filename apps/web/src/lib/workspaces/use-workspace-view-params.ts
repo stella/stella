@@ -1,4 +1,4 @@
-import type { MakeRouteMatchUnion } from "@tanstack/react-router";
+import type { AnyRouter, MakeRouteMatchUnion } from "@tanstack/react-router";
 import { useMatch } from "@tanstack/react-router";
 
 import { resolveWorkspaceViewParams } from "@/lib/workspaces/view-params.logic";
@@ -89,6 +89,28 @@ export const getCurrentWorkspaceDocument = (
     }
   }
   return undefined;
+};
+
+/** The matter document page the address names. `router.state.matches` keep the
+ * page before it until the new one is ready to render; this does not. */
+export const getAddressedWorkspaceDocument = ({
+  getMatchedRoutes,
+  latestLocation,
+}: Pick<
+  AnyRouter,
+  "getMatchedRoutes" | "latestLocation"
+>): CurrentWorkspaceDocument => {
+  const [, params, route] = getMatchedRoutes(latestLocation.pathname);
+  const workspaceId = readString(params, "workspaceId");
+  if (route?.id !== WORKSPACE_DOCUMENT_ROUTE_ID || workspaceId === undefined) {
+    return undefined;
+  }
+  const search: unknown = latestLocation.search;
+  return {
+    workspaceId,
+    entityId: isRecord(search) ? readString(search, "entity") : undefined,
+    fieldId: isRecord(search) ? readString(search, "field") : undefined,
+  };
 };
 
 /** The `$workspaceId/$viewId` params a navigation into `targetWorkspaceId`

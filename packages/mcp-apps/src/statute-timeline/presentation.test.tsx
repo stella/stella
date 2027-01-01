@@ -88,7 +88,7 @@ describe("version disposition presentation", () => {
         />
       </IntlProvider>,
     );
-    expect(markup).toContain("from Jan 1, 2020, stated until Jan 1, 2021");
+    expect(markup).toContain("from Jan 1, 2020, stated until Dec 31, 2020");
   });
 
   test("localizes the kind and disposition in every supported locale", () => {

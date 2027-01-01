@@ -5,7 +5,10 @@ import {ReviewDecisionActions} from "../../review/review-decision-actions";
 import {AlertDialogFooter} from "../alert-dialog";
 import {Button} from "../button";
 import {DecisionBar} from "../decision-bar";
+import {DestructiveConfirm, DestructiveConfirmDialog} from "../destructive-confirm-dialog";
 import {DialogFooter} from "../dialog";
+import {Input} from "../input";
+import {Menu, MenuItem, MenuPopup, MenuTrigger} from "../menu";
 import {Popover, PopoverTrigger, PopoverPopup} from "../popover";
 import {SheetFooter} from "../sheet";
 import {TooltipProvider} from "../tooltip";
@@ -15,12 +18,98 @@ const rtl=new URLSearchParams(location.search).has("rtl");
 document.documentElement.dir=rtl?"rtl":"ltr";
 document.documentElement.lang=rtl?"ar":"en";
 
+const Confirmation = () => {
+  const [open, setOpen] = useState(false);
+  const [result, setResult] = useState("Unchanged");
+  const controlled = new URLSearchParams(location.search).has("controlled");
+  const action = (label: string) => async () => {
+    setResult(label);
+    return await Promise.resolve("done" as const);
+  };
+  return (
+    <TooltipProvider>
+      {controlled && (
+        <>
+          <Input aria-label="Name" />
+          <Button>Other</Button>
+          <Button onClick={() => setOpen(true)}>Remove</Button>
+          <Menu>
+            <MenuTrigger render={<Button />}>More</MenuTrigger>
+            <MenuPopup>
+              <MenuItem onClick={() => setOpen(true)}>Remove item</MenuItem>
+            </MenuPopup>
+          </Menu>
+        </>
+      )}
+      <DestructiveConfirm
+        {...(controlled
+          ? { open, onOpenChange: setOpen }
+          : { trigger: <Button>Remove</Button> })}
+        alternative={{ label: "Archive", onConfirm: action("Archived") }}
+        cancelLabel="Cancel"
+        confirmLabel="Delete"
+        describeFailure={() => "Could not delete"}
+        description="This cannot be undone."
+        onConfirm={action("Deleted")}
+        title="Delete item?"
+      />
+      <output>{result}</output>
+    </TooltipProvider>
+  );
+};
+
+/** Confirmations with more to read than a screen holds. */
+const LongConfirmations = () => {
+  const common = {
+    cancelLabel: "Cancel",
+    confirmLabel: "Delete",
+    describeFailure: () => "Could not delete",
+    description: Array.from({ length: 40 }, (_, line) => (
+      <span className="block" key={`line-${line}`}>
+        {`Line ${line + 1}`}
+      </span>
+    )),
+    onConfirm: async () =>
+      await Promise.resolve({
+        type: "failed" as const,
+        message: "Could not delete",
+      }),
+  };
+  const [open, setOpen] = useState<"simple" | "typed" | null>(null);
+  const close = () => setOpen(null);
+  return (
+    <TooltipProvider>
+      <Button onClick={() => setOpen("simple")}>Simple</Button>
+      <Button onClick={() => setOpen("typed")}>Typed</Button>
+      <DestructiveConfirm
+        {...common}
+        onOpenChange={close}
+        open={open === "simple"}
+        title="Delete item?"
+      />
+      <DestructiveConfirmDialog
+        {...common}
+        confirmation="Lease"
+        inputLabel="Type the name"
+        loading={false}
+        onOpenChange={close}
+        phrase="in-title"
+        open={open === "typed"}
+        title="Delete “Lease”?"
+      />
+    </TooltipProvider>
+  );
+};
+
 const Fixture=()=>{
  const saveLabel=rtl?"حفظ":"Save";
  const [busy,setBusy]=useState(false);
  const [extra,setExtra]=useState(false);
  const [saved,setSaved]=useState(false);
  return <TooltipProvider><main data-testid="panel" className="flex flex-col gap-5">
+ {new URLSearchParams(location.search).has("optional")&&<section data-testid="optional">
+ <DialogFooter><DecisionBar footer cancel={<Button variant="outline" onClick={()=>setExtra(value=>!value)}>Cancel</Button>} main={extra&&<Button>Save</Button>}/></DialogFooter>
+ </section>}
  {new URLSearchParams(location.search).has("back")&&<section data-testid="choices">
  <DialogFooter><Button>Done</Button></DialogFooter>
  <DialogFooter><DecisionBar footer start={<Button>Undo</Button>} cancel={<Button>Cancel</Button>} others={[<Button key="all">Apply all</Button>]} main={<Button>Apply</Button>}/></DialogFooter>
@@ -46,5 +135,12 @@ const Fixture=()=>{
  <label><input type="checkbox" checked={extra} onChange={()=>setExtra(!extra)}/>Extra</label>
  </main></TooltipProvider>;
 };
+const Shown = () => {
+  const params = new URLSearchParams(location.search);
+  if (params.has("long")) {
+    return <LongConfirmations />;
+  }
+  return params.has("confirm") ? <Confirmation /> : <Fixture/>;
+};
 const root=document.querySelector("#root");
-if(root){createRoot(root).render(<Fixture/>);}
+if(root){createRoot(root).render(<Shown />);}

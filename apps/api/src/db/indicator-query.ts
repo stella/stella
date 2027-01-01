@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 
 import type { IngestionTransactionRunner } from "../lib/replay-safe-ingestion";
 import { setSharedQueryTimeouts } from "./shared-pool-timeouts";
@@ -63,6 +63,28 @@ export type IndicatorFailureCause =
   | "ebs_signal_unconfigured"
   | "population_backlog_unread"
   | "read_error";
+
+/** The causes a right decides: no wait changes them. */
+const DENIED_CAUSES: ReadonlySet<IndicatorFailureCause> = new Set([
+  "execute_denied",
+  "owner_lacks_visibility",
+  "target_access_denied",
+]);
+
+export const isDeniedIndicatorCause = (cause: IndicatorFailureCause): boolean =>
+  DENIED_CAUSES.has(cause);
+
+/**
+ * The database refused the reading, so it says nothing of the load. The
+ * message carries the server's own words, which name the role or the function.
+ */
+export class LoadIndicatorsDeniedError extends TaggedError(
+  "LoadIndicatorsDeniedError",
+)<{
+  message: string;
+  failureCause: IndicatorFailureCause;
+  cause: unknown;
+}> {}
 
 export type IndicatorWarningReporter = (
   event: "database_load_gate.indicators_unavailable",

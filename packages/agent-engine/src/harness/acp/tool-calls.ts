@@ -12,6 +12,7 @@ import type { HarnessToolCall, HarnessToolResult } from "../events";
 import {
   type HarnessFileDiff,
   type HarnessStepOutput,
+  isPlacedByReader,
   replacementDiff,
   wholeFileDiff,
 } from "../step-output";
@@ -232,7 +233,8 @@ export const toolCallPaths = (call: AcpToolCallState): string[] => [
 
 /**
  * `call` with each relative path it names read against `cwd`, the folder its
- * session works in. An MCP call's input is its own arguments and stays.
+ * session works in, but one its reader places. An MCP call's input is its own
+ * arguments and stays.
  */
 export const withPathsIn = (
   call: AcpToolCallState,
@@ -240,7 +242,9 @@ export const withPathsIn = (
   names: AcpMcpNames,
 ): AcpToolCallState => {
   const placed = (file: string) =>
-    nodePath.isAbsolute(file) ? file : nodePath.join(cwd, file);
+    nodePath.isAbsolute(file) || isPlacedByReader(file)
+      ? file
+      : nodePath.join(cwd, file);
   return {
     ...call,
     locations: call.locations.map((location) => ({

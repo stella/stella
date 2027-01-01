@@ -46,7 +46,6 @@ const {
 } = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { TooltipProvider } = await import("@stll/ui/tooltip");
-const { WorkspaceShell } = await import("@stll/ui/workspace-shell");
 const { DOCUMENT_OCR_AVAILABILITY } =
   await import("@stll/api-contract/document-ocr-availability");
 const { env } = await import("@/env");
@@ -81,6 +80,7 @@ const { OutcomeScreenPlayground } =
 const { JoinedPending } = await import("@/routes/auth/-joined.pending");
 const { DefaultErrorComponent, DefaultNotFoundComponent, PageNotFound } =
   await import("@/components/route-components");
+const { pageNotices } = await import("@/lib/account/page-notices");
 const { noopAnalytics } = await import("@/lib/analytics/noop");
 const { createRouteErrorLifecycleController } =
   await import("@/lib/analytics/route-error-lifecycle");
@@ -97,6 +97,7 @@ afterEach(async () => {
   await act(async () => cleanup());
   mock.restore();
   client.clear();
+  pageNotices.setState(pageNotices.getInitialState(), true);
 });
 
 afterAll(async () => {
@@ -271,14 +272,7 @@ const Loading = () => <p data-testid={LOADING_TEST_ID} />;
 const layoutOf = (scope: AppFrameScope): RouteComponent => {
   switch (scope) {
     case APP_FRAME_SCOPE.shell:
-      return () => (
-        <WorkspaceShell
-          navigation={{ content: <nav />, mode: "responsive" }}
-          topBar={() => <header />}
-        >
-          <Outlet />
-        </WorkspaceShell>
-      );
+      return () => <PublicLawShell content={<Outlet />} />;
     case APP_FRAME_SCOPE.auth:
     case APP_FRAME_SCOPE.knowledge:
     case APP_FRAME_SCOPE.member:
@@ -363,12 +357,18 @@ type OpenRouteOptions = {
   /** The page's own frame where it leaves its layout's. */
   pageScope?: AppFrameScope;
   root?: "mounted" | "pending";
+  /** Opened by its address, or from another page of the running app. */
+  via?: "address" | "app";
 };
 
 const openRoute = async (
   scope: AppFrameScope,
   state: PageState,
-  { pageScope = scope, root = "mounted" }: OpenRouteOptions = {},
+  {
+    pageScope = scope,
+    root = "mounted",
+    via = "address",
+  }: OpenRouteOptions = {},
 ) => {
   const { enter, guard, path, visit } = pageStates[state];
   const Page = bringsItsMain(pageScope, () => marked(Plain));
@@ -412,12 +412,26 @@ const openRoute = async (
     defaultNotFoundComponent: DefaultNotFoundComponent,
     defaultPendingMs: 0,
     history: createMemoryHistory({
-      initialEntries: [path],
+      initialEntries: [via === "app" ? "/law/cases" : path],
     }),
     isServer: false,
-    routeTree: rootRoute.addChildren([layout.addChildren([leaf])]),
+    routeTree: rootRoute.addChildren([
+      layout.addChildren([leaf]),
+      // The law shell's sidebar and top bar read these.
+      createRoute({ getParentRoute: () => rootRoute, id: "_protected" }),
+      createRoute({ getParentRoute: () => rootRoute, path: "/law/cases/" }),
+    ]),
   });
-  return await act(async () => renderInApp(<RouterProvider router={router} />));
+  if (via === "app") {
+    await router.load();
+  }
+  const view = await act(async () =>
+    renderInApp(<RouterProvider router={router} />),
+  );
+  if (via === "app") {
+    await act(async () => router.history.push(path));
+  }
+  return view;
 };
 
 /** What stands in the landmark then: an element, or words. */
@@ -492,6 +506,23 @@ test.each(
   );
 });
 
+// A layout that draws its own frame draws the notice in it, and may itself be
+// loading, have failed, or never be drawn because a guard below it answered.
+test.each([...statesBut("absent"), "absent" as const])(
+  "a layout with a frame of its own shows a notice once: %s",
+  async (state) => {
+    spyOn(console, "error").mockImplementation(() => undefined);
+    spyOn(console, "warn").mockImplementation(() => undefined);
+    pageNotices.setState({
+      expired: { title: "Sign in to continue", description: undefined },
+    });
+    const scope = APP_FRAME_SCOPE.shell;
+    const view = await openRoute(scope, state, { via: "app" });
+    await expectShownInOneMain(view, shownBy(scope, state));
+    expect(view.getAllByText("Sign in to continue")).toHaveLength(1);
+  },
+);
+
 test.each(statesBut("absent"))(
   "a published page open to visitors has one main landmark: %s",
   async (state) => {
@@ -506,6 +537,24 @@ test.each(statesBut("absent"))(
         ? { selector: '[role="status"]' }
         : shownBy(scope, state, true),
     );
+  },
+);
+
+// The public frame stands around what takes the page's place. While the page
+// loads there is only its picture, as in the member frame.
+test.each(statesBut("loading"))(
+  "a published page open to visitors shows a notice once: %s",
+  async (state) => {
+    deployment.setConfig("VITE_PUBLIC_KNOWLEDGE_ENABLED", true);
+    spyOn(console, "error").mockImplementation(() => undefined);
+    spyOn(console, "warn").mockImplementation(() => undefined);
+    pageNotices.setState({
+      expired: { title: "Sign in to continue", description: undefined },
+    });
+    const scope = APP_FRAME_SCOPE.published;
+    const view = await openRoute(scope, state, { via: "app" });
+    await expectShownInOneMain(view, shownBy(scope, state, true));
+    expect(view.getAllByText("Sign in to continue")).toHaveLength(1);
   },
 );
 

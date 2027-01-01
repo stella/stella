@@ -312,7 +312,11 @@ const installWorkspaceServer = () => {
         path.endsWith("/reader/answers") ||
         path.endsWith("/citations")
       ) {
-        return Response.json({ items: [], nextCursor: null });
+        return Response.json({
+          items: [],
+          unavailableItems: [],
+          nextCursor: null,
+        });
       }
       if (path.endsWith("/organization-settings/ai-availability")) {
         return Response.json(aiAvailableResponse());

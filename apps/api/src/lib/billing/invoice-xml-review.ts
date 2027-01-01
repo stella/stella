@@ -1,94 +1,106 @@
 import {
-  type InvoiceExportRecord,
-  invoiceXmlPaymentConflicts,
-} from "@stll/invoicing";
-import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
+  type BlockedInvoiceDocument,
+  type INVOICE_XML_FORMAT,
+  INVOICE_XML_REVIEW_ACCEPT,
+  isInvoiceXmlFormat,
+} from "@stll/api-contract/invoice-report";
+import { invoiceXmlExportConflicts } from "@stll/invoicing";
 
 import type { Transaction } from "@/api/db/types";
-import type { INVOICE_EXPORT_FORMATS } from "@/api/lib/billing/invoice-export-file";
-import type { SafeId } from "@/api/lib/branded-types";
-import { holdMemberAccessOnTx } from "@/api/lib/db/member-access-hold";
+import {
+  holdInvoiceExportAccess,
+  type InvoiceExportAccess,
+  invoiceExportUnavailable,
+} from "@/api/lib/billing/invoice-export-access";
+import {
+  exportOriginalOf,
+  invoiceExportWorkspaceId,
+  type LoadedExport,
+} from "@/api/lib/billing/invoice-export-records";
+import { readInvoiceSourceLines } from "@/api/lib/billing/invoice-lines";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 
-type Format = (typeof INVOICE_EXPORT_FORMATS)[number] | "none";
-
-const XML_FORMAT = {
-  none: false,
-  xlsx: false,
-  xlsx_lines: false,
-  xlsx_payments: false,
-  eso9: false,
-  ledes_1998b: false,
-  pohoda: true,
-  money_s3: true,
-  flexibee: true,
-  isdoc: true,
-  ubl: true,
-  peppol_sk: true,
-  ksef_fa3: true,
-} as const satisfies Record<Format, boolean>;
-
-type Selection = Pick<InvoiceExportRecord, "paymentInstruction"> & {
-  invoiceNumber: string | null;
-};
+type Selection = LoadedExport["invoices"][number];
 
 /** Check every selected document before splitting by seller or rendering individual files. */
 export const invoiceXmlConflicts = (
-  format: Format,
+  format: keyof typeof INVOICE_XML_FORMAT,
   selection: readonly Selection[],
-) => (XML_FORMAT[format] ? invoiceXmlPaymentConflicts(selection) : []);
+  loaded: Pick<LoadedExport, "sellers" | "originals">,
+) => {
+  if (!isInvoiceXmlFormat(format)) {
+    return [];
+  }
+  return invoiceXmlExportConflicts(
+    format,
+    selection.map((invoice) => ({
+      invoice,
+      lines: format === "ubl" ? readInvoiceSourceLines(invoice) : invoice.lines,
+      seller: {
+        registrationNumber: invoice.sellerProfileId
+          ? (loaded.sellers.get(invoice.sellerProfileId)?.registrationId ??
+            null)
+          : null,
+      },
+      number: invoice.invoiceNumber ?? "",
+      originalNumber: exportOriginalOf(loaded, invoice)?.number ?? null,
+      reference: invoice.reference,
+      paymentInstruction: invoice.paymentInstruction,
+    })),
+  );
+};
 
-type RefusalOptions = {
-  conflicts: readonly Selection[];
-  organizationId: SafeId<"organization">;
-  userId: SafeId<"user">;
-  workspaceIds: readonly SafeId<"workspace">[];
-  memberRole: AuthorizedMemberRole;
+type RefusalOptions = InvoiceExportAccess & {
+  conflicts: ReturnType<typeof invoiceXmlConflicts>;
+  sellers: LoadedExport["sellers"];
+  request: Request;
 };
 
 /** A refusal that names documents is itself a billing read. */
 export const invoiceXmlRefusal = async (
   tx: Transaction,
-  {
-    conflicts,
-    organizationId,
-    userId,
-    workspaceIds,
-    memberRole,
-  }: RefusalOptions,
+  { sellers, request, conflicts, ...scope }: RefusalOptions,
 ) => {
-  const access = await holdMemberAccessOnTx(tx, {
-    organizationId,
-    userId,
-    workspaceIds,
-    permission: {
-      authority: memberRole,
-      required: BILLING_MATTER_READ_PERMISSION,
-    },
-  });
-  const blockedInvoiceNumbers = conflicts
-    .map(({ invoiceNumber }) => invoiceNumber)
-    .filter((number) => number !== null)
-    .filter((number) => number.length > 0);
-  if (
-    !workspaceIds.length ||
-    access.type !== "held" ||
-    access.workspaceIds.length !== workspaceIds.length ||
-    !blockedInvoiceNumbers.length ||
-    blockedInvoiceNumbers.length !== conflicts.length
-  ) {
-    return new HandlerError({
-      status: 404,
-      code: "not_found",
-      message: "Invoice not found",
+  const matters = await holdInvoiceExportAccess(tx, scope, "prepare");
+  if (!conflicts.length || !matters) {
+    return invoiceExportUnavailable("invoice");
+  }
+  const blockedInvoiceDocuments: BlockedInvoiceDocument[] = [];
+  for (const {
+    document: { invoice },
+    reason,
+  } of conflicts) {
+    const workspaceId = invoiceExportWorkspaceId(invoice);
+    if (
+      !invoice.invoiceNumber ||
+      !workspaceId ||
+      !matters.includes(workspaceId)
+    ) {
+      return invoiceExportUnavailable("invoice");
+    }
+    const seller =
+      invoice.sellerProfileId === null
+        ? undefined
+        : sellers.get(invoice.sellerProfileId);
+    blockedInvoiceDocuments.push({
+      reason,
+      documentType: invoice.documentType,
+      invoiceId: invoice.id,
+      number: invoice.invoiceNumber,
+      sellerName: seller?.legalName.trim() || null,
+      workspaceId,
     });
   }
   return new HandlerError({
     status: 409,
     code: "invoice_report_import_unsupported",
-    message: "XML cannot preserve cash or card payment instructions.",
+    message: "This format cannot represent every selected invoice.",
     hint: "Export without XML, or exclude the listed invoices.",
-    blockedInvoiceNumbers,
+    ...(request.headers.get("Accept") === INVOICE_XML_REVIEW_ACCEPT
+      ? { blockedInvoiceDocuments }
+      : {}),
+    blockedInvoiceNumbers: blockedInvoiceDocuments.map(
+      (document) => document.number,
+    ),
   });
 };

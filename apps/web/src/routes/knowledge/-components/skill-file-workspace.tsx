@@ -8,9 +8,9 @@ import { isKnownBinaryResourcePath } from "@stll/skills/format";
 import { Button } from "@stll/ui/button";
 import { DownloadIcon } from "@stll/ui/icons";
 
-import { DOCKED_COMPOSER_CLEARANCE } from "@/components/ai-suggestions/composer-geometry";
 import { FileViewerWithAI } from "@/components/ai-suggestions/file-viewer-with-ai";
 import { FILE_CHAT_OVERLAY_ACTIVATION } from "@/components/ai-suggestions/file-viewer-with-ai-config";
+import { SkillFileScroll } from "@/components/inspector/skill-history/skill-file-scroll";
 import {
   type SkillText,
   useSkillFileText,
@@ -27,12 +27,17 @@ import {
 import { detached } from "@/lib/detached";
 import { openIsolatedWindow } from "@/lib/open-isolated-window";
 
+import {
+  type SkillFileInstructions,
+  useFileInstruction,
+} from "./skill-file-instructions";
 import { downloadSkillFile } from "./skill-resource-row";
 
 type SkillFileWorkspaceProps = {
   /** Names the copy of the skill the file was read from. */
   copyVersion: string | undefined;
   editable: boolean;
+  fileInstructions: SkillFileInstructions;
   file: {
     content: string;
     id: string;
@@ -48,12 +53,14 @@ type SkillFileWorkspaceProps = {
 export const SkillFileWorkspace = ({
   copyVersion,
   editable,
+  fileInstructions,
   file: { content: stored, id, originalMediaType, path },
   skillId,
   state,
   text: skillText,
 }: SkillFileWorkspaceProps) => {
   const t = useTranslations();
+  const instruction = useFileInstruction(fileInstructions, id);
   const { content, edit, editorKey } = useSkillFileText({
     path,
     stored: { content: stored, copyVersion },
@@ -93,7 +100,7 @@ export const SkillFileWorkspace = ({
 
   return (
     <FileViewerWithAI
-      activeSkillFile={{ content, path, skillId, state }}
+      activeSkillFile={{ content, instruction, path, skillId, state }}
       className="flex h-auto min-h-0 flex-1 flex-col"
       overlayActivation={
         isText
@@ -101,10 +108,7 @@ export const SkillFileWorkspace = ({
           : FILE_CHAT_OVERLAY_ACTIVATION.deferred
       }
     >
-      <div
-        className="flex min-h-64 flex-1 flex-col"
-        {...DOCKED_COMPOSER_CLEARANCE}
-      >
+      <SkillFileScroll>
         {!isText && (
           <div className="px-4 pt-3">
             <Button
@@ -131,7 +135,7 @@ export const SkillFileWorkspace = ({
           </div>
         )}
         {text}
-      </div>
+      </SkillFileScroll>
     </FileViewerWithAI>
   );
 };

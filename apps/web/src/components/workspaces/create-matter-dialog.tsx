@@ -14,6 +14,7 @@ import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { ContactMark } from "@stll/ui/contact-mark";
 import { CONTROL_SIZE } from "@stll/ui/control-size";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogClose,
@@ -64,7 +65,7 @@ export const SelectedClient = ({
   onClear: () => void;
   clearLabel: string;
 }) => (
-  <div className="bg-muted/40 flex items-center gap-2 rounded-lg border px-3 py-2">
+  <div className="bg-muted-subtle flex items-center gap-2 rounded-lg border px-3 py-2">
     <ContactMark name={client.displayName} type={client.type} />
     <TruncatedText
       className="text-sm font-medium"
@@ -365,7 +366,7 @@ const CreateMatterDialogBody = ({
         </Field>
 
         {possibleDuplicates.length > 0 && (
-          <section className="bg-muted/30 space-y-2 rounded-lg border px-3 py-3">
+          <section className="bg-muted-subtle space-y-2 rounded-lg border px-3 py-3">
             <Heading level={3} variant="label">
               {t("workspaces.possibleDuplicates")}
             </Heading>
@@ -383,20 +384,27 @@ const CreateMatterDialogBody = ({
         )}
       </DialogPanel>
       <DialogFooter>
-        <DialogClose render={<Button variant="outline" />}>
-          {t("common.cancel")}
-        </DialogClose>
-        <Button
-          enterSends={name.trim() !== ""}
-          disabled={!canSubmit}
-          disabledReason={t("common.creating")}
-          loading={createWorkspace.isPending}
-          onClick={() => {
-            detached(handleSubmit(), "create-matter-dialog.submit");
-          }}
-        >
-          {t("workspaces.createNewWorkspace")}
-        </Button>
+        <DecisionBar
+          footer
+          cancel={
+            <DialogClose render={<Button variant="outline" />}>
+              {t("common.cancel")}
+            </DialogClose>
+          }
+          main={
+            <Button
+              enterSends={name.trim() !== ""}
+              disabled={!canSubmit}
+              disabledReason={t("common.creating")}
+              loading={createWorkspace.isPending}
+              onClick={() => {
+                detached(handleSubmit(), "create-matter-dialog.submit");
+              }}
+            >
+              {t("workspaces.createNewWorkspace")}
+            </Button>
+          }
+        />
       </DialogFooter>
     </DialogPopup>
   );

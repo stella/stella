@@ -1,7 +1,8 @@
 import { isDisposableEmailDomain } from "disposable-email-domains-js";
 
+import { normalizeRateLimitClientAddress } from "@stll/api-contract/rate-limit-address";
+
 import { deriveSigningKey } from "@/api/lib/auth/signing-keys";
-import { normalizeRateLimitClientAddress } from "@/api/lib/client-ip";
 import { normalizeEmail } from "@/api/lib/email/normalized-email";
 import type { NormalizedEmail } from "@/api/lib/email/normalized-email";
 import { NEW_ACCOUNT_OTP_RATE_LIMITS } from "@/api/lib/limits";

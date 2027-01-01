@@ -45,9 +45,9 @@ extension KeyboardKeys {
     default:
       return
     }
-    state.accentTimer = Timer.scheduledTimer(
-      withTimeInterval: Self.holdDelay, repeats: false
-    ) { [weak self, weak cap] _ in
+    state.accentTimer = KeyboardTouchTimer.schedule(
+      after: Self.holdDelay
+    ) { [weak self, weak cap] in
       guard let self, let cap else { return }
       self.keyPopup?.removeFromSuperview()
       self.keyPopup = nil

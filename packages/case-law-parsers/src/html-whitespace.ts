@@ -1,3 +1,4 @@
+// parser-output-unchanged: Recorded HTML retains its rendered spacing for readers keeping their versions.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 // parser-output-unchanged: replacing static Record lookup tables with Map preserves identical parser output.
 // parser-output-unchanged: node types and predicates now come from @stll/html/nodes; the whitespace walk and rendering are unchanged.
@@ -15,7 +16,9 @@ import {
   isText,
   type Text,
 } from "@stll/html/nodes";
-import type { Inline } from "@stll/legal-ast/document-ast";
+import { type Inline, plainTextOf } from "@stll/legal-ast/document-ast";
+import { readInlineLetterSpacing } from "@stll/legal-ast/letter-spacing";
+import { collapseLetterSpacing } from "@stll/text-normalize";
 
 /** The whitespace HTML collapses. A no-break space is text and stays. */
 const HTML_WHITESPACE = /[ \t\n\r\f]+/gu;
@@ -103,8 +106,15 @@ const trimEnd = (inlines: readonly Inline[]): Inline[] => {
  * the end, across element boundaries. The source's line breaks and
  * indentation are markup, not text, and must not reach the text axis.
  */
-export const collapseHtmlWhitespace = (inlines: readonly Inline[]): Inline[] =>
-  trimEnd(collapseRun(inlines, { afterSpace: true }));
+export const collapseHtmlWhitespace = (
+  inlines: readonly Inline[],
+): Inline[] => {
+  // Only a collapsing boundary needs to be read before HTML layout.
+  const printed = /[ \t\n\r\f]{2}/u.test(plainTextOf(inlines))
+    ? readInlineLetterSpacing(inlines)
+    : inlines;
+  return trimEnd(collapseRun(printed, { afterSpace: true }));
+};
 
 /**
  * How a CSS `white-space` value treats the source's whitespace: collapsed to
@@ -311,7 +321,10 @@ export const renderHtmlWhiteSpace = (root: AnyNode): void => {
   const renderText = (node: Text, whiteSpace: WhiteSpace): void => {
     let text = node.data.replaceAll(/\r\n?/gu, "\n");
     if (whiteSpace === WHITE_SPACE.COLLAPSE) {
-      text = text.replace(HTML_WHITESPACE, " ");
+      text = (text.includes("  ") ? collapseLetterSpacing(text) : text).replace(
+        HTML_WHITESPACE,
+        " ",
+      );
     } else {
       // A kept line break ends the line before it.
       if (text.startsWith("\n")) {

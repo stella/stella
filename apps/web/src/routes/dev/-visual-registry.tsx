@@ -87,6 +87,20 @@ const visualLoaders = {
       return { default: HandoffConfirmationPlayground };
     },
   },
+  "invoice-instructions": {
+    load: async () => {
+      const { InvoiceInstructionsPlayground } =
+        await import("./-components/invoice-instructions-playground");
+      return { default: InvoiceInstructionsPlayground };
+    },
+  },
+  "invoice-xml-review": {
+    load: async () => {
+      const { InvoiceXmlReviewPlayground } =
+        await import("./-components/invoice-xml-review-playground");
+      return { default: InvoiceXmlReviewPlayground };
+    },
+  },
   "invoice-removal": {
     load: async () => {
       const { InvoiceRemovalPlayground } =
@@ -282,6 +296,34 @@ const visualLoaders = {
             cassette={CHAT_ANSWER_FOOTER_CASSETTE}
             stickyUserMessages
           />
+        ),
+      };
+    },
+  },
+  "chat-answered-version": {
+    load: async () => {
+      const [{ ChatCitationsPlayground }, { CHAT_ANSWERED_VERSION_CASSETTE }] =
+        await Promise.all([
+          import("./-components/chat-citations-playground"),
+          import("./-components/chat-answered-version-cassette"),
+        ]);
+      return {
+        default: () => (
+          <ChatCitationsPlayground cassette={CHAT_ANSWERED_VERSION_CASSETTE} />
+        ),
+      };
+    },
+  },
+  "chat-version-change": {
+    load: async () => {
+      const [{ ChatCitationsPlayground }, { CHAT_VERSION_CHANGE_CASSETTE }] =
+        await Promise.all([
+          import("./-components/chat-citations-playground"),
+          import("./-components/chat-version-change-cassette"),
+        ]);
+      return {
+        default: () => (
+          <ChatCitationsPlayground cassette={CHAT_VERSION_CHANGE_CASSETTE} />
         ),
       };
     },

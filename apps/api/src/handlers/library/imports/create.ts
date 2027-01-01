@@ -20,6 +20,7 @@ import {
   LIBRARY_WORK_KINDS,
   LIBRARY_WORK_NOT_FOUND_CODE,
   LIBRARY_WORK_TITLE_MAX_LENGTH,
+  type LibraryParseErrorCode,
 } from "@stll/api-contract/library";
 import {
   libraryAuthorNamesSchema,
@@ -48,6 +49,7 @@ import {
   assembleLibraryBook,
   assembleMultiPartLibraryRevision,
   isLibraryRevisionSuperseded,
+  libraryParseErrorCodeOf,
   LibraryRevisionSupersededError,
   type MultiPartRevisionInput,
   storeBookCitations,
@@ -696,6 +698,9 @@ export const executeCommitLibraryImport = async ({
     partCount: parts.length,
     parseStatus: read.type === "read" ? read.book.parseStatus : "failed",
     parseError: read.type === "read" ? null : read.message,
+    ...(read.type === "unreadable" && read.code !== null
+      ? { parseErrorCode: read.code }
+      : {}),
     sectionCount: read.type === "read" ? read.book.sectionCount : 0,
     /** What was stored of the links to the law the revision's files state. */
     statedLinks:
@@ -727,7 +732,7 @@ type ImportedRevision = {
 /** A stored revision, with its text or with the reason it has none. */
 type ReadImport =
   | { type: "read"; book: ProcessedLibraryRevision }
-  | { type: "unreadable"; message: string };
+  | { type: "unreadable"; message: string; code: LibraryParseErrorCode | null };
 
 type ReadImportResult = Result<ReadImport, HandlerError | SafeDbError>;
 
@@ -828,6 +833,7 @@ const addFilesToEdition = async (
     return Result.ok({
       type: "unreadable",
       message: assembled.error.error.message,
+      code: libraryParseErrorCodeOf(assembled.error.error),
     });
   }
   return Result.ok({
@@ -899,7 +905,11 @@ const createImportedEdition = async (
   }
   return LibraryRevisionSupersededError.is(assembled.error)
     ? Result.err(refuseSuperseded(assembled.error))
-    : Result.ok({ type: "unreadable", message: assembled.error.message });
+    : Result.ok({
+        type: "unreadable",
+        message: assembled.error.message,
+        code: libraryParseErrorCodeOf(assembled.error),
+      });
 };
 
 /** The act an edition's files state, where it is not the act of its work. */

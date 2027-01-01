@@ -459,12 +459,19 @@ describe("euEcjAdapter.fetchPage", () => {
 
       const result = await ecjAdapter.fetchPage("2024-01-18", {});
       expect(noticeRequests).toBeGreaterThanOrEqual(1);
-      if (
-        status === 400 ||
-        status === 401 ||
-        status === 403 ||
-        status === 429
-      ) {
+      if (status === 429) {
+        expect(result.isErr() && result.error).toMatchObject({
+          stopKind: "publisher_refusal",
+          httpStatus: status,
+          cursor: "2024-01-18",
+        });
+        expect(noticeRequests).toBe(1);
+        expect(await readPublisherCooldown("cellar-eu")).toBeGreaterThanOrEqual(
+          requestStartedAt + 60_000,
+        );
+        return;
+      }
+      if (status === 400 || status === 401 || status === 403) {
         expect(result.isOk()).toBe(true);
         if (!result.isOk()) {
           throw new TypeError("Expected a completed page after notice refusal");
@@ -474,7 +481,7 @@ describe("euEcjAdapter.fetchPage", () => {
         expect(result.value.nextCursor).toBe("2024-01-19");
         const decision = result.value.decisions.at(0);
         expect(decision?.judges).toBeUndefined();
-        if (status === 401 || status === 403 || status === 429) {
+        if (status === 401 || status === 403) {
           expect(decision?.observationDetail).toBe("secondary-pending");
           expect(decision?.metadata["readOutcome"]).toMatchObject({
             type: "unavailable",

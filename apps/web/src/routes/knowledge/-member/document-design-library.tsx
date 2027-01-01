@@ -2,9 +2,11 @@ import { type ReactNode, useId, useState } from "react";
 
 import { useTranslations } from "use-intl";
 
+import { isolatedText } from "@stll/api-contract/display-name";
 import { MAX_DESIGN_NAME_LENGTH } from "@stll/api-contract/document-design";
 import { MAX_ORGANIZATION_LETTERHEAD_BYTES } from "@stll/api-contract/organization-letterhead";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import type { DestructiveConfirmOutcome } from "@stll/ui/destructive-confirm-dialog";
 import {
@@ -39,7 +41,7 @@ import {
   StyleSetDefaultBadge,
   StyleSetRow,
 } from "@/components/letterhead/style-set-list.pending";
-import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { SettledQueryViewFeedback } from "@/components/query-view-feedback";
 import { DesignDescription } from "@/features/style-sets/design-description";
 import {
   useDocumentDesigns,
@@ -142,16 +144,25 @@ const UploadLetterhead = ({
           </BlockingFields>
         </DialogPanel>
         <DialogFooter>
-          <DialogClose render={<Button variant="outline" />}>
-            {t("common.cancel")}
-          </DialogClose>
-          <Button
-            disabled={!file || !name.trim() || submission.pending}
-            disabledReason={submission.pending ? t("common.uploading") : reason}
-            onClick={submission.submit}
-          >
-            {submission.pending ? t("common.uploading") : t("common.save")}
-          </Button>
+          <DecisionBar
+            footer
+            cancel={
+              <DialogClose render={<Button variant="outline" />}>
+                {t("common.cancel")}
+              </DialogClose>
+            }
+            main={
+              <Button
+                disabled={!file || !name.trim() || submission.pending}
+                disabledReason={
+                  submission.pending ? t("common.uploading") : reason
+                }
+                onClick={submission.submit}
+              >
+                {submission.pending ? t("common.uploading") : t("common.save")}
+              </Button>
+            }
+          />
         </DialogFooter>
       </DialogPopup>
     </Dialog>
@@ -215,7 +226,7 @@ export const DocumentDesignLibrary = ({
     <StyleSetSection
       title={t("folio.textFormattingGroup")}
       actions={
-        catalog.designs.length === 0 || catalog.failed || catalog.pending
+        catalog.designs.length === 0 || catalog.failed || catalog.opening
           ? addStyle
           : null
       }
@@ -301,7 +312,7 @@ export const DocumentDesignLibrary = ({
           ? t("styleSets.compose.inUse")
           : describeUserError(error, t("errors.actionFailed"))
       }
-      inputLabel={t("admin.deleteTypeToConfirm", { name: target.name })}
+      inputLabel={t("common.typeNameToConfirm")}
       loading={writes.saving}
       onConfirm={remove}
       onOpenChange={(open) => {
@@ -310,16 +321,24 @@ export const DocumentDesignLibrary = ({
         }
       }}
       open
-      title={t("common.confirmAction")}
+      phrase="in-title"
+      title={t(
+        target.type === "design"
+          ? "styleSets.compose.removeDesignTitle"
+          : "styleSets.compose.removeLetterheadTitle",
+        { name: isolatedText(target.name) },
+      )}
     />
   );
-  if (catalog.failed || catalog.pending) {
+  if (catalog.failed || catalog.opening) {
     return (
       <StyleSetsBody>
+        {/* Only a refusal stands over the lists: a line about loading would
+            push them down and up again. */}
         {catalog.roleFailed ? (
-          <QueryViewFeedback view={catalog.roleView} />
+          <SettledQueryViewFeedback view={catalog.roleView} />
         ) : (
-          <QueryViewFeedback view={catalog.view} />
+          <SettledQueryViewFeedback view={catalog.view} />
         )}
         {styleSets}
         {letterheads}

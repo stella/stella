@@ -5,7 +5,9 @@ import { describe, expect, test } from "bun:test";
  * parser that meets it. Asserted on the text the stored inlines draw, not
  * only on the folded `plainText`: a reader shows the inlines.
  */
+import { readdir } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
+import * as v from "valibot";
 
 import { parseNsDecisionHtml as uncheckedParseNsDecisionHtml } from "@stll/case-law-parsers/cz-ns";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
@@ -17,10 +19,22 @@ import { readPlKioLayout } from "@stll/case-law-parsers/pl-kio-layout";
 import { readPlNcourtContent } from "@stll/case-law-parsers/pl-ncourt";
 import { parseSkDecisionPdf as uncheckedParseSkDecisionPdf } from "@stll/case-law-parsers/sk-courts";
 import { parseSkUsDocumentXhtml as uncheckedParseSkUsDocumentXhtml } from "@stll/case-law-parsers/sk-us";
+import { parseDocx } from "@stll/folio-core/server";
 import { load } from "@stll/html";
+import { isText } from "@stll/html/nodes";
 import { type Block, plainTextOf } from "@stll/legal-ast/document-ast";
+import { initSync, PdfDocument } from "@stll/pdf-engine";
+import enginePath from "@stll/pdf-engine/darkline.wasm" with { type: "file" };
 
+import {
+  COURT_WORDS,
+  courtWordsIn,
+  WHOLE_WORDS,
+} from "../../text-normalize/src/court-words";
+import { collapseSpacedLetters } from "../../text-normalize/src/letter-spacing";
+import { publishedSpacing } from "../../text-normalize/tests/published-spacing";
 import { PARSER_FIXTURES_DIR } from "./parser-fixtures-dir";
+import { readRtf } from "./rtf-reader";
 
 const parseNsDecisionHtml = guardParser(uncheckedParseNsDecisionHtml);
 const parsePlDecisionContent = guardParser(uncheckedParsePlDecisionContent);
@@ -176,7 +190,7 @@ describe("Polish courts read spaced headings and verbs as words", () => {
       keywords: [],
       statutes: [],
       documentId: "9302",
-      superscripts: true,
+      scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
     });
     const blocks = read(documentAst.blocks);
     expect(blocks.map(({ text }) => text)).toContain("Uzasadnienie");
@@ -201,7 +215,7 @@ describe("Polish courts read spaced headings and verbs as words", () => {
       statutes: [],
       documentId: "IV Kz 73/19",
       sourceSystem: "orzeczenia.ms.gov.pl",
-      superscripts: true,
+      scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
       markup: PL_DECISION_MARKUP.COMMON_COURT,
     });
     const blocks = read(documentAst.blocks);
@@ -237,7 +251,7 @@ describe("Polish courts read spaced headings and verbs as words", () => {
       keywords: [],
       statutes: [],
       documentId: "80119",
-      superscripts: true,
+      scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
       markup: PL_DECISION_MARKUP.COMMON_COURT,
     });
     const text = read(documentAst.blocks)
@@ -247,4 +261,232 @@ describe("Polish courts read spaced headings and verbs as words", () => {
     expect(text).toContain("Uzasadnienie");
     expect(unreadRuns(read(documentAst.blocks))).toEqual([]);
   });
+});
+
+const originals = {
+  cz_ns_25_cdo_803_2003: "cz-ns-25-cdo-803-2003.print.html.gz",
+  cz_ns_sbirka_19679: "../../adapters/__fixtures__/cz-ns-sbirka-19679.html.gz",
+  cz_plenary_pl_us_29_11: "cz-plenary-pl-us-29-11.html.gz",
+  cz_uohs_2026_R0137: "../../adapters/__fixtures__/cz-uohs-2026-R0137.pdf",
+  hu_bhgy_decision: "hu-bhgy-decision.rtf",
+  hu_bhgy_g_41582_2011_98: "hu-bhgy-g-41582-2011-98.rtf",
+  pl_courts_dump_day: "../../adapters/__fixtures__/pl-courts-dump-day.json.gz",
+  sk_codes: "sk-codes.json",
+  sk_us_codelist: "../../adapters/__fixtures__/sk-us-codelist.json.gz",
+  sk_us_ii_us_111_2015: "sk-us-ii-us-111-2015.content.json.gz",
+  sk_us_iii_us_298_2018: "sk-us-iii-us-298-2018.content.json.gz",
+  sk_us_pl_us_15_98: "sk-us-pl-us-15-98.content.json.gz",
+  cz_ns_29_odo_231_2002: "cz-ns-29-odo-231-2002.print.html.gz",
+  cz_ns_8_tdo_245_2026: "cz-ns-8-tdo-245-2026.print.html.gz",
+  cz_ns_sbirka_14095: "../../adapters/__fixtures__/cz-ns-sbirka-14095.html.gz",
+  cz_nss_10_as_226_2019: "cz-nss-10-as-226-2019.html.gz",
+  cz_nss_22_as_35_2026: "cz-nss-22-as-35-2026.html.gz",
+  cz_nss_5_as_1_2011: "cz-nss-5-as-1-2011.html.gz",
+  cz_nss_9_as_264_2020_51: "cz-nss-9-as-264-2020-51.html.gz",
+  pl_kio_content_9302: "pl-kio-content-9302.html.gz",
+  pl_tk_case_k_2_26: "pl-tk-case-k-2-26.html.gz",
+  sk_courts_2t_103_2020: "sk-courts-2t-103-2020.pdf",
+  sk_us_i_us_618_2026: "sk-us-i-us-618-2026.content.json.gz",
+  sk_us_iii_us_5_2019: "sk-us-iii-us-5-2019.content.json.gz",
+  sk_us_pl_us_10_2014: "sk-us-pl-us-10-2014.content.json.gz",
+  sk_us_pl_us_1_2021: "sk-us-pl-us-1-2021.content.json.gz",
+  statutes: new URL(
+    "../../../apps/api/src/handlers/legislation/fixtures/statute-recall/documents.json",
+    import.meta.url,
+  ).href,
+  uoou_sk_annual_report_2025: new URL(
+    "../../../apps/api/src/handlers/soft-law/adapters/__fixtures__/uoou-sk-annual-report-2025.pdf.gz",
+    import.meta.url,
+  ).href,
+} as const satisfies Record<keyof typeof COURT_WORDS, string>;
+
+test("the Czech plenary decision prints vyhovuje as one word", async () => {
+  const $ = load(await textOf("cz-plenary-pl-us-18-15.html.gz"));
+  expect(/(?<!\p{L})vyhovuje(?!\p{L})/iu.test($(".DocContent").text())).toBe(
+    true,
+  );
+});
+
+// Inspect the publisher's text nodes separately. Concatenating adjacent
+// elements could manufacture a word neither of them actually prints.
+const printedText = (markup: string) => {
+  const $ = load(markup);
+  $("script, style, noscript, template").remove();
+  return $("*")
+    .contents()
+    .toArray()
+    .flatMap((node) => (isText(node) ? [node.data] : []));
+};
+
+const originalText = async (file: string) => {
+  if (file.endsWith(".rtf") || file.endsWith(".docx")) {
+    const bytes = await bytesOf(file);
+    const document = file.endsWith(".rtf")
+      ? readRtf(bytes)
+      : await parseDocx(bytes.slice().buffer, {
+          detectVariables: false,
+          preloadFonts: false,
+        });
+    return document.package.document.content.flatMap((block) =>
+      block.type === "paragraph"
+        ? block.content.flatMap((run) =>
+            run.type === "run"
+              ? run.content.flatMap((item) =>
+                  item.type === "text" ? [item.text] : [],
+                )
+              : [],
+          )
+        : [],
+    );
+  }
+  if (file.includes(".pdf")) {
+    initSync({ module: await Bun.file(enginePath).arrayBuffer() });
+    using pdf = new PdfDocument(await bytesOf(file));
+    return Array.from({ length: pdf.pageCount }, (_, index) => {
+      using page = pdf.styledPage(index);
+      return page.text;
+    });
+  }
+  const text = await textOf(file);
+  if (file.endsWith(".content.json.gz")) {
+    const { content } = v.parse(
+      v.object({ content: v.string() }),
+      JSON.parse(text),
+    );
+    return printedText(Buffer.from(content, "base64").toString("utf-8"));
+  }
+  if (file.endsWith("sk-us-codelist.json.gz")) {
+    const { codelist } = v.parse(
+      v.object({ codelist: v.record(v.string(), v.array(v.string())) }),
+      JSON.parse(text),
+    );
+    return Object.values(codelist).flat();
+  }
+  if (file.endsWith("pl-courts-dump-day.json.gz")) {
+    const { items } = v.parse(
+      v.object({ items: v.array(v.object({ textContent: v.string() })) }),
+      JSON.parse(text),
+    );
+    return items.flatMap(({ textContent }) => printedText(textContent));
+  }
+  if (file === originals.sk_codes) {
+    return v
+      .parse(
+        v.array(
+          v.object({
+            act: v.pipe(
+              v.string(),
+              v.startsWith("https://www.slov-lex.sk/eli/"),
+            ),
+            provision: v.string(),
+            sentence: v.string(),
+          }),
+        ),
+        JSON.parse(text),
+      )
+      .map(({ sentence }) => sentence);
+  }
+  if (file.endsWith("documents.json")) {
+    return v
+      .parse(v.array(v.object({ text: v.string() })), JSON.parse(text))
+      .map((item) => item.text);
+  }
+  return printedText(text);
+};
+
+test("every retained word is printed whole in its publisher original", async () => {
+  const all = Object.values(COURT_WORDS).flatMap(courtWordsIn);
+  expect(WHOLE_WORDS.size).toBeLessThanOrEqual(250);
+  expect(new Set(all).size).toBe(all.length);
+  const files = new Map(Object.entries(originals));
+  const missing: string[] = [];
+  for (const file of new Set(files.values())) {
+    // db-await-in-loop: decode one publisher file at a time to bound memory.
+    const fragments = await originalText(file);
+    const words = new Set(
+      fragments.flatMap(
+        (text) => text.toLowerCase().match(/[\p{L}\p{M}]+/gu) ?? [],
+      ),
+    );
+    for (const [group, entries] of Object.entries(COURT_WORDS)) {
+      if (files.get(group) !== file) {
+        continue;
+      }
+      for (const word of courtWordsIn(entries)) {
+        expect(word).toMatch(/^\p{Ll}{4,}$/u);
+        if (!words.has(word)) {
+          missing.push(`${file}: ${word}`);
+        }
+      }
+    }
+  }
+  expect(missing).toEqual([]);
+});
+
+// What the rule reads as several words. Every entry was looked up in its
+// fixture: a new one is either a list word to drop or a rule to correct.
+const REFUSED_FIXTURE_WORDS: readonly string[] = [
+  // Cut short by a span boundary in cz-nss-9-as-264-2020-51.
+  "stěžovatelk",
+];
+
+const readFixtureVocabulary = async (): Promise<string[]> => {
+  const words = new Set<string>();
+  const directories = [
+    FIXTURES,
+    new URL("../../adapters/__fixtures__/", FIXTURES),
+  ];
+  for (const directory of directories) {
+    for (const file of await readdir(directory)) {
+      if (!/\.(?:html|json)(?:\.gz)?$/u.test(file)) {
+        continue;
+      }
+      // db-await-in-loop: decode one publisher file at a time to bound memory.
+      const text = await textOf(new URL(file, directory).href);
+      for (const [word] of text.matchAll(
+        /(?<![\p{L}\p{N}])\p{Ll}{5,20}(?![\p{L}\p{N}])/gu,
+      )) {
+        words.add(word);
+      }
+    }
+  }
+  return [...words].toSorted();
+};
+
+let fixtureVocabulary: Promise<string[]> | undefined;
+const VOCABULARY_PARTS = 6;
+
+test.each(Array.from({ length: VOCABULARY_PARTS }, (_, part) => part))(
+  "the fixture vocabulary reads whole in every surrounding (part %d)",
+  async (part) => {
+    fixtureVocabulary ??= readFixtureVocabulary();
+    const vocabulary = await fixtureVocabulary;
+    expect(vocabulary.length).toBeGreaterThan(10_000);
+    const words = vocabulary.filter(
+      (_, index) => index % VOCABULARY_PARTS === part,
+    );
+    const refused = words.filter((word) => {
+      const letters = Array.from(word).join(" ");
+      return [
+        `Text ${letters} text`,
+        `Text  ${letters}  text`,
+        letters,
+        `Text ${letters} ho v texte`,
+      ].some(
+        (printed) =>
+          collapseSpacedLetters(printed) !== publishedSpacing(printed),
+      );
+    });
+    expect(refused).toEqual(
+      REFUSED_FIXTURE_WORDS.filter((word) => words.includes(word)),
+    );
+  },
+);
+
+test("every refused word is still in the fixture vocabulary", async () => {
+  fixtureVocabulary ??= readFixtureVocabulary();
+  const vocabulary = await fixtureVocabulary;
+  for (const word of REFUSED_FIXTURE_WORDS) {
+    expect(vocabulary).toContain(word);
+  }
 });

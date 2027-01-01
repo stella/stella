@@ -13,7 +13,7 @@ export const ChatActiveSkillLabel = ({
   const skillLabel = useSkillLabel();
   const iconOf = useSkillIconOf();
   return (
-    <span className="text-muted-foreground text-2xs inline-flex max-w-[180px] min-w-0 shrink items-center gap-1 px-1.5 py-0.5">
+    <span className="text-muted-foreground text-2xs inline-flex max-w-[32em] min-w-0 shrink items-center gap-1 px-1.5 py-0.5 @max-xl/composer-status:max-w-[180px]">
       <SkillMark icon={iconOf(skill)} size={16} />
       <TruncatedText dir="auto">{skillLabel(skill)}</TruncatedText>
     </span>

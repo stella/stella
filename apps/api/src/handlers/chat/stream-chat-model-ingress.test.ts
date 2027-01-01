@@ -14,6 +14,7 @@ import type {
 
 import {
   guardedCompactedMessages,
+  guardedConsultSynthesisPrompt,
   guardedLoopRecoveryPrompts,
 } from "./stream-chat";
 
@@ -92,6 +93,21 @@ describe("mid-loop rewrites re-enter the model-ingress guard", () => {
     expect(prompt).not.toContain("[internal-id-removed]");
     expect(analytics.exceptions()).toEqual([]);
     expect(logs.at("WARN")).toEqual([]);
+  });
+
+  test("redacts a tenant id a consult participant wrote in its answer", () => {
+    const prompt = guardedConsultSynthesisPrompt({
+      answers: `Participant worker-1: see /workspaces/${WS_A}/files and ${PUBLIC_UUID}.`,
+      baseSystem: BASE_SYSTEM,
+      tenantWorkspaceIds: [WS_A],
+    });
+
+    expect(prompt).toContain("/workspaces/[internal-id-removed]/files");
+    expect(prompt).not.toContain(WS_A);
+    expect(prompt).toContain(PUBLIC_UUID);
+    expect(prompt).toContain("Matter scope: mat_1.");
+    expect(analytics.exceptions()).toEqual([]);
+    expect(logs.at("WARN")).toHaveLength(1);
   });
 
   test("redacts a tenant id the compaction summary reintroduces", () => {

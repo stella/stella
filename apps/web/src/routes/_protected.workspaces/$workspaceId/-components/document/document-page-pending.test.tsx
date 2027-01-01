@@ -150,12 +150,14 @@ describe("the document page's loading sheet", () => {
         pane: "review",
       }),
     ).toEqual(unknown);
-    expect(
-      cachedDocumentPageSheet(cacheWith(PDF_MIME_TYPE), workspaceId, {
-        ...search,
-        pdfMode: "organize",
-      }),
-    ).toEqual(unknown);
+    for (const pdfMode of ["organize", "edit"]) {
+      expect(
+        cachedDocumentPageSheet(cacheWith(PDF_MIME_TYPE), workspaceId, {
+          ...search,
+          pdfMode,
+        }),
+      ).toEqual(unknown);
+    }
   });
 });
 

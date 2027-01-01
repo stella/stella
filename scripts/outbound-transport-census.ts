@@ -44,6 +44,13 @@ export const LINK_ICON_TRANSPORT_OWNERS = [
 
 export const OUTBOUND_TRANSPORT_CENSUS = [
   {
+    path: "apps/web/src/workers/pdf-content-worker.ts",
+    class: "package-owned-client",
+    reason:
+      "Loads bundled font assets on demand for PDF text edits with time and size limits.",
+    transports: ["module:@stll/fetch"],
+  },
+  {
     path: "apps/web/src/lib/preload-error-recovery.ts",
     class: "package-owned-client",
     reason:
@@ -726,10 +733,7 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
     class: "operator-configured-infrastructure",
     reason:
       "Downloads matter files through the configured API and its storage URLs.",
-    transports: [
-      "module:@stll/fetch",
-      "module:apps/web/src/lib/account/session-fetch",
-    ],
+    transports: ["module:apps/web/src/lib/account/session-fetch"],
   },
   {
     path: "apps/web/src/components/inspector/review-export-menu.tsx",
@@ -883,8 +887,12 @@ export const OUTBOUND_TRANSPORT_CENSUS = [
   {
     path: "apps/web/src/lib/user-events-sse.ts",
     class: "operator-configured-infrastructure",
-    reason: "Reads user event streams from the configured API.",
-    transports: ["global:EventSource"],
+    reason:
+      "Reads user event streams from the configured API, and the session once a stream is refused.",
+    transports: [
+      "global:EventSource",
+      "module:apps/web/src/lib/account/session-fetch",
+    ],
   },
   {
     path: "apps/web/src/lib/workspace-sse.ts",

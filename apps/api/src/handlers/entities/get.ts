@@ -142,6 +142,7 @@ export const readEntityByIdHandler = async function* ({
               id: true,
               stamp: true,
               emailFilingRefusal: true,
+              versionNumber: true,
             },
             with: {
               // Fields of one entity version: at most one row per property
@@ -281,6 +282,7 @@ export const readEntityByIdHandler = async function* ({
     kind: entity.kind,
     name: entity.name,
     currentVersionId: entity.currentVersion.id,
+    currentVersionNumber: entity.currentVersion.versionNumber,
     currentVersionCreatedAt: entity.currentVersion.createdAt,
     // Per version, not per matter: an older version carries no reference even
     // when the matter has one, and only a referenced version can be served as
@@ -333,6 +335,7 @@ const readEntityById = createSafeHandler(
       kind: entity.kind,
       name: entity.name,
       currentVersionId: entity.currentVersionId,
+      currentVersionNumber: entity.currentVersionNumber,
       currentVersionCreatedAt: entity.currentVersionCreatedAt,
       currentVersionReference: entity.currentVersionReference,
       ...(entity.fileText ? { fileText: entity.fileText } : {}),

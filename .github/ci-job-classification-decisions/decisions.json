@@ -119,6 +119,10 @@
     "kind": "ordinary",
     "qualifier": "Selects those journeys with a read-only repository token; no publication or deployment."
   },
+  "candidate:.github/workflows/checkout-store.yml/store": {
+    "kind": "ordinary",
+    "qualifier": "Saves a copy of main for CI checkouts; no publication, tag creation, or deployment."
+  },
   "candidate:.github/workflows/ci-runner-loss-retry.yml/retry": {
     "kind": "ordinary",
     "qualifier": "Retries jobs after verified runner loss and reconciles pull-request metadata mirrors after completed CI attempts; no publication or deployment."
@@ -974,6 +978,10 @@
   "candidate:.github/workflows/render-census.yml/render-census": {
     "kind": "ordinary",
     "qualifier": "Records synthetic render measurements on explicit invocation; no publication, tag creation, or deployment."
+  },
+  "candidate:.github/workflows/repeat-changed-specs.yml/repeat": {
+    "kind": "ordinary",
+    "qualifier": "Repeats the browser specs a pull request adds or changes, report only, with read-only repository, package and artifact tokens; no publication or deployment."
   },
   "candidate:.github/workflows/route-scale-nightly.yml/build": {
     "kind": "ordinary",

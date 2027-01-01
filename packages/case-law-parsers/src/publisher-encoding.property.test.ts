@@ -54,7 +54,9 @@ test("a once-encoded publisher text reads back as the court printed it", async (
     "a once-encoded publisher text reads back as the court printed it",
     fc.property(printed, (text) => {
       expect(decodeHtmlReferencesOnce(htmlEncoded(text))).toBe(text);
-      expect(stripHtml(`<p>${htmlEncoded(text)}</p>`)).toBe(text.trim());
+      expect(stripHtml({ html: `<p>${htmlEncoded(text)}</p>` })).toBe(
+        text.trim(),
+      );
     }),
   );
 });
@@ -133,6 +135,10 @@ const polishPrinted = fc
 
 const plDecision = (content: string) =>
   parsePlDecisionContent({
+    scripts: {
+      sup: "unwrap-output-unchanged",
+      sub: "unwrap-output-unchanged",
+    },
     caseNumber: "KIO 1/26",
     ecli: undefined,
     court: "Krajowa Izba Odwoławcza",
@@ -189,10 +195,14 @@ test("a common court portal document is decoded once after its XML layer", async
         expect(content).not.toBeNull();
         const html = content?.html ?? "";
         // The renderer tags every block it writes, so the parser's
-        // plain-text branch, which calls stripHtml, never sees it.
+        // plain-text branch never sees it.
         expect(html).toMatch(/<[a-z][\s\S]*>/iu);
         const parsed = parsePlCommonCourtDecision(
           {
+            scripts: {
+              sup: "unwrap-output-unchanged",
+              sub: "unwrap-output-unchanged",
+            },
             caseNumber: "I C 1/26",
             ecli: undefined,
             court: "Sąd Rejonowy",

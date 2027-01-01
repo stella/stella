@@ -17,6 +17,8 @@ declare module "@tanstack/react-router" {
     providerScopes?: readonly ProviderScope[];
     organizationSettingsAdmission?: "time-billing";
     presentation?: RoutePresentation;
+    /** Where a route that only redirects leads (`redirectTarget`). */
+    redirectTarget?: string;
     /** What the route's page does with the inspector when it is entered. */
     inspector?: RouteInspectorEntry;
     /** A note the sign-in frame shows beside the page, under its tagline. */

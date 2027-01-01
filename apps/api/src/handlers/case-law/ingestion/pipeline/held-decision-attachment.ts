@@ -536,6 +536,20 @@ const readPublisherOwnersTx = async (
   );
 };
 
+export const isSolePublisherHostTx = async (
+  tx: Transaction,
+  { id, ...options }: HostMatchOptions & { id: HostDecision["id"] },
+) => {
+  const owners = await readPublisherOwnersTx(tx, options);
+  if (owners.type !== "complete" || owners.rows.at(0)?.id !== id) {
+    return false;
+  }
+  const match = await hostMatchTx(tx, options);
+  return (
+    match.type === "none" || (match.type === "one" && match.host.id === id)
+  );
+};
+
 const attachmentKey = (
   sourceId: SafeId<"caseLawSource">,
   sourceDocumentId: string,
@@ -889,6 +903,18 @@ const settleAttachmentConflictTx = async (
       type: "settled",
       step: settled(await parkWithdrawnTx(tx, stored, previousHost)),
     };
+  }
+  // A changed court can miss the record's own row. Leave its binding in
+  // place for the locked identity check instead of treating it as detached.
+  if (
+    match.type === "none" &&
+    previousHostAvailable &&
+    previousHost.sourceId === sourceId &&
+    owners.type === "complete" &&
+    owners.rows.at(0)?.id === previousHost.id &&
+    options.declaration.recordKind !== "companion"
+  ) {
+    return { type: "settled", step: { type: "own-row" } };
   }
   const ownershipConflict =
     owners.type === "overflow" ||
@@ -1727,6 +1753,39 @@ const sameAttachmentVersion = ({
     JSON.stringify(sortDeep(metadata));
 
 /**
+ * What an observation changes on the stored attachment. One without text never
+ * replaces a stored document: only the version already held is unchanged.
+ */
+const attachmentChange = (
+  observed: ObservedDecision["observed"],
+  version: AttachmentVersion,
+): "unchanged" | "changed" | "loses-document" => {
+  if (sameAttachmentVersion(version)) {
+    return "unchanged";
+  }
+  const { stored, rawHash, documentPart } = version;
+  if (
+    stored === undefined ||
+    payloadCarriesDocument({
+      text: observed.fulltext ?? null,
+      sections: observed.sections ?? null,
+      ast: observed.documentAst,
+    })
+  ) {
+    return "changed";
+  }
+  if (stored.documentBodyS3Key !== null) {
+    return "loses-document";
+  }
+  // A part stored before its document was kept is read from its page, so the
+  // page is its document. A source without document parts keeps none.
+  if (documentPart === null || stored.sourceRawS3Key === null) {
+    return "changed";
+  }
+  return stored.sourceHash === rawHash ? "unchanged" : "loses-document";
+};
+
+/**
  * The write-time step of a source that declares `HeldDecisionAttachment`:
  * attach the record to the one held decision it names, park it when several
  * or a withdrawn one match, or hand it back to be written as a decision of
@@ -1779,15 +1838,17 @@ export const attachToHeldDecision = async (
     return Result.ok(plan.step);
   }
   const { host, basis, stored, writeRoute, declaresIdentifiers } = plan;
-  if (
-    stored?.documentBodyS3Key !== undefined &&
-    stored.documentBodyS3Key !== null &&
-    !payloadCarriesDocument({
-      text: observed.fulltext ?? null,
-      sections: observed.sections ?? null,
-      ast: observed.documentAst,
-    })
-  ) {
+  const declared = declaredIdentifiersOf(declaration, observed);
+  const change = attachmentChange(observed, {
+    stored,
+    rawHash: observed.rawHash,
+    // Compared as stored: a source that may not declare stores none.
+    declared: declaresIdentifiers ? declared : [],
+    documentPart,
+    encodedBody,
+    metadata: metadata.value,
+  });
+  if (change === "loses-document") {
     return Result.err(
       new UnpersistableDecisionFieldError({
         message:
@@ -1796,23 +1857,11 @@ export const attachToHeldDecision = async (
       }),
     );
   }
-  const declared = declaredIdentifiersOf(declaration, observed);
   // A record that moved to another host is written there, unchanged or not.
   const staysOnHost =
     declaration.recordKind !== "companion" ||
     stored?.hostDecisionId === host.id;
-  if (
-    staysOnHost &&
-    sameAttachmentVersion({
-      stored,
-      rawHash: observed.rawHash,
-      // Compared as stored: a source that may not declare stores none.
-      declared: declaresIdentifiers ? declared : [],
-      documentPart,
-      encodedBody,
-      metadata: metadata.value,
-    })
-  ) {
+  if (staysOnHost && change === "unchanged") {
     return Result.ok(
       writeRoute === "own-row"
         ? { type: "own-row" }

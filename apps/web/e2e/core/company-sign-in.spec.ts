@@ -13,6 +13,7 @@ import {
 import { apiGet, E2E_API_ORIGIN } from "../helpers/api";
 import { runApiScript, startDirectory } from "../helpers/api-script";
 import { enterMailedCode } from "../helpers/auth-pages";
+import { endSession } from "../helpers/end-session";
 import { e2eEnv } from "../helpers/env";
 import { loseFirstReply } from "../helpers/lost-reply";
 import { readOrganizationSession } from "../helpers/member-test";
@@ -190,8 +191,7 @@ const visitBothOrganizations = async ({
       (await readOrganizations(member)).map((org) => org.id).toSorted(),
     ).toEqual([first.id, second.id].toSorted());
 
-    await page.goto("about:blank", { waitUntil: "domcontentloaded" });
-    await context.clearCookies();
+    await endSession(page);
     await signIn();
     expect(await acceptance()).toEqual(agreed);
     await activateOrganization(context.request, first.id);
@@ -479,7 +479,10 @@ test(
     await page.goto(SSO_PAGE, { waitUntil: "commit" });
     await expect(page.getByText(CONNECTION).first()).toBeVisible(ready);
     const link = await page
-      .getByRole("link", { name: "Test sign-in", exact: true })
+      .getByRole("link", {
+        name: "Test sign-in Open in new tab",
+        exact: true,
+      })
       .getAttribute("href");
     if (link === null) {
       panic("The connection must have a sign-in link");

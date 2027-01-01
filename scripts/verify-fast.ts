@@ -422,6 +422,26 @@ const REPOSITORY_CHECKS: readonly RepositoryCheck[] = [
     ],
   },
   {
+    // A new or edited module can join a list, or reach a module it must not.
+    id: "web-source-lists",
+    name: "Web source lists and import rules",
+    reads:
+      /^apps\/web\/src\/(?!.*\.(?:test|spec)\.tsx?$).+\.tsx?$|^apps\/web\/src\/(?:components\/viewer\/viewer-coverage|components\/inspector\/new-chat-scope|dialog-form-inventory|features\/knowledge\/views\/knowledge-views-boundary|toolbar-icon-rows)\.test\.ts$/u,
+    command: [
+      "bun",
+      "test",
+      "--cwd",
+      "apps/web",
+      "--timeout",
+      "35000",
+      "src/components/viewer/viewer-coverage.test.ts",
+      "src/components/inspector/new-chat-scope.test.ts",
+      "src/dialog-form-inventory.test.ts",
+      "src/features/knowledge/views/knowledge-views-boundary.test.ts",
+      "src/toolbar-icon-rows.test.ts",
+    ],
+  },
+  {
     id: "result-boundary",
     name: "Result boundary enrolment",
     reads: /^(?:apps|packages)\/.+\.tsx?$|result-boundary/u,

@@ -21,9 +21,30 @@ const ready = { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS };
 
 type NamedOrganization = { id: string; name: string };
 
+export const createSecondOrganization = async (
+  api: APIRequestContext,
+): Promise<NamedOrganization> => {
+  const slug = `second-${randomUUID().slice(0, 8)}`;
+  const name = `Second ${slug}`;
+  const created = await api.post(`${E2E_API_ORIGIN}/v1/organizations`, {
+    data: { name, slug },
+    headers: {
+      "Idempotency-Key": slug,
+      [CAPABILITY_REQUEST_HEADER]: "organizations.create",
+    },
+  });
+  expect(created.ok(), await created.text()).toBe(true);
+  const { organizationId } = v.parse(
+    organizationCreateOutputSchema,
+    await created.json(),
+  );
+  return { id: organizationId, name };
+};
+
+/** Null leaves the session with no organization open, as after a sign-in. */
 export const activateOrganization = async (
   api: APIRequestContext,
-  organizationId: string,
+  organizationId: string | null,
 ) => {
   const activated = await api.post(
     `${E2E_API_ORIGIN}/api/auth/organization/set-active`,
@@ -55,23 +76,7 @@ export const test = base.extend<{ organizations: TwoOrganizations }>({
       });
       try {
         await signInWithEmailOtp(outside, ownOrganization.email);
-        const slug = `second-${randomUUID().slice(0, 8)}`;
-        const name = `Second ${slug}`;
-        const created = await outside.post(
-          `${E2E_API_ORIGIN}/v1/organizations`,
-          {
-            data: { name, slug },
-            headers: {
-              "Idempotency-Key": slug,
-              [CAPABILITY_REQUEST_HEADER]: "organizations.create",
-            },
-          },
-        );
-        expect(created.ok(), await created.text()).toBe(true);
-        const { organizationId } = v.parse(
-          organizationCreateOutputSchema,
-          await created.json(),
-        );
+        const second = await createSecondOrganization(outside);
         const { name: firstName } =
           (await readOrganizations(outside)).find(
             ({ id }) => id === ownOrganization.organizationId,
@@ -79,7 +84,7 @@ export const test = base.extend<{ organizations: TwoOrganizations }>({
         try {
           await runFixture({
             first: { id: ownOrganization.organizationId, name: firstName },
-            second: { id: organizationId, name },
+            second,
             email: ownOrganization.email,
             outside: async ({ id }) => {
               await activateOrganization(outside, id);
@@ -87,8 +92,8 @@ export const test = base.extend<{ organizations: TwoOrganizations }>({
             },
           });
         } finally {
-          await activateOrganization(outside, organizationId);
-          await deleteTestOrganization(outside, organizationId);
+          await activateOrganization(outside, second.id);
+          await deleteTestOrganization(outside, second.id);
           // The browser's session is the owner's, which now cleans up.
           await activateOrganization(
             ownOrganization.api,

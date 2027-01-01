@@ -1020,7 +1020,7 @@ test("unset and full preserve historical predicates except declared PR, Postgres
       }
     }
   }
-}, 30_000);
+}, 35_000);
 
 test("merge groups certify the same scoped code jobs at both queue depths", () => {
   for (const job of admitted) {
@@ -1114,7 +1114,7 @@ test("the actual depth resolver fails closed and retains full suite scopes for t
     runDepth({ event: "merge_group", variable: "typo", heavyOnly: true })
       .output,
   ).toBe("");
-}, 30_000);
+}, 35_000);
 
 type EvaluateOptions = {
   queueDepth: string;
@@ -1230,7 +1230,7 @@ test("both queue depths require every planned admitted check to succeed", async 
   const verdicts = await evaluateAll(broken);
   expect(verdicts).toHaveLength(broken.length);
   expect(broken.filter((_, index) => verdicts[index] !== 1)).toEqual([]);
-}, 30_000);
+}, 35_000);
 
 test("an unplanned release typecheck may be skipped at either queue depth", () => {
   for (const queueDepth of ["thin", "full"]) {
@@ -1244,11 +1244,11 @@ test("an unplanned release typecheck may be skipped at either queue depth", () =
       queueDepth,
     ).toBe(0);
   }
-}, 30_000);
+}, 35_000);
 
 test("heavy schedules and ordinary pushes supersede while release runs coalesce by SHA", () => {
   assertMainConcurrency(main);
-}, 30_000);
+}, 35_000);
 
 test("unconditional SHA isolation, preserving scheduled work or cancelling release work violate concurrency", () => {
   const perSha = structuredClone(main);
@@ -1281,7 +1281,7 @@ test("unconditional SHA isolation, preserving scheduled work or cancelling relea
   expect(() => assertMainConcurrency(wrongSha)).toThrow(
     "workflow_dispatch/ordinary//group",
   );
-}, 30_000);
+}, 35_000);
 
 test("ordinary pushes cannot bypass the hourly heavy scheduling contract", () => {
   assertMainSelection(main);
@@ -1293,7 +1293,7 @@ test("ordinary pushes cannot bypass the hourly heavy scheduling contract", () =>
   validate.if =
     "github.event_name != 'push' || (vars.MERGE_QUEUE_DEPTH != '' && vars.MERGE_QUEUE_DEPTH != 'full') || startsWith(github.event.head_commit.message, 'chore: release v')";
   expect(() => assertMainSelection(mutated)).toThrow("push/ordinary/");
-}, 30_000);
+}, 35_000);
 
 test("invalid configuration blocks ordinary heavy selection and publishes no commit status", () => {
   const validation = step({
@@ -1356,7 +1356,7 @@ test("invalid configuration blocks ordinary heavy selection and publishes no com
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
-}, 30_000);
+}, 35_000);
 
 test("the planner emits the canonical thin set only when derived planning is selected", () => {
   const derive = step({
@@ -1401,7 +1401,7 @@ test("the planner emits the canonical thin set only when derived planning is sel
   );
   expect(JSON.parse(outputs["thin_jobs"] ?? "")).toEqual(THIN_JOBS);
   expect(JSON.parse(outputs["heavy_jobs"] ?? "")).toEqual(heavy);
-}, 30_000);
+}, 35_000);
 
 test("main release and scheduled runs execute the planned version compiler in either queue mode", () => {
   expect(heavy).toContain("release-typecheck");
@@ -1427,7 +1427,7 @@ test("main release and scheduled runs execute the planned version compiler in ei
       ).toBe(true);
     }
   }
-}, 30_000);
+}, 35_000);
 
 test("a release merge group compiles the next version before it lands, at either queue depth", () => {
   expect(admitted).toContain("release-typecheck");

@@ -26,7 +26,7 @@ export const ProvisionVersionContext = ({
   ...validity
 }: ProvisionVersionContextProps) => {
   const t = useTranslations();
-  const { validityRange } = useStatuteWindowFormat();
+  const { versionRange } = useStatuteWindowFormat();
   if (
     decisionContext === undefined ||
     decisionContext.appliedDocumentId !== documentId
@@ -49,7 +49,10 @@ export const ProvisionVersionContext = ({
   } else if (displayStatus !== null) {
     status = t(STATUTE_STATUS_LABEL_KEYS[displayStatus]);
   }
-  const range = validityRange({ validFrom: validity.validFrom, end });
+  const range = versionRange(validity.expression, {
+    validFrom: validity.validFrom,
+    end,
+  });
   // One line of status: the dot leads the sentence on its first line, the
   // sentence wraps as text, and the way back to the current wording trails it.
   return (

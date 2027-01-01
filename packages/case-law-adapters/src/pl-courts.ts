@@ -1,3 +1,6 @@
+// parser-output-unchanged: explicit script policies preserve the existing treatment of both HTML tags.
+// parser-output-unchanged: Publisher holds affect request timing and refused reads only.
+// parser-output-unchanged: [pl-ncourt] The adapter imports only ruling type constants from this module. The XML renderer escapes text and wraps blocks in HTML before shared parsing.
 // parser-output-unchanged: a failed source total keeps the refusal behind it; no decision it builds changes.
 // parser-output-unchanged: An item whose parse is rejected names the day that lists it again; parsed decisions are unchanged.
 // parser-output-unchanged: Declaring the reconciliation detail policy explicitly preserves the previous false setting and parser output.
@@ -47,7 +50,6 @@ import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/inges
 import {
   backlogSurface,
   decodeSourceRawEnvelope,
-  defineSourceAdapter,
   EMPTY_AST,
   encodeSourceRawEnvelope,
   excludedSourceSurface,
@@ -82,8 +84,12 @@ import {
 import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
 import { opaqueMetadataValue } from "@stll/case-law-ingestion-core/metadata-urls";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { defineSourceAdapter } from "@stll/case-law-ingestion-core/source-adapter-definition";
 import type { SourceRecordPaths } from "@stll/case-law-ingestion-core/source-record-fields";
-import { parsePlCommonCourtDecision } from "@stll/case-law-parsers/pl-courts";
+import {
+  parsePlCommonCourtDecision,
+  plDecisionText,
+} from "@stll/case-law-parsers/pl-courts";
 import { toMetadataUrl } from "@stll/case-law-parsers/sanitize-url";
 import { classifyFailure } from "@stll/errors";
 import { readBodyTextWithIdleDeadline } from "@stll/fetch/body-reader";
@@ -106,8 +112,9 @@ import { PL_COURTS_METADATA_URL_SCHEMA } from "./pl-courts.metadata-urls";
 import { plSupremeCourtRulingKeys } from "./pl-sn-ruling-keys";
 import { plConstitutionalTribunalRulingKeys } from "./pl-tk-ruling-keys";
 import {
+  PublisherPageError,
   type PublisherPageEvidence,
-  readPublisherTextPage,
+  readLivePublisherPage,
 } from "./publisher-page";
 // parser-output-unchanged: publisher reads now route through typed readPublisher; served payloads and parsed decisions are unchanged.
 import {
@@ -122,7 +129,6 @@ import {
   isNullishNumber,
   isNullishString,
   isNullishValue,
-  stripHtml,
   toOptionalValue,
 } from "./utils";
 
@@ -860,7 +866,7 @@ const normalizeDecisionType = (
     return undefined;
   }
 
-  const text = stripHtml(content);
+  const text = plDecisionText(content);
   const lines = text.split("\n").flatMap((line) => {
     const trimmed = line.trim();
     return trimmed ? [trimmed] : [];
@@ -1117,12 +1123,27 @@ const fetchDetail = async (
     return detailFailed(id, body.error);
   }
   const payload = body.value;
-  const json = Result.try({
-    try: (): unknown => JSON.parse(payload),
-    catch: (cause) => cause,
+  const json = await readLivePublisherPage<unknown>({
+    adapterKey: ADAPTER_KEYS.PL_COURTS,
+    cursor: null,
+    signal,
+    headers: response.headers,
+    httpStatus: response.status,
+    body: payload,
+    inspect: (text) =>
+      Result.try({
+        try: (): unknown => JSON.parse(text),
+        catch: (cause) => ({
+          type: "body-did-not-parse" as const,
+          cause: cause instanceof Error ? cause : undefined,
+        }),
+      }),
+    isEmpty: () => false,
   });
-  if (Result.isError(json)) {
-    return detailFailed(id, json.error);
+  if (json.isErr()) {
+    return json.error.classification === "refusal"
+      ? { type: "refused", error: json.error }
+      : detailFailed(id, json.error.cause ?? json.error);
   }
   if (!isSaosDetailResponse(json.value)) {
     return detailFailed(
@@ -1543,7 +1564,7 @@ export const buildPlDecision = ({
   });
 
   let documentAst: EmptyAst | IngestionResult["documentAst"] = EMPTY_AST;
-  let fulltext = toOptionalValue(content ? stripHtml(content) : undefined);
+  let fulltext = toOptionalValue(content ? plDecisionText(content) : undefined);
 
   if (content) {
     try {
@@ -1560,7 +1581,7 @@ export const buildPlDecision = ({
           keywords,
           statutes,
           documentId: upstreamId ?? String(saosId ?? caseNumber),
-          superscripts: true,
+          scripts: { sup: "keep", sub: "unwrap-output-unchanged" },
         },
         "pl-courts",
       );
@@ -1947,7 +1968,8 @@ const readSaosSearchPage = async <TValue>({
     requireJsonMediaType === true && mediaType !== JSON_MEDIA_TYPE;
   const formatMessage = `SAOS search API answered ${mediaType.length === 0 ? "no content type" : mediaType} rather than ${JSON_MEDIA_TYPE}`;
 
-  return readPublisherTextPage<TValue>({
+  return await readLivePublisherPage<TValue>({
+    signal,
     body,
     headers,
     httpStatus: status,
@@ -2787,7 +2809,13 @@ export const plCourtsAdapter = defineSourceAdapter({
       }
       return sourceTotalRead(checked.value);
     } catch (error) {
-      return sourceTotalProbeFailed(errorTag(error), error);
+      return sourceTotalProbeFailed(
+        error instanceof PublisherPageError &&
+          error.classification === "refusal"
+          ? SOURCE_TOTAL_PROBE_FAILURE.HTTP_STATUS
+          : errorTag(error),
+        error,
+      );
     }
   },
 

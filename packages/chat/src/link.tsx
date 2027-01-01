@@ -191,7 +191,7 @@ export const ChatLink = ({
   const ownId = hint || id === undefined ? {} : { id };
   const className =
     appearance === "tray"
-      ? "bg-muted/50 hover:bg-muted inline-flex max-w-full min-w-0 shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      ? "bg-muted-subtle hover:bg-muted inline-flex max-w-full min-w-0 shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       : CHAT_LINK_CLASS_NAME;
   const target = normalizeChatLink(href);
   if (!target) {

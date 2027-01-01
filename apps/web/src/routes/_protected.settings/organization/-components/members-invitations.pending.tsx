@@ -9,11 +9,8 @@ import {
   TableHead,
   TableHeader,
   TableRow,
-  TableSkeletonRows,
 } from "@stll/ui/table-shell";
 import { cn } from "@stll/ui/utils";
-
-import { PendingText } from "@/components/pending-text";
 
 type InvitationColumn = {
   id: string;
@@ -46,8 +43,6 @@ type InvitationColumnLabel = Extract<
   (typeof INVITATION_COLUMNS)[number],
   { label: string }
 >["label"];
-
-const INVITATIONS_SKELETON_ROW_COUNT = 3;
 
 export const InvitationRowCells = ({
   cells,
@@ -125,25 +120,4 @@ export const PendingInvitationsSection = ({
     </Heading>
     {children}
   </section>
-);
-
-export const PendingInvitations = () => (
-  <PendingInvitationsSection
-    title={
-      <PendingText
-        id="settings.organization.pendingInvitations"
-        barClassName="w-28"
-      />
-    }
-    badge={<span aria-hidden="true" className="inline-block w-4" />}
-  >
-    <InvitationsTableFrame
-      label={(id) => <PendingText id={id} barClassName="w-12" />}
-    >
-      <TableSkeletonRows
-        columns={INVITATION_COLUMNS}
-        count={INVITATIONS_SKELETON_ROW_COUNT}
-      />
-    </InvitationsTableFrame>
-  </PendingInvitationsSection>
 );

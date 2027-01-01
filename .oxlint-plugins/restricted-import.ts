@@ -512,7 +512,24 @@ const RESTRICTED_IMPORT_RULES = {
   // A glyph whose semantic entry declares `ownedBy:` in the icon module is
   // drawn only by that component (CopyButton confirms a copy in place), so a
   // call site cannot draw it with different behaviour. Read from icons.ts.
-  "no-unowned-icon": ownedIconRestrictions(readIconEntries()),
+  "no-unowned-icon": [
+    ...ownedIconRestrictions(readIconEntries()),
+    // The phone draws the same list through its own build of the glyphs and
+    // turns them around by itself, so the arrow has its own mark there.
+    {
+      messageId: "unownedMobileLeavesAppIcon",
+      message:
+        "Render <LeavesAppMark> from '@/components/direction-icons' instead " +
+        "of '{{name}}': the mark turns the arrow around under RTL.",
+      modules: ["@/icons.gen", "apps/mobile/src/icons.gen"],
+      restriction: {
+        type: "exports",
+        names: new Set(["LeavesAppIcon"]),
+        hit: EXPORT_HIT.binding,
+      },
+      owners: ["apps/mobile/src/components/direction-icons.tsx"],
+    },
+  ],
   // Most effects are unnecessary; external-system sync goes through the
   // named wrappers so intent is explicit. See /conventions-use-effect.
   // On iOS the native stack's bars, modals and sheets are UIKit views no app
@@ -535,6 +552,24 @@ const RESTRICTED_IMPORT_RULES = {
       owners: ["apps/mobile/src/components/window-overlay.tsx"],
     },
   ],
+  // An iPad's tab bar floats under the navigation bar, whose height leaves it
+  // out: a page padded by that height alone starts underneath the tabs.
+  "mobile-bar-insets-owner": [
+    {
+      messageId: "requireBarInsets",
+      message:
+        "Take the room the bars cover from useBarInsets in " +
+        "'@/components/use-bar-insets'. The header's height alone leaves " +
+        "out an iPad's tab bar, which floats below it.",
+      modules: [packageWithSubpaths("expo-router")],
+      restriction: {
+        type: "exports",
+        names: new Set(["useHeaderHeight"]),
+        hit: EXPORT_HIT.binding,
+      },
+      owners: ["apps/mobile/src/components/use-bar-insets.ts"],
+    },
+  ],
   "no-raw-use-effect": [
     {
       messageId: "noRawUseEffect",
@@ -551,6 +586,41 @@ const RESTRICTED_IMPORT_RULES = {
         hit: EXPORT_HIT.call,
       },
       owners: ["packages/ui/src/effects/effects.ts"],
+    },
+  ],
+  "no-strict-stored-ast": [
+    {
+      messageId: "strictStoredAst",
+      message:
+        "Use hasReadableAst for stored documents. {{name}} enforces parser output order.",
+      modules: [
+        "@stll/legal-ast",
+        "@stll/legal-ast/document-ast",
+        "packages/legal-ast/src/document-ast",
+        "packages/legal-ast/src",
+      ],
+      restriction: {
+        type: "exports",
+        names: new Set(["hasUsableAst", "isDocumentAst", "documentAstSchema"]),
+        hit: EXPORT_HIT.binding,
+      },
+      owners: [
+        "packages/legal-ast/src/index.ts",
+        "packages/case-law-ingestion-core/src/document-stage-observation.ts",
+        "apps/api/scripts/seed-case-law-provisions.ts",
+        "apps/api/src/handlers/case-law/ingestion/adapters/cz-nss.ts",
+        "apps/api/src/handlers/case-law/ingestion/adapters/eu-ecj.ts",
+        "apps/api/src/handlers/case-law/ingestion/adapters/sk-nss-index.ts",
+        "apps/api/src/handlers/case-law/ingestion/retention/retention-check.ts",
+        "apps/api/src/handlers/case-law/ingestion/supplement-composition.ts",
+        "apps/api/src/handlers/case-law/ingestion/portal-document-check.ts",
+        "apps/api/src/handlers/case-law/ingestion/replay.ts",
+        "apps/api/src/handlers/case-law/decisions/transient-document.ts",
+        "apps/api/src/lib/case-law/corpus-ast-census.ts",
+        "apps/api/src/lib/legal-search/collection-document-part.ts",
+        "apps/api/src/lib/legal-search/decision-body-state.ts",
+        "scripts/parser-output-fixtures.ts",
+      ],
     },
   ],
   // A layout effect blocks paint, and one that writes state renders twice

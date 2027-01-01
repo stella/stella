@@ -48,6 +48,7 @@ import {
   CLAUSE_DIRECTIVES_INVALID_CODE,
   CLAUSE_LIMIT_ERROR_CODE,
   CLAUSE_VERSION_LIMIT_ERROR_CODE,
+  DOCUMENT_PROCESSING_LIMIT_EXCEEDED_CODE,
   ENCRYPTED_CONTENT_ERROR_CODE,
   IDEMPOTENCY_IN_PROGRESS_CODE,
   IDEMPOTENCY_KEY_REUSED_CODE,
@@ -58,6 +59,7 @@ import {
   parseApiValidationIssues,
   PREVIEW_UNAVAILABLE_ERROR_CODE,
   SAVED_SEARCH_NOT_FOUND_ERROR_CODE,
+  SERVICE_BUSY_CODE,
 } from "@stll/api-contract/error";
 import { creditLimitSchema } from "@stll/api-contract/handler-refusal";
 import { HOSTED_CHECKOUT_REFUSAL_CODE } from "@stll/api-contract/hosted-checkout";
@@ -75,7 +77,10 @@ import type { ModelRunCapCode } from "@stll/api-contract/model-run-caps";
 import { ORGANIZATION_GROUP_ERROR } from "@stll/api-contract/organization-groups";
 import { LETTERHEAD_NOT_APPLIED_CODE } from "@stll/api-contract/organization-letterhead";
 import { PAGE_MEMBER_CHANGED_CODE } from "@stll/api-contract/page-member";
-import { FILE_PROPERTY_TYPE_IMMUTABLE_CODE } from "@stll/api-contract/property-policy";
+import {
+  FILE_PROPERTY_TYPE_IMMUTABLE_CODE,
+  PROPERTY_OPTION_IN_USE_CODE,
+} from "@stll/api-contract/property-policy";
 import { providerDiagnosticSchema } from "@stll/api-contract/provider-setup";
 import type { ProviderDiagnostic } from "@stll/api-contract/provider-setup";
 import {
@@ -767,6 +772,8 @@ const CODE_ERROR_KEYS = {
   [PAGE_MEMBER_CHANGED_CODE]: "session.otherOrganization.title",
   [FILE_PROPERTY_TYPE_IMMUTABLE_CODE]:
     "errors.apiCodes.filePropertyTypeImmutable",
+  // `optionsInUseMessage` names the options and the columns.
+  [PROPERTY_OPTION_IN_USE_CODE]: "errors.actionFailed",
   [MATTER_CONTACT_CAPACITY_CODE.reached]:
     "errors.apiCodes.matterContactCapacityReached",
   [MATTER_CONTACT_CAPACITY_CODE.exceeded]:
@@ -848,15 +855,20 @@ const CODE_ERROR_KEYS = {
   anonymization_term_limit_reached:
     "errors.apiCodes.anonymizationTermLimitReached",
   document_mask_over_limit: "errors.apiCodes.documentMaskOverLimit",
+  document_type_name_taken: "errors.apiCodes.documentTypeNameTaken",
   deepl_key_rejected: "errors.apiCodes.deeplKeyRejected",
   deepl_quota_exceeded: "errors.apiCodes.deeplQuotaExceeded",
   [ENCRYPTED_CONTENT_ERROR_CODE]: "errors.apiCodes.encryptedContent",
+  entity_read_only: "workspaces.files.pdfSigning.readOnlyDescription",
   entity_transfer_folder_holds_list_items:
     "workspaces.copyToMatter.sourceFolderHoldsListItems",
   entity_transfer_list_item: "workspaces.copyToMatter.sourceListItem",
   [PREVIEW_UNAVAILABLE_ERROR_CODE]: "search.previewUnavailable",
   [API_FILE_SECURITY_REJECTED_ERROR_CODE]:
     "errors.apiCodes.fileSecurityRejected",
+  [DOCUMENT_PROCESSING_LIMIT_EXCEEDED_CODE]:
+    "errors.apiCodes.documentProcessingLimitExceeded",
+  [SERVICE_BUSY_CODE]: "errors.apiCodes.serviceBusy",
   forbidden: "errors.apiCodes.forbidden",
   [HOSTED_CHECKOUT_REFUSAL_CODE.checkoutOpen]:
     "errors.apiCodes.hostedCheckoutOpen",
@@ -886,6 +898,10 @@ const CODE_ERROR_KEYS = {
   memory_already_everywhere: "memory.everywhere.alreadySaved",
   memory_content_changed: "memory.everywhere.changed",
   memory_not_in_use: "memory.everywhere.changed",
+  // `playbookTypeMessage` says it by the type's names; a type that no longer
+  // exists has none.
+  playbook_document_type_renamed: "workspaces.playbooks.runFailed",
+  playbook_scope_unresolved: "workspaces.playbooks.runFailed",
   practice_jurisdiction_limit_reached:
     "errors.apiCodes.practiceJurisdictionLimitReached",
   provider_key_rejected: "errors.apiCodes.providerKeyRejected",
@@ -1150,6 +1166,115 @@ const creditLimitMessage = (
       });
 };
 
+const playbookTypeSchema = v.object({
+  current: v.string(),
+  columns: v.optional(v.string()),
+});
+
+/** Why a playbook does not run in a matter, by the names of the types. */
+const playbookTypeMessage = (
+  code: string | undefined,
+  details: Record<string, unknown> | undefined,
+): string | undefined => {
+  if (
+    code !== "playbook_document_type_renamed" &&
+    code !== "playbook_scope_unresolved"
+  ) {
+    return undefined;
+  }
+  const names = v.safeParse(playbookTypeSchema, details?.["playbookType"]);
+  if (!names.success) {
+    return undefined;
+  }
+  const { current, columns } = names.output;
+  const t = getCoreTranslator();
+  return columns === undefined
+    ? t("errors.apiCodes.playbookScopeUnresolved", { type: current })
+    : t("errors.apiCodes.playbookDocumentTypeRenamed", {
+        former: columns,
+        current,
+      });
+};
+
+const optionsInUseSchema = v.array(
+  v.object({ option: v.string(), columns: v.array(v.string()) }),
+);
+export type OptionInUse = v.InferOutput<typeof optionsInUseSchema>[number];
+
+const readOptionsInUse = (
+  code: string | undefined,
+  details: Record<string, unknown> | undefined,
+): OptionInUse[] => {
+  if (code !== PROPERTY_OPTION_IN_USE_CODE) {
+    return [];
+  }
+  const inUse = v.safeParse(optionsInUseSchema, details?.["optionsInUse"]);
+  return inUse.success ? inUse.output : [];
+};
+
+/** The options a refused save of a column has to keep; none for other errors. */
+export const optionsInUseOf = (error: unknown): OptionInUse[] =>
+  APIError.is(error) ? readOptionsInUse(error.code, error.details) : [];
+
+/**
+ * Quoted names. A message has room for three; of the rest it says only that
+ * there are more, in the word form each language needs in that place.
+ */
+const quotedNames = (
+  names: readonly string[],
+  moreKey:
+    | "errors.apiCodes.propertyOptionInUseMoreColumns"
+    | "errors.apiCodes.propertyOptionInUseMoreOptions",
+): string => {
+  const t = getCoreTranslator();
+  const quoted = names.map((name) =>
+    t("errors.apiCodes.propertyOptionInUseName", { name }),
+  );
+  const [first, second, third, ...more] = quoted;
+  return first !== undefined &&
+    second !== undefined &&
+    third !== undefined &&
+    more.length > 0
+    ? t(moreKey, { first, second, third })
+    : new Intl.ListFormat(getTranslatorLocale()).format(quoted);
+};
+
+/** The columns whose conditions use an option, as a message names them. */
+export const columnsUsingOption = (columns: readonly string[]) =>
+  ({
+    columnCount: columns.length === 1 ? "one" : "other",
+    columns: quotedNames(
+      columns,
+      "errors.apiCodes.propertyOptionInUseMoreColumns",
+    ),
+  }) as const;
+
+/** Which options a column has to keep, and whose conditions use them. */
+export const optionsInUseNames = (inUse: readonly OptionInUse[]) =>
+  ({
+    optionCount: inUse.length === 1 ? "one" : "other",
+    options: quotedNames(
+      inUse.map(({ option }) => option),
+      "errors.apiCodes.propertyOptionInUseMoreOptions",
+    ),
+    ...columnsUsingOption([
+      ...new Set(inUse.flatMap(({ columns }) => columns)),
+    ]),
+  }) as const;
+
+const optionsInUseMessage = (
+  code: string | undefined,
+  details: Record<string, unknown> | undefined,
+): string | undefined => {
+  const inUse = readOptionsInUse(code, details);
+  return inUse.length === 0
+    ? undefined
+    : getCoreTranslator()(
+        "errors.apiCodes.propertyOptionInUse",
+        optionsInUseNames(inUse),
+      );
+};
+
 type LocalizeAPIErrorInput = {
   code?: string | undefined;
   details?: Record<string, unknown> | undefined;
@@ -1189,6 +1314,11 @@ const localizeAPIError = ({ code, details, status }: LocalizeAPIErrorInput) => {
   }
   if (isActionAdmissionCode(code)) {
     return translateError(ACTION_ADMISSION_ERROR_KEYS[code]);
+  }
+  const matterRefusal =
+    playbookTypeMessage(code, details) ?? optionsInUseMessage(code, details);
+  if (matterRefusal !== undefined) {
+    return matterRefusal;
   }
   const creditLimit =
     code === CREDIT_NOTE_EXCEEDS_ORIGINAL_CODE

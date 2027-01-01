@@ -1,24 +1,49 @@
-import type { PropsWithChildren, ReactNode } from "react";
+import { createContext, useContext } from "react";
+import type {
+  ComponentProps,
+  ComponentPropsWithRef,
+  PropsWithChildren,
+} from "react";
 
-import { Link } from "@tanstack/react-router";
+import { createLink } from "@tanstack/react-router";
 
 import { BreadcrumbItem } from "@stll/ui/breadcrumb";
 import { TruncatedText } from "@stll/ui/truncated-text";
+import { cn } from "@stll/ui/utils";
 
+import { NameWithSwitcher } from "@/components/breadcrumbs/name-with-switcher";
 import type { RouterToPath } from "@/lib/types";
+
+// A view or version can change the URL without adding a breadcrumb.
+// A component that draws several items marks its own ancestors as parents.
+export const LastBreadcrumb = createContext(true);
+
+const TrailAnchor = ({
+  children,
+  isParent,
+  className,
+  ...props
+}: ComponentPropsWithRef<"a"> & { isParent?: boolean }) => {
+  const current = useContext(LastBreadcrumb) && !isParent;
+  return (
+    <a
+      {...props}
+      aria-current={current ? "page" : undefined}
+      className={cn(className, current && "text-foreground font-medium")}
+    >
+      {children}
+    </a>
+  );
+};
+export const TrailLink = createLink(TrailAnchor);
 
 type BreadcrumbLinkProps = {
   to: RouterToPath;
   onClick?: () => void;
-  /**
-   * The route's page is open only without search params: a view its search
-   * opens follows as a deeper crumb, so this one links back.
-   */
-  activeWithoutSearch?: boolean;
   /** A crumb for what is open inside the page follows this one. */
   isParent?: boolean;
-  /** Stands beside the name, in the same crumb. */
-  action?: ReactNode;
+  /** The arrow that belongs to the name. */
+  action?: ComponentProps<typeof NameWithSwitcher>["switcher"];
   /** In a tight row it gives up its room after the crumbs above it. */
   keepsName?: boolean;
 };
@@ -29,24 +54,21 @@ export const KEPT_CRUMB = { "data-crumb-keep": "" } as const;
 export const BreadcrumbLink = ({
   to,
   onClick,
-  activeWithoutSearch = false,
   isParent = false,
   action,
   keepsName = false,
   children,
 }: PropsWithChildren<BreadcrumbLinkProps>) => (
   <BreadcrumbItem {...(keepsName ? KEPT_CRUMB : {})}>
-    <Link
-      activeOptions={{ exact: true, includeSearch: activeWithoutSearch }}
-      activeProps={
-        isParent ? {} : { className: "text-foreground font-semibold" }
-      }
-      className="hover:text-foreground max-w-64 min-w-6 py-0.5"
-      onClick={onClick}
-      to={to}
-    >
-      <TruncatedText>{children}</TruncatedText>
-    </Link>
-    {action}
+    <NameWithSwitcher switcher={action}>
+      <TrailLink
+        isParent={isParent}
+        className="hover:text-foreground max-w-64 min-w-6 py-0.5"
+        onClick={onClick}
+        to={to}
+      >
+        <TruncatedText>{children}</TruncatedText>
+      </TrailLink>
+    </NameWithSwitcher>
   </BreadcrumbItem>
 );

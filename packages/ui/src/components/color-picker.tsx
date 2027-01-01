@@ -13,6 +13,24 @@ import {
 import { OVERLAY_LAYER_CLASS_NAMES } from "../lib/overlay-layer";
 import { ANCHORED_POPUP_MOTION } from "../lib/overlay-motion";
 import { cn } from "../lib/utils";
+import {
+  checkIconColorClassNames,
+  isLightHex,
+  looksLikeHex,
+} from "./color-swatch";
+import type { HexColorPickerLabels } from "./hex-color-picker";
+import InlineColorPicker from "./inline-color-picker";
+
+type CustomColor = HexColorPickerLabels & {
+  /** Last non-preset colour for this palette, in six hex digits. */
+  lastValue: string | null;
+  /** Return to an active editor when the popup closes. */
+  finalFocus?: React.RefObject<HTMLElement | null>;
+  more: string;
+  customHex: string;
+};
+
+type InlineSize = "default" | "sm";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -72,6 +90,8 @@ type ColorPickerContentProps = ColorPickerContentBaseProps &
         columns: number;
         /** Popover content closes on preset selection. */
         presentation?: "popover";
+        custom?: never;
+        size?: never;
       })
     | {
         columns?: never;
@@ -79,6 +99,9 @@ type ColorPickerContentProps = ColorPickerContentBaseProps &
         clearLabel?: never;
         /** Inline content stays mounted. */
         presentation: "inline";
+        size?: InlineSize;
+        /** Picture ink only. Preset values and onSelect use six hex digits without #. */
+        custom?: CustomColor;
       }
   );
 
@@ -109,60 +132,28 @@ type PresetColorName = (typeof OPTION_PRESETS)[number]["name"];
 /** CSS color to render for a preset swatch. */
 const swatchColor = (preset: ColorPreset) => preset.color ?? `#${preset.value}`;
 
-/** Returns true when a 6-char hex is light enough to need a visible border. */
-const isLightHex = (hex: string): boolean => {
-  if (hex.length !== 6) {
-    return false;
-  }
-  const r = Number.parseInt(hex.slice(0, 2), 16);
-  const g = Number.parseInt(hex.slice(2, 4), 16);
-  const b = Number.parseInt(hex.slice(4, 6), 16);
-  return (r * 299 + g * 587 + b * 114) / 1000 > 220;
-};
-
-const checkIconColorClassNames = {
-  dark: "text-(--color-white)",
-  light: "text-(--color-black)",
-} as const;
-
-/** Check if a value looks like a 6-char hex (no CSS vars, no named colors). */
-const looksLikeHex = (v: string) => /^[0-9A-Fa-f]{6}$/u.test(v);
-
-// ---------------------------------------------------------------------------
-// ColorSwatch (internal)
-// ---------------------------------------------------------------------------
-
 const ColorSwatch = ({
   cssColor,
   selected,
   label,
   isLight,
   onClick,
-  presentation,
 }: {
   cssColor: string;
   selected: boolean;
   label: string;
   isLight: boolean;
   onClick: () => void;
-  presentation: "inline" | "popover";
 }) => {
-  let selectionClassName = "border-border/40";
-  if (selected) {
-    selectionClassName =
-      presentation === "inline"
-        ? "border-transparent ring-2 ring-ring"
-        : "border-foreground ring-ring/24 ring-1";
-  }
   const swatch = (
     <button
       aria-label={label}
       aria-pressed={selected}
       className={cn(
-        presentation === "inline"
-          ? "ring-offset-popover relative grid size-11 shrink-0 place-items-center rounded-full border ring-offset-2 transition-transform outline-none hover:scale-105 focus-visible:ring-2"
-          : "hover:border-foreground relative flex size-6 items-center justify-center rounded-md border transition-transform hover:scale-115 sm:size-5",
-        selectionClassName,
+        "hover:border-foreground relative flex size-6 items-center justify-center rounded-md border transition-transform hover:scale-115 sm:size-5",
+        selected
+          ? "border-foreground ring-ring-soft ring-1"
+          : "border-border-subtle",
         isLight && !selected && "border-border",
       )}
       onClick={onClick}
@@ -173,58 +164,26 @@ const ColorSwatch = ({
         <CheckIcon
           className={cn(
             "pointer-events-none",
-            presentation === "inline"
-              ? "bg-background/88 text-foreground size-5 rounded-full p-0.5 shadow-sm"
-              : "size-3 sm:size-2.5",
-            presentation === "popover" &&
-              checkIconColorClassNames[isLight ? "light" : "dark"],
+            "size-3 sm:size-2.5",
+            checkIconColorClassNames[isLight ? "light" : "dark"],
           )}
         />
       )}
     </button>
   );
 
-  return presentation === "inline" ? (
-    swatch
-  ) : (
-    <PopoverPrimitive.Close render={swatch} />
-  );
+  return <PopoverPrimitive.Close render={swatch} />;
 };
 
-// ---------------------------------------------------------------------------
-// ColorPickerContent (public — for embedding without popover)
-// ---------------------------------------------------------------------------
-
-const ColorPickerContent = ({
-  value,
-  onSelect,
-  onClear,
-  clearLabel,
-  presets,
-  columns,
-  presentation,
-}: ColorPickerContentProps) => {
+const ColorPickerContent = (props: ColorPickerContentProps) => {
+  const { value, onSelect, onClear, clearLabel, presets } = props;
   // A name no longer offered marks the swatch it is painted as.
   const selectedValue =
     value === undefined || presets.some((preset) => preset.value === value)
       ? value
       : (paletteColorOf(value) ?? value);
-  if (presentation === "inline") {
-    return (
-      <div className="flex items-center gap-1" data-slot="color-picker">
-        {presets.map((preset) => (
-          <ColorSwatch
-            key={preset.value}
-            cssColor={swatchColor(preset)}
-            isLight={looksLikeHex(preset.value) && isLightHex(preset.value)}
-            label={preset.label}
-            onClick={() => onSelect?.(preset.value)}
-            presentation="inline"
-            selected={selectedValue === preset.value}
-          />
-        ))}
-      </div>
-    );
+  if (props.presentation === "inline") {
+    return <InlineColorPicker {...props} value={selectedValue} />;
   }
 
   return (
@@ -252,7 +211,7 @@ const ColorPickerContent = ({
         className="grid gap-0.5"
         role="grid"
         style={{
-          gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+          gridTemplateColumns: `repeat(${props.columns}, minmax(0, 1fr))`,
         }}
       >
         {presets.map((preset) => (
@@ -262,7 +221,6 @@ const ColorPickerContent = ({
             isLight={looksLikeHex(preset.value) && isLightHex(preset.value)}
             label={preset.label}
             onClick={() => onSelect?.(preset.value)}
-            presentation="popover"
             selected={selectedValue === preset.value}
           />
         ))}
@@ -302,7 +260,7 @@ const ColorPicker = ({
       >
         <PopoverPrimitive.Popup
           className={cn(
-            "bg-popover text-popover-foreground origin-(--transform-origin) rounded-lg border p-2 shadow-lg/5 transition-[scale,opacity] not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] before:shadow-[0_1px_--theme(--color-black/4%)] data-starting-style:opacity-0 dark:before:shadow-[0_-1px_--theme(--color-white/6%)]",
+            "bg-popover text-popover-foreground shadow-popup before:shadow-edge origin-(--transform-origin) rounded-lg border p-2 transition-[scale,opacity] not-dark:bg-clip-padding before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] data-starting-style:opacity-0",
             ANCHORED_POPUP_MOTION.enter,
             className,
           )}
@@ -312,7 +270,6 @@ const ColorPicker = ({
             {...clear}
             columns={columns}
             onSelect={onSelect}
-            presentation="popover"
             presets={presets}
             value={value}
           />

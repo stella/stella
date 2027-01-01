@@ -247,7 +247,7 @@ export const ProvisionsCited = ({
   }
 
   return (
-    <section className="reader-chrome border-border/60 mb-6 rounded-lg border print:hidden">
+    <section className="reader-chrome border-border-subtle mb-6 rounded-lg border print:hidden">
       <Button
         aria-expanded={open}
         className="group/plain flex w-full"

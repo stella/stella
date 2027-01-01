@@ -59,12 +59,32 @@ export const ModelListResponseSchema = v.object({
   nextCursor: v.nullable(v.string()),
 });
 
+const ActivePermissionProfileSchema = v.nullish(
+  v.object({ id: v.string(), extends: v.nullish(v.string()) }),
+);
+
+/**
+ * The settings in effect are read as they come: one that is missing or that
+ * stella does not know is not kept (`keepsPermissions`), not malformed.
+ */
 export const ThreadResponseSchema = v.object({
-  activePermissionProfile: v.nullish(
-    v.object({ id: v.string(), extends: v.nullish(v.string()) }),
-  ),
+  activePermissionProfile: ActivePermissionProfileSchema,
+  approvalPolicy: v.optional(v.unknown()),
+  approvalsReviewer: v.optional(v.unknown()),
+  cwd: v.optional(v.unknown()),
+  sandbox: v.optional(v.unknown()),
   thread: v.object({ id: v.string() }),
 });
+
+/** The permissions Codex says a thread runs at. */
+export type CodexReportedPermissions = Pick<
+  v.InferOutput<typeof ThreadResponseSchema>,
+  | "activePermissionProfile"
+  | "approvalPolicy"
+  | "approvalsReviewer"
+  | "cwd"
+  | "sandbox"
+>;
 
 /** The skills the app server found per working directory. */
 export const SkillsListResponseSchema = v.object({
@@ -195,7 +215,11 @@ const AgentMessageSchema = v.object({
 });
 
 /** A summary can repeat a streamed item. The turn lifecycle deduplicates by id. */
-export const summaryAnswer = (items: readonly unknown[]) => {
+export const summaryAnswer = (
+  items: readonly unknown[],
+  options?: { readonly preferLatest?: boolean },
+) => {
+  const preferLatest = options?.preferLatest ?? false;
   let unphased: v.InferOutput<typeof AgentMessageSchema> | undefined;
   for (const raw of items.toReversed()) {
     const parsed = v.safeParse(AgentMessageSchema, raw);
@@ -211,6 +235,9 @@ export const summaryAnswer = (items: readonly unknown[]) => {
       return message;
     }
     if (message.phase === null || message.phase === undefined) {
+      if (preferLatest) {
+        return message;
+      }
       unphased ??= message;
     }
   }
@@ -446,6 +473,17 @@ export const CODEX_NOTIFICATIONS = {
     error: v.nullish(v.string()),
   }),
   "account/rateLimits/updated": v.object({ rateLimits: RateLimitsSchema }),
+  /** A thread's settings changed: what it runs at from then on. */
+  "thread/settings/updated": v.object({
+    threadId: v.string(),
+    threadSettings: v.object({
+      activePermissionProfile: ActivePermissionProfileSchema,
+      approvalPolicy: v.optional(v.unknown()),
+      approvalsReviewer: v.optional(v.unknown()),
+      cwd: v.optional(v.unknown()),
+      sandboxPolicy: v.optional(v.unknown()),
+    }),
+  }),
   /**
    * Codex could not use part of its configuration and runs on without it.
    * Sent by the process, not a turn; only the fact is reported, never its
@@ -664,14 +702,14 @@ export type CodexFolderTrust = Readonly<
 >;
 
 /**
- * The settings `thread/start`, `thread/resume` and `thread/fork` carry. The
- * reviewer and the folder decisions are required, so no thread opens without
- * them.
+ * What `thread/start`, `thread/resume` and `thread/fork` carry. The reviewer
+ * and the folder decisions are required, so no thread opens without them.
+ * Only the repeat of a refused request leaves the approval policy out.
  */
-export type CodexThreadSettings = {
+export type CodexThreadRequest = {
   readonly model?: string;
   readonly cwd: string;
-  readonly approvalPolicy: "untrusted" | "on-request" | "never";
+  readonly approvalPolicy?: "untrusted" | "on-request" | "never";
   readonly approvalsReviewer: typeof CODEX_APPROVALS_REVIEWER;
   readonly developerInstructions?: string;
   readonly config: Readonly<Record<string, unknown>> & {
@@ -685,12 +723,17 @@ export type CodexThreadSettings = {
   | { readonly permissions: string; readonly sandbox?: never }
 );
 
+/** The settings a thread is asked to run at. */
+export type CodexThreadSettings = CodexThreadRequest & {
+  readonly approvalPolicy: "untrusted" | "on-request" | "never";
+};
+
 /** A request's method and what it carries; the thread methods take a thread's settings. */
 type CodexClientRequestCall<TOnAnswer> =
-  | [method: "thread/start", params: CodexThreadSettings, onAnswer?: TOnAnswer]
+  | [method: "thread/start", params: CodexThreadRequest, onAnswer?: TOnAnswer]
   | [
       method: "thread/resume" | "thread/fork",
-      params: CodexThreadSettings & {
+      params: CodexThreadRequest & {
         readonly threadId: string;
         readonly excludeTurns: boolean;
         /** `thread/fork` only: the turn the fork runs through, inclusive. */

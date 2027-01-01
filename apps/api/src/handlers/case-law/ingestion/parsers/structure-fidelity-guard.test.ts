@@ -84,7 +84,7 @@ const BASELINE_PATH =
 const UPDATE_COMMAND =
   "bun apps/api/scripts/update-structure-fidelity-baseline.ts";
 
-// Replaying every adapter's fixtures is the expensive step; both tests read
+// Replaying every adapter's fixtures is the expensive step; all checks read
 // the one census.
 let censusResult: Awaited<ReturnType<typeof collectStructureFidelityCensus>>;
 
@@ -97,6 +97,13 @@ beforeAll(async () => {
     collectStructureFidelityCensus,
   );
 }, COLLECTION_TIMEOUT_MS);
+
+test("the fixture replay covers each registered source exactly once", () => {
+  const registered = listSourceRegistrations().map(({ key }) => key);
+  expect(censusResult.replayedSources.toSorted()).toEqual(
+    registered.toSorted(),
+  );
+});
 
 // timeout: awaits the census, which replays every registered source's recorded fixtures through its parser.
 test(

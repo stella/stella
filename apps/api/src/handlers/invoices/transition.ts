@@ -1067,7 +1067,7 @@ const transitionInvoiceHandler = (rateSource: VatRateSource) =>
       effect: "write",
       contract: "patch",
       description:
-        "For a draft with paymentInstruction, use finalize_with_payment_instruction and supply the reviewed expectedUpdatedAt and confirmPaymentInstruction with the same method and xml set to unavailable. " +
+        "For a draft with paymentInstruction, use finalize_with_payment_instruction and supply the reviewed expectedUpdatedAt and confirmPaymentInstruction with the same method and xml set to unavailable to acknowledge that some XML formats cannot preserve the payment method or reference. " +
         "Move an invoice through finalize, send, void, or revert_to_draft; " +
         "recording payments that reach its total marks it paid. " +
         "Finalize requires a seller profile on the invoice, the particulars the seller " +

@@ -15,6 +15,7 @@ import { expectRefused } from "../helpers/refusal";
 import type { ApiOk } from "../helpers/route-mock";
 import { nameSignedInUser } from "../helpers/sign-in";
 import { expect } from "../helpers/test";
+import { typedConfirmation } from "../helpers/typed-confirmation";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import { createTestWorkspace } from "../helpers/workspace";
 import { watchColleague } from "./evidence";
@@ -150,15 +151,20 @@ test(
           .getByRole("option")
           .filter({ hasText: ROLES[to] })
           .click(ready);
-        const dialog = page.getByRole("alertdialog", { name: "Change role" });
-        const confirm = dialog.getByRole("button", {
-          name: "Change role",
-          exact: true,
+        const { confirm, dialog, field } = typedConfirmation({
+          action: "Change role",
+          field: "member",
+          page,
+          text: DEPUTY,
         });
-        await expect(confirm).toBeDisabled(ready);
-        await dialog
-          .getByRole("textbox", { name: `Type ${deputy.email} to confirm` })
-          .fill(deputy.email);
+        if (to === "member") {
+          // Losing the administration is what the name is typed for.
+          await expect(confirm).toBeDisabled(ready);
+          await field.fill(DEPUTY);
+        } else {
+          await expect(confirm).toBeEnabled(ready);
+          await expect(field).toHaveCount(0);
+        }
         await confirm.click(ready);
         await expect(dialog).toBeHidden(ready);
         await expect(role).toHaveText(to === "admin" ? "Admin" : "Member", {

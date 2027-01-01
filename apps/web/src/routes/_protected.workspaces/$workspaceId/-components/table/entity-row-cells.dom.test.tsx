@@ -27,6 +27,8 @@ const { QueryClient, QueryClientProvider, onlineManager } =
 const router = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { default: messages } = await import("@/i18n/langs/en.json");
+const { OverviewDocuments } = await import("../overview-documents");
+const { entitiesKeys } = await import("@/lib/workspaces/queries/entities");
 const { DraggableRow } =
   await import("@/routes/_protected.workspaces/$workspaceId/-components/table/entity-row-cells");
 const { AuthenticatedUserProvider } =
@@ -149,6 +151,7 @@ type ExpandedCell = { entityId: string; columnId: string } | null;
 
 const TableFixture = ({ contentMode }: { contentMode: TableContentMode }) => {
   const [rowSelection, onRowSelectionChange] = useState<RowSelectionState>({});
+  const [editing, setEditing] = useState(false);
   const [expandedCell, setExpandedCell] = useState<ExpandedCell>(null);
   const lastSelectedIndex = useRef<number | null>(null);
   const table = useTable({
@@ -180,7 +183,7 @@ const TableFixture = ({ contentMode }: { contentMode: TableContentMode }) => {
             expandedCell?.entityId === row.id ? expandedCell.columnId : null
           }
           hasExpandedTableCell={expandedCell !== null}
-          isEditing={false}
+          isEditing={editing}
           isExpanded={row.getIsExpanded()}
           isSelected={table.state.rowSelection[row.id] === true}
           lastSelectedIndex={lastSelectedIndex}
@@ -194,8 +197,8 @@ const TableFixture = ({ contentMode }: { contentMode: TableContentMode }) => {
           }}
           workspaceId={WORKSPACE_ID}
           onRename={() => undefined}
-          onStartEditing={() => undefined}
-          onStopEditing={() => undefined}
+          onStartEditing={() => setEditing(true)}
+          onStopEditing={() => setEditing(false)}
         />
       ))}
     </div>
@@ -208,6 +211,18 @@ const mountFixture = async (fixture: ReactNode) => {
   });
   client.setQueryData(propertiesOptions(WORKSPACE_ID).queryKey, []);
   client.setQueryData(roleOptions.queryKey, "owner");
+  client.setQueryData(
+    entitiesKeys.window({
+      workspaceId: WORKSPACE_ID,
+      filters: [],
+      sorts: [],
+      entityIds: [ENTITY_ID],
+    }),
+    {
+      pages: [{ entities: [documentRow], nextCursor: null }],
+      pageParams: [undefined],
+    },
+  );
   clients.push(client);
   const capabilities = resolveActionCapabilities({
     role: "owner",
@@ -270,6 +285,48 @@ const renderTable = async (contentMode: TableContentMode) => {
   return { view, chip, cell };
 };
 
+test("the primary file menu edits its name without the extension", async () => {
+  const { view, chip } = await renderTable(TABLE_CONTENT_MODES[0]);
+  fireEvent.contextMenu(chip);
+  fireEvent.click(
+    await view.findByRole("menuitem", { name: messages.common.rename }),
+  );
+  const field = await view.findByRole("textbox", {
+    name: messages.common.name,
+  });
+  expect(field instanceof HTMLInputElement && field.value).toBe("agreement");
+});
+test("recent documents expose Files actions and inline rename on right click", async () => {
+  const view = await mountFixture(
+    <OverviewDocuments
+      documentCount={1}
+      filesViewId={undefined}
+      onUpload={() => undefined}
+      workspaceId={WORKSPACE_ID}
+      recent={[
+        {
+          ...documentRow,
+          name: FILE_NAME,
+          kind: "document",
+          fieldId: "field-document-0",
+          propertyId: FILE_PROPERTY_ID,
+          mimeType: DOCX_MIME_TYPE,
+          encrypted: false,
+          pdfFileId: null,
+        },
+      ]}
+    />,
+  );
+  fireEvent.contextMenu(await view.findByText(FILE_NAME));
+  await view.findByRole("menuitem", { name: messages.common.translate });
+  fireEvent.click(
+    await view.findByRole("menuitem", { name: messages.common.rename }),
+  );
+  const field = await view.findByRole("textbox", {
+    name: messages.common.name,
+  });
+  expect(field instanceof HTMLInputElement && field.value).toBe("agreement");
+});
 const translateDialogName = messages.translate.dialog.title;
 
 describe("a dialog opened from a table cell's menu", () => {
@@ -443,9 +500,10 @@ describe("a dialog opened from a table cell's menu", () => {
 
     cellRenders.clear();
     fireEvent.click(view.getByTestId("edit-row-0"));
-    await waitFor(() => {
-      expect(cellRenders.get("entity-0")).toBe(1);
-    });
+    expect(
+      await view.findByRole("textbox", { name: messages.common.name }),
+    ).toBeTruthy();
+    expect(cellRenders.get("entity-0") ?? 0).toBe(0);
     for (let i = 1; i < rowCount; i += 1) {
       expect(cellRenders.get(`entity-${i}`) ?? 0).toBe(0);
     }

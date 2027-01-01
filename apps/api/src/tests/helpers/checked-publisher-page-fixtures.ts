@@ -77,6 +77,19 @@ export type CheckedPageFixture = {
   mime?: string;
 };
 
+export const pageRequestOf = (
+  input: Parameters<typeof fetch>[0],
+  init: RequestInit | undefined,
+): PageRequest => {
+  const request = input instanceof Request ? input : undefined;
+  return {
+    url: new URL(input instanceof Request ? input.url : input),
+    method: (init?.method ?? request?.method ?? "GET").toUpperCase(),
+    headers: new Headers(init?.headers ?? request?.headers),
+    ...(typeof init?.body === "string" ? { body: init.body } : {}),
+  };
+};
+
 export const runCheckedPageFixture = async (
   fixture: CheckedPageFixture,
   fault: PublisherPageFault,
@@ -85,18 +98,16 @@ export const runCheckedPageFixture = async (
 ) => {
   const hits: PageRequest[] = [];
   const unexpected: PageRequest[] = [];
+  const following: PageRequest[] = [];
   const execution = await withTestFetch(
     asFetchMock(async () => panic("Publisher page fixture escaped its mock")),
     async () =>
       await withTestFetchInterceptor(
         async (input, init, delegate) => {
-          const request = input instanceof Request ? input : undefined;
-          const page = {
-            url: new URL(input instanceof Request ? input.url : input),
-            method: (init?.method ?? request?.method ?? "GET").toUpperCase(),
-            headers: new Headers(init?.headers ?? request?.headers),
-            ...(typeof init?.body === "string" ? { body: init.body } : {}),
-          };
+          const page = pageRequestOf(input, init);
+          if (hits.length > 0) {
+            following.push(page);
+          }
           if (fixture.matches(page)) {
             hits.push(page);
             return makeTargetResponse();
@@ -124,5 +135,6 @@ export const runCheckedPageFixture = async (
     value: execution.isOk() ? execution.value : execution.error,
     hits,
     unexpected,
+    following,
   };
 };

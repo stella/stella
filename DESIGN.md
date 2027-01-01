@@ -93,6 +93,8 @@ always names its parts.
 Red, green and amber carry a meaning (failed, done, careful) and are the status
 tokens. They never mark a person or a matter. Someone may pick them for the
 options of a list, where a value such as "High risk" means exactly that.
+Marks people draw on their own pictures are part of the picture, so the
+picker also offers any colour there.
 
 ### Brand Colours (Reference)
 
@@ -116,7 +118,7 @@ Rendered from `BRAND_PALETTE` in `packages/brand/src/palette.ts`
   `@stll/brand` constant. The `no-raw-color-literals` lint rule and the
   stylelint colour rules reject a raw hex, `rgb()`, `hsl()`, `oklch()` or
   `color()` anywhere else; colour that is document data, not design, is
-  exempted by path in `oxlint.config.ts` and `.stylelintrc.json`, each entry
+  exempted by path in `oxlint.config.ts` and `stylelint.config.mjs`, each entry
   with its reason.
 - One accent colour per surface region; everything else is neutral
   or a semantic status colour.
@@ -188,16 +190,19 @@ readers and email show their own headings.
 At most one `display`, `reader` or `title` leads a screen. Hierarchy comes from size
 and space: no heading is bold, uppercase or coloured.
 
-Two tokens extend the scale downwards for badges, counts, and
-captions: `text-2xs` (11px) and `text-3xs` (10px). Use them instead
-of arbitrary values such as `text-[10px]`.
+Three tokens extend the scale in `@stll/ui/text-scale-theme.css`: `text-desc`
+(13px, line-height 18px) for row descriptions and compact UI copy, and
+`text-2xs` (11px) and `text-3xs` (10px) for badges, counts, and captions. Use
+them instead of arbitrary values such as `text-[13px]` or `text-[10px]`.
 
 ### Elevation
 
-Floating surfaces (cards, previews, docked bars) use `shadow-floating`;
-`shadow-floating-ring` adds a hairline ring for surfaces without a
-border. Tailwind's `shadow-xs` to `shadow-lg` remain for controls and
-popups. Do not write a shadow recipe inline.
+Use the shared shadow tokens in `@stll/ui`: `shadow-float` for floating
+surfaces and soft bars, `shadow-popup` with `before:shadow-edge` for menus,
+dialogs, sheets and popovers, and `before:shadow-edge` / `inset-shadow-edge`
+for thin control edges. Tailwind's `shadow-xs` to `shadow-lg` remain for
+other controls; borderless floating surfaces use a `border` or `ring`. Do
+not write new hand-written shadow values inline.
 
 ---
 
@@ -335,6 +340,7 @@ When a screen needs a look the components lack, add it once here and in
 | Box-less click target (card, cell, image)                          | `Button variant="plain"` (+ `shape`, `focusRing`)                                                                                                                                                                                  |
 | Action inside running text                                         | `Button size="inline"` (`variant="link"` underlined by default)                                                                                                                                                                    |
 | Long reference that wraps with running text                        | `ButtonTextRun`                                                                                                                                                                                                                    |
+| Recent speech while dictating                                      | `@stll/ui/speech-level` supplies `recentSpeech`, `SPEECH_FRAME_MS` and `paintSpeech`. A temporary phone caption uses `ComposerFrame inlineStatus`.                                                                                 |
 | Reordering rows by drag or press                                   | `ReorderList` with a six-dot `ReorderHandle` at the start of each row                                                                                                                                                              |
 | Current choice in a set                                            | `Button selected`, or a `ToggleGroup` for exclusive options                                                                                                                                                                        |
 | Filter tabs, view modes, density                                   | `ToggleGroup` + `ToggleGroupItem` (a segmented tray; `appearance="strip"` for a filter row over a list)                                                                                                                            |
@@ -353,7 +359,14 @@ When a screen needs a look the components lack, add it once here and in
 | Menu row that navigates                                            | `MenuLinkItem` (an `<a>`)                                                                                                                                                                                                          |
 | Fact with no value                                                 | `DetailsItem` with empty children (draws a dash)                                                                                                                                                                                   |
 | Task name in a card, table, inspector or mobile list               | `@stll/ui/task-name` renders the task name or a muted label in the viewer’s language. `useTaskDisplayName` supplies the label for titles and accessibility text.                                                                   |
+| Mark for content that expands in place                             | `DisclosureChevron` (`open`, or the state of the trigger around it): `>` closed, `v` open. A chevron that always points down opens a menu.                                                                                         |
+| Mark for what leaves the app                                       | `LeavesAppMark` (arrow up and out, mirrored under RTL): another website, another program, the system’s settings. On the website that means leaving stella.                                                                         |
+| Mark for a page of stella that opens in a new tab                  | `NewTabIcon`, and the control’s spoken name says “new tab”.                                                                                                                                                                        |
+| Mark for what opens inside stella                                  | An arrow through `DirectionalIcon`; `PanelRightIcon` for the side panel; `Maximize2Icon` for the full view.                                                                                                                        |
+| Single section with a native summary                               | `Disclosure` with a text `label` and the section content as children. The browser handles opening and closing before hydration.                                                                                                    |
 | Quiet disclosure line                                              | `AccordionTrigger variant="muted"`                                                                                                                                                                                                 |
+| Delete confirmed by typing the name                                | `DestructiveConfirmDialog`; inside another dialog `DestructiveActionConfirmation`. The text to type stands once: name, e-mail or domain in the title (`in-title`); web address, id or fixed word in the label (`in-label`).        |
+| Copy beside a text the person types to confirm                     | `DialogProvider renderCopy` holds the app's own control; the confirmation places it beside the title or the label                                                                                                                  |
 | Choose how a step ends                                             | `DecisionBar` puts `main` last in a row and first in a stack. Use `others` for nearby actions and either `start` for a separate action or `destructive` for Delete. Set `footer` to stack on phones.                               |
 | Row of small actions and status text (answer footer)               | `ActionRow density` with `ActionRowButton`, `ActionRowMeta`                                                                                                                                                                        |
 | Disclosure inside a dialog or card                                 | `AccordionTrigger`/`AccordionPanel` `size="sm"`                                                                                                                                                                                    |
@@ -369,17 +382,20 @@ When a screen needs a look the components lack, add it once here and in
 | Borderless field in a line of text                                 | `Input inline`, `Textarea inline` (one class: `INLINE_FIELD_CLASS_NAME`)                                                                                                                                                           |
 | Fixed-height text area in a row or cell                            | `Textarea fieldSizing="fixed"`                                                                                                                                                                                                     |
 | Number with a unit; stepping number                                | `NumberInput suffix`; it reads as a spin button with its bounds                                                                                                                                                                    |
+| Duration typed as people write it                                  | `DurationField`; `readingSpace="released"` only where the buttons stand apart from the scrolling fields                                                                                                                            |
 | Screen a finished flow ends on (connected, signed in, declined)    | `OutcomeScreen` (`tone`, `counterpart`, `details`), with `OutcomeScreenFace` while loading                                                                                                                                         |
 | Setup screen: title with its reason, picture, closing row          | `SetupHeading`, `SetupStage` with one `SetupScene`, `SetupFooter`; `SetupCover` on a phone's or a pane's first screen; held by `@stll/ui/setup-screen-checks`                                                                      |
 | Question whose few answers each say what they mean                 | `ChoiceGroup` with `ChoiceCard` (`details` only for the chosen answer)                                                                                                                                                             |
-| First rows of a long list beside other content                     | `CappedItems` (`limit`, `placement`), with one row that shows the rest                                                                                                                                                             |
+| First rows of a long list beside other content                     | `CappedItems` (`limit`, `placement`), with one row that shows the rest. A caller that speaks about the visible rows holds `expansion` and asks `shownCappedItems`                                                                  |
 | Words with more behind them (dotted underline, small card)         | `DottedDetail` (`title`, `detail`); a link keeps a solid underline                                                                                                                                                                 |
 | Row for a feature, an app or a permission in a card                | `IconRow` (`media`, `actions`)                                                                                                                                                                                                     |
 | Icon of one particular skill                                       | `SkillMark` from `@stll/ui/skill-mark` with `SKILL_ICONS` from `@stll/ui/skill-icon`; skills as a kind stay `SkillIcon`                                                                                                            |
 | Wide content (a table) on a phone held upright                     | `OrientationGate` (`fit`, `onReveal`), with `OrientationGateFace` while loading                                                                                                                                                    |
 | Effect, latest value, mount state, state reset on a key            | `@stll/ui/effects`: `useMountEffect`, `useExternalSyncEffect`, `useLayoutSyncEffect`, `useKeyedState`; DOM-observed state: `@stll/ui/effects-dom` (`useLayoutMeasurement`, `useObservedPixels`, `useIntersecting`, `useObjectUrl`) |
+| State of a system outside the DOM, before paint                    | `@stll/ui/effects-dom`: `useObservedValue` with a `createObservedSystem` held in state                                                                                                                                             |
 | Time on screen                                                     | `@stll/ui/effects`: `useNow` for a running time, `useClockReading` for what the clock says and rarely changes, such as the day                                                                                                     |
 | Several refs on one element                                        | `@stll/ui/effects-refs`: `useComposedRefs` (stable while its refs are; never `composeRefs` during render)                                                                                                                          |
+| Focus for a control that appears unasked                           | `ref={focusUnlessWriting}` from `@stll/ui/editable-target`, never `autoFocus`; `SPEECH_TO_FIELD` on the controls of a running dictation                                                                                            |
 | A small control renders small type itself; do not add `text-xs` to |
 | a `sm` button, select, or input.                                   |
 | Name of a section a model may have written                         | `AttributedName` (the words only together with their author), `nameWithAuthor` where a name is plain text                                                                                                                          |
@@ -436,6 +452,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `ColorPicker`, `EntityActionsButton`, `SortableHead`, `SortableHeadFace`, `TableCell`, `TableCellFace`, `TableHead` `align`: `center`, `end`, `start`
 - `ColorPicker`, `EntityActionsButton` `side`: `bottom`, `left`, `right`, `top`
 - `ColorPickerContent` `presentation`: `inline`, `popover`
+- `ColorPickerContent` `size`: `default`, `sm`
 - `ComboboxTrigger` `variant`: `field`, `plain`, `row`
 - `CommandItem` `size`: `default`, `row`
 - `CopyFeedback` `labelWidth`: `shown`, `widest`
@@ -448,6 +465,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `DatePickerPopover`, `DateRangeFilter`, `SegmentedIconToggle`, `SegmentedIconToggleFace` `size`: `compact`, `touch`
 - `DatePickerPopover`, `DateRangeFilter` `variant`: `field`, `inline`, `toolbar`
 - `DateRangeFilter` `orientation`: `horizontal`, `vertical`
+- `DestructiveActionConfirmation`, `DestructiveConfirmDialog` `phrase`: `in-label`, `in-title`
 - `DetailsGrid` `density`: `compact`, `default`
 - `DetailsGrid` `labelWidth`: `auto`, `lg`, `md`, `sm`
 - `DetailsGrid` `orientation`: `auto`, `horizontal`, `vertical`
@@ -456,11 +474,13 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `DialogContent`, `DialogPopup` `size`: `default`, `lg`, `sm`, `xl`
 - `DialogTitle`, `PopoverTitle` `size`: `default`, `sm`
 - `DocumentMark` `kind`: `asicE`, `asicS`, `bdoc`, `cades`, `cadesDetached`, `csv`, `dataBox`, `eAkta`, `epub`, `et3`, `excel`, `fatturaPA`, `isdoc`, `isdocx`, `markdown`, `mbox`, `numbers`, `ofd`, `openDocumentSheet`, `openDocumentText`, `pages`, `pdf`, `powerpoint`, `pst`, `rtf`, `uyap`, `webArchive`, `word`, `wordPerfect`, `works`, `xades`, `xadesZep`, `xml`, `zep`, `zip`
+- `DottedDetail` `reach`: `line`, `words`
 - `DropdownMenuCheckboxItem`, `MenuCheckboxItem` `variant`: `default`, `switch`
 - `DropdownMenuItem`, `MenuItem` `variant`: `default`, `destructive`
 - `DropdownMenuRadioItem`, `MenuRadioItem` `appearance`: `row`, `segment`
 - `DropdownMenuRadioItem`, `MenuRadioItem` `indicator`: `check`, `none`
 - `DropdownMenuTrigger`, `MenuTrigger` `appearance`: `caption`, `default`
+- `DurationField` `readingSpace`: `kept`, `released`
 - `Field`, `FieldFace` `density`: `default`, `snug`
 - `Field`, `FieldFace` `layout`: `inline`, `stack`
 - `Form`, `FormFace` `density`: `compact`, `default`, `snug`
@@ -536,9 +556,11 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `SetupActionButton` `size`: `default`, `lg`
 - `SetupDocument` `clauseFocus`: `gone`, `hidden`, `shown`
 - `SetupFocus` `focus`: `gone`, `hidden`, `shown`
+- `SheetContent`, `SheetPopup` `entrance`: `motion`, `none`
 - `SheetContent`, `SheetPopup` `side`: `block-end`, `block-start`, `inline-end`, `inline-start`
 - `SheetContent`, `SheetPopup` `variant`: `default`, `inset`
 - `Sidebar` `collapsible`: `icon`, `none`, `offcanvas`
+- `Sidebar` `surface`: `soft`, `solid`
 - `Sidebar` `variant`: `floating`, `inset`, `sidebar`
 - `SidebarMenuButton` `size`: `default`, `lg`, `rail`, `sm`
 - `SidebarMenuButton` `variant`: `default`, `outline`

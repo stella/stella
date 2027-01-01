@@ -361,6 +361,7 @@ export const createApprovalHarness = ({
   beforeTurnSettles,
   boundaryAnonymizer,
   browserExtension,
+  duringApprovedCall,
   failingApprovalNames = [],
   grantableApprovalConnectorId,
   ids,
@@ -420,6 +421,8 @@ export const createApprovalHarness = ({
    * `executions`. None by default.
    */
   failingApprovalNames?: readonly string[] | undefined;
+  /** Runs inside the approval-gated tool, which goes on once it resolves. */
+  duringApprovedCall?: ((name: string) => Promise<void>) | undefined;
   /**
    * Serves `APPROVAL_TOOL_NAME` from this installed connector, so a stored
    * grant on the connector covers it, as it covers a real connector's tools.
@@ -544,6 +547,7 @@ export const createApprovalHarness = ({
       needsApproval: true,
     }).server(async ({ name }) => {
       executions.push(name);
+      await duringApprovedCall?.(name);
       if (failingApprovalNames.includes(name)) {
         throw new ApprovalToolFailure({
           message: `The external service could not delete ${name}`,
@@ -886,6 +890,7 @@ export const createApprovalHarness = ({
     answerAgain,
     consult,
     contextMatterIds = [],
+    editApplyMode,
     edits = false,
     message,
     regenerates = false,
@@ -902,6 +907,9 @@ export const createApprovalHarness = ({
     consult?: ChatSendRequest["consult"];
     /** The matters the request names; none by default. */
     contextMatterIds?: ChatSendRequest["contextMatterIds"];
+    /** How the turn's edits of an open Word file apply; the default when not
+     *  named. */
+    editApplyMode?: ChatSendRequest["editApplyMode"];
     /** `message` rewrites the stored one and drops what follows it. */
     edits?: boolean | undefined;
     message: ChatSendRequest["message"];
@@ -927,6 +935,7 @@ export const createApprovalHarness = ({
       ...(consult === undefined ? {} : { consult }),
       ...(runTarget === undefined ? {} : { runTarget }),
       ...(shownCallInputs === undefined ? {} : { shownCallInputs }),
+      ...(editApplyMode === undefined ? {} : { editApplyMode }),
       ...(answerAgain === undefined
         ? {}
         : { answerAgain, turnIntent: CHAT_TURN_INTENT.answerAgain }),
@@ -1047,6 +1056,7 @@ export const createApprovalHarness = ({
       asTestRaw<Parameters<typeof getWaitingCallInput.handler>[0]>({
         memberRole: sessionMemberRole("owner"),
         params: { threadId: toSafeId<"chatThread">(threadId), toolCallId },
+        query: {},
         request: new Request(
           `http://localhost/v1/chat/threads/${threadId}/waiting-calls/${toolCallId}/input`,
         ),
@@ -1350,7 +1360,15 @@ export const createApprovalHarness = ({
    */
   const send = async (
     ctx: SendMessageCtx,
-    options?: { ended?: "complete" | "stopped"; readAfterSettling?: boolean },
+    {
+      onStreamed,
+      ...options
+    }: {
+      ended?: "complete" | "stopped";
+      /** Given the response as a page would read it. */
+      onStreamed?: (body: string) => void;
+      readAfterSettling?: boolean;
+    } = {},
   ): Promise<
     { status: "streamed" } | { rejection: unknown; status: "rejected" }
   > => {
@@ -1358,6 +1376,7 @@ export const createApprovalHarness = ({
     if (outcome.status === "rejected") {
       return outcome;
     }
+    onStreamed?.(outcome.text);
     const storedViolations = outcome.violations.filter(({ oracle }) =>
       STORED_THREAD_ORACLES.has(oracle),
     );

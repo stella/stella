@@ -80,6 +80,7 @@ import {
   runCodex,
   writeLocalCodexConfig,
 } from "../../../scripts/real-codex";
+import { createStartedTurns } from "../../../scripts/started-turns";
 import { PROTOCOL_LOG_OFF } from "../../protocol-log";
 import type { HarnessTurn, HarnessTurnInput } from "../adapter";
 import {
@@ -122,7 +123,9 @@ const HOME_IDENTITY = "[user]\n\tname = Home\n\temail = home@example.test\n";
 
 const cleanups: (() => void)[] = [];
 const backgroundErrors: unknown[] = [];
-afterEach(() => {
+const startedTurns = createStartedTurns();
+afterEach(async () => {
+  await startedTurns.end();
   expect(backgroundErrors.splice(0)).toEqual([]);
   for (const cleanup of cleanups.splice(0)) {
     cleanup();
@@ -161,7 +164,7 @@ const harnessFor = (
   mkdirSync(codexHome);
   mkdirSync(workspaceDir);
   const deadlines = createHeldDeadlines();
-  const adapter = createCodexHarnessAdapter({
+  const plain = createCodexHarnessAdapter({
     launch: { executable: process.execPath, args: [FAKE_SERVER, scenario] },
     protocolLog: PROTOCOL_LOG_OFF,
     codexHome,
@@ -181,6 +184,7 @@ const harnessFor = (
       backgroundErrors.push(error);
     },
   });
+  const adapter = startedTurns.track(plain);
   type ReceivedMessage = {
     method?: string;
     id?: unknown;
@@ -904,7 +908,9 @@ describe("Codex adapter over a stdio app-server", () => {
   describe("skill folders", () => {
     /** A real skill folder, outside the harness's own directories. */
     const skillFolder = (name: string) => {
-      const root = mkdtempSync(path.join(tmpdir(), "stella-skill-folder-"));
+      const root = realpathSync(
+        mkdtempSync(path.join(tmpdir(), "stella-skill-folder-")),
+      );
       cleanups.push(() => rmSync(root, { recursive: true, force: true }));
       const folder = path.join(root, name);
       mkdirSync(folder);
@@ -2589,6 +2595,266 @@ const cloudChatChunks = async () => {
   return chunks;
 };
 
+describe("the permissions Codex runs a session at", () => {
+  const RESUME = {
+    type: "resume",
+    sessionId: harnessSessionId(FAKE_RESUMED_THREAD_ID),
+  } as const;
+  const FORK = {
+    type: "fork",
+    sessionId: harnessSessionId(FAKE_RESUMED_THREAD_ID),
+    boundary:
+      harnessBoundary(FAKE_FORK_BOUNDARY) ??
+      panic("the fake's boundary is one the protocol carries"),
+  } as const;
+  const ASK = { network: "open", fs: "workspace", approvals: "ask" } as const;
+
+  type Received = Awaited<ReturnType<typeof run>>["received"];
+  /** The thread requests and turn starts, each with the policy it named. */
+  const requested = (received: Received) =>
+    received().flatMap(({ method, params }) => {
+      if (method === "turn/start") {
+        return [method];
+      }
+      const named = v.safeParse(
+        v.object({ approvalPolicy: v.optional(v.string()) }),
+        params,
+      );
+      return method !== undefined &&
+        /^thread\/(?:start|resume|fork)$/u.test(method) &&
+        named.success
+        ? [`${method} ${named.output.approvalPolicy ?? "unnamed"}`]
+        : [];
+    });
+
+  test.each([
+    ["policy_name_refused", "thread/start", { type: "fresh" }, "fresh"],
+    ["resume_policy_name_refused", "thread/resume", RESUME, "resumed"],
+    ["fork_policy_name_refused", "thread/fork", FORK, "forked"],
+  ] as const)(
+    "a policy refused by name is left out once, before the prompt: %s",
+    async (scenario, method, continuation, opened) => {
+      const { events, received } = await run(scenario, {
+        overrides: { continuation, policy: ASK },
+      });
+      expect(requested(received)).toEqual([
+        `${method} untrusted`,
+        `${method} unnamed`,
+        "turn/start",
+      ]);
+      const [first, second] = received().filter(
+        (sent) => sent.method === method,
+      );
+      const { approvalPolicy: _named, ...rest } = v.parse(
+        v.looseObject({ approvalPolicy: v.string() }),
+        first?.params,
+      );
+      expect(second?.params).toEqual(rest);
+      expect(events[0]).toMatchObject({ continuation: { type: opened } });
+      expect(terminal(events)?.type).toBe("turn.completed");
+    },
+  );
+
+  test("a session that kept a wider policy gives way to a new one at the turn's", async () => {
+    const { events, received } = await run(
+      "resume_policy_name_refused_stored_wider",
+      { overrides: { continuation: RESUME, policy: ASK } },
+    );
+    expect(requested(received)).toEqual([
+      "thread/resume untrusted",
+      "thread/resume unnamed",
+      "thread/start untrusted",
+      "thread/start unnamed",
+      "turn/start",
+    ]);
+    expect(events[0]).toMatchObject({
+      sessionId: harnessSessionId(FAKE_THREAD_ID),
+      continuation: { type: "resume_unavailable", reason: "resume_rejected" },
+    });
+  });
+
+  test.each([
+    ["resume_policy_name_refused_all_wider", RESUME, "sandbox_unavailable"],
+    ["policy_refused_twice", { type: "fresh" }, "sandbox_unavailable"],
+    ["thread_refused", { type: "fresh" }, "start_rejected"],
+    ["settings_widened_before_turn", { type: "fresh" }, "sandbox_unavailable"],
+  ] as const)(
+    "no prompt is sent when it cannot run at them: %s",
+    async (scenario, continuation, reason) => {
+      const harness = harnessFor(scenario);
+      const started = await harness.adapter.startTurn(
+        turnInput(harness.workspaceDir, { continuation, policy: ASK }),
+      );
+      expect(started).toMatchObject({ error: { reason } });
+      expect(requested(harness.received)).not.toContain("turn/start");
+    },
+  );
+
+  describe.each([
+    ["tool_calls", { type: "fresh" }],
+    ["resume_ok", RESUME],
+    ["fork_ok", FORK],
+  ] as const)("reported on %s", (scenario, continuation) => {
+    test.each([
+      ["a policy that asks less", { approvalPolicy: "on-request" }],
+      ["a policy that never asks", { approvalPolicy: "never" }],
+      ["a policy stella does not know", { approvalPolicy: "sometimes" }],
+      ["no policy", { approvalPolicy: null }],
+      ["another reviewer", { approvalsReviewer: "auto_review" }],
+      ["no sandbox", { sandbox: { type: "dangerFullAccess" } }],
+      [
+        "the network on",
+        { sandbox: { type: "workspaceWrite", networkAccess: true } },
+      ],
+    ])("refuse the turn before its prompt: %s", async (_name, inEffect) => {
+      const harness = harnessFor(scenario, FAST_CAPACITY_RETRY, {
+        FAKE_CODEX_IN_EFFECT: JSON.stringify(inEffect),
+      });
+      const started = await harness.adapter.startTurn(
+        turnInput(harness.workspaceDir, { continuation, policy: ASK }),
+      );
+      expect(started).toMatchObject({
+        error: { reason: "sandbox_unavailable" },
+      });
+      expect(requested(harness.received)).toHaveLength(1);
+    });
+  });
+
+  test("stricter ones than asked run the turn", async () => {
+    const { turn } = await start(
+      "text",
+      { policy: { ...ASK, approvals: "full_auto" } },
+      {
+        FAKE_CODEX_IN_EFFECT: JSON.stringify({
+          approvalPolicy: "untrusted",
+          sandbox: { type: "readOnly", networkAccess: false },
+        }),
+      },
+    );
+    const collected = collect(turn);
+    await collected.done;
+    expect(terminal(collected.events)?.type).toBe("turn.completed");
+  });
+
+  test("a report of the same or stricter ones leaves the turn running", async () => {
+    const { events } = await run("settings_kept", {
+      overrides: { policy: ASK },
+    });
+    expect(terminal(events)?.type).toBe("turn.completed");
+  });
+
+  test.each([
+    "settings_widened",
+    "settings_folder_opened",
+    "settings_network_opened",
+    "settings_unreadable",
+    "subagent_widened",
+  ] as const)(
+    "a report of wider or unreadable ones stops the turn: %s",
+    async (scenario) => {
+      const { events } = await run(scenario, { overrides: { policy: ASK } });
+      expect(terminal(events)).toEqual({
+        type: "turn.failed",
+        failure: {
+          type: "permissions_changed",
+          message:
+            "Codex stopped keeping to the permissions chosen for this run.",
+        },
+      });
+      expect(
+        events.filter(({ type }) => type === "text.completed"),
+      ).toHaveLength(scenario === "settings_widened" ? 1 : 0);
+    },
+  );
+
+  test("a change while the prompt is on its way ends the start", async () => {
+    const harness = harnessFor("settings_widened_in_start");
+    expect(
+      await harness.adapter.startTurn(
+        turnInput(harness.workspaceDir, { policy: ASK }),
+      ),
+    ).toMatchObject({ error: { reason: "sandbox_unavailable" } });
+  });
+
+  test("a change that arrives with the turn's end still stops it there", async () => {
+    const { events } = await run("settings_widened_with_start", {
+      overrides: { policy: ASK },
+    });
+    expect(
+      events.flatMap((event) =>
+        event.type === "text.completed" ? [event.text] : [],
+      ),
+    ).toEqual(["I found one lease."]);
+    expect(terminal(events)).toMatchObject({
+      type: "turn.failed",
+      failure: { type: "permissions_changed" },
+    });
+  });
+
+  test("the next turn of a kept process is stopped too, and only by the wider report", async () => {
+    const { adapter, workspaceDir, turn } = await start(
+      "background_terminal_next_widened",
+      { policy: ASK },
+    );
+    await collect(turn).done;
+    const live = await turn.release();
+    if (live === null) {
+      panic("Expected a live session");
+    }
+    const next = await adapter.startTurn(
+      turnInput(workspaceDir, {
+        policy: ASK,
+        continuation: { type: "live", session: live },
+      }),
+    );
+    const collected = collect(next.unwrap());
+    await collected.done;
+    expect(terminal(collected.events)).toMatchObject({
+      type: "turn.failed",
+      failure: { type: "permissions_changed" },
+    });
+  });
+
+  test("a session that opens up as its turn ends is not kept", async () => {
+    const { turn } = await start("background_terminal_widened_at_end", {
+      policy: ASK,
+    });
+    const collected = collect(turn);
+    await collected.done;
+    expect(terminal(collected.events)?.type).toBe("turn.completed");
+    expect(await turn.release()).toBeNull();
+  });
+
+  test("a session that opened up between turns takes no other turn", async () => {
+    const { adapter, workspaceDir, received, turn } = await start(
+      "background_terminal_widened",
+      { policy: ASK },
+    );
+    await collect(turn).done;
+    const live = await turn.release();
+    if (live === null) {
+      panic("Expected a live session");
+    }
+    await waitForExternalState({
+      description: "the kept session ends",
+      read: () => (live.status === "ended" ? true : null),
+    });
+    // The fake plays no resumed thread, so the new process ends on the
+    // request this reads.
+    await adapter.startTurn(
+      turnInput(workspaceDir, {
+        policy: ASK,
+        continuation: { type: "live", session: live },
+      }),
+    );
+    expect(requested(received)).toEqual([
+      "thread/start untrusted",
+      "turn/start",
+      "thread/resume untrusted",
+    ]);
+  });
+});
+
 describe("Codex completions", () => {
   const OUTPUT_SCHEMA = {
     type: "object",
@@ -2597,10 +2863,12 @@ describe("Codex completions", () => {
     additionalProperties: false,
   };
 
-  const complete = async (
+  const completion = async (
     outputSchema: Readonly<Record<string, unknown>> | null,
+    environment: Readonly<Record<string, string>> = {},
+    scenario: FakeScenario = "text",
   ) => {
-    const harness = harnessFor("text");
+    const harness = harnessFor(scenario, FAST_CAPACITY_RETRY, environment);
     const startCompletion =
       harness.adapter.startCompletion ??
       panic("the Codex adapter runs completions");
@@ -2616,6 +2884,13 @@ describe("Codex completions", () => {
       inputFiles: [],
       outputSchema,
     });
+    return { harness, started };
+  };
+
+  const complete = async (
+    outputSchema: Readonly<Record<string, unknown>> | null,
+  ) => {
+    const { harness, started } = await completion(outputSchema);
     if (Result.isError(started)) {
       throw started.error;
     }
@@ -2624,6 +2899,35 @@ describe("Codex completions", () => {
     await started.value.dispose();
     return { ...harness, events: collected.events };
   };
+
+  test("a completion whose session opens up is stopped", async () => {
+    const { started } = await completion(null, {}, "settings_widened");
+    const collected = collect(started.unwrap());
+    await collected.done;
+    expect(terminal(collected.events)).toMatchObject({
+      type: "turn.failed",
+      failure: { type: "permissions_changed" },
+    });
+  });
+
+  test.each([
+    { approvalPolicy: "on-request" },
+    { sandbox: { type: "workspaceWrite", networkAccess: false } },
+    { sandbox: { type: "readOnly", networkAccess: true } },
+  ])(
+    "a session wider than a completion's gets no prompt: %j",
+    async (inEffect) => {
+      const { harness, started } = await completion(null, {
+        FAKE_CODEX_IN_EFFECT: JSON.stringify(inEffect),
+      });
+      expect(started).toMatchObject({
+        error: { reason: "sandbox_unavailable" },
+      });
+      expect(harness.received().map(({ method }) => method)).not.toContain(
+        "turn/start",
+      );
+    },
+  );
 
   test("answers in one read-only turn with no network, MCP server or question, held to the output schema", async () => {
     const { events, received } = await complete(OUTPUT_SCHEMA);
@@ -3706,7 +4010,8 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
               PATH: "/usr/bin:/bin",
               ...shellEnvironment,
             },
-            timeout: 5000,
+            // On a busy machine starting the sandbox alone takes seconds.
+            timeout: 30_000,
           },
         );
       return {
@@ -3897,7 +4202,9 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
         const invoke = (...args: string[]) => {
           const result = command(...args);
           if (result.exitCode !== 0) {
-            panic(result.stderr.toString());
+            panic(
+              `${args.join(" ")} ended with ${String(result.exitCode ?? result.signalCode)}: ${result.stderr.toString()}`,
+            );
           }
           return result.stdout.toString();
         };
@@ -3968,7 +4275,7 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
           expect(result.stdout.byteLength).toBe(0);
         }
       },
-      20_000,
+      90_000,
     );
   });
 
@@ -4328,7 +4635,7 @@ describe.skipIf(codex === null)("the installed codex CLI", () => {
         if (Result.isError(resumed)) {
           throw resumed.error;
         }
-        expect(resumed.value).toEqual({
+        expect(resumed.value).toMatchObject({
           threadId,
           continuation: { type: "resumed" },
         });

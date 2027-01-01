@@ -58,6 +58,11 @@ export const WRITABLE_ENVIRONMENT_KEYS = {
   // src/env-eu-completion.ts:readEuCompletionTickEnvironment
   CASE_LAW_EU_COMPLETION_ENABLED: euCompletionTick,
   CASE_LAW_EU_COMPLETION_KILL_SWITCH: euCompletionTick,
+  STELLA_DOCX_PARSER_IN_PROCESS: {
+    type: "source",
+    file: RUNTIME_WORKER_PATH,
+    symbol: "isDocxParserInProcessFallback",
+  },
   CASE_LAW_EU_COMPLETION_MAX_ROWS: euCompletionTick,
   CASE_LAW_EU_COMPLETION_MODE: euCompletionTick,
   // src/env-parsed-input-state-backfill.ts:readParsedInputStateBackfillEnvironment

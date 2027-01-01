@@ -1,0 +1,5 @@
+{
+  "id": "psscriptanalyzer",
+  "type": "full",
+  "check": ["bun", "scripts/ci/check-powershell-scripts.ts"]
+}

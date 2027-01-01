@@ -25,6 +25,7 @@ minimumReleaseAgeExcludes = [
   # release cadence and would otherwise be blocked on every publish cycle.
   # Permanent exclusions record their original introduction for auditability.
   "@stll/oxlint-config", # quarantine-excluded-since: 2026-07-08T00:22:40.000Z
+  "@stll/oxlint-plugin", # quarantine-excluded-since: 2026-12-31T00:00:00.000Z
   "@stll/typescript-config", # quarantine-excluded-since: 2026-07-08T00:22:40.000Z
   "@stll/aho-corasick", # quarantine-excluded-since: 2026-10-17T16:30:00.000Z
   "@stll/aho-corasick-darwin-arm64", # quarantine-excluded-since: 2026-10-17T16:30:00.000Z

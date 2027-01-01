@@ -149,6 +149,11 @@ for (const line of [47, 81]) {
   );
 }
 launch(
+  "handlers/case-law/ingestion/publisher-refusal-hold.postgres.test.ts:130",
+  "Its own file crawls once more in a fresh process",
+  "handlers/case-law/ingestion/publisher-refusal-hold.postgres.test.ts",
+);
+launch(
   "handlers/chat/tools/execute/sandbox/script-worker.ts:333",
   "Bun.main restarts the script worker as its own watchdog: only the main thread starts it, once, and the watchdog thread starts nothing",
   "handlers/chat/tools/execute/sandbox/script-worker.ts",
@@ -164,7 +169,7 @@ launch(
   "lib/billing/invoice-pdf/typst/worker.ts",
 );
 launch(
-  "lib/billing/invoice-pdf/typst/worker.ts:20",
+  "lib/billing/invoice-pdf/typst/worker.ts:19",
   "Bun.main restarts the renderer as its own watchdog",
   "lib/billing/invoice-pdf/typst/worker.ts",
 );
@@ -188,7 +193,7 @@ launch(
   "lib/ocr-local/ocr-local-worker.ts",
 );
 launch(
-  "scripts/image-smoke-workers.ts:77",
+  "scripts/image-smoke-workers.ts:81",
   "Image extraction probe resolves the bundled worker",
   "lib/search/extraction-worker.ts",
 );
@@ -198,7 +203,7 @@ launch(
   "scripts/plan-decision-body-restoration.ts",
 );
 launch(
-  "lib/files/darkline.ts:60",
+  "lib/files/darkline.ts:31",
   "The PDF bridge invokes the pinned native Darkline executable, which loads no Bun modules",
   "lib/files/darkline.ts",
 );
@@ -327,7 +332,7 @@ for (const [index, [file]] of launchSources.entries()) {
   }
 }
 launch(
-  "lib/subprocess.ts:500",
+  "lib/subprocess.ts:501",
   "Text and binary subprocess helper forwards workerPath from its callers",
   ...[...forwarded].map((file) => `/${file}`),
 );
@@ -616,6 +621,13 @@ const configuredTests = [
     configuration: "inherited",
   },
   {
+    module:
+      "handlers/case-law/ingestion/publisher-refusal-hold.postgres.test.ts",
+    env: database,
+    site: "handlers/case-law/ingestion/publisher-refusal-hold.postgres.test.ts",
+    configuration: "preload",
+  },
+  {
     module: "tests/fixtures/case-law-reread-interrupt.db.fixture.ts",
     env: database,
     site: "handlers/case-law/ingestion/pipeline/decision-reread-seam.postgres.test.ts",
@@ -715,6 +727,7 @@ review(
   "apps/api/scripts/seed-seal.ts",
   "apps/api/scripts/seed-legal-lists.ts",
   "apps/api/scripts/seed-legislation.ts",
+  "apps/api/scripts/seed-search-index.ts",
 );
 review(
   "Development stack provisions the seed account",

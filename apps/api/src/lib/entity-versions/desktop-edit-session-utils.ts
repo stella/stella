@@ -19,6 +19,7 @@ import type { SyntheticSessionAuthorityReader } from "@/api/lib/synthetic-princi
 type DatabaseTransaction = Transaction;
 
 type FileFieldContent = Extract<FieldContent, { type: "file" }>;
+export type DesktopEditableFileContent = FileFieldContent;
 
 type DocxFieldContent = FileFieldContent & {
   mimeType: typeof DOCX_MIME_TYPE;

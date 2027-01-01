@@ -84,6 +84,7 @@ type InspectorTabHeaderProps = {
    * (e.g. extension stripped for files, chat title for chats).
    */
   label: string;
+  fileIcon?: ReactNode;
   /**
    * Click handler that puts the label into rename mode. When
    * omitted the label is read-only.
@@ -123,6 +124,7 @@ type InspectorTabHeaderProps = {
 
 export const InspectorTabHeader = ({
   label,
+  fileIcon,
   onStartRename,
   onLabelContextMenu,
   rename,
@@ -144,10 +146,11 @@ export const InspectorTabHeader = ({
           <InspectorPhoneNavigation
             switcher={<InspectorTabSwitcherTrigger />}
           />
+          {fileIcon}
           {rename?.active ? (
             <InlineEdit
               inputAriaLabel={tCommon("name")}
-              className="text-xs font-medium"
+              className="text-sm font-medium"
               action={rename.action}
               maxLength={rename.maxLength}
               onCancel={rename.onCancel}
@@ -160,7 +163,7 @@ export const InspectorTabHeader = ({
             // Compact layouts stack the matter under the name, the way a
             // sidebar row puts its client under the matter, so the name gets
             // the whole width instead of sharing one line with the chip.
-            <div className="flex min-w-0 flex-col items-start text-xs font-medium md:flex-row md:items-center md:gap-2">
+            <div className="flex min-w-0 flex-col items-start text-sm font-medium md:flex-row md:items-center md:gap-2">
               <ContextMenuSurface
                 disabled={onLabelContextMenu === undefined}
                 onOpenContextMenu={(details) => onLabelContextMenu?.(details)}

@@ -4,7 +4,7 @@ import { useTranslations } from "use-intl";
 
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
-import { ExternalLinkIcon } from "@stll/ui/icons";
+import { LeavesAppMark } from "@stll/ui/leaves-app-mark";
 import { cn } from "@stll/ui/utils";
 
 import {
@@ -126,7 +126,7 @@ const SourceLink = ({ source }: { source: DecisionFactValues["source"] }) => {
       target="_blank"
     >
       {source.name}
-      <ExternalLinkIcon aria-hidden="true" className="size-3" />
+      <LeavesAppMark aria-hidden="true" className="size-3" />
     </a>
   );
 };

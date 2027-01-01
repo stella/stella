@@ -1,6 +1,6 @@
 // The session the app starts with, read from the keychain once per launch.
 // Its token source lives here, outside any component, so every render of the
-// session provider shares it (see `restoredSource`).
+// session provider shares it (see `deviceSessionState`).
 
 import { Result } from "better-result";
 
@@ -18,6 +18,8 @@ import {
   createSessionEndBoundary,
   type SessionEndBoundary,
 } from "@/connection/session-end";
+import { createSessionStateStore } from "@/connection/session-state";
+import type { SessionStateStore } from "@/connection/session-state";
 import { revokeRefreshToken } from "@/connection/tokens";
 import { deviceAccountStore } from "@/native/account-store";
 import { getChatCommands } from "@/native/chat-commands";
@@ -130,7 +132,7 @@ export const sourceFor = ({
  * render the provider more than once before it mounts, and two sources would
  * each refresh the same rotating grant, so one would be refused and end it.
  */
-export const restoredSource: Promise<AccessTokenSource | undefined> =
+const restoredSource: Promise<AccessTokenSource | undefined> =
   restoredSession.then((session) =>
     session === undefined
       ? undefined
@@ -140,3 +142,7 @@ export const restoredSource: Promise<AccessTokenSource | undefined> =
           generation: restoredGeneration,
         }),
   );
+
+/** Whether someone is signed in, one store for every screen of this process. */
+export const deviceSessionState: Promise<SessionStateStore> =
+  restoredSource.then(createSessionStateStore);

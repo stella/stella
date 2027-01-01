@@ -3,12 +3,17 @@ import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { entities } from "@/api/db/schema";
+import deleteEntities from "@/api/handlers/entities/delete";
 import { withContents } from "@/api/handlers/entities/deletion-tree";
+import deleteVersion from "@/api/handlers/entities/versions/delete";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { readEndingText } from "@/api/lib/entities/ending-text";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
+import { hasMemberPermission } from "@/api/lib/permission-authorization";
+import { WORKSPACE_DELETION_PERMISSIONS } from "@/api/lib/workspace-deletion";
 
 const config = {
   effect: "unverified",
@@ -20,8 +25,9 @@ const config = {
   },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   description:
-    "Whose saved, unpublished text deleting these items or this version would " +
-    "end, for the question before it. The deletion checks again itself.",
+    "Whose saved, unpublished text deleting these items, this version or the " +
+    "matter would end, for the question before it. The deletion checks again " +
+    "itself.",
   permissions: { workspace: ["read"] },
   mcp: { type: "internal", reason: "document_processing" },
   body: v.variant("type", [
@@ -37,12 +43,28 @@ const config = {
       type: v.literal("version"),
       versionId: resourceIdSchema("entityVersion"),
     }),
+    v.strictObject({ type: v.literal("matter") }),
   ]),
 } satisfies WorkspaceHandlerConfig;
 
+/** The question is for whoever may do what it asks about, by the same right. */
+const DELETION_PERMISSIONS = {
+  items: deleteEntities.config.permissions,
+  version: deleteVersion.config.permissions,
+  matter: WORKSPACE_DELETION_PERMISSIONS,
+} as const;
+
 const readEndingTextEndpoint = createSafeHandler(
   config,
-  async function* ({ safeDb, session, user, workspaceId, body }) {
+  async function* ({ safeDb, session, user, workspaceId, body, memberRole }) {
+    if (!hasMemberPermission(memberRole, DELETION_PERMISSIONS[body.type])) {
+      return Result.err(
+        new HandlerError({
+          status: 403,
+          message: "You do not have the right to delete this",
+        }),
+      );
+    }
     const endingText = yield* Result.await(
       safeDb(async (tx) => {
         const scope = {
@@ -51,6 +73,9 @@ const readEndingTextEndpoint = createSafeHandler(
           workspaceId,
           userId: user.id,
         };
+        if (body.type === "matter") {
+          return await readEndingText({ ...scope, ending: { type: "matter" } });
+        }
         if (body.type === "version") {
           return await readEndingText({
             ...scope,

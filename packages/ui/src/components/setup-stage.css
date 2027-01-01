@@ -4,7 +4,7 @@
  * second click interrupts it. */
 @media (prefers-reduced-motion: no-preference) {
   [data-setup-scene] > * {
-    animation: setup-scene-settle 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: setup-scene-settle 520ms var(--ease-out) both;
   }
   [data-setup-scene] > :nth-child(2) {
     animation-delay: 110ms;
@@ -23,7 +23,7 @@
     animation: setup-arrival-land ease-out both;
   }
   [data-setup-arrival="notice"] {
-    animation: setup-scene-settle cubic-bezier(0.22, 1, 0.36, 1) both;
+    animation: setup-scene-settle var(--ease-out) both;
   }
 }
 
@@ -35,8 +35,8 @@
 /* Text a choice hides or shows: it stays in place and goes out of focus. */
 [data-setup-focus] {
   transition:
-    filter 280ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 280ms cubic-bezier(0.22, 1, 0.36, 1);
+    filter 280ms var(--ease-out),
+    opacity 280ms var(--ease-out);
 }
 [data-setup-focus="hidden"] {
   filter: blur(6px);

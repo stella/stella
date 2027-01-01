@@ -57,6 +57,7 @@ import {
   FAKE_STELLA_SERVER,
 } from "../../../scripts/fake-stella-turn";
 import { createHeldDeadlines } from "../../../scripts/held-deadlines";
+import { createStartedTurns } from "../../../scripts/started-turns";
 import { PROTOCOL_LOG_OFF } from "../../protocol-log";
 import type { HarnessTurn, HarnessTurnInput } from "../adapter";
 import { createCodexHarnessAdapter } from "../codex/adapter";
@@ -104,7 +105,9 @@ const STRAY_ENVIRONMENT = {
 
 const cleanups: (() => void)[] = [];
 const backgroundErrors: unknown[] = [];
-afterEach(() => {
+const startedTurns = createStartedTurns();
+afterEach(async () => {
+  await startedTurns.end();
   expect(backgroundErrors.splice(0)).toEqual([]);
   for (const cleanup of cleanups.splice(0)) {
     cleanup();
@@ -152,7 +155,7 @@ const harnessFor = (
   mkdirSync(claudeConfigDir);
   mkdirSync(workspaceDir);
   const deadlines = createHeldDeadlines();
-  const adapter = createClaudeCodeHarnessAdapter({
+  const plain = createClaudeCodeHarnessAdapter({
     launch: { executable: process.execPath, args: [FAKE_CLI, scenario] },
     protocolLog: PROTOCOL_LOG_OFF,
     claudeConfigDir,
@@ -171,6 +174,7 @@ const harnessFor = (
     },
     platform,
   });
+  const adapter = startedTurns.track(plain);
   const entries = () =>
     readFakeHarnessLog(logPath).map((entry) => v.parse(LogEntrySchema, entry));
   /** Messages the fake CLI received, in order. */
@@ -3408,7 +3412,9 @@ describe("Claude Code full auto reads", () => {
   test("the turn's skill plugin stays readable, so its skills' links resolve", async () => {
     const layout = desktopLayout();
     const { harness } = layout;
-    const skillRoot = mkdtempSync(path.join(tmpdir(), "stella-claude-skill-"));
+    const skillRoot = realpathSync(
+      mkdtempSync(path.join(tmpdir(), "stella-claude-skill-")),
+    );
     cleanups.push(() => rmSync(skillRoot, { recursive: true, force: true }));
     const skill = path.join(skillRoot, "fixture-skill");
     mkdirSync(skill);
@@ -3508,7 +3514,9 @@ describe("Claude Code managed tools", () => {
 describe("Claude Code skill folders", () => {
   /** A real skill folder, outside the harness's own directories. */
   const skillFolder = (name: string) => {
-    const root = mkdtempSync(path.join(tmpdir(), "stella-skill-folder-"));
+    const root = realpathSync(
+      mkdtempSync(path.join(tmpdir(), "stella-skill-folder-")),
+    );
     cleanups.push(() => rmSync(root, { recursive: true, force: true }));
     const folder = path.join(root, name);
     mkdirSync(path.join(folder, "scripts"), { recursive: true });

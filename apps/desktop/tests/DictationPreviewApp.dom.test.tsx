@@ -1,6 +1,11 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import {
+  drainReactScheduler,
+  unregisterDomEnvironment,
+} from "@stll/property-testing/dom-environment";
+
 GlobalRegistrator.register({ url: "http://localhost/" });
 
 const { act, cleanup, render, waitFor } =
@@ -18,25 +23,30 @@ const nextMacrotask = async () =>
   });
 
 afterEach(async () => {
-  await act(nextMacrotask);
+  await act(drainReactScheduler);
   cleanup();
   clearMocks();
 });
 
 afterAll(async () => {
-  await nextMacrotask();
-  await GlobalRegistrator.unregister();
+  await unregisterDomEnvironment();
 });
 
 const CLEANING_UP = defaultMessages.transcribe.cleaned.running;
-const SKIP_HINT = defaultMessages.dictation.preview.cleaningUpHint;
+const SKIP_HINT = "Esc Skip";
 
 const CHANGED_EVENT = "dictation-preview-changed";
 
 type Snapshot = {
   stage: string;
   text: string;
+  floating?: boolean;
+  id?: number | null;
+  cancel?: "hidden" | "pressAgain";
+  cloudWaiting?: boolean;
   skipKey?: string;
+  noSoundDevice?: string;
+  switchFailure?: "lidClosed" | "microphone" | null;
   finishKey?: string;
 };
 
@@ -50,7 +60,16 @@ const openPanel = (first: Snapshot) => {
         ? {
             anchor: "top",
             cancel: "hidden",
+            cloudWaiting: false,
             finishKey: null,
+            floating: false,
+            paused: false,
+            menuOpen: false,
+            switchFailure: null,
+            activeChoice: null,
+            icon: null,
+            id: null,
+            noSoundDevice: null,
             skipKey: "notTaken",
             ...snapshot,
           }
@@ -125,6 +144,32 @@ test("the first stage shown changes a live region that was there before", async 
   expect(container.querySelector("[aria-live=polite]")).toBe(region);
 });
 
+test.each(["listening", "hidden"])(
+  "the microphone warning appears and clears without a transcript in the %s stage",
+  async (stage) => {
+    const { container, change } = openPanel({ stage, text: "" });
+    await act(nextMacrotask);
+    const region = container.querySelector("[aria-live=polite]");
+    expect(region?.textContent).toBe("");
+
+    await change({
+      stage,
+      text: "",
+      noSoundDevice: "Built-in Microphone",
+    });
+    await waitFor(() => {
+      expect(region?.textContent.replaceAll(/[\u2068\u2069]/gu, "")).toContain(
+        "No sound from Built-in Microphone.",
+      );
+    });
+
+    await change({ stage, text: "" });
+    await waitFor(() => {
+      expect(region?.textContent).toBe("");
+    });
+  },
+);
+
 test.each(["Right ⌘", "Right ⌥", "Ctrl+Alt+Space"])(
   "a tap announces both ways to dictate with %s and yields to recording",
   async (finishKey) => {
@@ -152,6 +197,169 @@ test.each(["Right ⌘", "Right ⌥", "Ctrl+Alt+Space"])(
         defaultMessages.dictation.preview.locked,
       );
     });
+    expect(region?.textContent).toContain(`${finishKey} Finish`);
+    expect(region?.textContent).toContain("Esc Cancel");
+    expect(
+      Array.from(
+        container.querySelectorAll('[data-slot="dictation-footer"] kbd'),
+        (kbd) => kbd.textContent,
+      ),
+    ).toEqual([finishKey, "Esc"]);
     expect(region?.textContent).not.toContain("twice");
   },
 );
+
+test("the fixed card footer shows the right keycaps for each stage and cancel state", async () => {
+  const { container, change } = openPanel({
+    stage: "listening",
+    text: "Drafting.",
+  });
+  await waitFor(() => {
+    expect(container.textContent).toContain("Drafting.");
+  });
+  expect(container.querySelector('[data-slot="dictation-footer"]')).toBeNull();
+
+  await change({
+    stage: "locked",
+    text: "Drafting.",
+    finishKey: "Ctrl+Win",
+  });
+  await waitFor(() => {
+    expect(
+      container.querySelector('[data-slot="dictation-footer"]'),
+    ).not.toBeNull();
+  });
+  const footer = () =>
+    container.querySelector('[data-slot="dictation-footer"]');
+  expect(
+    Array.from(footer()?.querySelectorAll("kbd") ?? [], (k) => k.textContent),
+  ).toEqual(["Ctrl+Win", "Esc"]);
+  expect(footer()?.textContent).toContain("Ctrl+Win Finish");
+  expect(footer()?.textContent).toContain("Esc Cancel");
+
+  await change({
+    stage: "locked",
+    text: "Drafting.",
+    finishKey: "Ctrl+Win",
+    cancel: "pressAgain",
+  });
+  await waitFor(() => {
+    expect(footer()?.textContent).toContain(
+      "Press Esc again to discard this dictation.",
+    );
+  });
+  expect(
+    Array.from(footer()?.querySelectorAll("kbd") ?? [], (k) => k.textContent),
+  ).toEqual(["Esc"]);
+  expect(footer()?.textContent).not.toContain("Ctrl+Win");
+
+  await change({
+    stage: "cleaningUp",
+    text: "Drafting.",
+    skipKey: "taken",
+  });
+  await waitFor(() => {
+    expect(footer()?.textContent).toContain(SKIP_HINT);
+  });
+  expect(
+    Array.from(footer()?.querySelectorAll("kbd") ?? [], (k) => k.textContent),
+  ).toEqual(["Esc"]);
+
+  await change({
+    stage: "finishing",
+    text: "Drafting.",
+  });
+  await waitFor(() => {
+    expect(footer()).toBeNull();
+  });
+});
+
+test("the floating bar renders Esc and the finish key as keycaps inside its sentences", async () => {
+  const { container, change } = openPanel({
+    floating: true,
+    id: 9,
+    stage: "cleaningUp",
+    text: "",
+    skipKey: "taken",
+  });
+  await waitFor(() => {
+    expect(container.textContent).toContain(SKIP_HINT);
+  });
+  expect(
+    Array.from(
+      container.querySelectorAll('[data-slot="dictation-speech"] kbd'),
+      (k) => k.textContent,
+    ),
+  ).toEqual(["Esc"]);
+
+  await change({
+    floating: true,
+    id: 9,
+    stage: "listening",
+    text: "",
+    cancel: "pressAgain",
+  });
+  await waitFor(() => {
+    expect(container.textContent).toContain(
+      "Press Esc again to discard this dictation.",
+    );
+  });
+  expect(
+    Array.from(
+      container.querySelectorAll('[data-slot="dictation-speech"] kbd'),
+      (k) => k.textContent,
+    ),
+  ).toEqual(["Esc"]);
+
+  await change({
+    floating: true,
+    id: 9,
+    stage: "tapHint",
+    text: "",
+    finishKey: "fn",
+  });
+  await waitFor(() => {
+    expect(container.textContent).toContain(
+      "Press fn twice to dictate hands-free",
+    );
+  });
+  expect(
+    Array.from(
+      container.querySelectorAll('[data-slot="dictation-speech"] kbd'),
+      (k) => k.textContent,
+    ),
+  ).toEqual(["fn", "fn"]);
+});
+
+test("refusing the built-in microphone while the lid is closed shows the lid-closed sentence", async () => {
+  const { container, change } = openPanel({
+    floating: true,
+    id: 7,
+    noSoundDevice: "AirPods Pro 3",
+    stage: "listening",
+    switchFailure: "lidClosed",
+    text: "",
+  });
+  await waitFor(() => {
+    expect(container.textContent).toContain(
+      defaultMessages.dictation.notice.lidClosedBody,
+    );
+  });
+  expect(container.textContent).not.toContain("Couldn’t switch");
+  expect(container.querySelector("[data-microphone-trigger]")).not.toBeNull();
+
+  await change({
+    floating: true,
+    id: 7,
+    noSoundDevice: "AirPods Pro 3",
+    stage: "listening",
+    switchFailure: "microphone",
+    text: "",
+  });
+  await waitFor(() => {
+    expect(container.textContent).toContain("Couldn’t switch");
+  });
+  expect(container.textContent).not.toContain(
+    defaultMessages.dictation.notice.lidClosedBody,
+  );
+});

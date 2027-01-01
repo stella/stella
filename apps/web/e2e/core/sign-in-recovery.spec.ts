@@ -1,5 +1,6 @@
 import { apiGet } from "../helpers/api";
 import { codeInput, enterMailedCode, requestCode } from "../helpers/auth-pages";
+import { endSession } from "../helpers/end-session";
 import { test } from "../helpers/own-organization-test";
 import { openBrowserOf } from "../helpers/people";
 import type { ApiOk } from "../helpers/route-mock";
@@ -70,7 +71,7 @@ test(
       await expectAccess();
 
       // Any other refusal says so and starts over, for the same matter.
-      await signedOut.context.clearCookies();
+      await endSession(other);
       await other.goto(refusedSignIn("access_denied", address), {
         waitUntil: "commit",
       });

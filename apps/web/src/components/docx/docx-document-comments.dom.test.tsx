@@ -26,6 +26,7 @@ import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
 
 import type { DocxEditorProps, DocxEditorRef } from "./app-docx-editor";
+import { writeDocumentCopy } from "./editor-snapshot";
 import type { DocxBrowserEditorActions } from "./use-docx-browser-editor-actions";
 
 registerDomEnvironment({ url: "http://localhost:3000/document" });
@@ -238,6 +239,7 @@ const finishedTurn = ({
   );
 
 type BrowserEditorOptions = {
+  expectedSafe?: boolean;
   canUnlock?: boolean;
   /** Mount a fresh host on a file switch, as in DocxEditorHost. */
   keyedHost?: boolean;
@@ -263,6 +265,7 @@ const openBrowserEditor = async (
   documentBuffer: ArrayBuffer,
   start: "locked" | "editing",
   {
+    expectedSafe = true,
     approvals = "taken",
     keyedHost = false,
     canUnlock = true,
@@ -352,13 +355,16 @@ const openBrowserEditor = async (
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  const showsReply = { threadExists: replyAskedFor !== undefined };
+  const draftOf = (threadId: typeof THREAD_ID) =>
+    ({ filePropertyId: null, threadExists: false, threadId }) as const;
   for (const [fieldId, thread] of [
-    [FIELD_ID, { ...showsReply, threadId: THREAD_ID }] as const,
     [
-      OTHER_FIELD_ID,
-      { threadExists: false, threadId: OTHER_THREAD_ID },
+      FIELD_ID,
+      replyAskedFor === undefined
+        ? draftOf(THREAD_ID)
+        : ({ threadExists: true, threadId: THREAD_ID } as const),
     ] as const,
+    [OTHER_FIELD_ID, draftOf(OTHER_THREAD_ID)] as const,
   ]) {
     queryClient.setQueryData(
       fileChatThreadOptions({
@@ -374,7 +380,7 @@ const openBrowserEditor = async (
       thread,
     );
   }
-  let checked = false;
+  let checked: boolean | undefined;
   const hostActionsRef: { current: DocxBrowserEditorActions | null } = {
     current: null,
   };
@@ -394,6 +400,7 @@ const openBrowserEditor = async (
         }
         scaleOffset={scaleOffset}
         canUnlock={canUnlock}
+        isOlderVersion={false}
         entityId={ENTITY_ID}
         fieldId={fieldId}
         hostActionsRef={hostActionsRef}
@@ -447,7 +454,7 @@ const openBrowserEditor = async (
   });
   await waitFor(() => expect(editor().createAIEditSnapshot()).not.toBeNull());
   // Until the document is checked, a request to edit is only kept for later.
-  await waitFor(() => expect(checked).toBe(true));
+  await waitFor(() => expect(checked).toBe(expectedSafe));
   const setMode = async (mode: Mode) => {
     if (mode !== "editing") {
       panic("The browser editor is only unlocked here");
@@ -683,6 +690,42 @@ const savedComments = async (opened: OpenedEditor) =>
 const PLAIN = await createDocx(
   createEmptyDocument({ initialText: "Seed paragraph." }),
 );
+
+test("a grouped picture opens for reading and refuses an edit without a write", async () => {
+  const zip = await ZipArchive.read(PLAIN);
+  zip.set(
+    "word/document.xml",
+    `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:v="urn:schemas-microsoft-com:vml">
+ <w:body><w:p><w:r><w:t>Lease</w:t></w:r></w:p><w:p><w:r><w:pict><v:group>
+ <v:shape style="width:2in;height:1in"><v:textbox><w:txbxContent><w:p><w:r><w:t>Rent</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape>
+ <v:line from="0,0" to="1,1"/></v:group></w:pict></w:r></w:p><w:sectPr/></w:body></w:document>`,
+  );
+  const bytes = (await zip.generate()).buffer;
+  const opened = await openBrowserEditor(bytes, "locked", {
+    expectedSafe: false,
+  });
+  const save = spyOn(opened.editor(), "save");
+  try {
+    expect(opened.registration().editable).toBe(false);
+    expect(await opened.registration().requestEditMode()).toEqual({
+      type: "blocked",
+      reason: "unsafe",
+    });
+    await act(async () => await opened.leave());
+    expect(opened.sessionsOpened).toEqual([]);
+    expect(opened.uploads).toEqual([]);
+    expect(
+      await writeDocumentCopy(opened.editor(), {
+        buffer: bytes,
+        shapesAllowed: false,
+        changed: false,
+      }),
+    ).toBe(bytes);
+    expect(save).not.toHaveBeenCalled();
+  } finally {
+    save.mockRestore();
+  }
+});
 
 test("a failed original download explains the failure and offers Download again", async () => {
   const { OriginalDownload } =

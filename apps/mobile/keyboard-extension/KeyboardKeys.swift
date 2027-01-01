@@ -255,3 +255,28 @@ final class KeyboardKeys: UIView {
     refreshKeyAppearance()
   }
 }
+
+/// Touch timers are installed on the main run loop. A selector keeps the
+/// callback on that actor and runs it inline, before the next touch event.
+@MainActor
+final class KeyboardTouchTimer: NSObject {
+  private let action: @MainActor () -> Void
+
+  private init(action: @escaping @MainActor () -> Void) {
+    self.action = action
+  }
+
+  static func schedule(
+    after delay: TimeInterval, repeats: Bool = false,
+    action: @escaping @MainActor () -> Void
+  ) -> Timer {
+    Timer.scheduledTimer(
+      timeInterval: delay, target: KeyboardTouchTimer(action: action),
+      selector: #selector(fire), userInfo: nil, repeats: repeats
+    )
+  }
+
+  @objc private func fire(_: Timer) {
+    action()
+  }
+}

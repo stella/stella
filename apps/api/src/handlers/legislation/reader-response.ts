@@ -4,6 +4,7 @@ import * as v from "valibot";
 import { wordingCheckSchema } from "@stll/api-contract/legal-resolve";
 import {
   claimFields,
+  EXCLUSIVE_END_DESCRIPTION,
   LEGISLATION_EXPRESSION_KINDS,
   LEGISLATION_WINDOW_DISPOSITION_BASIS_VALUES,
   LEGISLATION_WINDOW_DISPOSITIONS,
@@ -15,7 +16,7 @@ import {
 } from "@stll/api-contract/provision-wording-on-day";
 import { statuteCitedBySchema } from "@stll/api-contract/statute-citation-tracking";
 import { statuteChangeCountsSchema } from "@stll/api-contract/statute-version-changes";
-import { documentAstSchema } from "@stll/legal-ast/document-ast";
+import { documentAstAnyOrderSchema } from "@stll/legal-ast/document-ast";
 import {
   DECISION_SECTION_TYPES,
   emptyAstSchema,
@@ -95,9 +96,17 @@ const labelFields = {
   ]),
 };
 const windowFields = {
-  claimCutoff: v.optional(boundedString(readerTextBytes.versionValidTo)),
+  claimCutoff: v.optional(
+    v.pipe(
+      boundedString(readerTextBytes.versionValidTo),
+      v.description(EXCLUSIVE_END_DESCRIPTION),
+    ),
+  ),
   versionValidFrom: nullableBoundedString(readerTextBytes.versionValidFrom),
-  versionValidTo: nullableBoundedString(readerTextBytes.versionValidTo),
+  versionValidTo: v.pipe(
+    nullableBoundedString(readerTextBytes.versionValidTo),
+    v.description(EXCLUSIVE_END_DESCRIPTION),
+  ),
   ...labelFields,
 };
 const amendmentEffectResponseSchema = v.variant("type", [
@@ -576,7 +585,10 @@ export const statuteReaderSuccessResponseSchema = v.object({
   documentAst: v.pipe(
     v.unknown(),
     v.transform((value) =>
-      v.parse(v.nullable(v.union([documentAstSchema, emptyAstSchema])), value),
+      v.parse(
+        v.nullable(v.union([documentAstAnyOrderSchema, emptyAstSchema])),
+        value,
+      ),
     ),
   ),
   fulltext: v.union([v.string(), v.null()]),

@@ -21,6 +21,7 @@ import {
 } from "@/api/lib/rate-limit/rate-limit";
 import type { createRedisRateLimit } from "@/api/lib/rate-limit/redis-context";
 import {
+  getPublicCorpusClassPolicy,
   PUBLIC_CORPUS_ROUTE_POLICY,
   publicCorpusClassOf,
 } from "@/api/public-corpus-policy";
@@ -83,9 +84,10 @@ describe("public corpus search request budget", () => {
   test("the shared development bypass skips class and ordinary HTTP budgets", async () => {
     const { server, searchKeys, sharedKeys, kill } = createBudgetApp();
     testState.setConfig("E2E_DISABLE_AUTH_RATE_LIMIT", true);
+    const { max } = getPublicCorpusClassPolicy().classes.search.address;
     try {
       for (const path of [searchPath, "/v1/other"]) {
-        for (let index = 0; index <= 30; index += 1) {
+        for (let index = 0; index <= max; index += 1) {
           const response = await server.fetch(request(path));
           expect(response.status).toBe(200);
           expect(response.headers.get("RateLimit-Limit")).toBeNull();
@@ -156,7 +158,7 @@ describe("public corpus search request budget", () => {
     expect(firstKey).toBe("public-corpus-search:192.0.2.1");
   });
 
-  test("configures a shared 30-request, 60,000 ms search budget", () => {
+  test("configures a shared 60-request, 60,000 ms search budget", () => {
     const context = new InMemoryRateLimitContext();
     try {
       const options = createPublicCorpusAddressRateLimitOptions(
@@ -166,7 +168,7 @@ describe("public corpus search request budget", () => {
           generator: searchKey,
         }),
       );
-      expect(options.max).toBe(30);
+      expect(options.max).toBe(60);
       expect(options.duration).toBe(60_000);
     } finally {
       context.kill();
@@ -269,7 +271,8 @@ describe("public corpus search request budget", () => {
               Number(left.scope < right.scope),
           ),
         );
-        for (let index = 0; index < 30; index += 1) {
+        const { max } = getPublicCorpusClassPolicy().classes.search.address;
+        for (let index = 0; index < max; index += 1) {
           expect((await server.fetch(request(searchPath, method))).status).toBe(
             200,
           );
@@ -280,8 +283,8 @@ describe("public corpus search request budget", () => {
           expect(await limited.text()).toBe("rate-limit reached");
         }
         expect(limited.headers.get("retry-after")).toMatch(/^\d+$/u);
-        expect(limited.headers.get("ratelimit-limit")).toBe("30");
-        expect(searchKeys).toHaveLength(31);
+        expect(limited.headers.get("ratelimit-limit")).toBe(String(max));
+        expect(searchKeys).toHaveLength(max + 1);
         const address = loopbackAddressOf("public-corpus-search", searchKeys);
         expect(new Set(searchKeys)).toEqual(
           new Set([`public-corpus-search:${address}`]),
@@ -292,7 +295,7 @@ describe("public corpus search request budget", () => {
         );
         expect((await server.fetch(request("/v1/other"))).status).toBe(429);
         expect(sharedKeys).toEqual([`api:${address}`, `api:${address}`]);
-        expect(searchKeys).toHaveLength(31);
+        expect(searchKeys).toHaveLength(max + 1);
       } finally {
         await kill();
       }

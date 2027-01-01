@@ -11,6 +11,7 @@ import {
 import { SKILL_FILE_NAME } from "@stll/skills/format";
 import { Button } from "@stll/ui/button";
 import { ComposerFrame } from "@stll/ui/composer-frame";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DialogFooter,
@@ -22,7 +23,6 @@ import {
 import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
 
-import { publishPageComposerHeight } from "@/components/ai-suggestions/composer-geometry";
 import { ChatComposerActionButton } from "@/components/chat/chat-composer-action-button";
 import { DockedComposer } from "@/components/chat/docked-composer";
 import { useReadSkillAgain } from "@/components/inspector/skill-history/use-read-skill-again";
@@ -49,11 +49,13 @@ import {
   proposedFiles,
   SkillFileChanges,
 } from "./skill-file-changes";
+import { useSkillFileInstruction } from "./skill-file-instruction";
 
 export type SkillFileContext = {
   skillId: string;
   path: string;
   content: string;
+  instruction?: readonly [string, (value: string) => void];
   /** The copy of the skill `content` comes from. */
   state: SkillState;
 };
@@ -80,7 +82,7 @@ const runBusy = async (
 
 export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
   const t = useTranslations();
-  const label = t("knowledge.agentSkills.fileInstruction", { name: file.path });
+  const label = useSkillFileInstruction(file.path);
   const { ensureAIAvailable } = useAIKeyGate("skills.rewrite-resource");
   const user = useAuthenticatedUser();
   const { skillId, path, state } = file;
@@ -96,7 +98,8 @@ export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
   const { owner } = useSkillText(skillId);
   const readAgain = useReadSkillAgain(skillId);
   const editable = useSkillEditAccess(skillId) === "content";
-  const [prompt, setPrompt] = useState("");
+  const localInstruction = useState("");
+  const [prompt, setPrompt] = file.instruction ?? localInstruction;
   const [busy, setBusy] = useState(false);
   const [review, setReview] = useState<Review | null>(null);
   const [conflict, setConflict] = useState(false);
@@ -246,7 +249,6 @@ export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
         bar={
           <ComposerFrame
             empty={!prompt}
-            ref={publishPageComposerHeight}
             ring="focus"
             stature="compact"
             surface="document"
@@ -310,34 +312,44 @@ export const SkillFileComposer = ({ file }: { file: SkillFileContext }) => {
               )}
             </DialogPanel>
             <DialogFooter>
-              <Button
-                variant="ghost"
-                disabled={busy}
-                disabledReason={t("common.saving")}
-                onClick={dismiss}
-              >
-                {t("skillHistory.reject")}
-              </Button>
-              {editable ? (
-                <Button
-                  disabled={busy || conflict}
-                  disabledReason={
-                    conflict
-                      ? t("errors.apiCodes.versionConflict")
-                      : t("common.saving")
-                  }
-                  onClick={() => detached(accept(), "skill-files.accept")}
-                >
-                  {t("common.accept")}
-                </Button>
-              ) : (
-                <Button
-                  disabled
-                  disabledReason={t("knowledge.agentSkills.packageUnavailable")}
-                >
-                  {t("knowledge.agentSkills.submitFiles")}
-                </Button>
-              )}
+              <DecisionBar
+                footer
+                others={[
+                  <Button
+                    key="reject"
+                    variant="outline"
+                    disabled={busy}
+                    disabledReason={t("common.saving")}
+                    onClick={dismiss}
+                  >
+                    {t("skillHistory.reject")}
+                  </Button>,
+                ]}
+                main={
+                  editable ? (
+                    <Button
+                      disabled={busy || conflict}
+                      disabledReason={
+                        conflict
+                          ? t("errors.apiCodes.versionConflict")
+                          : t("common.saving")
+                      }
+                      onClick={() => detached(accept(), "skill-files.accept")}
+                    >
+                      {t("common.accept")}
+                    </Button>
+                  ) : (
+                    <Button
+                      disabled
+                      disabledReason={t(
+                        "knowledge.agentSkills.packageUnavailable",
+                      )}
+                    >
+                      {t("knowledge.agentSkills.submitFiles")}
+                    </Button>
+                  )
+                }
+              />
             </DialogFooter>
           </DialogPopup>
         </Dialog>

@@ -9,6 +9,9 @@ import { Form } from "@stll/ui/form";
 import { PlusIcon, Trash2Icon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 
+import { UnsavedWorkDialog } from "@/components/unsaved-work-dialog";
+import { useSingleFlight } from "@/hooks/use-single-flight";
+import { useUnsavedEntry, useUnsavedField } from "@/hooks/use-unsaved-field";
 import { normalizeOptionalArray } from "@/lib/arrays";
 import { detached } from "@/lib/detached";
 import { notifyUserProblem } from "@/lib/errors/user-toast";
@@ -40,47 +43,45 @@ export const ContactCustomFieldsEditor = ({
   const { isPending, saveContactPatch, saveContactPatchAsync } =
     useContactPatch(contact);
   const canEdit = useCanEditContact();
-  const [adding, setAdding] = useState(false);
-  const [labelDraft, setLabelDraft] = useState("");
-  const [valueDraft, setValueDraft] = useState("");
   const metadata = getContactMetadata(contact);
   const customFields = normalizeOptionalArray(metadata.customFields);
-
-  const closeAdding = () => {
-    setLabelDraft("");
-    setValueDraft("");
-    setAdding(false);
+  // The row that adds a field. It stays, with what was typed, until the server
+  // has stored it; its one id keeps a second try from adding the field twice.
+  const [adding, setAdding] = useState<ContactCustomField | null>(null);
+  const added = adding && {
+    id: adding.id,
+    label: adding.label.trim(),
+    value: adding.value.trim(),
   };
+  const isTyped = added !== null && `${added.label}${added.value}` !== "";
+  const isAdded = customFields.some(
+    ({ id, label, value }) =>
+      id === added?.id && label === added.label && value === added.value,
+  );
+  const { blocker, track: trackAdd } = useUnsavedEntry(
+    isTyped && !isAdded ? `${added.label}\n${added.value}` : null,
+  );
 
-  const addCustomField = () => {
-    const label = labelDraft.trim();
-    if (!label) {
+  const { run: addOnce } = useSingleFlight();
+
+  const addCustomField = async () => {
+    if (!added?.label) {
       return;
     }
-
-    // Captured before the optimistic clear below so the rollback callback
-    // can restore what the user had typed.
-    const previousValueDraft = valueDraft;
-    saveContactPatch(
-      {
-        metadata: {
-          customFields: [
-            ...customFields,
-            {
-              id: createUuid(),
-              label,
-              value: valueDraft.trim(),
-            },
-          ],
-        },
-      },
-      () => {
-        setLabelDraft(label);
-        setValueDraft(previousValueDraft);
-        setAdding(true);
-      },
+    const isStored = await trackAdd(
+      async () =>
+        await saveContactPatchAsync({
+          metadata: {
+            customFields: [
+              ...customFields.filter(({ id }) => id !== added.id),
+              added,
+            ],
+          },
+        }),
     );
-    closeAdding();
+    if (isStored) {
+      setAdding(null);
+    }
   };
 
   const updateCustomField = async (
@@ -134,11 +135,23 @@ export const ContactCustomFieldsEditor = ({
     <DetailSection
       action={
         adding ? (
-          <Button onClick={closeAdding} size="sm" variant="ghost">
+          <Button
+            disabled={isPending}
+            disabledReason={t("common.saving")}
+            onClick={() => setAdding(null)}
+            size="sm"
+            variant="ghost"
+          >
             {t("common.cancel")}
           </Button>
         ) : (
-          <Button onClick={() => setAdding(true)} size="sm" variant="ghost">
+          <Button
+            onClick={() =>
+              setAdding({ id: createUuid(), label: "", value: "" })
+            }
+            size="sm"
+            variant="ghost"
+          >
             <PlusIcon />
             {t("contacts.customFields.addField")}
           </Button>
@@ -147,7 +160,8 @@ export const ContactCustomFieldsEditor = ({
       surface="bare"
       title={t("contacts.customFields.title")}
     >
-      {(adding || customFields.length > 0) && (
+      <UnsavedWorkDialog blocker={blocker} />
+      {(adding !== null || customFields.length > 0) && (
         <div className="space-y-3">
           {customFields.map((field) => {
             const handleSave = async (patch: ContactCustomField) =>
@@ -163,11 +177,7 @@ export const ContactCustomFieldsEditor = ({
             );
           })}
           {adding && (
-            <Form
-              action={() => {
-                addCustomField();
-              }}
-            >
+            <Form action={async () => await addOnce(addCustomField)}>
               <div className={CUSTOM_FIELD_ROW_CLASS}>
                 <Input
                   aria-label={t("contacts.customFields.labelPlaceholder")}
@@ -175,20 +185,24 @@ export const ContactCustomFieldsEditor = ({
                   autoFocus
                   disabled={isPending}
                   maxLength={CONTACT_WRITE_LIMITS.customFieldMaxLength.label}
-                  onChange={(event) => setLabelDraft(event.currentTarget.value)}
+                  onChange={(event) =>
+                    setAdding({ ...adding, label: event.currentTarget.value })
+                  }
                   placeholder={t("contacts.customFields.labelPlaceholder")}
-                  value={labelDraft}
+                  value={adding.label}
                 />
                 <Input
                   aria-label={t("common.value")}
                   disabled={isPending}
                   maxLength={CONTACT_WRITE_LIMITS.customFieldMaxLength.value}
-                  onChange={(event) => setValueDraft(event.currentTarget.value)}
+                  onChange={(event) =>
+                    setAdding({ ...adding, value: event.currentTarget.value })
+                  }
                   placeholder={t("common.value")}
-                  value={valueDraft}
+                  value={adding.value}
                 />
                 <AddCustomFieldSubmitButton
-                  disabled={isPending || labelDraft.trim().length === 0}
+                  disabled={isPending || !added?.label}
                   disabledReason={
                     isPending ? t("common.saving") : t("common.enterName")
                   }
@@ -242,9 +256,14 @@ const CustomFieldRow = ({
   const [valueDraft, setValueDraft] = useState<string | null>(null);
   const label = labelDraft ?? field.label;
   const value = valueDraft ?? field.value;
+  // Saved without the spaces around it, so those alone are no change.
+  const isChanged =
+    (label !== field.label && label.trim() !== field.label) ||
+    (value !== field.value && value.trim() !== field.value);
+  const trackSave = useUnsavedField(isChanged ? `${label}\n${value}` : null);
 
   const save = async () => {
-    if (label === field.label && value === field.value) {
+    if (!isChanged) {
       setLabelDraft(null);
       setValueDraft(null);
       return;
@@ -256,7 +275,7 @@ const CustomFieldRow = ({
       value: value.trim(),
     };
 
-    if (!(await onSave(nextField))) {
+    if (!(await trackSave(async () => await onSave(nextField)))) {
       return;
     }
 

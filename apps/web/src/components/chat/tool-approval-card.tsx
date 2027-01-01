@@ -65,8 +65,10 @@ import {
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
+import { focusUnlessWriting } from "@stll/ui/editable-target";
 import { useMountEffect } from "@stll/ui/effects";
 import {
+  BrainIcon,
   BrowserControlIcon,
   CheckIcon,
   GlobeIcon,
@@ -78,6 +80,7 @@ import { MatterIcon } from "@stll/ui/matter-icon";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { StatusMark } from "@stll/ui/status-mark";
 import { TruncatedText } from "@stll/ui/truncated-text";
+import { containedEventHandler } from "@stll/ui/use-contained-handler";
 import { cn } from "@stll/ui/utils";
 
 import { MessageResponse } from "@/components/ai-elements/message";
@@ -226,7 +229,7 @@ const UpdateSummary = ({ input }: UpdateSummaryProps) => {
   }
 
   return (
-    <div className="border-border/50 flex flex-col gap-1.5 border-t px-3 py-2">
+    <div className="border-border-subtle flex flex-col gap-1.5 border-t px-3 py-2">
       <code className="text-muted-foreground text-xs break-all">
         {input.entityRef}
       </code>
@@ -259,7 +262,7 @@ const SuggestChangesSummary = ({
   const hiddenCount = edits.length - previewEdits.length;
 
   return (
-    <div className="border-border/50 flex flex-col gap-1.5 border-t px-3 py-2 text-xs">
+    <div className="border-border-subtle flex flex-col gap-1.5 border-t px-3 py-2 text-xs">
       {activeFileName && (
         <TruncatedText
           className="text-foreground-strong-muted font-medium"
@@ -320,7 +323,7 @@ const CreateWorkspaceDocumentSummary = ({
   });
 
   return (
-    <div className="border-border/50 flex flex-col gap-1.5 border-t px-3 py-2 text-xs">
+    <div className="border-border-subtle flex flex-col gap-1.5 border-t px-3 py-2 text-xs">
       <TruncatedText
         className="text-foreground-strong-muted font-medium"
         render={<div />}
@@ -378,7 +381,7 @@ const SuggestChangesApplyResult = ({
 
   if (outcome.kind === "sharepoint-refused") {
     return (
-      <div className="border-border/50 text-muted-foreground border-t px-3 py-2 text-xs">
+      <div className="border-border-subtle text-muted-foreground border-t px-3 py-2 text-xs">
         {t("suggestChangesSharepointRefused")}{" "}
         {sharepointRefusalMessage(outcome.code)}
       </div>
@@ -387,7 +390,7 @@ const SuggestChangesApplyResult = ({
 
   if (outcome.kind === "applied") {
     return (
-      <div className="border-border/50 text-muted-foreground border-t px-3 py-2 text-xs">
+      <div className="border-border-subtle text-muted-foreground border-t px-3 py-2 text-xs">
         {outcome.skippedCount > 0
           ? t("suggestChangesAppliedWithSkipped", {
               applied: outcome.appliedCount,
@@ -402,7 +405,7 @@ const SuggestChangesApplyResult = ({
   }
 
   return (
-    <div className="border-border/50 flex flex-col items-start gap-2 border-t px-3 py-2 text-xs">
+    <div className="border-border-subtle flex flex-col items-start gap-2 border-t px-3 py-2 text-xs">
       <p className="text-muted-foreground">{chat("enterAuthorName")}</p>
       <Button
         onClick={() => setNameDialogOpen(true)}
@@ -491,7 +494,7 @@ export const PendingToolApprovalCard = ({
   const name = part.name;
   const mcpIconHref = useMcpApprovalIconHref({ activeOrganizationId, name });
   return (
-    <div className="bg-muted/40 my-1 rounded-lg border border-transparent text-sm">
+    <div className="bg-muted-subtle my-1 rounded-lg border border-transparent text-sm">
       <div className="flex items-center gap-2 px-3 py-2">
         <ToolApprovalLeadingIcon iconHref={mcpIconHref} toolName={name} />
         <span className="font-medium">
@@ -721,7 +724,7 @@ const BrowserAskReasonLine = ({
 }) => {
   const t = useTranslations();
   return reason === null ? null : (
-    <p className="border-border/50 text-muted-foreground border-t px-3 py-2 text-xs">
+    <p className="border-border-subtle text-muted-foreground border-t px-3 py-2 text-xs">
       {t(BROWSER_ASK_REASON_KEY[reason])}
     </p>
   );
@@ -823,8 +826,8 @@ const ApprovalCardFrame = ({
         "my-1 rounded-lg border text-sm",
         "scroll-mt-20 scroll-mb-[calc(var(--composer-block-h,0px)+1.5rem)]",
         asksForDecision
-          ? "border-border bg-muted/30"
-          : "bg-muted/40 border-transparent",
+          ? "border-border bg-muted-subtle"
+          : "bg-muted-subtle border-transparent",
       )}
       ref={cardRef}
     >
@@ -908,7 +911,7 @@ const ApprovalReason = ({ asked }: Pick<ToolApprovalCardProps, "asked">) => {
   const reason = asked?.reason ?? null;
   return reason === null ? null : (
     <p
-      className="border-border/50 border-t px-3 py-2 text-xs wrap-break-word whitespace-pre-wrap"
+      className="border-border-subtle border-t px-3 py-2 text-xs wrap-break-word whitespace-pre-wrap"
       dir="auto"
     >
       {reason}
@@ -1283,15 +1286,15 @@ const ApprovalAnswers = ({
       : t(NOT_SHOWN_REASON[waitingInput.type]);
   const blockReason = useApprovalBlockReason(name) ?? notShownReason;
   return (
-    <div className="border-border/50 flex flex-wrap items-center gap-2 border-t px-3 py-2">
+    <div className="border-border-subtle flex flex-wrap items-center gap-2 border-t px-3 py-2">
       {offered.once && (
         <Button
           disabled={blockReason !== null}
           disabledReason={blockReason}
-          autoFocus
-          onClick={() => {
+          ref={focusUnlessWriting}
+          onClick={containedEventHandler(() => {
             handleApprove(approvalId, name);
-          }}
+          })}
           size="xs"
         >
           {t("chat.approval.allowOnce")}
@@ -1487,7 +1490,7 @@ const LocalRunToolSummary = ({
     return null;
   }
   return (
-    <div className="border-border/50 border-t px-3 py-2">
+    <div className="border-border-subtle border-t px-3 py-2">
       <p className="text-xs wrap-break-word whitespace-pre-wrap">{subtitle}</p>
     </div>
   );
@@ -1502,7 +1505,7 @@ const LocalRunInputSummary = ({ input }: { input: unknown }) => {
   const t = useTranslations();
   const mattersById = useMattersById();
   return (
-    <div className="border-border/50 border-t px-3 py-2 text-xs">
+    <div className="border-border-subtle border-t px-3 py-2 text-xs">
       <DetailsGrid variant="list">
         {getCompleteConnectorInputRows({
           emptyLabel: t("common.empty"),
@@ -1536,7 +1539,7 @@ const ApprovalFields = ({
   fields: readonly ChatLocalRunApprovalValue[];
 }) =>
   fields.length === 0 ? null : (
-    <div className="border-border/50 border-t text-xs">
+    <div className="border-border-subtle border-t text-xs">
       <ScrollArea axis="vertical" className="max-h-96">
         <div className="px-3 py-2">
           <DetailsGrid variant="list">
@@ -1571,7 +1574,7 @@ const ApprovalChanges = ({
   const [extent, setExtent] = useState<"first" | "all">("first");
   const { shown, more } = localRunApprovalPathsView(changes, extent);
   return shown.length === 0 ? null : (
-    <div className="border-border/50 space-y-2 border-t px-3 py-2 text-xs">
+    <div className="border-border-subtle space-y-2 border-t px-3 py-2 text-xs">
       {/* One file may be changed twice in one action. */}
       {shown.map((change) => (
         <ApprovalChange
@@ -1669,7 +1672,9 @@ const WholeValue = ({ children }: { children: string }) => (
 const ApprovalScope = ({
   answers,
   scope,
+  searchTools,
 }: {
+  searchTools?: readonly (string | null)[] | undefined;
   /** The answers the card's buttons send. */
   answers: readonly ChatLocalRunApprovalAnswer[];
   scope: ChatLocalRunApprovalScope;
@@ -1678,7 +1683,7 @@ const ApprovalScope = ({
   switch (scope.type) {
     case "unknown":
       return (
-        <p className="border-border/50 border-t px-3 py-2 text-xs">
+        <p className="border-border-subtle border-t px-3 py-2 text-xs">
           {t("chat.localRun.approvalScopeUnknown")}
         </p>
       );
@@ -1694,6 +1699,7 @@ const ApprovalScope = ({
           <ApprovalFields fields={values} />
           <ApprovalPaths paths={paths} />
           <ApprovalGrants
+            searchTools={searchTools}
             grants={scope.grants.filter(({ by }) => answers.includes(by))}
           />
           {scope.lasting !== null &&
@@ -1714,7 +1720,7 @@ const ApprovalCommand = ({ command }: { command: string }) => {
   const t = useTranslations();
   const [extent, setExtent] = useState<"start" | "all">("start");
   return (
-    <div className="border-border/50 border-t text-xs">
+    <div className="border-border-subtle border-t text-xs">
       {extent === "all" ? (
         <ScrollArea axis="vertical" className="max-h-96">
           <pre
@@ -1760,7 +1766,7 @@ const GRANTED_BY = {
 const ApprovalLasting = ({ option }: { option: string | null }) => {
   const t = useTranslations();
   return (
-    <div className="border-border/50 border-t px-3 py-2 text-xs">
+    <div className="border-border-subtle border-t px-3 py-2 text-xs">
       <p>{t("chat.localRun.approvalAgentRemembers")}</p>
       {option !== null && (
         <p className="text-muted-foreground mt-1 wrap-anywhere">
@@ -1774,14 +1780,16 @@ const ApprovalLasting = ({ option }: { option: string | null }) => {
 /** What an answer allows beyond the one action, under the answer giving it. */
 const ApprovalGrants = ({
   grants,
+  searchTools,
 }: {
+  searchTools: readonly (string | null)[] | undefined;
   grants: readonly ChatLocalRunApprovalGrant[];
 }) => {
   const t = useTranslations();
   return CHAT_LOCAL_RUN_GRANTING_ANSWERS.map((by) => {
     const given = grants.filter((grant) => grant.by === by);
     return given.length === 0 ? null : (
-      <div className="border-border/50 border-t text-xs" key={by}>
+      <div className="border-border-subtle border-t text-xs" key={by}>
         <ScrollArea axis="vertical" className="max-h-96">
           <div className="px-3 py-2">
             <p>{t(GRANTED_BY[by])}</p>
@@ -1791,13 +1799,17 @@ const ApprovalGrants = ({
                   <span className="text-muted-foreground block">
                     {t(GRANT_LABELS[type])}
                   </span>
-                  <BidiText
-                    as="span"
-                    className="wrap-anywhere whitespace-pre-wrap"
-                    direction="ltr"
-                  >
-                    {name}
-                  </BidiText>
+                  {type === "tool" && searchTools?.includes(name) ? (
+                    t("catalogue.toolNames.webSearch")
+                  ) : (
+                    <BidiText
+                      as="span"
+                      className="wrap-anywhere whitespace-pre-wrap"
+                      direction="ltr"
+                    >
+                      {name}
+                    </BidiText>
+                  )}
                 </li>
               ))}
             </ul>
@@ -1820,7 +1832,7 @@ const ApprovalPaths = ({ paths }: { paths: readonly string[] }) => {
     return null;
   }
   return (
-    <div className="border-border/50 border-t px-3 py-2 text-xs">
+    <div className="border-border-subtle border-t px-3 py-2 text-xs">
       <ul aria-label={t("chat.localRun.approvalPaths")} className="space-y-1">
         {shown.map((path) => (
           <li className="wrap-anywhere whitespace-pre-wrap" key={path}>
@@ -1845,7 +1857,7 @@ const ApprovalPaths = ({ paths }: { paths: readonly string[] }) => {
  * knows what approving it lets the agent do.
  */
 const LocalRunPlanSummary = ({ plan }: { plan: string }) => (
-  <div className="border-border/50 border-t">
+  <div className="border-border-subtle border-t">
     <ScrollArea axis="vertical" className="max-h-96">
       <div className="px-3 py-2 text-sm">
         <MessageResponse mode="static">{plan}</MessageResponse>
@@ -2107,7 +2119,7 @@ const RegistryWriteSummary = ({
   }
 
   return (
-    <div className="border-border/50 border-t px-3 py-2">
+    <div className="border-border-subtle border-t px-3 py-2">
       <DetailsGrid variant="list">
         {rows.map((row) => (
           <RegistryWriteSummaryRow
@@ -2130,7 +2142,7 @@ const RememberSummary = ({
 }) => {
   const t = useTranslations();
   return (
-    <div className="border-border/50 border-t px-3 py-2">
+    <div className="border-border-subtle border-t px-3 py-2">
       <DetailsGrid variant="list">
         <DetailsItem label={t("memory.pageTitle")}>
           <WholeValue>{content}</WholeValue>
@@ -2204,7 +2216,7 @@ const SearchAllPastChatsSummary = ({
 }) => {
   const t = useTranslations();
   return (
-    <div className="border-border/50 space-y-1 border-t px-3 py-2">
+    <div className="border-border-subtle space-y-1 border-t px-3 py-2">
       {isAwaitingDecision && (
         <>
           <p className="text-sm font-medium">
@@ -2305,7 +2317,7 @@ const WaitingInputNotice = ({
 }) => {
   const t = useTranslations();
   return (
-    <div className="border-border/50 flex items-center gap-2 border-t px-3 py-2 text-xs">
+    <div className="border-border-subtle flex items-center gap-2 border-t px-3 py-2 text-xs">
       {view.type === "loading" ? (
         <Loader label={t("common.loading")} size="sm" />
       ) : (
@@ -2393,7 +2405,7 @@ const ExternalMcpInputSummary = ({
     : getApprovalInputRows({ ...rowOptions, toolName: name });
 
   return (
-    <div className="border-border/50 space-y-2 border-t px-3 py-2">
+    <div className="border-border-subtle space-y-2 border-t px-3 py-2">
       {isAwaitingDecision && (
         <div>
           <p className="text-sm font-medium">
@@ -2529,7 +2541,7 @@ const BrowserControlInputSummary = ({
   ];
 
   return (
-    <div className="border-border/50 space-y-2 border-t px-3 py-2">
+    <div className="border-border-subtle space-y-2 border-t px-3 py-2">
       {isAwaitingDecision && (
         <div>
           <p className="text-sm font-medium">
@@ -2587,6 +2599,7 @@ const getExternalMcpTool = (toolName: ApprovalToolName): string | null =>
 const TOOL_ICON_COMPONENTS = {
   browser: BrowserControlIcon,
   edit: PencilIcon,
+  memory: BrainIcon,
   web: GlobeIcon,
 } as const satisfies Record<ChatToolIcon, unknown>;
 
@@ -2665,6 +2678,7 @@ const webSearchCard = ({
           >
             <ApprovalScope
               scope={scope}
+              searchTools={searchToolNames(asked)}
               answers={answersSentTo(
                 forRun ? offered : { ...offered, conversation: null },
               )}
@@ -2676,6 +2690,18 @@ const webSearchCard = ({
   }
 
   return null;
+};
+
+const searchToolNames = (ask: ChatLocalRunApprovalAsk) => {
+  if (
+    ask.toolNamedBy !== "harness" ||
+    ask.toolName !== CHAT_LOCAL_RUN_TOOL_NAMES.webSearch
+  ) {
+    return undefined;
+  }
+  return ask.standingPermission
+    ? [WEB_SEARCH_TOOL_BY_HARNESS[ask.standingPermission.harness]]
+    : Object.values(WEB_SEARCH_TOOL_BY_HARNESS);
 };
 
 /** The standing sentence already names the harness's own bare search.

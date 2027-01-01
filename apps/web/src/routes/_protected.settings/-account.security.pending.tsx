@@ -5,7 +5,6 @@ import { RowsSection, RowsSkeleton } from "@stll/ui/rows-shell";
 import { useRowsLabel } from "@/components/pending-text";
 import { framePendingView } from "@/routes/-pending-view.logic";
 
-import { PersonalDataExportCardPending } from "./-components/account/personal-data-export-card.pending";
 import {
   SIGN_IN_METHODS_SECTION_ID,
   SignInMethodsRowsPending,
@@ -73,17 +72,15 @@ export const SecurityEmailsFrame = ({ children }: { children: ReactNode }) => {
   );
 };
 
+/** How many devices are signed in is not known yet, so what stands under them
+ *  arrives with the page. */
 const SecurityPendingView = () => (
   <SettingsPagePending area="account">
     <SecurityPageShell
-      dataExport={<PersonalDataExportCardPending />}
+      dataExport={null}
       devices={<SignedInDevicesPending />}
       signInMethods={<SignInMethodsRowsPending />}
-      securityEmails={
-        <SecurityEmailsFrame>
-          <RowsSkeleton />
-        </SecurityEmailsFrame>
-      }
+      securityEmails={null}
       twoFactor={<TwoFactorCardPending />}
     />
   </SettingsPagePending>

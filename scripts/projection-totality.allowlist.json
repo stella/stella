@@ -68,6 +68,10 @@
     "reason": "unguarded as of 2026-09-02; add the projection guard when next touched"
   },
   {
+    "file": "apps/api/src/handlers/chat/tools/registry-adapter/version-read-note.ts",
+    "reason": "not a client projection: it reads two version numbers and answers one sentence that names them"
+  },
+  {
     "file": "apps/api/src/handlers/clauses/read.ts",
     "reason": "unguarded as of 2026-09-02; add the projection guard when next touched"
   },

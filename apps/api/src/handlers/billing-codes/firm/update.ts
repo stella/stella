@@ -15,10 +15,12 @@ const config = {
   effect: "write",
   contract: "patch",
   description:
-    "Change one firm-wide billing code's code string, label, sort order, or " +
-    "active flag. Only the fields you pass are written; the code string must " +
-    "stay unique among the firm's codes of its type, and deactivating a code " +
-    "stops it being offered without rewriting entries already recorded.",
+    "Change one firm-wide billing code's label, sort order or active flag, " +
+    "or a task code's code string. Only the fields you pass are written; the " +
+    "code string must stay unique among the firm's codes of its type, and " +
+    "deactivating a code stops it being offered without rewriting entries " +
+    "already recorded. A firm-wide activity code keeps its code string: add " +
+    "a new code with that string instead.",
   permissions: { billingCode: ["update"], organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.standard,
   featureAccess: { featureId: "time-billing", type: "required" },

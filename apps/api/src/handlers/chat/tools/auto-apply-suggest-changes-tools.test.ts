@@ -17,7 +17,6 @@ import {
   entities,
   entityVersions,
   fields,
-  fileChatThreads,
   pendingUploads,
   searchProjectionRepairQueue,
   workspaces,
@@ -48,7 +47,7 @@ import { memberDocumentWriteAccess } from "@/api/tests/helpers/document-write-ac
 import { entityVersionInsertResult } from "@/api/tests/helpers/entity-version-insert-mock";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
-import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
+import { GROUPED_PICTURE, minimalDocx } from "@/api/tests/helpers/minimal-docx";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createScopedDbMock,
@@ -220,7 +219,6 @@ const buildTx = ({
   readOnly = false,
 }: BuildTxOptions = {}) => {
   const insertedTables: unknown[] = [];
-  const updatedTables: { table: unknown; values: unknown }[] = [];
 
   const cellMetadataSelect = {
     from: () => ({
@@ -398,9 +396,8 @@ const buildTx = ({
       },
     }),
     update: (table: unknown) => ({
-      set: (values: unknown) => ({
+      set: () => ({
         where: () => {
-          updatedTables.push({ table, values });
           if (table === pendingUploads) {
             return {
               returning: async () => [{ id: "intent_1" }],
@@ -413,7 +410,7 @@ const buildTx = ({
     delete: () => ({ where: async () => undefined }),
   };
 
-  return { tx, insertedTables, updatedTables };
+  return { tx, insertedTables };
 };
 
 describe("createAutoApplySuggestChangesTools", () => {
@@ -686,7 +683,7 @@ describe("createAutoApplySuggestChangesTools", () => {
         },
       ],
     };
-    const { tx, insertedTables, updatedTables } = buildTx({
+    const { tx, insertedTables } = buildTx({
       preferredName: "Jana Nováková",
     });
     const { safeDb } = createScopedDbMock(tx);
@@ -736,10 +733,6 @@ describe("createAutoApplySuggestChangesTools", () => {
       skipped: [],
     });
     expect(result.fieldId).not.toBe(fileFieldId);
-    expect(updatedTables).toContainEqual({
-      table: fileChatThreads,
-      values: { fieldId: result.fieldId },
-    });
     const fieldsInsert = insertedTables.find(
       (entry) =>
         typeof entry === "object" &&
@@ -913,8 +906,8 @@ describe("createAutoApplySuggestChangesTools", () => {
       "<w:r><w:t>Either party may terminate</w:t></w:r></w:p>" +
       "<w:p><w:r><w:t>by written notice.</w:t></w:r></w:p>";
 
-    const seedReviewedDocx = async (): Promise<ArrayBuffer> => {
-      const docx = new Uint8Array(await minimalDocx(REVIEWED_BODY));
+    const seedReviewedDocx = async (extra = ""): Promise<ArrayBuffer> => {
+      const docx = new Uint8Array(await minimalDocx(REVIEWED_BODY + extra));
       fake.put(bucket, activeObjectKey, docx, DOCX_MIME_TYPE);
       return docx.buffer;
     };
@@ -932,6 +925,7 @@ describe("createAutoApplySuggestChangesTools", () => {
     };
 
     type ExecuteEditOptions = {
+      extra?: string;
       find: string;
       replace: string;
       prefix: string;
@@ -939,6 +933,7 @@ describe("createAutoApplySuggestChangesTools", () => {
     };
 
     const executeEdit = async ({
+      extra,
       find,
       replace,
       prefix,
@@ -946,7 +941,7 @@ describe("createAutoApplySuggestChangesTools", () => {
     }: ExecuteEditOptions) => {
       const { tx, insertedTables } = buildTx({ preferredName: "Alice Author" });
       const { safeDb } = createScopedDbMock(tx);
-      const source = await seedReviewedDocx();
+      const source = await seedReviewedDocx(extra);
       const tools = createAutoApplySuggestChangesTools({
         safeDb,
         organizationId,
@@ -980,6 +975,20 @@ describe("createAutoApplySuggestChangesTools", () => {
       });
       return { outcome, insertedTables };
     };
+
+    test("refuses grouped shapes before editing the document", async () => {
+      const { outcome, insertedTables } = await executeEdit({
+        extra: GROUPED_PICTURE,
+        prefix: "The lessee",
+        find: "monthly",
+        replace: "weekly",
+      });
+      expect(outcome.isErr() && outcome.error).toMatchObject({
+        kind: "invalid-input",
+      });
+      expect(requestKeys("PUT")).toEqual([]);
+      expect(insertedTables).toEqual([]);
+    });
 
     test("writes an edit inside the other author's insertion and keeps that insertion", async () => {
       const { outcome } = await executeEdit({

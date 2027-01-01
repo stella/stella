@@ -1,3 +1,4 @@
+import type { AnyRouter } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
 
 import { fetchWithTimeout } from "@stll/fetch";
@@ -144,14 +145,83 @@ const recordReloadAt = (timestamp: number): boolean =>
     )
     .unwrapOr(false);
 
+/** Where somebody last typed, pasted or dropped something. Never what. */
+type LastChange = {
+  readonly pathname: string;
+  readonly field: WeakRef<Element> | null;
+};
+
+let lastChange: LastChange | null = null;
+let isSaving = () => false;
+/** A newer build is out and open work held back its reload. */
+let isUpdateHeld = false;
+
+/** The field with the cursor; the body stands for none. */
+const activeField = (): Element | null =>
+  document.activeElement === document.body ? null : document.activeElement;
+
+const noteChange = ({ isTrusted }: Event) => {
+  if (isTrusted) {
+    const field = activeField();
+    lastChange = {
+      pathname: window.location.pathname,
+      field: field === null ? null : new WeakRef(field),
+    };
+  }
+};
+
+/** A side panel stays when the page beside it changes, with the cursor in it. */
+const isChangeOpen = ({ pathname, field }: LastChange): boolean => {
+  const changed = field?.deref();
+  return (
+    pathname === window.location.pathname ||
+    (changed !== undefined && changed === activeField())
+  );
+};
+
+/** Has a save the server has not answered hold the reload, until the returned
+ *  function is called. */
+export const holdReloadWhileSaving = (saving: () => boolean): (() => void) => {
+  isSaving = saving;
+  return () => {
+    if (isSaving === saving) {
+      isSaving = () => false;
+    }
+  };
+};
+
 /**
- * Reload the page for a fresh build unless it holds unsaved work, one was
+ * Whether a reload nobody asked for has to wait: it could take work with it, or
+ * leave the browser's own error page where stella was. In doubt the page stays:
+ * asking for the reload costs one press.
+ */
+export const shouldHoldReload = (): boolean =>
+  !navigator.onLine || isWorkOpen();
+
+/** Whether a reload could take something with it. Editors tell of their own
+ *  work; any other field counts from the first change until the person goes on
+ *  to another page. */
+export const isWorkOpen = (): boolean =>
+  isEditorWorkOpen() ||
+  isSaving() ||
+  (lastChange !== null && isChangeOpen(lastChange));
+
+const isEditorWorkOpen = () => hasUnsavedWork() || isTypedTextHeld();
+
+/** Who wants the failed code again. A person who presses "Try again" must get
+ *  on, so only the work an editor tells of keeps the page from them. */
+type ReloadAsker = "nobody" | "person";
+
+/**
+ * Reload the page for a fresh build unless it may hold unsaved work, one was
  * attempted within the cooldown or the guard cannot be recorded. Refusal outcomes tell callers to
  * render their actionable failure state instead of waiting for navigation.
  */
-const reloadForStaleDeployment = (): StaleDeploymentReloadOutcome => {
-  // A code load nobody asked for must not take unsaved text with it.
-  if (hasUnsavedWork() || isTypedTextHeld()) {
+const reloadForStaleDeployment = (
+  asker: ReloadAsker,
+): StaleDeploymentReloadOutcome => {
+  isUpdateHeld = asker === "person" ? isEditorWorkOpen() : shouldHoldReload();
+  if (isUpdateHeld) {
     return { type: "refused-open-work" };
   }
   const last = readReloadAt();
@@ -171,9 +241,28 @@ const reloadForStaleDeployment = (): StaleDeploymentReloadOutcome => {
   return { type: "started" };
 };
 
+/** Takes up an update that open work held back; for moments where a reload
+ *  goes unnoticed. It stays held while there is still work to lose. */
+const resumeHeldUpdate = (): void => {
+  if (isUpdateHeld) {
+    reloadForStaleDeployment("nobody");
+  }
+};
+
+/** A held update also gets its turn whenever the person opens another page. */
+export const resumeHeldUpdateOnNavigation = (
+  router: Pick<AnyRouter, "subscribe">,
+): (() => void) =>
+  router.subscribe("onResolved", ({ pathChanged }) => {
+    if (pathChanged) {
+      resumeHeldUpdate();
+    }
+  });
+
 /** Route lazy imports and Vite preload failures share this recovery owner. */
 export const recoverFromStaleDeploymentLoad = async (
   error: unknown,
+  asker: ReloadAsker = "nobody",
 ): Promise<FailedChunkLoadClassification | null> => {
   if (!isStaleDeploymentLoadError(error)) {
     return null;
@@ -181,7 +270,7 @@ export const recoverFromStaleDeploymentLoad = async (
   const classification = await classifyFailedChunkLoad();
   switch (classification.type) {
     case "build-skew":
-      return reloadForStaleDeployment().type === "started"
+      return reloadForStaleDeployment(asker).type === "started"
         ? classification
         : { type: "not-skew" };
     case "not-skew":
@@ -197,6 +286,15 @@ export const recoverFromStaleDeploymentLoad = async (
 // Typed as Event: the WindowEventMap augmentation for "vite:preloadError" is
 // not guaranteed in scope.
 export const installPreloadErrorRecovery = (): void => {
+  // Editors may handle a paste or a drop without an input event.
+  for (const type of ["input", "paste", "drop"]) {
+    window.addEventListener(type, noteChange, { capture: true, passive: true });
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") {
+      resumeHeldUpdate();
+    }
+  });
   window.addEventListener("vite:preloadError", (event: Event) => {
     const error = "payload" in event ? event.payload : undefined;
     if (isStaleDeploymentLoadError(error)) {

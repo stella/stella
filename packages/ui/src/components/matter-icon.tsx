@@ -49,7 +49,8 @@ export const MatterIcon = (props: MatterIconProps) => {
     return (
       <svg
         aria-hidden="true"
-        className={cn("size-4", props.className)}
+        // Its letter is a picture: a selection across it holds only the name.
+        className={cn("size-4 select-none", props.className)}
         data-slot="matter-tile"
         lang={locale}
         style={{

@@ -271,7 +271,7 @@ const PickQuestionTrigger = ({
           render={<Button size="xs" type="button" variant="muted" />}
         >
           <PlusIcon className="size-3" />
-          <span className="hidden sm:inline">{label}</span>
+          <span className="hidden @2xl/results-toolbar:inline">{label}</span>
         </MenuTrigger>
       );
     case "rail":

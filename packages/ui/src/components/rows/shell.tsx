@@ -1,14 +1,22 @@
+import { CheckboxFace } from "../control-face";
 import { InlineSkeleton, Skeleton } from "../skeleton";
 import type {
+  RowsGridSkeletonProps,
   RowsPanelProps,
   RowsSectionProps,
   RowsSkeletonProps,
 } from "./contract";
 import {
+  GRID_COLUMN_LABEL_CLASS,
+  GRID_HEADER_CLASS,
+  GRID_ROW_CLASS,
+  GridCells,
   LabelText,
   LinkRowFrame,
   ROW_BOX_CLASS,
+  ROW_DESCRIPTION_TEXT_CLASS,
   ROW_TEXT_CLASS,
+  ROW_TITLE_TEXT_CLASS,
   SectionFrame,
 } from "./frames";
 
@@ -110,3 +118,44 @@ export const RowsSkeleton = ({
     </li>
   );
 };
+
+/** A `RowsGrid` before its data, on the same lines: its boxes are unticked. */
+export const RowsGridSkeleton = ({ columns, rows }: RowsGridSkeletonProps) => (
+  <SectionFrame>
+    <li
+      aria-hidden="true"
+      className={GRID_HEADER_CLASS}
+      data-slot="rows-grid-header"
+    >
+      <span />
+      <GridCells>
+        {columns.map(({ key, label }) => (
+          <span className={GRID_COLUMN_LABEL_CLASS} key={key}>
+            <LabelText label={label} />
+          </span>
+        ))}
+      </GridCells>
+    </li>
+    {rows.map(({ description, key: rowKey, title }) => (
+      <li aria-hidden="true" data-slot="grid-row" key={rowKey}>
+        <div className={GRID_ROW_CLASS}>
+          <span className={ROW_TEXT_CLASS}>
+            <span className={ROW_TITLE_TEXT_CLASS}>
+              <LabelText label={title} />
+            </span>
+            {description !== undefined && (
+              <span className={ROW_DESCRIPTION_TEXT_CLASS}>
+                <LabelText label={description} long />
+              </span>
+            )}
+          </span>
+          <GridCells>
+            {columns.map(({ key }) => (
+              <CheckboxFace key={key} />
+            ))}
+          </GridCells>
+        </div>
+      </li>
+    ))}
+  </SectionFrame>
+);

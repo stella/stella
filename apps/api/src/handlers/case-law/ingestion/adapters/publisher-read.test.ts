@@ -132,6 +132,20 @@ describe("readPublisher", () => {
     });
   });
 
+  test("the prefix read uses the request's body deadline", async () => {
+    const stalled = new ReadableStream<Uint8Array>();
+    serve(() => new Response(stalled));
+    const outcome = await readPublisher(URL_UNDER_TEST, {
+      adapterKey: ADAPTER_KEYS.CZ_NSS,
+      fetchStage: "document",
+      timeout: { type: "headers", ms: 10 },
+    });
+    expect(outcome).toMatchObject({
+      type: "unavailable",
+      cause: { kind: "thrown" },
+    });
+  });
+
   test("a thrown request (timeout, network) is a failure to read", async () => {
     const timeout = new DOMException("timed out", "TimeoutError");
     testFetchState.set(asFetchMock(async () => await Promise.reject(timeout)));

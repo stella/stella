@@ -8,7 +8,12 @@
  * also handles browser quality weights (e.g. "cs,en-US;q=0.9,en;q=0.8").
  */
 
-import { resolveAcceptLanguage, resolveUiLocale } from "@stll/locales";
+import {
+  displayLanguageName,
+  matchAcceptLanguage,
+  resolveAcceptLanguage,
+  resolveUiLocale,
+} from "@stll/locales";
 import type { UiLocale } from "@stll/locales";
 
 export type SupportedLang = UiLocale;
@@ -37,6 +42,40 @@ export const acceptLanguagePrimaryTag = (
 ): string | null => {
   const header = request?.headers.get("Accept-Language");
   return header ? (acceptLanguageTags(header)[0] ?? null) : null;
+};
+
+/**
+ * The interface language a request names, or null when it names none the
+ * interface ships: unlike `extractLangFromRequest`, never a default English
+ * that nobody chose.
+ */
+export const extractKnownUiLocale = (
+  request: Request | undefined,
+): SupportedLang | null =>
+  matchAcceptLanguage(request?.headers.get("Accept-Language") ?? undefined)
+    ?.locale ?? null;
+
+type InterfaceLanguageFallbackOptions = {
+  /** What the person wrote, as the prompt names it: "column name". */
+  subject: string;
+  locale: SupportedLang | null | undefined;
+};
+
+/**
+ * Tiebreaker for a prompt that follows the language of a short text: the text
+ * decides, and the reader's interface language only when the text leaves it
+ * open ("Typ dokumentu" is both Czech and Polish). Null when that language is
+ * not known.
+ */
+export const interfaceLanguageFallback = ({
+  locale,
+  subject,
+}: InterfaceLanguageFallbackOptions): string | null => {
+  if (locale === null || locale === undefined) {
+    return null;
+  }
+  const language = displayLanguageName(locale, { prefer: "english" });
+  return `If the ${subject} is clearly in one language, keep that language. If it could be in several, because it is short or spelled the same, write in ${language}, the reader's interface language.`;
 };
 
 export const extractLangFromRequest = (

@@ -49,3 +49,25 @@ export const EntryNameEditor = ({
     />
   );
 };
+
+/** A file rename edits only the stem and keeps the original extension. */
+export const FileNameEditor = ({
+  name,
+  onRename,
+  ...props
+}: Omit<EntryNameEditorProps, "suffix">) => {
+  const dot = name.lastIndexOf(".");
+  const extension = dot > 0 ? name.slice(dot) : "";
+  return (
+    <EntryNameEditor
+      {...props}
+      name={dot > 0 ? name.slice(0, dot) : name}
+      onRename={(value) => onRename(value + extension)}
+      suffix={
+        extension ? (
+          <span className="text-muted-foreground text-sm">{extension}</span>
+        ) : undefined
+      }
+    />
+  );
+};

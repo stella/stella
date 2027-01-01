@@ -7,18 +7,29 @@ import {
   expect,
   jest,
   mock,
+  setSystemTime,
   spyOn,
   test,
 } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
+import { rejectionOf } from "@stll/property-testing/rejection";
+import { Temporal } from "@stll/time";
 
+import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import en from "@/i18n/langs/en.json";
+import { scheduleIdle } from "@/lib/platform/schedule-idle";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
 
-const { Suspense, use } = await import("react");
+const { FakeRecorder, FakeTrack } =
+  await import("@/__fixtures__/dictation-recorder");
+const { ChatDictationHandoff, DictationHandoff, useDictationHandoff } =
+  await import("./dictation-handoff");
+const { hasUnsavedWork } = await import("@/hooks/unsaved-work-registry");
+const { toChatThreadId } = await import("@/lib/chat-thread-ref");
+const { StrictMode, Suspense, use } = await import("react");
 const { Editor } = await import("@tiptap/core");
 const { default: Document } = await import("@tiptap/extension-document");
 const { default: Paragraph } = await import("@tiptap/extension-paragraph");
@@ -28,60 +39,16 @@ const Pause = ({ pending }: { pending: Promise<undefined> }) => {
   return null;
 };
 
-const { act, cleanup, fireEvent, render, waitFor } =
+const { act, cleanup, fireEvent, render, renderHook, waitFor } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { stellaToast } = await import("@stll/ui/toast");
+const { Textarea } = await import("@stll/ui/textarea");
 const { TooltipProvider } = await import("@stll/ui/tooltip");
 const { ChatComposerDictation, dictationOwnerKey } =
   await import("./chat-composer-dictation");
 // Loaded before a test's clock stops, as the first press loads it.
 await import("./dictation-session");
-
-/** A microphone track as the page meets one; the test mutes and ends it. */
-class FakeTrack extends EventTarget {
-  readonly kind = "audio";
-  muted = false;
-  stopped = false;
-
-  mute() {
-    this.muted = true;
-    this.dispatchEvent(new Event("mute"));
-  }
-
-  unmute() {
-    this.muted = false;
-    this.dispatchEvent(new Event("unmute"));
-  }
-
-  stop() {
-    this.stopped = true;
-  }
-}
-
-class FakeRecorder {
-  static readonly made: FakeRecorder[] = [];
-  mimeType = "audio/webm";
-  state: RecordingState = "inactive";
-  ondataavailable: ((event: { data: Blob }) => void) | null = null;
-  onstop: (() => void) | null = null;
-
-  constructor() {
-    FakeRecorder.made.push(this);
-  }
-
-  start() {
-    this.state = "recording";
-  }
-
-  stop() {
-    this.state = "inactive";
-    queueMicrotask(() => {
-      this.ondataavailable?.({ data: new Blob(["recorded"]) });
-      this.onstop?.();
-    });
-  }
-}
 
 const originalMediaDevices = Object.getOwnPropertyDescriptor(
   navigator,
@@ -181,51 +148,97 @@ const advance = async (ms: number) => {
   });
 };
 
+const { QueryClient, QueryClientProvider } =
+  await import("@tanstack/react-query");
+const fixture =
+  (
+    client: InstanceType<typeof QueryClient>,
+    editor: InstanceType<typeof Editor> | null,
+    send: () => void,
+    handoff?: InstanceType<typeof DictationHandoff>,
+  ) =>
+  (
+    threadKey: string,
+    organization: string,
+    pending?: Promise<undefined>,
+    blank = true,
+    phase: "idle" | "generating" | "disabled" = "idle",
+  ) => (
+    <ChatDictationHandoff value={handoff ?? null}>
+      <Suspense fallback={<div>{en.chat.dictationTranscribing}</div>}>
+        {pending && <Pause pending={pending} />}
+        <IntlProvider locale="en" messages={en} timeZone="UTC">
+          <QueryClientProvider client={client}>
+            <TooltipProvider>
+              <button type="button">{en.common.close}</button>
+              <div data-chat-composer={blank ? "blank" : "draft"}>
+                <div data-dictation-recovery="" />
+                <div data-slot="composer-frame">
+                  <Textarea
+                    aria-label="Draft"
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        send();
+                      }
+                    }}
+                  />
+                  <ChatComposerDictation
+                    blank={blank}
+                    key={dictationOwnerKey(organization, threadKey)}
+                    context={
+                      handoff
+                        ? {
+                            threadRef: {
+                              scope: "global",
+                              threadId: toChatThreadId(threadKey),
+                            },
+                          }
+                        : undefined
+                    }
+                    controller={{
+                      editor,
+                      focus: () => undefined,
+                      setContent: () => undefined,
+                    }}
+                    disabled={phase === "disabled"}
+                    guideAnchorsEnabled={false}
+                    isGenerating={phase === "generating"}
+                  >
+                    <button type="button" onClick={send}>
+                      {en.chat.sendPrompt}
+                    </button>
+                  </ChatComposerDictation>
+                </div>
+              </div>
+            </TooltipProvider>
+          </QueryClientProvider>
+        </IntlProvider>
+      </Suspense>
+    </ChatDictationHandoff>
+  );
+
 /** Presses the microphone and returns once it records, on a stopped clock. */
 const requestMic = async ({
+  client = new QueryClient(),
   editor = null,
   send = () => undefined,
+  handoff,
   permission = "grant",
 }: {
+  client?: InstanceType<typeof QueryClient>;
   editor?: InstanceType<typeof Editor> | null;
   send?: () => void;
+  handoff?: InstanceType<typeof DictationHandoff>;
   permission?: "grant" | "cancel" | "deny";
 } = {}) => {
   asked = Promise.withResolvers<undefined>();
   granted = Promise.withResolvers<undefined>();
-  const renderTake = (
-    threadKey: string,
-    organization: string,
-    pending?: Promise<undefined>,
-  ) => (
-    <Suspense fallback={<div>{en.chat.dictationTranscribing}</div>}>
-      {pending && <Pause pending={pending} />}
-      <IntlProvider locale="en" messages={en} timeZone="UTC">
-        <TooltipProvider>
-          <ChatComposerDictation
-            blank
-            key={dictationOwnerKey(organization, threadKey)}
-            context={undefined}
-            controller={{
-              editor,
-              focus: () => undefined,
-              setContent: () => undefined,
-            }}
-            disabled={false}
-            guideAnchorsEnabled={false}
-            isGenerating={false}
-          >
-            <button type="button" onClick={send}>
-              {en.chat.sendPrompt}
-            </button>
-          </ChatComposerDictation>
-        </TooltipProvider>
-      </IntlProvider>
-    </Suspense>
-  );
+  const renderTake = fixture(client, editor, send, handoff);
   const view = render(renderTake("first", "firm"));
   await act(async () => {
-    fireEvent.click(view.getByRole("button", { name: en.chat.dictate }));
+    const button = view.getByRole("button", { name: en.chat.dictate });
+    button.focus();
+    fireEvent.click(button);
     await import("./dictation-session");
   });
   await asked.promise;
@@ -384,7 +397,7 @@ test("failed dictation keeps the same recording for saving and retry", async () 
   fireEvent.click(retry);
   await waitFor(() => expect(decoded).toEqual([8, 8]));
   expect(FakeRecorder.made).toHaveLength(1);
-  expect(view.queryByRole("button", { name: en.chat.dictate })).toBeNull();
+  expect(view.getByRole("button", { name: en.chat.dictate })).toBeDefined();
   expect(
     await view.findByRole("button", { name: en.common.tryAgain }),
   ).toBeDefined();
@@ -417,6 +430,33 @@ test("failed dictation keeps the same recording for saving and retry", async () 
   expect(
     await view.findByRole("button", { name: en.chat.dictate }),
   ).toBeDefined();
+});
+
+test("a recording counts as unsaved work from its start until it is deleted", async () => {
+  Object.defineProperty(globalThis, "OfflineAudioContext", {
+    configurable: true,
+    value: class {
+      async decodeAudioData() {
+        throw new Error("Cannot decode this recording");
+      }
+    },
+  });
+  expect(hasUnsavedWork()).toBe(false);
+  const { view } = await record();
+  expect(hasUnsavedWork()).toBe(true);
+  act(() => restoreRealTimers({ advanceMs: 0 }));
+  fireEvent.click(view.getByRole("button", { name: en.chat.dictationFinish }));
+  expect(hasUnsavedWork()).toBe(true);
+  await view.findByRole("button", { name: en.common.tryAgain });
+  expect(hasUnsavedWork()).toBe(true);
+
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: en.common.delete }));
+  });
+  await view.findByRole("alert");
+  fireEvent.click(view.getByRole("button", { name: en.common.delete }));
+  await view.findByRole("button", { name: en.chat.dictate });
+  expect(hasUnsavedWork()).toBe(false);
 });
 
 test("Escape drops a short take without starting transcription", async () => {
@@ -487,7 +527,7 @@ test("a delayed stop over one minute keeps the original without sending a clippe
     en.chat.dictationTooLong,
   );
   expect(view.queryByRole("button", { name: en.common.tryAgain })).toBeNull();
-  expect(view.queryByRole("button", { name: en.chat.dictate })).toBeNull();
+  expect(view.getByRole("button", { name: en.chat.dictate })).toBeDefined();
   expect(request).not.toHaveBeenCalled();
   expect(download).not.toHaveBeenCalled();
   fireEvent.click(view.getByRole("button", { name: en.chat.dictationSave }));
@@ -516,7 +556,7 @@ test.each(["leaving the chat", "signing out", "changing organization"])(
       view.getByRole("button", { name: en.chat.dictationFinish }),
     );
     await view.findByRole("button", { name: en.common.tryAgain });
-    expect(view.queryByRole("button", { name: en.chat.dictate })).toBeNull();
+    expect(view.getByRole("button", { name: en.chat.dictate })).toBeDefined();
     expect(view.getByRole("button", { name: en.common.delete })).toBeDefined();
     expect(
       view.getByRole("button", { name: en.chat.dictationSave }),
@@ -614,7 +654,8 @@ test("denied microphone access shows only the permission message", async () => {
 
 test("hiding a live microphone stops and retains the take without automatic transcription on return", async () => {
   const mic = spyOn(navigator.mediaDevices, "getUserMedia");
-  const { view, renderTake, recorder } = await record();
+  const handoff = new DictationHandoff();
+  const { view, renderTake, recorder } = await record({ handoff });
   act(() => restoreRealTimers({ advanceMs: 0 }));
   const gate = Promise.withResolvers<undefined>();
   view.rerender(renderTake("first", "firm", gate.promise));
@@ -630,4 +671,369 @@ test("hiding a live microphone stops and retains the take without automatic tran
   expect(
     view.getByRole("button", { name: en.chat.dictationSave }),
   ).toBeDefined();
+  handoff.send("first");
+  view.rerender(<StrictMode>{renderTake("first", "firm")}</StrictMode>);
+  expect(
+    view.getByRole("button", { name: en.chat.dictationSave }),
+  ).toBeDefined();
+  expect(mic).toHaveBeenCalledTimes(1);
+  expect(decoded).toEqual([]);
+  expect(
+    handoff.read({ scope: "global", threadId: toChatThreadId("first") }),
+  ).toBeUndefined();
+});
+
+const failTake = async (options?: Parameters<typeof requestMic>[0]) => {
+  const audio = await import("./chat-dictation-audio");
+  const post = spyOn(audio, "transcribeDictationAudio")
+    .mockResolvedValueOnce({ type: "error", error: new Error("Offline") })
+    .mockResolvedValue({ type: "text", text: "Next." });
+  const result = await record(options);
+  act(() => restoreRealTimers({ advanceMs: 0 }));
+  fireEvent.click(
+    result.view.getByRole("button", { name: en.chat.dictationFinish }),
+  );
+  const retry = await result.view.findByRole("button", {
+    name: en.common.tryAgain,
+  });
+  return { ...result, post, retry };
+};
+
+test("a pending take stays with its signed-in person's organization and chat layout", async () => {
+  const handoff = new DictationHandoff();
+  const { view } = await failTake({ handoff });
+  handoff.send("first");
+  const thread = {
+    scope: "global",
+    threadId: toChatThreadId("first"),
+  } as const;
+  expect(handoff.read(thread)).toBeDefined();
+  // The protected app remounts the layout on either identity change.
+  for (const organization of ["other", "firm"]) {
+    const otherLayout = fixture(
+      new QueryClient(),
+      null,
+      () => undefined,
+      new DictationHandoff(),
+    );
+    view.rerender(
+      <StrictMode key={organization}>
+        {otherLayout("first", organization)}
+      </StrictMode>,
+    );
+    expect(
+      view.queryByRole("button", { name: en.chat.dictationSave }),
+    ).toBeNull();
+  }
+});
+
+test("a recording on its way to its thread counts as unsaved work until it arrives or the chat is left", async () => {
+  const layout = renderHook(() => useDictationHandoff());
+  const handoff = layout.result.current;
+  const { view } = await failTake({ handoff });
+  handoff.send("first");
+  view.unmount();
+  expect(hasUnsavedWork()).toBe(true);
+  layout.unmount();
+  expect(hasUnsavedWork()).toBe(false);
+});
+
+test("a kept recording leaves the field and Enter available for sending", async () => {
+  const send = mock(() => undefined);
+  const { view, renderTake, retry } = await failTake({ send });
+  view.rerender(renderTake("first", "firm", undefined, false));
+  const field = view.getByRole("textbox");
+  fireEvent.keyDown(field, { key: "Enter" });
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(view.getByRole("button", { name: en.chat.sendPrompt })).toBeDefined();
+  expect(retry.closest("[data-dictation-recovery]")).not.toBeNull();
+  const frame = field.closest('[data-slot="composer-frame"]');
+  expect(
+    frame?.contains(view.getByRole("button", { name: en.chat.sendPrompt })),
+  ).toBe(true);
+  expect(frame?.contains(retry)).toBe(false);
+  expect(frame?.querySelector("[data-dictation]")).toBeNull();
+  expect(document.querySelector("[data-speech-to-field]")).toBeNull();
+});
+
+test("retry appends after the current draft without replacing selected text or taking focus back", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const editor = new Editor({
+    element: host,
+    extensions: [Document, Paragraph, Text],
+  });
+  try {
+    const { view, post, retry } = await failTake({ editor });
+    editor.commands.setContent("<p>Typed in the meantime.</p>");
+    editor.commands.selectAll();
+    const outside = view.getByRole("button", { name: en.common.close });
+    outside.focus();
+    fireEvent.click(retry);
+    await waitFor(() =>
+      expect(editor.getText()).toBe("Typed in the meantime. Next."),
+    );
+    expect(post).toHaveBeenCalledTimes(2);
+    await new Promise<void>((resolve) => {
+      requestAnimationFrame(() => resolve());
+    });
+    expect(document.activeElement === outside).toBe(true);
+  } finally {
+    editor.destroy();
+    host.remove();
+  }
+});
+
+test("a change of phase never pulls focus from another control", async () => {
+  const audio = await import("./chat-dictation-audio");
+  spyOn(audio, "transcribeDictationAudio").mockResolvedValue({
+    type: "silent",
+  });
+  const { view } = await record();
+  act(() => restoreRealTimers({ advanceMs: 0 }));
+  const outside = view.getByRole("button", { name: en.common.close });
+  outside.focus();
+  fireEvent.click(view.getByRole("button", { name: en.chat.dictationFinish }));
+  await view.findByRole("button", { name: en.common.tryAgain });
+  expect(document.activeElement === outside).toBe(true);
+});
+
+test("a second microphone press keeps the take until deletion is confirmed and only then records again", async () => {
+  const mic = spyOn(navigator.mediaDevices, "getUserMedia");
+  const { view } = await failTake();
+  const press = () =>
+    fireEvent.click(view.getByRole("button", { name: en.chat.dictate }));
+  press();
+  expect(view.getByRole("alert").textContent).toContain(
+    en.chat.dictationDelete,
+  );
+  fireEvent.click(view.getByRole("button", { name: en.common.cancel }));
+  expect(
+    view.getByRole("button", { name: en.chat.dictationSave }),
+  ).toBeDefined();
+  press();
+  expect(mic).toHaveBeenCalledTimes(1);
+  fireEvent.click(view.getByRole("button", { name: en.common.delete }));
+  await view.findByRole("button", { name: en.chat.dictationFinish });
+  // The person is speaking into the field: a question that appears now leaves
+  // the focus alone (`focusUnlessWriting`), and may take it once this ends.
+  expect(document.querySelector("[data-speech-to-field]")).not.toBeNull();
+  expect(mic).toHaveBeenCalledTimes(2);
+});
+
+const signedIn = async () => {
+  const { MEMBER_SESSION } =
+    await import("@/lib/account/auth-session.test-fixtures");
+  const { sessionOptions } = await import("@/lib/auth-query-options");
+  const client = new QueryClient();
+  client.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+  return { client, MEMBER_SESSION, sessionOptions };
+};
+
+const models = (respond: () => Response) =>
+  spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(async (input: RequestInfo | URL) => {
+      const url = new URL(new Request(input).url);
+      expect(url.pathname).toBe("/v1/dictation/models");
+      return respond();
+    }, globalThis.fetch),
+  );
+
+test.each(["no regional default", "no permission"])(
+  "known unavailable dictation (%s) leaves the composer usable without requesting a microphone",
+  async (reason) => {
+    const { client } = await signedIn();
+    const read = models(() =>
+      reason === "no regional default"
+        ? Response.json({ defaultModelId: null, models: [{ id: "elsewhere" }] })
+        : Response.json({ code: "permission_denied" }, { status: 403 }),
+    );
+    const { dictationUnavailable, warmDictation } =
+      await import("./dictation-availability");
+    const mic = spyOn(navigator.mediaDevices, "getUserMedia");
+    const view = render(
+      fixture(client, null, () => undefined)("first", "firm"),
+    );
+    await waitFor(() => expect(dictationUnavailable(client)).toBe(true));
+    await Promise.all(
+      Array.from({ length: 10 }, async () => warmDictation(client)),
+    );
+    expect(read).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      const micButton = view.getByRole("button", { name: en.chat.dictate });
+      micButton.focus();
+      fireEvent.click(micButton);
+      await microtasks(50);
+    });
+    expect(mic).not.toHaveBeenCalled();
+    expect(view.getByRole("status").textContent).toBe(
+      en.chat.dictationUnavailable,
+    );
+    expect(
+      document.activeElement ===
+        view.getByRole("button", { name: en.chat.dictate }),
+    ).toBe(true);
+  },
+);
+
+// Drain the same idle queue as the composer, including the lazy import.
+const afterIdle = async () => {
+  await new Promise<void>((resolve) => {
+    scheduleIdle(resolve);
+  });
+  await import("./dictation-availability");
+  await microtasks(50);
+};
+
+test("only a visible microphone checks availability, once across drafts, turns and two chats", async () => {
+  const { client } = await signedIn();
+  const read = models(() =>
+    Response.json({ defaultModelId: "regional", models: [] }),
+  );
+  const composer = fixture(client, null, () => undefined);
+  const draft = () => composer("first", "firm", undefined, false);
+  const busy = () => composer("first", "firm", undefined, true, "generating");
+  const empty = () => composer("first", "firm");
+  const mic = { name: en.chat.dictate };
+  const view = render(draft());
+  expect(view.queryByRole("button", mic)).toBeNull();
+  await afterIdle();
+  expect(read).not.toHaveBeenCalled();
+  view.rerender(busy());
+  expect(view.queryByRole("button", mic)).toBeNull();
+  await afterIdle();
+  expect(read).not.toHaveBeenCalled();
+  view.rerender(composer("first", "firm", undefined, true, "disabled"));
+  expect(isDisabledControl(view.getByRole("button", mic))).toBe(true);
+  await afterIdle();
+  expect(read).not.toHaveBeenCalled();
+  view.rerender(empty());
+  expect(isDisabledControl(view.getByRole("button", mic))).toBe(false);
+  expect(read).not.toHaveBeenCalled();
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+  for (const renderComposer of [
+    draft,
+    empty,
+    draft,
+    empty,
+    busy,
+    empty,
+    () => composer("second", "firm"),
+  ]) {
+    view.rerender(renderComposer());
+    await afterIdle();
+    expect(read).toHaveBeenCalledTimes(1);
+  }
+});
+
+test("a slow availability check does not delay recording or show a warning", async () => {
+  const { client } = await signedIn();
+  const { warmDictation } = await import("./dictation-availability");
+  const pending = Promise.withResolvers<Response>();
+  const read = models(() => Response.json({})).mockReturnValueOnce(
+    pending.promise,
+  );
+  const warming = warmDictation(client);
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+  const { recorder, view } = await record({ client });
+  expect(recorder.state).toBe("recording");
+  expect(view.queryByRole("alert")).toBeNull();
+  expect(view.queryByText(en.chat.dictationUnavailable)).toBeNull();
+  expect(told).toEqual([]);
+  pending.resolve(Response.json({ defaultModelId: null, models: [] }));
+  await warming;
+  expect(recorder.state).toBe("recording");
+  expect(told).toEqual([]);
+});
+
+test("another organization never inherits a refusal", async () => {
+  const { client, MEMBER_SESSION, sessionOptions } = await signedIn();
+  const { dictationUnavailable, warmDictation } =
+    await import("./dictation-availability");
+  const read = models(() =>
+    Response.json({ defaultModelId: null, models: [] }),
+  );
+  expect(dictationUnavailable(client)).toBe(false);
+  await warmDictation(client);
+  expect(dictationUnavailable(client)).toBe(true);
+  client.setQueryData(sessionOptions.queryKey, {
+    ...MEMBER_SESSION,
+    session: { ...MEMBER_SESSION.session, activeOrganizationId: "org_2" },
+  });
+  expect(dictationUnavailable(client)).toBe(false);
+  expect(read).toHaveBeenCalledTimes(1);
+});
+
+test("an offline availability check rejects but a press records without a warning", async () => {
+  const { client } = await signedIn();
+  const { dictationUnavailable, warmDictation } =
+    await import("./dictation-availability");
+  const read = models(() => {
+    throw new TypeError("Failed to fetch");
+  });
+  expect(await rejectionOf(warmDictation(client))).toMatchObject({
+    transportKind: "network",
+  });
+  expect(dictationUnavailable(client)).toBe(false);
+  expect(read).toHaveBeenCalledTimes(1);
+  const { recorder, view } = await record({ client });
+  expect(recorder.state).toBe("recording");
+  expect(view.queryByRole("alert")).toBeNull();
+  expect(view.queryByText(en.chat.dictationUnavailable)).toBeNull();
+  expect(told).toEqual([]);
+});
+
+test("clearing the draft waits a minute after a failed check, but pressing the microphone records at once", async () => {
+  const { client } = await signedIn();
+  const { warmDictation } = await import("./dictation-availability");
+  const read = models(() => {
+    throw new TypeError("Failed to fetch");
+  });
+  const start = Temporal.Now.instant().epochMilliseconds;
+  setSystemTime(start);
+  try {
+    expect(await rejectionOf(warmDictation(client))).toMatchObject({
+      transportKind: "network",
+    });
+    const composer = fixture(client, null, () => undefined);
+    const view = render(composer("first", "firm", undefined, false));
+    setSystemTime(start + 59_999);
+    view.rerender(composer("first", "firm"));
+    await afterIdle();
+    expect(read).toHaveBeenCalledTimes(1);
+    view.unmount();
+    const { recorder } = await record({ client });
+    expect(recorder.state).toBe("recording");
+    expect(told).toEqual([]);
+    expect(read).toHaveBeenCalledTimes(1);
+    setSystemTime(start + 60_000);
+    expect(await rejectionOf(warmDictation(client))).toMatchObject({
+      transportKind: "network",
+    });
+    expect(read).toHaveBeenCalledTimes(2);
+  } finally {
+    setSystemTime();
+  }
+});
+
+test("a later press refreshes a stale refusal without waiting for the server", async () => {
+  const { client } = await signedIn();
+  const { dictationUnavailable } = await import("./dictation-availability");
+  const read = models(() =>
+    Response.json({ defaultModelId: null, models: [] }),
+  );
+  const view = render(fixture(client, null, () => undefined)("first", "firm"));
+  await waitFor(() => expect(dictationUnavailable(client)).toBe(true));
+  await client.invalidateQueries({ refetchType: "none" });
+  const pending = Promise.withResolvers<Response>();
+  read.mockReturnValueOnce(pending.promise);
+  fireEvent.click(view.getByRole("button", { name: en.chat.dictate }));
+  expect(
+    (await view.findByText(en.chat.dictationUnavailable)).getAttribute("role"),
+  ).toBe("status");
+  pending.resolve(
+    Response.json({ defaultModelId: "regional", models: [{ id: "regional" }] }),
+  );
+  await waitFor(() => expect(dictationUnavailable(client)).toBe(false));
+  expect(read).toHaveBeenCalledTimes(2);
 });

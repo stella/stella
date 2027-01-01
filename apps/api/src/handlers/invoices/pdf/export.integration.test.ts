@@ -17,7 +17,6 @@ import {
   invoices,
   sellerProfiles,
   timeEntries,
-  workspaceMembers,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import recordInvoicePayment from "@/api/handlers/invoices/payments/create";
@@ -36,6 +35,11 @@ import { S3_OBJECT_WRITE_CERTAINTY } from "@/api/lib/s3";
 import { isRecord } from "@/api/lib/type-guards";
 import { redeemFileDeliveryLink } from "@/api/tests/file-delivery-links";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
+import {
+  expectUndeliveredExports,
+  invoiceExportGrants,
+  setInvoiceExportReaders,
+} from "@/api/tests/helpers/invoice-export-fixture";
 import { inspectPdfPages } from "@/api/tests/helpers/pdf-pages";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
@@ -53,6 +57,7 @@ const settlementInvoiceIds: SafeId<"invoice">[] = [];
 beforeAll(async () => {
   fixture = await getRlsFixture();
   fixtureAcquired = true;
+  await setInvoiceExportReaders(fixture, true);
 
   await fixture.testDb
     .update(authUser)
@@ -122,6 +127,7 @@ afterAll(async () => {
     .delete(invoiceLines)
     .where(eq(invoiceLines.invoiceId, invoiceId));
   await fixture.testDb.delete(invoices).where(eq(invoices.id, invoiceId));
+  await setInvoiceExportReaders(fixture, false);
   await releaseRlsFixture();
 });
 
@@ -166,7 +172,7 @@ const context = (
     body: {},
     createAuditRecorder: () => recordAuditEvent,
     recordAuditEvent,
-    memberRole: sessionMemberRole("owner"),
+    memberRole: sessionMemberRole("member", true),
     getOrgAISettings: createTestOrgAISettingsGetter(),
     request: new Request("https://example.test/invoice/pdf", {
       method: "POST",
@@ -649,32 +655,67 @@ describe("invoice document export", () => {
     expect(response).not.toHaveProperty("downloadUrl");
     expect(events).toHaveLength(0);
   });
-  test("refuses delivery when matter access is removed after rendering", async () => {
+  test("a PDF needs current billing access before rendering", async () => {
     const events: AuditEvent[] = [];
-    const { testDb, ids } = fixture;
-    const handler = createInvoicePdfExport(async () => {
-      await testDb
-        .delete(workspaceMembers)
-        .where(eq(workspaceMembers.id, ids.memberA1wsA1));
-      return S3_OBJECT_WRITE_CERTAINTY.CONFIRMED;
-    });
-
+    let renders = 0;
+    let writes = 0;
+    const handler = createInvoicePdfExport(
+      async () => {
+        writes += 1;
+        return S3_OBJECT_WRITE_CERTAINTY.CONFIRMED;
+      },
+      async () => {
+        renders += 1;
+        return Result.ok({
+          status: "rendered" as const,
+          pdf: new TextEncoder().encode("%PDF-1.7 invoice"),
+          compileMs: 1,
+          peakRssBytes: 1,
+        });
+      },
+    );
+    const request = context("own", events);
+    await setInvoiceExportReaders(fixture, false);
     try {
-      const response = await handler.handler(context("own", events));
+      const response = await expectUndeliveredExports(
+        0,
+        async () => await handler.handler(request),
+      );
       expect(response).toMatchObject({ code: 404 });
       expect(response).not.toHaveProperty("downloadUrl");
+      expect({ renders, writes }).toEqual({ renders: 0, writes: 0 });
       expect(events).toHaveLength(0);
     } finally {
-      await testDb
-        .insert(workspaceMembers)
-        .values({
-          id: ids.memberA1wsA1,
-          workspaceId: ids.wsA1,
-          userId: ids.userA1,
-        })
-        .onConflictDoNothing();
+      await setInvoiceExportReaders(fixture, true);
     }
   });
+
+  test.each(invoiceExportGrants)(
+    "refuses delivery when %s access ends after rendering",
+    async (_grant, setAccess) => {
+      const events: AuditEvent[] = [];
+      let writes = 0;
+      const handler = createInvoicePdfExport(async () => {
+        writes += 1;
+        await setAccess(fixture, false);
+        return S3_OBJECT_WRITE_CERTAINTY.CONFIRMED;
+      });
+
+      try {
+        const response = await expectUndeliveredExports(
+          1,
+          async () => await handler.handler(context("own", events)),
+        );
+        expect(response).toMatchObject({ code: 404 });
+        expect(response).not.toHaveProperty("downloadUrl");
+        expect(writes).toBe(1);
+        expect(events).toHaveLength(0);
+      } finally {
+        await setAccess(fixture, true);
+      }
+    },
+  );
+
   test.each(["neighbour", "other"] as const)(
     "returns no document or audit event for the %s scope",
     async (scope) => {

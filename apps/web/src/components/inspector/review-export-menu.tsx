@@ -147,7 +147,7 @@ export const ReviewExportMenu = ({
       notifyUserError(result.error, t("workspaces.views.exportFailed"));
       return;
     }
-    downloadFile(result.value.blob, result.value.fileName);
+    downloadFile(result.value.blob, result.value.fileName, "review-export");
   };
 
   // The same download the inspector header offers, reached from the review so

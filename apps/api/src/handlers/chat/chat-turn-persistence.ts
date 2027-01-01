@@ -78,6 +78,7 @@ import {
   type TurnPlacement,
   turnRunLevel,
 } from "@/api/lib/chat/run-target";
+import { changeStoredMessageContentOnTx } from "@/api/lib/chat/stored-message-content";
 import {
   ACTIVE_CHAT_TURN_STATUSES,
   CHAT_TURN_TIMING_ACTIVE_STATUSES,
@@ -144,6 +145,8 @@ export const AI_ERROR_RETRYABLE = {
   local_runner_model_unavailable: true,
   local_runner_reasoning_effort_unavailable: true,
   local_runner_approvals_unavailable: true,
+  local_runner_permissions_not_kept: true,
+  local_runner_permissions_changed: true,
   local_runner_folder_not_approved: true,
   local_runner_tools_unavailable: true,
   local_runner_actions_unchecked: true,
@@ -189,6 +192,8 @@ export const AI_ERROR_FAILURE_CODE = {
   local_runner_model_unavailable: "provider-error",
   local_runner_reasoning_effort_unavailable: "provider-error",
   local_runner_approvals_unavailable: "provider-error",
+  local_runner_permissions_not_kept: "provider-error",
+  local_runner_permissions_changed: "provider-error",
   local_runner_folder_not_approved: "provider-error",
   local_runner_tools_unavailable: "provider-error",
   local_runner_actions_unchecked: "provider-error",
@@ -427,13 +432,16 @@ const storeServerEndedMessageOnTx = async ({
   threadId: SafeId<"chatThread">;
   tx: Transaction;
 }): Promise<void> => {
-  // audit: skip — this is the server-owned counterpart of the turn transition written in the same transaction
-  await tx
-    .update(chatMessages)
-    .set({ content: chatMessageContentFromMessage(message) })
-    .where(
-      and(eq(chatMessages.id, message.id), eq(chatMessages.threadId, threadId)),
-    );
+  // The audit event of the turn's transition, in this transaction, covers it.
+  await changeStoredMessageContentOnTx({
+    change: {
+      type: "replace",
+      content: chatMessageContentFromMessage(message),
+      messageId: message.id,
+      threadId,
+    },
+    tx,
+  });
   await enqueueChatThreadSearchRepairs(tx, [threadId]);
 };
 

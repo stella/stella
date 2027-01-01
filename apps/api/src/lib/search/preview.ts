@@ -9,11 +9,11 @@ import type { ScopedDb } from "@/api/db/safe-db-types";
 import { publishedCaseLawDecisions } from "@/api/db/schema";
 import { withTightenedSharedStatementTimeout } from "@/api/db/shared-pool-timeouts";
 import { corpusStorageMode } from "@/api/env-base";
+import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   decisionTextReadableSql,
   decisionTextShownSql,
-  whileDecisionTextShownSql,
 } from "@/api/lib/case-law/decision-text-availability";
 import type { CaseLawPayloadOwner } from "@/api/lib/case-law/payload-read-admission";
 import { publicCaseLawDecisionJoin } from "@/api/lib/case-law/search-sql";
@@ -720,50 +720,26 @@ export const readCaseLawDecisionText = async (
   });
 };
 
-/** What a preview may show of the text: the row's copy when the object is out of reach. */
-const previewableText = (text: CaseLawDecisionText): string => {
-  switch (text.type) {
-    case "read":
-      return text.text;
-    case "unread":
-      return text.rowCopy ?? "";
-    case "absent":
-    case "withheld":
-      return "";
-    default:
-      text satisfies never;
-      return panic("Unhandled decision text outcome");
-  }
+/** A published decision, and what its page shows of its text right now. */
+export type CaseLawPreviewDecision = {
+  caseNumber: string;
+  court: string;
+  ecli: string | null;
+  identifiers: readonly string[];
+  text:
+    | { type: "shown"; text: string }
+    /** The page shows a text, and the store did not answer in time. */
+    | { type: "too-slow" }
+    | { type: "withheld" };
 };
 
 /**
- * The published, redistributable decision a case-law hit names, as `d`. Same
- * gate as the projection read.
+ * Reads the decision a hit names as its page does; null when the page would
+ * not show it. The route hands it in: the page's choice of text is a handler's.
  */
-export const buildCaseLawDecisionPreviewQuery = (resultId: string): SQL => sql`
-  SELECT
-    d.id,
-    d.case_number,
-    d.court,
-    d.ecli,
-    ARRAY(
-      SELECT identifier.value
-      FROM case_law_decision_identifiers identifier
-      WHERE identifier.decision_id = d.id
-      ORDER BY identifier.type, identifier.value
-    ) AS identifiers,
-    -- No text is previewed while the decision's text is not shown.
-    ${whileDecisionTextShownSql(previewDecision, sql<string>`left(d.fulltext, ${SEARCH_PREVIEW_STORED_TEXT_CHARACTER_LIMIT + 1})`)} AS fulltext,
-    ${whileDecisionTextShownSql(previewDecision, sql<string>`d.text_s3_key`)} AS text_s3_key,
-    d.content_hash,
-    d.updated_at::text AS payload_generation,
-    d.redacted_at::text AS redacted_at,
-    d.text_withdrawn_at::text AS text_withdrawn_at
-  FROM case_law_published_decisions d
-  ${publicCaseLawDecisionJoin}
-  WHERE d.id = ${resultId}
-  LIMIT 1
-`;
+export type CaseLawPreviewReader = (
+  decisionId: SafeId<"caseLawDecision">,
+) => Promise<CaseLawPreviewDecision | null>;
 
 type StoredTextPreviewOptions = {
   passages: readonly SearchPreviewPassage[];
@@ -794,20 +770,10 @@ const buildStoredTextPreviewQuery = ({
   `;
 };
 
-const nullableText = (value: unknown): string | null =>
-  typeof value === "string" ? value : null;
-
-const isNullableText = (value: unknown): value is string | null =>
-  value === null || typeof value === "string";
-
-const isTextArray = (value: unknown): value is string[] =>
-  Array.isArray(value) && value.every((entry) => typeof entry === "string");
-
 type SearchPreviewDependencies = {
   readDecision?: StoredTextStatementRunner;
-  readCaseLawText?: (
-    source: CaseLawDecisionTextSource,
-  ) => ReturnType<typeof readCaseLawDecisionText>;
+  /** Required for a case-law hit the projection does not answer. */
+  readDecisionText?: CaseLawPreviewReader;
   /** The search provider, `LEGAL_SEARCH_PROVIDER` when absent. */
   provider?: LegalSearchEngine;
   runStoredTextStatement?: StoredTextStatementRunner;
@@ -890,79 +856,54 @@ const renderSearchPreviewRow = (preview: SearchPreviewRow): SearchPreview => {
   };
 };
 
+/** Postgres text holds no NUL, which a stored object or a request may carry. */
+const postgresText = (text: string): string =>
+  text.replaceAll("\u0000", " ").toWellFormed();
+
 /**
  * Previews a case-law hit from the decision itself: its heading and, with a
- * query, the passage of its stored text the query's words are marked in.
- * This is the preview of every hit the corpus engine returns, and of one the
- * Postgres projection does not hold yet.
+ * query, the passage of the text its page shows that the query's words are
+ * marked in. This is the preview of every hit the corpus engine returns, and
+ * of one the Postgres projection does not hold yet.
  */
 const readCaseLawDecisionPreview = async (
   input: SearchPreviewQuery,
   {
-    readDecision = runStoredTextStatementReadOnly,
-    readCaseLawText = readCaseLawDecisionText,
+    readDecisionText = () =>
+      panic("A case-law preview needs its decision reader"),
     runStoredTextStatement = runStoredTextStatementReadOnly,
   }: SearchPreviewDependencies,
 ): Promise<Result<SearchPreview | null, UnhandledException>> => {
-  const rows = await readDecision(
-    buildCaseLawDecisionPreviewQuery(input.resultId),
+  const read = await Result.tryPromise(
+    async () =>
+      await readDecisionText(toSafeId<"caseLawDecision">(input.resultId)),
   );
-  const row = rows.at(0);
-  if (row === undefined) {
+  if (read.isErr()) {
+    return read;
+  }
+  if (read.value === null) {
     return Result.ok(null);
   }
-  const id = row["id"];
-  const caseNumber = row["case_number"];
-  const court = row["court"];
-  const identifiers = row["identifiers"];
-  const generation = row["payload_generation"];
-  const redactedAt = row["redacted_at"];
-  const textWithdrawnAt = row["text_withdrawn_at"];
-  if (
-    typeof id !== "string" ||
-    typeof caseNumber !== "string" ||
-    typeof court !== "string" ||
-    !isTextArray(identifiers)
-  ) {
-    return panic("Case-law preview is missing its selected identity");
-  }
-  if (
-    typeof generation !== "string" ||
-    !isNullableText(redactedAt) ||
-    !isNullableText(textWithdrawnAt)
-  ) {
-    return panic("Case-law preview is missing its selected visibility state");
-  }
-  const { caseLawPayloadOwnerFromRow } =
-    await import("@/api/lib/case-law/payload-read-admission");
-  const text = await readCaseLawText({
-    owner: caseLawPayloadOwnerFromRow({
-      decisionId: id,
-      generation,
-      redactedAt,
-      textWithdrawnAt,
-    }),
-    fulltext: nullableText(row["fulltext"]),
-    textS3Key: nullableText(row["text_s3_key"]),
-    contentHash: nullableText(row["content_hash"]),
-  });
-  if (text.isErr()) {
-    return text;
-  }
+  const { caseNumber, court, ecli, identifiers, text } = read.value;
   const title = caseLawSearchTitle({ caseNumber, court });
-  const storedText = previewableText(text.value);
-  // Postgres text holds no NUL, which a stored object may carry.
-  const body = storedText
-    .slice(0, SEARCH_PREVIEW_STORED_TEXT_CHARACTER_LIMIT)
-    .replaceAll("\u0000", " ")
-    .toWellFormed();
+  if (text.type === "too-slow") {
+    const excerpt = postgresText(input.excerpt ?? "").trim();
+    return Result.ok({
+      type: "plain-text",
+      content: excerpt.length === 0 ? title : `${title}\n\n${excerpt}`,
+    });
+  }
+  const storedText = text.type === "shown" ? text.text : "";
+  const body = postgresText(
+    storedText.slice(0, SEARCH_PREVIEW_STORED_TEXT_CHARACTER_LIMIT),
+  );
   if (body.trim().length === 0) {
     return Result.ok({ type: "plain-text", content: title });
   }
   const searchableText = caseLawSearchableText({
     caseNumber,
     court,
-    ecli: nullableText(row["ecli"]),
+    ecli,
     identifiers,
     text: body,
   });

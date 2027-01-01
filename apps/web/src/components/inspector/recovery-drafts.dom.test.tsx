@@ -1,5 +1,4 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { panic } from "better-result";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -229,7 +228,7 @@ test("a refresh of the list finishes before further drafts are loaded", async ()
 });
 
 test.each(["clean", "hidden text"])(
-  "an admin retries a refused draft download, and a draft that is no longer listed cannot be saved (%s)",
+  "an admin can rescue a draft immediately after a refusal, until access ends (%s)",
   async (content) => {
     const zip = new ZipArchive();
     zip.set(
@@ -257,9 +256,6 @@ test.each(["clean", "hidden text"])(
     using downloads = observeDownloads();
     const toast = spyOn(stellaToast, "add").mockReturnValue("failure");
     const warning = spyOn(stellaToast, "warning").mockReturnValue("inspection");
-    const close = spyOn(stellaToast, "close").mockImplementation(
-      () => undefined,
-    );
     let refused = true;
     let drafts: RecoveryDraft[] = [draft];
     const { calls, view, client } = mount("admin", (request) => {
@@ -289,13 +285,9 @@ test.each(["clean", "hidden text"])(
     expect(downloads.clicks).toEqual([]);
     refused = false;
     fireEvent.click(button);
-    if (content === "clean") {
-      const file = await waitFor(() => downloads.singleBlob(name));
-      expect(await file.arrayBuffer()).toEqual(bytes.buffer);
-    } else {
-      await waitFor(() => expect(warning).toHaveBeenCalledTimes(1));
-      expect(downloads.clicks).toEqual([]);
-    }
+    const file = await waitFor(() => downloads.singleBlob(name));
+    expect(await file.arrayBuffer()).toEqual(bytes.buffer);
+    expect(warning).not.toHaveBeenCalled();
     expect(calls).toEqual([
       `GET ${path}`,
       `GET ${path}/${draft.id}`,
@@ -310,19 +302,6 @@ test.each(["clean", "hidden text"])(
     expect(
       view.queryByRole("button", { name: messages.common.download }),
     ).toBeNull();
-    if (content === "hidden text") {
-      await waitFor(() => expect(close).toHaveBeenCalledWith("inspection"));
-      // A click already dispatched to the warning must also fail closed.
-      const onClick =
-        warning.mock.calls.at(0)?.[1]?.action?.onClick ??
-        panic("Missing draft review action");
-      const confirmation = render(
-        <button type="button" onClick={onClick}>
-          {messages.common.download}
-        </button>,
-      );
-      fireEvent.click(confirmation.getByRole("button"));
-      expect(downloads.clicks).toEqual([]);
-    }
+    expect(downloads.clicks).toHaveLength(1);
   },
 );

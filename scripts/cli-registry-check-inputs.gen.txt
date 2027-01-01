@@ -109,6 +109,7 @@ apps/api/src/lib/load/work-admission-test-state.ts
 apps/api/src/lib/load/work-admission.ts
 apps/api/src/lib/load/work-budget.ts
 apps/api/src/lib/load/work-pools.ts
+apps/api/src/lib/load/work-refusal.ts
 apps/api/src/lib/markdown/ai-tool.ts
 apps/api/src/lib/markdown/chat-message.ts
 apps/api/src/lib/markdown/sanitize-html.ts
@@ -249,6 +250,7 @@ packages/pdf-engine/letters-shown.ts
 packages/pdf-engine/lines.ts
 packages/pdf-engine/page-editor.ts
 packages/pdf-engine/png-pixels.ts
+packages/pdf-engine/signatures.ts
 packages/permissions/src/index.ts
 packages/permissions/src/role-grants.ts
 packages/png-encode/src/index.ts

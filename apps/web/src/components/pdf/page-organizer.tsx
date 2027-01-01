@@ -22,6 +22,7 @@ import {
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
+import { DecisionBar } from "@stll/ui/decision-bar";
 import { Dialog, DialogPopup } from "@stll/ui/dialog";
 import {
   useExternalSyncEffect,
@@ -332,6 +333,7 @@ const downloadOutput = ({
   downloadFile(
     new Blob([output], { type: "application/pdf" }),
     `${baseName}.pdf`,
+    "non-word",
   );
 };
 
@@ -1531,7 +1533,7 @@ const LoadedPDFPageOrganizer = ({
           </div>
         </div>
 
-        <ScrollArea className="bg-muted/30 min-h-0 flex-1">
+        <ScrollArea className="bg-muted-subtle min-h-0 flex-1">
           <ol
             aria-label={tPageEditor("pages")}
             className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-x-4 gap-y-2 p-4 sm:p-6"
@@ -1730,19 +1732,26 @@ const LoadedPDFPageOrganizer = ({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="ghost" />}>
-              {tCommon("cancel")}
-            </AlertDialogClose>
-            <Button
-              onClick={() => {
-                if (navigationBlocker.status === "blocked") {
-                  navigationBlocker.proceed();
-                }
-              }}
-              variant="destructive"
-            >
-              {tPageEditor("discard")}
-            </Button>
+            <DecisionBar
+              footer
+              cancel={
+                <AlertDialogClose render={<Button variant="outline" />}>
+                  {tCommon("cancel")}
+                </AlertDialogClose>
+              }
+              main={
+                <Button
+                  onClick={() => {
+                    if (navigationBlocker.status === "blocked") {
+                      navigationBlocker.proceed();
+                    }
+                  }}
+                  variant="destructive"
+                >
+                  {tPageEditor("discard")}
+                </Button>
+              }
+            />
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>

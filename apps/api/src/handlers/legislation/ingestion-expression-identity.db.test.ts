@@ -309,7 +309,7 @@ describe("legislation writer identity", () => {
       const result = await processSingleLegislationDocument(input, scopedDb, {
         corpus,
       });
-      if (country === "ITA") {
+      if (country === "AUT" || country === "ITA") {
         expect(result.type).toBe("stored");
       } else {
         expect(result).toMatchObject({

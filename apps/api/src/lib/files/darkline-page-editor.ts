@@ -14,9 +14,9 @@ import {
   createPdfSources,
   initializePdfEditor,
 } from "@stll/pdf-engine/page-editor";
+import { rawBytesCarrySignature } from "@stll/pdf-engine/signatures";
 
 import { pdfEngineFailure } from "@/api/lib/files/darkline-document";
-import { rawBytesCarrySignature } from "@/api/lib/files/pdf-signatures";
 
 /** Signing and annotation callers enforce the permitted incremental changes. */
 export const openSigningEditor = async (source: Uint8Array) => {

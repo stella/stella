@@ -404,6 +404,7 @@ if (!databaseUrl || !runPostgresTests) {
                   organizationId: seeded.organizationId,
                   workspaceId: seeded.workspaceId,
                   recordAuditEvent: async () => await Promise.resolve(),
+                  unpublishedText: { type: "ask", confirmed: undefined },
                 },
                 {
                   database: {
@@ -499,6 +500,7 @@ if (!databaseUrl || !runPostgresTests) {
                 organizationId: seeded.organizationId,
                 workspaceId: seeded.workspaceId,
                 recordAuditEvent: async () => await Promise.resolve(),
+                unpublishedText: { type: "ask", confirmed: undefined },
               },
               {
                 database: {

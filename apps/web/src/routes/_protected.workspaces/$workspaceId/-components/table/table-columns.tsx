@@ -77,7 +77,7 @@ export const useWorkspaceTableSchema = ({
       priority: t("tasks.priority"),
       dueDate: t("tasks.dueDate"),
       author: t("common.author"),
-      lastUpdated: t("common.lastUpdated"),
+      lastUpdated: t("common.edited"),
       version: t("common.version"),
       documents: t("common.documents"),
     },

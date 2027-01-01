@@ -14,7 +14,14 @@ import * as fc from "fast-check";
 
 import { assertProperty, propertySeed } from "@stll/property-testing";
 
-import { collapseSpacedLetters } from "./letter-spacing.js";
+import { publishedSpacing } from "../tests/published-spacing.js";
+import { WHOLE_WORDS } from "./court-words.js";
+import {
+  collapseLetterSpacing,
+  collapsePrintedSpacing,
+  collapseSpacedLetters,
+  readsAsSeveralWords,
+} from "./letter-spacing.js";
 
 // Seeded in PR CI so a counterexample is reproducible from the log, and
 // unseeded under the nightly sweep so it explores new inputs. See
@@ -122,7 +129,11 @@ describe("collapseSpacedLetters (properties)", () => {
     await assertProperty(
       "changes only ASCII spaces",
       fc.property(noisyLine, (input) => {
-        expect(nonSpace(collapseSpacedLetters(input))).toBe(nonSpace(input));
+        const folded = collapseSpacedLetters(input);
+        expect(nonSpace(folded)).toBe(nonSpace(input));
+        expect(folded.match(/ {2,}/gu)?.length ?? 0).toBeLessThanOrEqual(
+          input.match(/ {2,}/gu)?.length ?? 0,
+        );
       }),
       { numRuns: 500, seed: propertySeed() },
     );
@@ -176,11 +187,42 @@ describe("collapseSpacedLetters (properties)", () => {
     );
   });
 
-  /**
-   * The specific input that used to need two calls.
-   */
-  test("collapses a run written with two spaces in one call", () => {
-    expect(collapseSpacedLetters("a  b  c  d")).toBe("abcd");
+  test.each(["w  i  m  i  e  n  i  u", "v  m  e  n  e", "a  b  c  d"])(
+    "reads uniform tracking like single spaces in %s",
+    (printed) =>
+      expect(collapseSpacedLetters(printed)).toBe(
+        collapseSpacedLetters(printed.replaceAll("  ", " ")),
+      ),
+  );
+
+  test("folding never erases a wide boundary between letters", async () => {
+    await assertProperty(
+      "folding never erases a wide boundary between letters",
+      fc.property(
+        fc.array(fc.tuple(letter, fc.constantFrom(" ", "  ", "   ")), {
+          minLength: 3,
+          maxLength: 35,
+        }),
+        (pairs) => {
+          const input = `${pairs.map(([char, gap]) => char + gap).join("")}x`;
+          const once = collapseSpacedLetters(input);
+          expect(collapseSpacedLetters(once)).toBe(once);
+
+          const tracking = Math.min(...pairs.map(([, gap]) => gap.length));
+          const boundaries = new Set(
+            Array.from(
+              once.matchAll(/ +/gu),
+              ({ index }) => nonSpace(once.slice(0, index)).length,
+            ),
+          );
+          for (const [i, [, gap]] of pairs.entries()) {
+            if (gap.length > tracking) {
+              expect(boundaries.has(i + 1)).toBe(true);
+            }
+          }
+        },
+      ),
+    );
   });
 
   /**
@@ -201,4 +243,175 @@ describe("collapseSpacedLetters (properties)", () => {
       "Žaloba zamítá",
     );
   });
+});
+
+test("initials in ordinary prose keep their boundaries", async () => {
+  await assertProperty(
+    "initials in ordinary prose keep their boundaries",
+    fc.property(
+      // A longer row of capitals in prose reads as a word, as published.
+      fc.array(letter, { minLength: 2, maxLength: 5 }),
+      fc.constantFrom("", ".", ","),
+      (letters, mark) => {
+        const text = `Osoby ${letters.join(" ").toUpperCase()}${mark} podpisują umowę.`;
+        expect(collapseSpacedLetters(text)).toBe(text);
+      },
+    ),
+  );
+});
+
+test("wide gaps delimit a spaced word in prose", async () => {
+  await assertProperty(
+    "wide gaps delimit a spaced word in prose",
+    fc.property(
+      collapsibleWord,
+      fc.constantFrom(...Object.values(WORD_GAPS)),
+      (word, gap) => {
+        const printed = `Before${gap}${letterSpace(word, gap)}${gap}after`;
+        expect(words(collapseSpacedLetters(printed))).toEqual([
+          "Before",
+          word,
+          "after",
+        ]);
+      },
+    ),
+  );
+});
+
+test("evidence retains a complete typographic join or the printed run", async () => {
+  await assertProperty(
+    "evidence retains a complete typographic join or the printed run",
+    fc.property(
+      fc.oneof(collapsibleWord, fc.constantFrom(...WHOLE_WORDS)),
+      fc.constantFrom("", "Text ", "Uvádza, ", "„", "«", "\n"),
+      fc.constantFrom("", " text", " m“", "“", ".", " .", "\n"),
+      (word, before, after) => {
+        const input = before + Array.from(word).join(" ") + after;
+        const published = publishedSpacing(input);
+        for (const fold of [
+          collapseLetterSpacing,
+          collapseSpacedLetters,
+          collapsePrintedSpacing,
+        ]) {
+          const result = fold(input);
+          expect([input, published]).toContain(result);
+          if (before === "„" || before === "«" || after.endsWith("“")) {
+            expect(result).toBe(input);
+          }
+        }
+      },
+    ),
+  );
+});
+
+test("printed projection and search read the same words", async () => {
+  await assertProperty(
+    "printed projection and search read the same words",
+    fc.property(noisyLine, (input) => {
+      expect(words(collapsePrintedSpacing(input))).toEqual(
+        words(collapseSpacedLetters(input)),
+      );
+    }),
+  );
+});
+
+test("a chunk witness cannot cut into a longer run", async () => {
+  await assertProperty(
+    "a chunk witness cannot cut into a longer run",
+    fc.property(collapsibleWord, letter, (word, ending) => {
+      const printed = [
+        word.slice(0, 2),
+        ...Array.from(word.slice(2)),
+        ending,
+      ].join(" ");
+      const options = { spacedWords: new Set([word]) };
+      expect(collapseLetterSpacing(printed, options)).toBe(printed);
+    }),
+  );
+});
+
+test("single lower-case words in prose retain the published join", async () => {
+  await assertProperty(
+    "single lower-case words in prose retain the published join",
+    fc.property(
+      fc.oneof(
+        fc.array(letter, { minLength: 4, maxLength: 30 }),
+        fc
+          .tuple(
+            fc.array(letter, { maxLength: 3 }),
+            fc.constantFrom(...WHOLE_WORDS),
+            fc.array(letter, { minLength: 1, maxLength: 3 }),
+          )
+          .map(([prefix, piece, ending]) => [
+            ...prefix,
+            ...Array.from(piece),
+            ...ending,
+          ]),
+      ),
+      (letters) => {
+        const word = letters.join("");
+        // Only what the rule itself calls several words may differ. The
+        // fixture vocabulary bounds how many ordinary words that is.
+        fc.pre(!readsAsSeveralWords(word, false));
+        // Four letters without a vowel, or two list points in order.
+        fc.pre(word.length > 4 || /[aeiouy]/u.test(word.normalize("NFD")));
+        fc.pre(!/^[a-h]i[a-h][iwz]$/u.test(word));
+        // Four letters in alphabetical order, or two function words.
+        fc.pre(!"abcdefghijklmnopqrstuvwxyz".includes(word));
+        fc.pre(!/^(?:(?:je|sa|se|sú|to|že)){2}$/u.test(word));
+        // List points rising from a to h, one conjunction between them or none.
+        const points = word.replaceAll("i", "");
+        fc.pre(
+          points.length < 3 ||
+            !/^[a-h]+$/u.test(points) ||
+            [...new Set(points)].toSorted().join("") !== points,
+        );
+        // A row of one-letter words, which the published reading keeps too.
+        fc.pre(!/^[ai]+[aikosuvwz]$/u.test(word));
+        const printed = `Text ${letters.join(" ")} text`;
+        expect(collapseSpacedLetters(printed)).toBe(publishedSpacing(printed));
+        expect(
+          collapseSpacedLetters(`Text  s a dnes ${letters.join(" ")} text`),
+        ).toBe(`Text s a dnes ${word} text`);
+      },
+    ),
+  );
+});
+
+test("two court words without their gap never become one", async () => {
+  const word = fc.constantFrom(...WHOLE_WORDS);
+  await assertProperty(
+    "two court words without their gap never become one",
+    fc.property(word, word, (first, second) => {
+      const printed = Array.from(first + second).join(" ");
+      expect(collapseSpacedLetters(printed)).toBe(printed);
+      expect(collapseSpacedLetters(`Text ${printed} text`)).toBe(
+        `Text ${printed} text`,
+      );
+    }),
+  );
+});
+
+test("the published reading is the rule pages were stored with", async () => {
+  const tracked = fc
+    .tuple(
+      fc.array(letter, { minLength: 2, maxLength: 12 }),
+      fc.constantFrom(" ", "  ", NBSP),
+    )
+    .map(([letters, gap]) => letters.join(gap));
+  const line = fc
+    .array(
+      fc.oneof(noisyLine, tracked, fc.constantFrom("Text", "s e", "A B", "\n")),
+      { maxLength: 6 },
+    )
+    .chain((parts) => fc.constantFrom(" ", "  ").map((gap) => parts.join(gap)));
+  await assertProperty(
+    "the published reading is the rule pages were stored with",
+    fc.property(line, (text) => {
+      expect(collapseSpacedLetters(text, "published")).toBe(
+        publishedSpacing(text),
+      );
+    }),
+    { numRuns: 1000, seed: propertySeed() },
+  );
 });

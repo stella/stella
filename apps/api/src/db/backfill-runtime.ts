@@ -59,6 +59,8 @@ import type {
 import { runAdaptiveBackfillBatch } from "./adaptive-backfill";
 import {
   createBoundedIndicatorQuery,
+  isDeniedIndicatorCause,
+  LoadIndicatorsDeniedError,
   warnIndicatorFailure,
 } from "./indicator-query";
 import type {
@@ -98,6 +100,9 @@ type Query = IndicatorQuery;
  *   autovacuum meets no more pages than it does from saves, so no table
  *   decides it and it names none.
  *
+ * - `bounded-batch`: a fixed page of queue work with a short local lock
+ *   timeout. A blocked write rolls back the page for a later run.
+ *
  * The IO and byte balance and the configured busy windows hold every kind:
  * they describe the database as a whole, which every reader shares.
  */
@@ -105,12 +110,13 @@ export const BACKFILL_TABLE_CONTENTION = {
   WRITE: "write",
   SHARED_READ: "shared-read",
   ORDINARY_SAVES: "ordinary-saves",
+  BOUNDED_BATCH: "bounded-batch",
 } as const;
 
 /** The kinds of work that name the table they contend on. */
 export type BackfillTableContention = Exclude<
   (typeof BACKFILL_TABLE_CONTENTION)[keyof typeof BACKFILL_TABLE_CONTENTION],
-  typeof BACKFILL_TABLE_CONTENTION.ORDINARY_SAVES
+  TableFreeLoad["tableContention"]
 >;
 
 export type BackfillRunStatus = ReturnType<typeof backfillHeartbeat> & {
@@ -885,6 +891,20 @@ export const admitScriptPage = async ({
   return { sleepMs: config.minSleepMs };
 };
 
+const innermostMessage = (error: unknown): string => {
+  let node = error;
+  for (
+    let depth = 0;
+    depth < 10 && isRecord(node) && isRecord(node["cause"]);
+    depth += 1
+  ) {
+    node = node["cause"];
+  }
+  return isRecord(node) && typeof node["message"] === "string"
+    ? node["message"]
+    : String(error);
+};
+
 const indicatorFailureCause = (error: unknown): IndicatorFailureCause => {
   const state = getPgErrorCode(error);
   if (state === "42883") {
@@ -938,14 +958,21 @@ type LoadVerdictSettings = {
   clock?: () => number;
   readEbsSignal?: () => Promise<Signal>;
   warn: IndicatorWarningReporter;
+  /**
+   * What a reading the database refuses becomes: an unknown verdict, which
+   * holds (the default), or a `LoadIndicatorsDeniedError` that ends the work.
+   */
+  whenDenied?: "hold" | "throw";
 };
 
 /** Work whose load no single table describes: it names none and asks none. */
-type OrdinarySavesLoad = {
-  tableContention: typeof BACKFILL_TABLE_CONTENTION.ORDINARY_SAVES;
+type TableFreeLoad = {
   tableName?: never;
   db?: never;
-};
+} & (
+  | { tableContention: typeof BACKFILL_TABLE_CONTENTION.ORDINARY_SAVES }
+  | { tableContention: typeof BACKFILL_TABLE_CONTENTION.BOUNDED_BATCH }
+);
 
 type TableLoad = {
   db: {
@@ -961,21 +988,28 @@ type TableLoad = {
 };
 
 type DatabaseLoadVerdictReaderOptions = LoadVerdictSettings &
-  (OrdinarySavesLoad | TableLoad);
+  (TableFreeLoad | TableLoad);
+
+/** Sample current load at read time, even when a scheduled run was claimed earlier. */
+export const databaseLoadClock = () => Temporal.Now.instant().epochMilliseconds;
 
 /** The database owns the aggregate indicator boundary; unavailable reads hold. */
 export const createDatabaseLoadVerdictReader = ({
   config = loadGateHealthConfig(),
-  clock = () => Temporal.Now.instant().epochMilliseconds,
+  clock = databaseLoadClock,
   readEbsSignal,
   warn,
+  whenDenied = "hold",
   ...load
 }: DatabaseLoadVerdictReaderOptions): ((
   options?: CreateIngestionDbOptions,
 ) => Promise<Verdict>) => {
   const sharedReadEbsSignal =
     readEbsSignal ?? createCachedEbsSignalReader({ clock, config });
-  if (load.tableContention === BACKFILL_TABLE_CONTENTION.ORDINARY_SAVES) {
+  if (
+    load.tableContention === BACKFILL_TABLE_CONTENTION.ORDINARY_SAVES ||
+    load.tableContention === BACKFILL_TABLE_CONTENTION.BOUNDED_BATCH
+  ) {
     return async () => {
       const verdict = combine([
         await sharedReadEbsSignal(),
@@ -1054,12 +1088,20 @@ export const createDatabaseLoadVerdictReader = ({
     await indicators.settle();
     if (Result.isError(result)) {
       const sqlState = getPgErrorCode(result.error);
+      const failureCause = indicatorFailureCause(result.error);
       warnIndicatorFailure({
-        failureCause: indicatorFailureCause(result.error),
+        failureCause,
         now: clock(),
         ...(sqlState === undefined ? {} : { sqlState }),
         warn,
       });
+      if (whenDenied === "throw" && isDeniedIndicatorCause(failureCause)) {
+        throw new LoadIndicatorsDeniedError({
+          message: `The database refused the load reading of ${tableName} (${failureCause}): ${innermostMessage(result.error)}`,
+          failureCause,
+          cause: result.error,
+        });
+      }
       return {
         kind: "unknown",
         signals: [

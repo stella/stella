@@ -121,6 +121,7 @@ import {
   emailColumnMatches,
   normalizeEmail,
 } from "@/api/lib/email/normalized-email";
+import { confirmedUnsavedTextSchema } from "@/api/lib/entities/ending-text";
 import { ENTITY_PRIORITIES, TASK_STATUSES } from "@/api/lib/entity-constants";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LEGAL_LISTS_FEATURE_ID } from "@/api/lib/feature-access/registry";
@@ -508,6 +509,7 @@ const deleteMatterArgsSchema = nullAsAbsent(
         ),
       ),
     ),
+    confirmed_unsaved_text: confirmedUnsavedTextSchema,
   }),
 );
 
@@ -536,6 +538,7 @@ const handleDeleteMatterTool: TypedMcpToolHandler<
   const deleted = await Result.gen(() =>
     deleteWorkspaceHandler({
       actorUserId: context.userId,
+      confirmedUnsavedText: parsed.output.confirmed_unsaved_text,
       workspaceId,
       organizationId: context.organizationId,
       recordAuditEvent: bindWorkspaceRecorder(context, workspaceId),
@@ -2884,9 +2887,9 @@ const MATTER_TOOL_DEFINITIONS = [
       readOnlyHint: false,
     },
     description:
-      "Permanently delete a matter with its documents, tasks, fields and " +
-      "chat history; irreversible. Refused (409) when it has time, expenses " +
-      "or invoices: archive it instead.",
+      "Permanently delete a matter and everything in it, chats and " +
+      "unpublished changes included. Refused (409) when it has time, " +
+      "expenses or invoices: archive it instead.",
     inputSchema: deleteMatterArgsSchema,
     access: "write",
     accountAccess: "sandbox",

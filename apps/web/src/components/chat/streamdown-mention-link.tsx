@@ -12,8 +12,10 @@ import {
   type ChatSourceCitationTarget,
   parseCanonicalChatSourceCitationHref,
   parseChatCellCitationHref,
+  toChatSourceCitationHref,
 } from "@stll/api-contract";
 import { isCaseLawDecisionId } from "@stll/api-contract/case-law-decision-route";
+import { parseChatMemoryCitationHref } from "@stll/api-contract/chat-memory-citation";
 import {
   isReferenceHref,
   referenceFromHref,
@@ -22,7 +24,13 @@ import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { isFolioBlockId } from "@stll/folio-react";
 import { MailIcon, TableIcon } from "@stll/ui/icons";
+import {
+  PreviewCard,
+  PreviewCardPopup,
+  PreviewCardTrigger,
+} from "@stll/ui/preview-card";
 import { stellaToast } from "@stll/ui/toast";
+import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { openCellCitation } from "@/components/chat/cell-citation-open";
 import {
@@ -41,6 +49,7 @@ import {
 } from "@/components/chat/entity-open";
 import { useExternalSourceStore } from "@/components/chat/external-source-store";
 import { LegalCitationLink } from "@/components/chat/legal-citation-link";
+import { MemoryCitationChip } from "@/components/chat/memory-citation-chip";
 import type {
   CITATION_ABSORBED_COURT_ATTRIBUTE,
   CITATION_LEAD_IN_ATTRIBUTE,
@@ -50,6 +59,7 @@ import { CHIP_ICON_CLASS } from "@/components/chip-scale";
 import { InlinePill } from "@/components/inline-pill";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { LazyPart } from "@/components/lazy-part";
 import {
   ContactReferenceChip,
   contactReferenceId,
@@ -290,6 +300,15 @@ export const StreamdownMentionLink = ({
     );
   }
 
+  const memoryId = parseChatMemoryCitationHref(href);
+  if (memoryId) {
+    return withAbsorbedCourt(
+      <MemoryCitationChip interactive={interactive} memoryId={memoryId}>
+        {children}
+      </MemoryCitationChip>,
+    );
+  }
+
   if (href.startsWith(FOLIO_BLOCK_PREFIX)) {
     const rawBlockId = href.slice(FOLIO_BLOCK_PREFIX.length);
     // The AI rendered a `#folio:<id>` href into its answer; refuse
@@ -404,6 +423,11 @@ export const StreamdownMentionLink = ({
   );
 };
 
+const loadPassagePreview = async () => {
+  const { PdfPassagePreview } = await import("./pdf-passage-preview");
+  return { default: PdfPassagePreview };
+};
+
 const SourceCitationChip = ({
   children,
   interactive,
@@ -414,14 +438,19 @@ const SourceCitationChip = ({
   target: ChatSourceCitationTarget;
 }) => {
   const tChat = useTranslations("chat");
+  const tCommon = useTranslations("common");
   const visibleText = getPlainText(children)?.trim();
-  const { fallbackLabel, tooltip } = sourceCitationLabels(target, tChat);
+  const { fallbackLabel, tooltip } = sourceCitationLabels({
+    target,
+    tChat,
+    tCommon,
+  });
 
   return (
     <InlinePill
       data-block-id={target.type === "docx-folio" ? target.blockId : undefined}
       leadingIcon={
-        <ReferenceFileTypeIcon mimeType={sourceCitationMimeType(target.type)} />
+        <ReferenceFileTypeIcon mimeType={sourceCitationMimeType(target)} />
       }
       onActivate={
         interactive
@@ -468,7 +497,39 @@ const SourceCitationChip = ({
             }
           : undefined
       }
-      tooltip={interactive ? tooltip : undefined}
+      renderPreview={
+        interactive && target.type === "pdf-passage"
+          ? (trigger) => {
+              const quote = (
+                <TruncatedText
+                  render={<p dir="auto" />}
+                  lines={6}
+                  hint={false}
+                  className="text-start wrap-anywhere"
+                >
+                  {target.text}
+                </TruncatedText>
+              );
+              return (
+                <PreviewCard>
+                  <PreviewCardTrigger render={trigger} />
+                  <PreviewCardPopup className="w-[min(36rem,calc(100vw-2rem))] flex-col overflow-hidden">
+                    <LazyPart
+                      key={toChatSourceCitationHref(target)}
+                      load={loadPassagePreview}
+                      props={{ target, quote }}
+                      pending={quote}
+                      failure={() => quote}
+                    />
+                    <div className="text-muted-foreground mt-2 border-t pt-2 text-xs">
+                      {tooltip}
+                    </div>
+                  </PreviewCardPopup>
+                </PreviewCard>
+              );
+            }
+          : undefined
+      }
       truncate
     >
       {visibleText ? children : fallbackLabel}
@@ -476,15 +537,25 @@ const SourceCitationChip = ({
   );
 };
 
+type SourceCitationLabelsOptions = {
+  target: ChatSourceCitationTarget;
+  tChat: ReturnType<typeof useTranslations<"chat">>;
+  tCommon: ReturnType<typeof useTranslations<"common">>;
+};
+
 /**
  * What a source chip says when the answer gave it no text, and what hovering
  * it says it opens. A quoted passage names the passage it opens; the locator
  * kinds name it in their own chip text already.
  */
-const sourceCitationLabels = (
-  target: ChatSourceCitationTarget,
-  tChat: ReturnType<typeof useTranslations<"chat">>,
-): { fallbackLabel: string; tooltip: string | undefined } => {
+const sourceCitationLabels = ({
+  target,
+  tChat,
+  tCommon,
+}: SourceCitationLabelsOptions): {
+  fallbackLabel: string;
+  tooltip: string | undefined;
+} => {
   switch (target.type) {
     case "docx-folio":
       return { fallbackLabel: target.blockId, tooltip: undefined };
@@ -494,6 +565,11 @@ const sourceCitationLabels = (
       return {
         fallbackLabel: target.text,
         tooltip: tChat("documentPassageCitation"),
+      };
+    case "document-version":
+      return {
+        fallbackLabel: tCommon("document"),
+        tooltip: undefined,
       };
     default:
       target satisfies never;
