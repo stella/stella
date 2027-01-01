@@ -540,6 +540,24 @@ test.each(statesBut("absent"))(
   },
 );
 
+// The public frame stands around what takes the page's place. While the page
+// loads there is only its picture, as in the member frame.
+test.each(statesBut("loading"))(
+  "a published page open to visitors shows a notice once: %s",
+  async (state) => {
+    deployment.setConfig("VITE_PUBLIC_KNOWLEDGE_ENABLED", true);
+    spyOn(console, "error").mockImplementation(() => undefined);
+    spyOn(console, "warn").mockImplementation(() => undefined);
+    pageNotices.setState({
+      expired: { title: "Sign in to continue", description: undefined },
+    });
+    const scope = APP_FRAME_SCOPE.published;
+    const view = await openRoute(scope, state, { via: "app" });
+    await expectShownInOneMain(view, shownBy(scope, state, true));
+    expect(view.getAllByText("Sign in to continue")).toHaveLength(1);
+  },
+);
+
 // The frame follows the page, so the layout it leaves has none around what it
 // shows in the page's place.
 test.each(
