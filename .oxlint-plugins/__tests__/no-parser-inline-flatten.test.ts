@@ -124,9 +124,7 @@ test("the rule names every text-gap helper that reads a block as stored", () => 
       const read = Result.try((): unknown =>
         Reflect.apply(helper, undefined, [argument]),
       );
-      return (
-        Result.isOk(read) && (JSON.stringify(read.value) ?? "").includes(stored)
-      );
+      return Result.isOk(read) && JSON.stringify([read.value]).includes(stored);
     })
       ? [name]
       : [];
