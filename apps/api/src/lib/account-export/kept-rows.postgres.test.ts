@@ -20,6 +20,7 @@ import {
   buildAccountExportArchive,
 } from "@/api/lib/account-export/archive";
 import {
+  countLeftOutChatContent,
   exportAccountFiles,
   exportAccountRows,
 } from "@/api/lib/account-export/pages";
@@ -45,7 +46,7 @@ const MESSAGES = 23;
 
 type MessageId = SafeId<"chatMessage">;
 
-const manifestSchema = v.object({
+const manifestSchema = v.looseObject({
   tables: v.array(v.object({ table: v.string(), count: v.number() })),
 });
 const rowsSchema = v.array(
@@ -179,6 +180,8 @@ const exportedFiles = async (
   const deps = {
     rows: (options) => exportAccountRows({ ...options, scopedDatabase }),
     files: (options) => exportAccountFiles({ ...options, scopedDatabase }),
+    leftOut: async (options) =>
+      await countLeftOutChatContent({ ...options, scopedDatabase }),
     openObject: async () => panic("The fixture has no personal files"),
     publish: async ({ bytes }) => {
       published.push(new Uint8Array(await bytes.arrayBuffer()));
@@ -199,10 +202,16 @@ const exportedFiles = async (
   for (const path of archive.paths()) {
     const text = await archive.entry(path)?.text();
     const content: unknown = JSON.parse(text ?? panic("An entry has text"));
-    files.push([
-      path,
-      path === "manifest.json" ? v.parse(manifestSchema, content) : content,
-    ]);
+    if (path !== "manifest.json") {
+      files.push([path, content]);
+      continue;
+    }
+    const { generatedAt: _generatedAt, ...manifest } = v.parse(
+      manifestSchema,
+      content,
+    );
+    expect(Object.keys(manifest)).toContain("leftOut");
+    files.push([path, manifest]);
   }
   return Object.fromEntries(files);
 };
