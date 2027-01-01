@@ -724,6 +724,8 @@
       },
       "setDefault": "Beállítás alapértelmezettként",
       "sortCode": "Brit bankkód (sort code)",
+      "unavailableOption": "Nem elérhető számla (archivált vagy eltérő pénznemű)",
+      "unavailableWarning": "A kiválasztott elszámolási számla archivált vagy nem egyezik a számla pénznemével. Véglegesítés előtt válasszon másik számlát.",
       "usAccountTypes": {
         "checking": "Folyószámla",
         "savings": "Megtakarítási számla"

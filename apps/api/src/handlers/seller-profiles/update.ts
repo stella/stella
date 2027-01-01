@@ -1,9 +1,7 @@
 import { Result } from "better-result";
 import { and, eq, isNull } from "drizzle-orm";
 
-import { normalizeIban } from "@stll/invoicing";
-
-import { sellerProfiles, settlementAccounts } from "@/api/db/schema";
+import { sellerProfiles } from "@/api/db/schema";
 import { sellerProfileRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import {
   SELLER_PROFILE_EDITABLE_FIELDS,
@@ -38,18 +36,6 @@ export default createSafeRootHandler(
   config,
   async function* ({ body, params, safeDb, session, recordAuditEvent }) {
     const updates = pickDefined(body, SELLER_PROFILE_EDITABLE_FIELDS);
-    if (body.iban !== undefined && body.iban !== null) {
-      const normalized = normalizeIban(body.iban);
-      if (normalized === null) {
-        return Result.err(
-          new HandlerError({ status: 400, message: "Invalid IBAN" }),
-        );
-      }
-      updates.iban = normalized;
-    }
-    if (updates.bic !== undefined && updates.bic !== null) {
-      updates.bic = updates.bic.toUpperCase();
-    }
 
     const result = yield* Result.await(
       safeDb(async (tx) => {
@@ -96,114 +82,9 @@ export default createSafeRootHandler(
               isNull(sellerProfiles.archivedAt),
             ),
           )
-          .returning({
-            id: sellerProfiles.id,
-            defaultCurrency: sellerProfiles.defaultCurrency,
-            iban: sellerProfiles.iban,
-            bic: sellerProfiles.bic,
-            accountNumber: sellerProfiles.accountNumber,
-          });
+          .returning({ id: sellerProfiles.id });
         const updated = updatedRows.at(0);
         if (updated) {
-          // Keep the seller's default IBAN settlement account in sync when
-          // legacy bank fields are written via the seller-profiles API.
-          const legacyBankTouched =
-            updates.iban !== undefined ||
-            updates.bic !== undefined ||
-            updates.accountNumber !== undefined;
-          if (legacyBankTouched && updated.iban !== null) {
-            const [defaultIbanAccount] = await tx
-              .select({ id: settlementAccounts.id })
-              .from(settlementAccounts)
-              .where(
-                and(
-                  eq(
-                    settlementAccounts.organizationId,
-                    session.activeOrganizationId,
-                  ),
-                  eq(settlementAccounts.sellerProfileId, existing.id),
-                  eq(settlementAccounts.currency, updated.defaultCurrency),
-                  eq(settlementAccounts.scheme, "iban"),
-                  eq(settlementAccounts.isDefault, true),
-                  isNull(settlementAccounts.archivedAt),
-                ),
-              )
-              .limit(1);
-            if (defaultIbanAccount) {
-              const [updatedAccount] = await tx
-                .update(settlementAccounts)
-                .set({
-                  iban: updated.iban,
-                  bic: updated.bic,
-                  accountNumber: updated.accountNumber,
-                  updatedAt: now,
-                })
-                .where(eq(settlementAccounts.id, defaultIbanAccount.id))
-                .returning({ id: settlementAccounts.id });
-              if (updatedAccount) {
-                await recordAuditEvent(tx, {
-                  action: AUDIT_ACTION.UPDATE,
-                  resourceType: AUDIT_RESOURCE_TYPE.SETTLEMENT_ACCOUNT,
-                  resourceId: updatedAccount.id,
-                  workspaceId: null,
-                  metadata: {
-                    sellerProfileId: existing.id,
-                    changedFields: changedFields.filter(
-                      (f) =>
-                        f === "iban" || f === "bic" || f === "accountNumber",
-                    ),
-                  },
-                });
-              }
-            } else {
-              const [existingCurrencyDefault] = await tx
-                .select({ id: settlementAccounts.id })
-                .from(settlementAccounts)
-                .where(
-                  and(
-                    eq(
-                      settlementAccounts.organizationId,
-                      session.activeOrganizationId,
-                    ),
-                    eq(settlementAccounts.sellerProfileId, existing.id),
-                    eq(settlementAccounts.currency, updated.defaultCurrency),
-                    eq(settlementAccounts.isDefault, true),
-                    isNull(settlementAccounts.archivedAt),
-                  ),
-                )
-                .limit(1);
-              if (!existingCurrencyDefault) {
-                const [createdAccount] = await tx
-                  .insert(settlementAccounts)
-                  .values({
-                    organizationId: session.activeOrganizationId,
-                    sellerProfileId: existing.id,
-                    label: "Operating account",
-                    currency: updated.defaultCurrency,
-                    scheme: "iban",
-                    iban: updated.iban,
-                    bic: updated.bic,
-                    accountNumber: updated.accountNumber,
-                    isDefault: true,
-                  })
-                  .returning({ id: settlementAccounts.id });
-                if (createdAccount) {
-                  await recordAuditEvent(tx, {
-                    action: AUDIT_ACTION.CREATE,
-                    resourceType: AUDIT_RESOURCE_TYPE.SETTLEMENT_ACCOUNT,
-                    resourceId: createdAccount.id,
-                    workspaceId: null,
-                    metadata: {
-                      sellerProfileId: existing.id,
-                      currency: updated.defaultCurrency,
-                      scheme: "iban",
-                      isDefault: true,
-                    },
-                  });
-                }
-              }
-            }
-          }
           await recordAuditEvent(tx, {
             action: AUDIT_ACTION.UPDATE,
             resourceType: AUDIT_RESOURCE_TYPE.SELLER_PROFILE,

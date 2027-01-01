@@ -135,7 +135,7 @@ describe("settlement account online backfills", () => {
       ) VALUES
         -- Pre-cutover issued invoice with valid seller IBAN -> backfilled
         ('00000000-0000-0000-0001-000000000001', 'org-1', '00000000-0000-0000-0000-000000000001', 'finalized', now(), 'CZK', NULL, NULL, NULL),
-        -- Pre-cutover issued invoice with invalid seller IBAN -> stamped with NULL coords, terminates cleanly
+        -- Pre-cutover issued invoice with invalid seller IBAN -> skipped without stamping, terminates cleanly
         ('00000000-0000-0000-0001-000000000002', 'org-1', '00000000-0000-0000-0000-000000000002', 'sent', now(), 'EUR', NULL, NULL, NULL),
         -- Pre-cutover issued invoice with empty seller bank details -> stamped with NULL coords, terminates cleanly
         ('00000000-0000-0000-0001-000000000003', 'org-1', '00000000-0000-0000-0000-000000000003', 'paid', now(), 'CZK', NULL, NULL, NULL),
@@ -184,13 +184,14 @@ describe("settlement account online backfills", () => {
     });
     expect(rows[0]?.settlement_snapshotted_at).not.toBeNull();
 
-    // 0002 & 0003: invalid/empty seller -> stamped with NULL coords so they terminate
-    expect(rows[1]).toMatchObject({
+    // 0002: invalid seller IBAN -> skipped without stamping so refusal stays visible
+    expect(rows[1]).toEqual({
       id: "00000000-0000-0000-0001-000000000002",
       settlement_scheme: null,
       settlement_iban: null,
+      settlement_snapshotted_at: null,
     });
-    expect(rows[1]?.settlement_snapshotted_at).not.toBeNull();
+    // 0003: empty seller bank details -> stamped with NULL coords so it terminates
     expect(rows[2]).toMatchObject({
       id: "00000000-0000-0000-0001-000000000003",
       settlement_scheme: null,

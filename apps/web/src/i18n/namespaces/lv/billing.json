@@ -724,6 +724,8 @@
       },
       "setDefault": "Iestatīt kā noklusējumu",
       "sortCode": "JK bankas kods",
+      "unavailableOption": "Konts nav pieejams (arhivēts vai cita valūta)",
+      "unavailableWarning": "Izvēlētais norēķinu konts ir arhivēts vai neatbilst rēķina valūtai. Pirms apstiprināšanas izvēlieties citu kontu.",
       "usAccountTypes": {
         "checking": "Norēķinu konts",
         "savings": "Krājkonts"

@@ -252,6 +252,46 @@ const snapshotFromLegacySeller = (
   };
 };
 
+export const issuedInvoiceSettlementSnapshot = (
+  invoice: SettlementSnapshot & { settlementSnapshottedAt?: Date | null },
+  legacySeller?: LegacySellerBankDetails | null,
+): SettlementSnapshot => {
+  if (
+    invoice.settlementSnapshottedAt !== null &&
+    invoice.settlementSnapshottedAt !== undefined
+  ) {
+    return {
+      settlementScheme: invoice.settlementScheme,
+      settlementIban: invoice.settlementIban,
+      settlementBic: invoice.settlementBic,
+      settlementAccountNumber: invoice.settlementAccountNumber,
+      settlementSortCode: invoice.settlementSortCode,
+      settlementRoutingNumber: invoice.settlementRoutingNumber,
+      settlementAccountType: invoice.settlementAccountType,
+      settlementBankName: invoice.settlementBankName,
+    };
+  }
+  return snapshotFromLegacySeller(legacySeller);
+};
+
+export const applySettlementToSeller = <T extends LegacySellerBankDetails>(
+  seller: T | null | undefined,
+  settlement: SettlementSnapshot,
+) =>
+  seller === null || seller === undefined
+    ? null
+    : {
+        ...seller,
+        iban: settlement.settlementIban,
+        bic: settlement.settlementBic,
+        accountNumber: settlement.settlementAccountNumber,
+        settlementScheme: settlement.settlementScheme,
+        settlementSortCode: settlement.settlementSortCode,
+        settlementRoutingNumber: settlement.settlementRoutingNumber,
+        settlementAccountType: settlement.settlementAccountType,
+        settlementBankName: settlement.settlementBankName,
+      };
+
 /**
  * Resolves the settlement snapshot for an invoice:
  * - Issued (or previously finalized) invoices with `settlementSnapshottedAt`
@@ -260,8 +300,8 @@ const snapshotFromLegacySeller = (
  * - Pre-backfill legacy issued invoices (`settlementSnapshottedAt === null`)
  *   temporarily read from `legacySeller` until the online backfill stamps them.
  * - Unissued drafts resolve from their selected or default `settlement_accounts`
- *   row, falling back to `legacySeller` only when the seller has no active
- *   settlement accounts yet.
+ *   row, falling back to `legacySeller` only when the seller has never had any
+ *   settlement account row yet.
  */
 export const readEffectiveInvoiceSettlement = async (
   tx: Transaction,
@@ -280,22 +320,7 @@ export const readEffectiveInvoiceSettlement = async (
     invoice.status !== "draft" ||
     (invoice.finalizedAt !== null && invoice.finalizedAt !== undefined)
   ) {
-    if (
-      invoice.settlementSnapshottedAt !== null &&
-      invoice.settlementSnapshottedAt !== undefined
-    ) {
-      return {
-        settlementScheme: invoice.settlementScheme,
-        settlementIban: invoice.settlementIban,
-        settlementBic: invoice.settlementBic,
-        settlementAccountNumber: invoice.settlementAccountNumber,
-        settlementSortCode: invoice.settlementSortCode,
-        settlementRoutingNumber: invoice.settlementRoutingNumber,
-        settlementAccountType: invoice.settlementAccountType,
-        settlementBankName: invoice.settlementBankName,
-      };
-    }
-    return snapshotFromLegacySeller(legacySeller);
+    return issuedInvoiceSettlementSnapshot(invoice, legacySeller);
   }
   const account = await resolveDraftSettlementAccount(tx, {
     organizationId: invoice.organizationId,
@@ -307,18 +332,17 @@ export const readEffectiveInvoiceSettlement = async (
     return snapshotFromSettlementAccount(account);
   }
   if (invoice.sellerProfileId !== null && legacySeller) {
-    const [anyActive] = await tx
+    const [anyAccount] = await tx
       .select({ id: settlementAccounts.id })
       .from(settlementAccounts)
       .where(
         and(
           eq(settlementAccounts.organizationId, invoice.organizationId),
           eq(settlementAccounts.sellerProfileId, invoice.sellerProfileId),
-          isNull(settlementAccounts.archivedAt),
         ),
       )
       .limit(1);
-    if (anyActive === undefined) {
+    if (anyAccount === undefined) {
       return snapshotFromLegacySeller(legacySeller);
     }
   }

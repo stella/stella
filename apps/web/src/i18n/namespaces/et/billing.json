@@ -724,6 +724,8 @@
       },
       "setDefault": "Määra vaikimisi kontoks",
       "sortCode": "Ühendkuningriigi sort code",
+      "unavailableOption": "Konto pole saadaval (arhiveeritud või teises valuutas)",
+      "unavailableWarning": "Valitud arvelduskonto on arhiveeritud või ei vasta arve valuutale. Valige enne kinnitamist teine konto.",
       "usAccountTypes": {
         "checking": "Arvelduskonto",
         "savings": "Hoiukonto"

@@ -108,6 +108,8 @@ describe("seller profile creation", () => {
 
   test("makes the first profile default and audits in the same transaction without bank details", async () => {
     const profileId = toSafeId<"sellerProfile">("seller_profile_test");
+    const accountId = toSafeId<"settlementAccount">("settlement_account_test");
+    let insertCount = 0;
     const tx = transactionDouble({
       execute: async () => {},
       query: {
@@ -115,14 +117,25 @@ describe("seller profile creation", () => {
       },
       insert: () => ({
         values: (values: Record<string, unknown>) => {
-          expect(values["isDefault"]).toBe(true);
+          insertCount += 1;
+          if (insertCount === 1) {
+            expect(values["isDefault"]).toBe(true);
+            expect(values["iban"]).toBe("GB82WEST12345698765432");
+            expect(values["accountNumber"]).toBe("sensitive-account-number");
+            expect(values["taxId"]).toBe("2120123456");
+            expect(values["registerEntry"]).toBe("Oddiel Sro, vložka 12345/B");
+            expect(values["barRegistration"]).toBe("SAK 0000");
+            return {
+              returning: async () => [{ id: profileId, isDefault: true }],
+            };
+          }
+          expect(values["sellerProfileId"]).toBe(profileId);
+          expect(values["scheme"]).toBe("iban");
           expect(values["iban"]).toBe("GB82WEST12345698765432");
           expect(values["accountNumber"]).toBe("sensitive-account-number");
-          expect(values["taxId"]).toBe("2120123456");
-          expect(values["registerEntry"]).toBe("Oddiel Sro, vložka 12345/B");
-          expect(values["barRegistration"]).toBe("SAK 0000");
+          expect(values["isDefault"]).toBe(true);
           return {
-            returning: async () => [{ id: profileId, isDefault: true }],
+            returning: async () => [{ id: accountId }],
           };
         },
       }),
@@ -131,10 +144,10 @@ describe("seller profile creation", () => {
       async <T>(operation: (tx: Transaction) => Promise<T>) =>
         Result.ok(await operation(tx)),
     );
-    let auditEvent: Parameters<AuditRecorder>[1] | undefined;
+    const auditEvents: Parameters<AuditRecorder>[1][] = [];
     const recordAuditEvent: AuditRecorder = async (auditTx, event) => {
       expect(auditTx).toBe(tx);
-      auditEvent = event;
+      auditEvents.push(event);
     };
 
     const result = await createSellerProfile.handler(
@@ -154,6 +167,11 @@ describe("seller profile creation", () => {
     );
 
     expect(result).toEqual({ id: profileId, isDefault: true });
+    expect(insertCount).toBe(2);
+    const auditEvent = auditEvents.find(
+      (event) =>
+        !Array.isArray(event) && event.resourceType === "seller_profile",
+    );
     expect(auditEvent).toMatchObject({
       action: "create",
       resourceType: "seller_profile",

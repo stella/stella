@@ -724,6 +724,8 @@
       },
       "setDefault": "Make default",
       "sortCode": "Sort code",
+      "unavailableOption": "Unavailable account (archived or different currency)",
+      "unavailableWarning": "The selected settlement account is archived or does not match this invoice currency. Choose another account before finalizing.",
       "usAccountTypes": {
         "checking": "Checking",
         "savings": "Savings"

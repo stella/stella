@@ -724,6 +724,8 @@
       },
       "setDefault": "Nustatyti kaip numatytąją",
       "sortCode": "JK banko kodas",
+      "unavailableOption": "Sąskaita nepasiekiama (archyvuota arba kitos valiutos)",
+      "unavailableWarning": "Pasirinkta atsiskaitomoji sąskaita yra archyvuota arba neatitinka sąskaitos valiutos. Prieš užbaigdami pasirinkite kitą sąskaitą.",
       "usAccountTypes": {
         "checking": "Einamoji",
         "savings": "Taupomoji"

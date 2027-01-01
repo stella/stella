@@ -106,6 +106,40 @@
                   "required": ["json", "csv", "count"],
                   "additionalProperties": false
                 },
+                "settlementAccounts": {
+                  "type": "object",
+                  "properties": {
+                    "json": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 4096,
+                      "x-maxUtf8Bytes": 4096,
+                      "x-maxSegmentUtf8Bytes": 255,
+                      "description": "Path inside the part's ZIP archive, `/`-separated, NFC-normalised; at most 4096 UTF-8 bytes total and 255 UTF-8 bytes per segment."
+                    },
+                    "csv": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 4096,
+                          "x-maxUtf8Bytes": 4096,
+                          "x-maxSegmentUtf8Bytes": 255,
+                          "description": "Path inside the part's ZIP archive, `/`-separated, NFC-normalised; at most 4096 UTF-8 bytes total and 255 UTF-8 bytes per segment."
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "count": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": ["json", "csv", "count"],
+                  "additionalProperties": false
+                },
                 "clauseCategories": {
                   "type": "object",
                   "properties": {
@@ -433,6 +467,7 @@
               },
               "required": [
                 "sellerProfiles",
+                "settlementAccounts",
                 "clauseCategories",
                 "templateCategories",
                 "contacts",

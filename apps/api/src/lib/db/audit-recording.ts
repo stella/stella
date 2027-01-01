@@ -455,6 +455,7 @@ const AUDIT_ACTIVITY_CATEGORY_BY_RESOURCE_TYPE = {
   search_history: "other",
   library_usage: "other",
   seller_profile: "other",
+  settlement_account: "other",
   saved_time_narrative: "other",
   number_series: "other",
   vat_rate: "other",

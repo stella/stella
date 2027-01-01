@@ -724,6 +724,8 @@
       },
       "setDefault": "Als Standard festlegen",
       "sortCode": "Britischer Sort Code",
+      "unavailableOption": "Konto nicht verfügbar (archiviert oder andere Währung)",
+      "unavailableWarning": "Das ausgewählte Abrechnungskonto ist archiviert oder passt nicht zur Rechnungswährung. Wählen Sie vor dem Finalisieren ein anderes Konto.",
       "usAccountTypes": {
         "checking": "Girokonto",
         "savings": "Sparkonto"

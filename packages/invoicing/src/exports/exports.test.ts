@@ -670,7 +670,7 @@ describe("UBL 2.1 (EN 16931)", () => {
       },
     ]).unwrap();
     expect(ukInvoice?.content).toContain(
-      "<cac:PayeeFinancialAccount><cbc:ID>12345678</cbc:ID><cbc:Name>Barclays</cbc:Name><cac:FinancialInstitutionBranch><cbc:ID>200000</cbc:ID></cac:FinancialInstitutionBranch></cac:PayeeFinancialAccount>",
+      "<cac:PayeeFinancialAccount><cbc:ID>12345678</cbc:ID><cac:FinancialInstitutionBranch><cbc:ID>200000</cbc:ID><cac:FinancialInstitution><cbc:Name>Barclays</cbc:Name></cac:FinancialInstitution></cac:FinancialInstitutionBranch></cac:PayeeFinancialAccount>",
     );
 
     const [usInvoice] = buildUblFiles([
@@ -686,8 +686,28 @@ describe("UBL 2.1 (EN 16931)", () => {
       },
     ]).unwrap();
     expect(usInvoice?.content).toContain(
-      "<cac:PayeeFinancialAccount><cbc:ID>000123456789</cbc:ID><cbc:Name>JPMorgan Chase</cbc:Name><cac:FinancialInstitutionBranch><cbc:ID>021000021</cbc:ID></cac:FinancialInstitutionBranch></cac:PayeeFinancialAccount>",
+      "<cac:PayeeFinancialAccount><cbc:ID>000123456789</cbc:ID><cac:FinancialInstitutionBranch><cbc:ID>021000021</cbc:ID><cac:FinancialInstitution><cbc:Name>JPMorgan Chase</cbc:Name></cac:FinancialInstitution></cac:FinancialInstitutionBranch></cac:PayeeFinancialAccount>",
     );
+  });
+
+  test("preserves an explicit RF reference on a Polish PLN UBL invoice", () => {
+    const [plInvoice] = buildUblFiles([
+      {
+        ...DOMESTIC_INVOICE,
+        currency: "PLN",
+        number: "FV/2026/001",
+        reference: "RF18 5390 0754 7034",
+        seller: {
+          ...DOMESTIC_INVOICE.seller,
+          country: "PL",
+          iban: "PL61109010140000071219812874",
+          bic: "WBKPPLPP",
+        },
+      },
+    ]).unwrap();
+    expect(between(plInvoice?.content ?? "", "cbc:PaymentID")).toEqual([
+      "RF18539007547034",
+    ]);
   });
 
   test("writes credit notes as positive CreditNote documents", () => {

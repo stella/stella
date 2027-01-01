@@ -703,6 +703,7 @@ type InvoiceRepairBatchOptions = {
   connection: Pick<OnlineMigrationConnection, "query">;
   predicate: string;
   limit: number;
+  afterId?: string;
 };
 
 /** Online invoice repairs hold their candidates through the batch transaction. */
@@ -710,11 +711,17 @@ export const lockInvoiceRepairBatch = async ({
   connection,
   predicate,
   limit,
+  afterId,
 }: InvoiceRepairBatchOptions) =>
-  await connection.query(
-    `SELECT i.id FROM public.invoices i WHERE ${predicate} ORDER BY i.id LIMIT $1 FOR UPDATE OF i`,
-    [limit],
-  );
+  afterId === undefined
+    ? await connection.query(
+        `SELECT i.id FROM public.invoices i WHERE ${predicate} ORDER BY i.id LIMIT $1 FOR UPDATE OF i`,
+        [limit],
+      )
+    : await connection.query(
+        `SELECT i.id FROM public.invoices i WHERE i.id > $1::uuid AND (${predicate}) ORDER BY i.id LIMIT $2 FOR UPDATE OF i`,
+        [afterId, limit],
+      );
 
 /**
  * The chat turn numbering repair takes each thread's row lock, the one a send

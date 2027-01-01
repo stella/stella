@@ -73,7 +73,7 @@ export const InvoiceSettlementAccountPicker = ({
   const accounts = allAccounts.filter(
     (account) => account.currency === currency,
   );
-  if (accounts.length === 0) {
+  if (accounts.length === 0 && settlementAccountId === null) {
     return null;
   }
 
@@ -82,6 +82,10 @@ export const InvoiceSettlementAccountPicker = ({
   const selectedAccount = accounts.find(
     (account) => account.id === settlementAccountId,
   );
+  const isSelectedUnavailable =
+    settlementAccountId !== null &&
+    !query.isPending &&
+    selectedAccount === undefined;
 
   const handleChange = async (nextValue: string | null) => {
     if (nextValue === null || saving) {
@@ -122,6 +126,13 @@ export const InvoiceSettlementAccountPicker = ({
       })
     : t("billing.settlementAccounts.defaultOption");
 
+  let selectedOptionLabel = defaultOptionLabel;
+  if (selectedAccount) {
+    selectedOptionLabel = formatAccountOption(selectedAccount);
+  } else if (isSelectedUnavailable) {
+    selectedOptionLabel = t("billing.settlementAccounts.unavailableOption");
+  }
+
   return (
     <Field className="max-w-sm">
       <FieldLabel>{t("billing.settlementAccounts.invoicePicker")}</FieldLabel>
@@ -133,11 +144,7 @@ export const InvoiceSettlementAccountPicker = ({
         value={selectedValue}
       >
         <SelectTrigger>
-          <SelectValue>
-            {selectedAccount
-              ? formatAccountOption(selectedAccount)
-              : defaultOptionLabel}
-          </SelectValue>
+          <SelectValue>{selectedOptionLabel}</SelectValue>
         </SelectTrigger>
         <SelectPopup>
           <SelectItem value={DEFAULT_VALUE}>{defaultOptionLabel}</SelectItem>
@@ -148,6 +155,11 @@ export const InvoiceSettlementAccountPicker = ({
           ))}
         </SelectPopup>
       </Select>
+      {isSelectedUnavailable && (
+        <p className="text-destructive text-xs" role="alert">
+          {t("billing.settlementAccounts.unavailableWarning")}
+        </p>
+      )}
     </Field>
   );
 };

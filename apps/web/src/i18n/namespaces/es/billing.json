@@ -724,6 +724,8 @@
       },
       "setDefault": "Establecer como predeterminada",
       "sortCode": "Código bancario (UK)",
+      "unavailableOption": "Cuenta no disponible (archivada o de otra divisa)",
+      "unavailableWarning": "La cuenta de liquidación seleccionada está archivada o no coincide con la divisa de esta factura. Elija otra cuenta antes de finalizar.",
       "usAccountTypes": {
         "checking": "Corriente",
         "savings": "Ahorro"

@@ -213,14 +213,11 @@ const paymentIdOf = (
   const iban = record.seller.iban && normalizeIban(record.seller.iban);
   if (iban && options.customizationId === CUSTOMIZATION_ID) {
     const scheme = invoiceTransferScheme({ iban, currency: record.currency });
-    if (scheme === "zbp") {
-      return record.number;
-    }
-    if (scheme === "epc") {
+    if (scheme === "zbp" || scheme === "epc") {
       const resolved = resolvePaymentReference({
         invoiceNumber: record.number,
         reference: record.reference,
-        transferScheme: "epc",
+        transferScheme: scheme,
       });
       return resolved.kind === "rf_reference" ? resolved.value : record.number;
     }
@@ -245,6 +242,16 @@ const transferPayment = (
     return "";
   }
   const branchId = financialInstitutionBranchId(record.seller);
+  const bankName = !options.requireIban ? record.seller.bankName : undefined;
+  const branch =
+    branchId || bankName
+      ? el("cac:FinancialInstitutionBranch", [
+          branchId ? text("cbc:ID", branchId) : "",
+          bankName
+            ? el("cac:FinancialInstitution", text("cbc:Name", bankName))
+            : "",
+        ])
+      : "";
   return el("cac:PaymentMeans", [
     text("cbc:PaymentMeansCode", options.paymentMeansCode ?? "30"),
     options.omitPaymentDueDate
@@ -253,12 +260,7 @@ const transferPayment = (
     text("cbc:PaymentID", paymentIdOf(record, options)),
     el("cac:PayeeFinancialAccount", [
       text("cbc:ID", record.seller.iban ?? record.seller.accountNumber),
-      !options.requireIban && record.seller.bankName
-        ? text("cbc:Name", record.seller.bankName)
-        : "",
-      branchId
-        ? el("cac:FinancialInstitutionBranch", text("cbc:ID", branchId))
-        : "",
+      branch,
     ]),
   ]);
 };

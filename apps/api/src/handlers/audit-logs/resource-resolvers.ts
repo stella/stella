@@ -449,6 +449,10 @@ const AUDIT_RESOURCE_RESOLVERS = {
     type: "unresolvable",
     reason: "No canonical user-facing name source",
   },
+  [AUDIT_RESOURCE_TYPE.SETTLEMENT_ACCOUNT]: {
+    type: "unresolvable",
+    reason: "No canonical user-facing name source",
+  },
   [AUDIT_RESOURCE_TYPE.SAVED_TIME_NARRATIVE]: {
     type: "unresolvable",
     reason: "No canonical user-facing name source",

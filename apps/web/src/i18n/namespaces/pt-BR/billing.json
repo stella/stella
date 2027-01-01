@@ -724,6 +724,8 @@
       },
       "setDefault": "Definir como padrão",
       "sortCode": "Código bancário (UK)",
+      "unavailableOption": "Conta indisponível (arquivada ou outra moeda)",
+      "unavailableWarning": "A conta de liquidação selecionada está arquivada ou não corresponde à moeda desta fatura. Escolha outra conta antes de finalizar.",
       "usAccountTypes": {
         "checking": "Conta corrente",
         "savings": "Conta poupança"

@@ -7,14 +7,12 @@ import {
   INVOICE_STATUS,
   invoices,
   sellerProfiles,
-  settlementAccounts,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import archiveSettlementAccount from "@/api/handlers/seller-profiles/accounts/archive";
 import createSettlementAccount from "@/api/handlers/seller-profiles/accounts/create";
 import setDefaultSettlementAccount from "@/api/handlers/seller-profiles/accounts/default/update";
 import updateSettlementAccount from "@/api/handlers/seller-profiles/accounts/update";
-import updateSellerProfile from "@/api/handlers/seller-profiles/update";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
@@ -447,35 +445,29 @@ describe("invoice settlement account snapshotting workflow", () => {
       response: { code: "settlement_account_not_found" },
     });
 
-    // Updating legacy seller-profiles.iban syncs default settlement account
-    const rootSellerUpdate = createRootContext(
-      "/v1/seller-profiles/:sellerProfileId",
-    );
+    // Archiving the seller's only settlement account must NOT fall back to
+    // legacy seller_profiles.iban when finalizing a draft without explicit selection.
+    await testDb
+      .update(sellerProfiles)
+      .set({ iban: "NL91ABNA0417164300" })
+      .where(eq(sellerProfiles.id, sellerProfileId));
+    const defaultEurInvoiceId = await seedDraftInvoice({
+      sellerProfileId,
+      currency: "EUR",
+      settlementAccountId: null,
+    });
+    const defaultEurCtx = createInvoiceContext(defaultEurInvoiceId);
     expect(
-      await updateSellerProfile.handler(
-        asTestRaw<Parameters<typeof updateSellerProfile.handler>[0]>({
-          ...rootSellerUpdate.base,
-          params: { sellerProfileId },
-          body: { iban: "NL91 ABNA 0417 1643 00" },
+      await transitionInvoice.handler(
+        asTestRaw<TransitionCtx>({
+          ...defaultEurCtx.base,
+          route: "/v1/invoices/:workspaceId/:invoiceId/transition",
+          body: { action: "finalize" },
         }),
       ),
-    ).toEqual({ id: sellerProfileId });
-
-    const syncedAccounts = await testDb
-      .select({
-        iban: settlementAccounts.iban,
-        isDefault: settlementAccounts.isDefault,
-        archivedAt: settlementAccounts.archivedAt,
-      })
-      .from(settlementAccounts)
-      .where(eq(settlementAccounts.sellerProfileId, sellerProfileId));
-    expect(
-      syncedAccounts.some(
-        (row) =>
-          row.iban === "NL91ABNA0417164300" &&
-          row.isDefault &&
-          row.archivedAt === null,
-      ),
-    ).toBe(true);
+    ).toMatchObject({
+      code: 409,
+      response: { code: "settlement_account_not_found" },
+    });
   });
 });

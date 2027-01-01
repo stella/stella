@@ -3074,6 +3074,41 @@ const SEEDS = {
     "citation_doctrine_reviews_text_revision_sha256",
     `INSERT INTO case_law_citation_doctrine_reviews (id, citing_decision_id, citation_key, doctrinal_treatment, review_ref, origin, text_revision_sha256) VALUES ('${ID}', '${ID_2}', 'key', 'not_stated', 'ref', 'human-review', repeat('a', 64))`,
   ),
+  "seller-settlement-accounts-backfill": {
+    kind: "row-work",
+    ...repairedWhen(
+      "seller-settlement-accounts-backfill",
+      "SELECT EXISTS (SELECT 1 FROM settlement_accounts WHERE seller_profile_id = $1) AS repaired",
+    ),
+    seed: async (client) => {
+      await withMatter(client);
+      await withFixtureAuthor(client, async (scoped) => {
+        await scoped.unsafe(
+          `INSERT INTO seller_profiles (id, organization_id, legal_name, default_currency, iban) VALUES ('${ID}', 'org', 'Example Law Office', 'EUR', 'DE89370400440532013000'), ('${ID_2}', 'org', 'Second Law Office', 'EUR', 'DE89370400440532013000')`,
+        );
+      });
+    },
+    writerLock: { id: ID, table: "seller_profiles" },
+  },
+  "issued-invoice-settlement-snapshot-backfill": {
+    kind: "row-work",
+    ...repairedWhen(
+      "issued-invoice-settlement-snapshot-backfill",
+      "SELECT settlement_snapshotted_at IS NOT NULL AS repaired FROM invoices WHERE id = $1",
+    ),
+    seed: async (client) => {
+      await withMatter(client);
+      await withFixtureAuthor(client, async (scoped) => {
+        await scoped.unsafe(
+          `INSERT INTO seller_profiles (id, organization_id, legal_name, default_currency, iban) VALUES ('${ID_3}', 'org', 'Example Law Office', 'EUR', 'DE89370400440532013000')`,
+        );
+      });
+      await client.unsafe(
+        `INSERT INTO invoices (id, organization_id, workspace_id, seller_profile_id, invoice_number, invoice_date, currency, status, finalized_at) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', '${ID_3}', 'INV-1', '2026-09-30', 'EUR', 'finalized', '2026-09-30T10:00:00Z'), ('${ID_2}', 'org', '${WORKSPACE_ID}', '${ID_3}', 'INV-2', '2026-09-30', 'EUR', 'sent', '2026-09-30T11:00:00Z')`,
+      );
+    },
+    writerLock: { id: ID, table: "invoices" },
+  },
 } as const satisfies Record<SeededRepairName, Seed>;
 const seedsByName: Readonly<Record<string, Seed>> = SEEDS;
 

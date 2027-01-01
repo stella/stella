@@ -724,6 +724,8 @@
       },
       "setDefault": "Définir par défaut",
       "sortCode": "Sort code (UK)",
+      "unavailableOption": "Compte indisponible (archivé ou autre devise)",
+      "unavailableWarning": "Le compte de règlement sélectionné est archivé ou ne correspond pas à la devise de cette facture. Choisissez un autre compte avant de finaliser.",
       "usAccountTypes": {
         "checking": "Compte courant",
         "savings": "Compte d’épargne"

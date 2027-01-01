@@ -724,6 +724,8 @@
       },
       "setDefault": "Nastavit jako výchozí",
       "sortCode": "Britský sort code",
+      "unavailableOption": "Nedostupný účet (archivovaný nebo v jiné měně)",
+      "unavailableWarning": "Vybraný zúčtovací účet je archivovaný nebo neodpovídá měně této faktury. Před vystavením zvolte jiný účet.",
       "usAccountTypes": {
         "checking": "Běžný účet",
         "savings": "Spořicí účet"

@@ -724,6 +724,8 @@
       },
       "setDefault": "Ustaw jako domyślny",
       "sortCode": "Kod banku (UK)",
+      "unavailableOption": "Konto niedostępne (zarchiwizowane lub inna waluta)",
+      "unavailableWarning": "Wybrane konto rozliczeniowe jest zarchiwizowane lub nie pasuje do waluty faktury. Wybierz inne konto przed finalizacją.",
       "usAccountTypes": {
         "checking": "Rachunek bieżący",
         "savings": "Rachunek oszczędnościowy"

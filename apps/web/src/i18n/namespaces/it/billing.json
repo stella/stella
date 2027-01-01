@@ -724,6 +724,8 @@
       },
       "setDefault": "Imposta come predefinito",
       "sortCode": "Codice bancario (UK)",
+      "unavailableOption": "Conto non disponibile (archiviato o valuta diversa)",
+      "unavailableWarning": "Il conto di regolamento selezionato è archiviato o non corrisponde alla valuta della fattura. Scegli un altro conto prima di finalizzare.",
       "usAccountTypes": {
         "checking": "Conto corrente",
         "savings": "Conto di risparmio"

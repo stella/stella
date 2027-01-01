@@ -945,18 +945,17 @@ const snapshotInvoiceSettlement = async (
     return Result.ok(undefined);
   }
 
-  const [anyActiveAccount] = await tx
+  const [anyAccount] = await tx
     .select({ id: settlementAccounts.id })
     .from(settlementAccounts)
     .where(
       and(
         eq(settlementAccounts.organizationId, organizationId),
         eq(settlementAccounts.sellerProfileId, sellerProfileId),
-        isNull(settlementAccounts.archivedAt),
       ),
     )
     .limit(1);
-  if (anyActiveAccount !== undefined) {
+  if (anyAccount !== undefined) {
     return Result.err(
       new HandlerError({
         status: 409,
