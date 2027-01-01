@@ -309,6 +309,7 @@ import {
 } from "@/features/chat/chat-queue.logic";
 import {
   findDraftSendFailure,
+  isChatChangedRefusal,
   offersSendWithoutAnonymization,
 } from "@/features/chat/chat-request-error";
 import {
@@ -2175,6 +2176,8 @@ export const ChatErrorMessage = (props: ChatErrorMessageProps) => {
     errorMessage = t("chat.editMessageRefused");
   } else if (refusalKey !== undefined) {
     errorMessage = t(refusalKey);
+  } else if (isChatChangedRefusal(error)) {
+    errorMessage = t("chat.sendDraftRefused");
   } else if (rejectedInput) {
     errorMessage = t("errors.api.validation");
   }
