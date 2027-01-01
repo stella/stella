@@ -37,6 +37,10 @@ const config = {
   contract: "patch",
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
+  contentDelivery: {
+    type: "public",
+    reason: "Returns an excerpt of published court collection text.",
+  },
   mcp: { type: "internal", reason: "search_ui" },
   access: "read",
   body: searchPreviewBodySchema,
