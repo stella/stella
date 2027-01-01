@@ -67,6 +67,57 @@ pub fn centered_origin(
   )
 }
 
+/// Keeps a resizing window's current top-left origin on `work_area`, shifting
+/// only enough to keep the resized window inside the work area.
+pub fn anchored_top_origin(
+  current: LogicalPosition<f64>,
+  work_area: WorkArea,
+  size: LogicalSize<f64>,
+) -> LogicalPosition<f64> {
+  let max_x = (work_area.x + work_area.width - size.width).max(work_area.x);
+  let max_y = (work_area.y + work_area.height - size.height).max(work_area.y);
+  LogicalPosition::new(
+    current.x.clamp(work_area.x, max_x),
+    current.y.clamp(work_area.y, max_y),
+  )
+}
+
+/// The work area of the screen `window` is currently on, falling back to the
+/// target screen when unknown.
+#[cfg(target_os = "macos")]
+pub fn window_work_area(window: &WebviewWindow) -> Option<WorkArea> {
+  use tauri::Manager;
+
+  let point = window
+    .outer_position()
+    .ok()
+    .zip(window.scale_factor().ok())
+    .map(|(pos, scale)| {
+      LogicalPosition::new(f64::from(pos.x) / scale, f64::from(pos.y) / scale)
+    });
+  point
+    .and_then(|origin| work_area_at(window.app_handle(), origin))
+    .or_else(|| target_work_area(window.app_handle()))
+}
+
+/// The work area of the screen `window` is currently on, falling back to the
+/// target screen when unknown.
+#[cfg(not(target_os = "macos"))]
+#[allow(
+  clippy::disallowed_methods,
+  reason = "window_placement is the owner of screen selection"
+)]
+pub fn window_work_area(window: &WebviewWindow) -> Option<WorkArea> {
+  use tauri::Manager;
+
+  window
+    .current_monitor()
+    .ok()
+    .flatten()
+    .map(|monitor| monitor_area(&monitor))
+    .or_else(|| target_work_area(window.app_handle()))
+}
+
 /// Centres a window being built on the target screen. Tauri's own centring
 /// (primary screen) is the fallback only when no screen is known at all.
 pub fn centered_on_target_screen<'a>(
@@ -413,6 +464,28 @@ mod tests {
     let origin = centered_origin(work_area, LogicalSize::new(700.0, 520.0));
 
     assert_eq!((origin.x, origin.y), (100.0, 40.0));
+  }
+
+  #[test]
+  fn anchored_top_origin_keeps_top_edge_while_growing_within_screen() {
+    let area = WorkArea {
+      x: 0.0,
+      y: 25.0,
+      width: 1440.0,
+      height: 875.0,
+      scale_factor: 1.0,
+    };
+    let current = LogicalPosition::new(500.0, 200.0);
+    let grown = anchored_top_origin(current, area, LogicalSize::new(440.0, 420.0));
+    assert_eq!((grown.x, grown.y), (500.0, 200.0));
+
+    // When growth would cross the bottom edge, shift up only enough to fit.
+    let tall = anchored_top_origin(
+      LogicalPosition::new(500.0, 600.0),
+      area,
+      LogicalSize::new(440.0, 420.0),
+    );
+    assert_eq!((tall.x, tall.y), (500.0, 480.0));
   }
 
   #[cfg(not(target_os = "macos"))]

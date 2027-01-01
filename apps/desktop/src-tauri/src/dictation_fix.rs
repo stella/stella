@@ -1,15 +1,16 @@
 //! "Fix last dictation": the speaker selects the words a dictation got
-//! wrong in any app and asks, from its shortcut or the tray, to fix them. A
-//! small stella panel shows them and takes the right spelling; saving teaches
-//! it as a fix that is on at once (`dictation_learned::teach`) and syncs it.
+//! wrong in any app or opens the panel from its shortcut or the tray to edit
+//! their last dictation directly. stella compares the edited text with the
+//! original, shows each changed word or short phrase, and saves the chosen
+//! fixes in one write (`dictation_learned::teach_many`) and syncs them.
 //!
 //! The other app's text is read only when the speaker asks, and only its
 //! selection, through Accessibility on a Mac or UI Automation on Windows:
 //! never a password field, never stella's own windows, and never more than
 //! `MAX_SELECTION_UTF16_UNITS`. Where no selection can be read, the panel
-//! offers the words of the last dictation (`dictation_retype`'s memory) to
-//! pick from. What it read stays in this process's memory while the panel
-//! is open, and is never logged.
+//! shows the last dictation as typed (`dictation_retype`'s memory, capped at
+//! `MAX_LAST_WORDS` words). What it read stays in this process's memory while
+//! the panel is open, and is never logged.
 
 #![cfg_attr(
   not(dictation),
@@ -21,13 +22,14 @@
 
 use std::sync::Mutex;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, State, WindowEvent};
 use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut};
 
 use crate::{
+  dictation_corrections::{self, ExplicitFixes},
   dictation_focus::{self, FocusTarget},
-  dictation_learned::{self, Refusal, TeachFailure},
+  dictation_learned::{self, Refusal, TeachFailure, TeachManyFailure},
   dictation_retype::Request,
 };
 
@@ -39,7 +41,7 @@ const HEIGHT: f64 = 300.0;
 /// A selection longer than this is not read: a fix is a few words.
 const MAX_SELECTION_UTF16_UNITS: usize = 200;
 /// The words of the last dictation the panel offers, at most.
-const MAX_LAST_WORDS: usize = 120;
+const MAX_LAST_WORDS: usize = 400;
 
 /// Option+Shift+T on a Mac. Elsewhere Control+Alt+Shift+T: Control+Alt is
 /// AltGr on Windows, and T is a letter AltGr, with or without Shift, types
@@ -62,12 +64,13 @@ pub fn shortcut() -> Shortcut {
 }
 
 /// What the panel shows: the words selected in the other app, or else the
-/// words of the last dictation to pick from.
+/// last dictation as typed (first `MAX_LAST_WORDS` words).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FixRequest {
   selection: Option<String>,
-  last_words: Vec<String>,
+  last_text: Option<String>,
+  last_text_truncated: bool,
 }
 
 /// The request the open panel shows, only in memory.
@@ -129,9 +132,41 @@ impl FixPanel {
   }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OpenAction {
+  /// The fix window itself has focus: only raise it.
+  FocusOnly,
+  /// Another app (or no fix window) has focus: read new state and notify the window.
+  Refresh,
+}
+
+const fn open_action(window_open: bool, window_focused: bool) -> OpenAction {
+  if window_open && window_focused {
+    OpenAction::FocusOnly
+  } else {
+    OpenAction::Refresh
+  }
+}
+
 /// Reads what to fix as the request arrives, off the thread that delivered
 /// it (the focus lookup waits for the main thread), then opens the panel.
+/// If the fix window itself has focus, only raises it; otherwise reads the
+/// new selection or last dictation and lets the window keep any edits.
 pub fn request(app: &AppHandle, request: Request) {
+  let existing = app.get_webview_window(FIX_WINDOW_LABEL);
+  let focused = existing
+    .as_ref()
+    .is_some_and(|window| window.is_focused().unwrap_or(false));
+  if open_action(existing.is_some(), focused) == OpenAction::FocusOnly {
+    if let Some(window) = existing {
+      #[cfg(target_os = "macos")]
+      crate::logging::best_effort(app.show(), "app could not be shown");
+      if window.show().and_then(|()| window.set_focus()).is_err() {
+        tracing::warn!("dictation fix panel could not be focused");
+      }
+    }
+    return;
+  }
   let app = app.clone();
   let spawned = std::thread::Builder::new()
     .name("dictation-fix".to_string())
@@ -144,14 +179,15 @@ pub fn request(app: &AppHandle, request: Request) {
         .and_then(selected_text)
         .map(|text| text.trim().to_string())
         .filter(|text| !text.is_empty());
-      let last_words = if selection.is_none() {
-        last_words(&app)
+      let (last_text, last_text_truncated) = if selection.is_none() {
+        last_text(&app)
       } else {
-        Vec::new()
+        (None, false)
       };
       let generation = app.state::<FixPanel>().store(FixRequest {
         selection,
-        last_words,
+        last_text,
+        last_text_truncated,
       });
       show(&app, generation);
     });
@@ -160,19 +196,48 @@ pub fn request(app: &AppHandle, request: Request) {
   }
 }
 
-/// The words of the last dictation as it was typed, while clipboard history
-/// still holds it.
-fn last_words(app: &AppHandle) -> Vec<String> {
+/// Keeps the dictation as typed up to the first `MAX_LAST_WORDS` words;
+/// returns `(None, false)` when it contains no words, and `truncated = true`
+/// when additional words were omitted.
+fn last_text_of(text: &str) -> (Option<String>, bool) {
+  let mut out = String::new();
+  let mut words = 0;
+  let mut truncated = false;
+  for piece in crate::dictation_spelling::pieces(text) {
+    match piece {
+      crate::dictation_spelling::Piece::Word(word) => {
+        if words == MAX_LAST_WORDS {
+          truncated = true;
+          break;
+        }
+        words += 1;
+        out.push_str(word);
+      }
+      crate::dictation_spelling::Piece::Between(between) => {
+        out.push_str(between);
+      }
+    }
+  }
+  if words == 0 {
+    return (None, false);
+  }
+  let trimmed = out.trim_end();
+  if trimmed.is_empty() {
+    (None, false)
+  } else {
+    (Some(trimmed.to_string()), truncated)
+  }
+}
+
+/// The last dictation as it was typed, while clipboard history still holds it.
+fn last_text(app: &AppHandle) -> (Option<String>, bool) {
   crate::dictation::last_dictation(app)
     .map(|last| {
       let typed =
         crate::dictation_cleanup::typed_text(&last.transcript, last.cleaned.as_deref());
-      crate::dictation_spelling::words_of(&typed)
-        .into_iter()
-        .take(MAX_LAST_WORDS)
-        .collect()
+      last_text_of(&typed)
     })
-    .unwrap_or_default()
+    .unwrap_or((None, false))
 }
 
 /// The selection in the focused app, never in stella's own windows.
@@ -288,6 +353,54 @@ pub fn dictation_fix_save(app: AppHandle, from: String, to: String) -> FixSaved 
   }
 }
 
+/// One replacement pair sent from the fix panel.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FixPair {
+  pub from: String,
+  pub to: String,
+}
+
+/// What saving several fixes came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(tag = "status", rename_all = "camelCase")]
+pub enum FixManySaved {
+  Saved,
+  Refused {
+    index: usize,
+    reason: Refusal,
+  },
+  /// No linked account, or the list could not be read or written.
+  NotSaved,
+}
+
+#[tauri::command]
+pub async fn dictation_fix_diff(original: String, edited: String) -> ExplicitFixes {
+  tauri::async_runtime::spawn_blocking(move || {
+    dictation_corrections::explicit_fixes(&original, &edited)
+  })
+  .await
+  .unwrap_or_default()
+}
+
+#[tauri::command]
+pub fn dictation_fix_save_many(app: AppHandle, pairs: Vec<FixPair>) -> FixManySaved {
+  let mapped = pairs
+    .into_iter()
+    .map(|FixPair { from, to }| (from, to))
+    .collect::<Vec<_>>();
+  match dictation_learned::teach_many(&app, &mapped) {
+    Ok(()) => {
+      close(&app);
+      FixManySaved::Saved
+    }
+    Err(TeachManyFailure::Refused { index, reason }) => {
+      FixManySaved::Refused { index, reason }
+    }
+    Err(TeachManyFailure::NotSaved) => FixManySaved::NotSaved,
+  }
+}
+
 #[tauri::command]
 pub fn dictation_fix_close(app: AppHandle) {
   close(&app);
@@ -301,7 +414,8 @@ mod tests {
   fn fix_request(selection: &str) -> FixRequest {
     FixRequest {
       selection: Some(selection.to_string()),
-      last_words: Vec::new(),
+      last_text: None,
+      last_text_truncated: false,
     }
   }
 
@@ -405,10 +519,49 @@ mod tests {
     assert_eq!(
       serde_json::to_value(FixRequest {
         selection: None,
-        last_words: vec!["Prvak".to_string()],
+        last_text: Some("Prvak.".to_string()),
+        last_text_truncated: false,
       })
       .unwrap(),
-      serde_json::json!({"selection": null, "lastWords": ["Prvak"]})
+      serde_json::json!({
+        "selection": null,
+        "lastText": "Prvak.",
+        "lastTextTruncated": false
+      })
     );
+    assert_eq!(
+      serde_json::to_value(FixManySaved::Refused {
+        index: 1,
+        reason: Refusal::Same,
+      })
+      .unwrap(),
+      serde_json::json!({"status": "refused", "index": 1, "reason": "same"})
+    );
+  }
+
+  #[test]
+  fn last_text_keeps_punctuation_and_caps_at_400_words() {
+    let text = "Dobrý den, pane doktore. Díky, ahoj čus.";
+    assert_eq!(last_text_of(text), (Some(text.to_string()), false));
+    assert_eq!(last_text_of("  ...  "), (None, false));
+
+    let many = (0..450)
+      .map(|index| format!("w{index}"))
+      .collect::<Vec<_>>()
+      .join(", ");
+    let (capped, truncated) = last_text_of(&many);
+    let capped = capped.unwrap();
+    assert!(truncated);
+    assert_eq!(
+      crate::dictation_spelling::words_of(&capped).len(),
+      MAX_LAST_WORDS
+    );
+  }
+
+  #[test]
+  fn open_action_refreshes_unless_the_fix_window_itself_is_in_front() {
+    assert_eq!(open_action(true, true), OpenAction::FocusOnly);
+    assert_eq!(open_action(true, false), OpenAction::Refresh);
+    assert_eq!(open_action(false, false), OpenAction::Refresh);
   }
 }

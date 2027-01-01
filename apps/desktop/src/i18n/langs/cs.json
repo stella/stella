@@ -1084,22 +1084,34 @@
       "title": "Zkratka pro opravu diktátu"
     },
     "fixPanel": {
+      "changesFound": "{count, plural, one {Nalezena 1 změna} few {Nalezeny # změny} many {Nalezeno # změny} other {Nalezeno # změn}}",
       "dictatedAs": "Nadiktováno jako",
-      "hint": "stella tato slova v dalších diktátech napíše takto, na všech vašich zařízeních.",
+      "diffFailed": "Změny se nepodařilo ověřit.",
+      "doNotRemember": "Nezapamatovat",
+      "doNotRememberPair": "Nezapamatovat: {from} → {to}",
+      "hint": "stella to v dalších diktátech napíše takto, na všech vašich zařízeních.",
+      "hintLast": "stella to takto napíše na všech vašich zařízeních. Dokument zůstane beze změny.",
       "notSaved": "Opravu se nepodařilo uložit. Zkontrolujte, že je stella připojená k vašemu účtu.",
-      "nothing": "Nejdřív v aplikaci označte chybná slova, nebo je napište sem.",
-      "pick": "Vyberte chybná slova z posledního diktátu:",
+      "nothing": "Poslední diktát tu už není.",
       "refused": {
+        "conflict": "Koliduje s jinou změnou.",
         "empty": "Vyplňte obě pole.",
         "lineBreak": "Oprava je jeden řádek textu.",
         "punctuation": "Vyberte nadiktovaná slova bez interpunkce.",
         "same": "Slova už jsou napsaná takto.",
         "tooLong": "Na jednu opravu je to příliš dlouhé.",
+        "tooManyFixes": "Příliš mnoho oprav najednou.",
         "tooManyWords": "Oprava může mít nejvýš tři slova."
       },
       "save": "Uložit opravu",
+      "saveCount": "{count, plural, one {Uložit opravu} few {Uložit opravy} many {Uložit opravy} other {Uložit opravy}}",
       "saving": "Ukládá se oprava…",
       "title": "Opravit nadiktované slovo",
+      "titleLast": "Opravit poslední diktát",
+      "tooLarge": "Příliš mnoho změn k porovnání.",
+      "tooLongRun": "Najednou nejvýše tři slova.",
+      "truncated": "Zobrazuje se prvních {count} slov.",
+      "unrememberable": "Některé změny si nelze zapamatovat.",
       "writtenAs": "Správně"
     },
     "groups": {

@@ -1,43 +1,172 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  hasUnsavedEdits,
+  isFixDiff,
+  isFixManySaved,
   isFixRequest,
   isFixSaved,
-  pickWords,
-  wordRange,
+  pairKey,
 } from "../src/dictation/dictation-fix";
 import { isLearnedView, listedFixes } from "../src/mainview/dictation-learned";
 
 describe("fix panel", () => {
-  test("a word next to the picked ones joins them, up to three words", () => {
-    const first = wordRange(null, 4);
-    expect(first).toEqual({ end: 4, start: 4 });
-    const two = wordRange(first, 5);
-    expect(two).toEqual({ end: 5, start: 4 });
-    const three = wordRange(two, 3);
-    expect(three).toEqual({ end: 5, start: 3 });
-    // A fourth word starts over.
-    expect(wordRange(three, 6)).toEqual({ end: 6, start: 6 });
-    // So does a word that is not next to them.
-    expect(wordRange(first, 8)).toEqual({ end: 8, start: 8 });
-  });
-
-  test("picked words read as one phrase", () => {
-    const words = ["Ask", "the", "lessor", "today"];
-    expect(pickWords(words, { end: 2, start: 1 })).toBe("the lessor");
+  test("pairKey distinguishes pairs by both sides", () => {
+    expect(pairKey({ from: "čus", to: "čau" })).not.toBe(
+      pairKey({ from: "čus", to: "ahoj" }),
+    );
+    expect(pairKey({ from: "čus", to: "čau" })).toBe(
+      pairKey({ from: "čus", to: "čau" }),
+    );
   });
 
   test("only the shapes the native side sends are read", () => {
-    expect(isFixRequest({ lastWords: ["a"], selection: null })).toBe(true);
-    expect(isFixRequest({ lastWords: [], selection: "Najem" })).toBe(true);
-    expect(isFixRequest({ lastWords: [1], selection: null })).toBe(false);
+    expect(
+      isFixRequest({
+        lastText: "Ahoj čus.",
+        lastTextTruncated: false,
+        selection: null,
+      }),
+    ).toBe(true);
+    expect(
+      isFixRequest({
+        lastText: null,
+        lastTextTruncated: false,
+        selection: "Najem",
+      }),
+    ).toBe(true);
+    expect(
+      isFixRequest({
+        lastText: 123,
+        lastTextTruncated: false,
+        selection: null,
+      }),
+    ).toBe(false);
+    expect(
+      isFixDiff({
+        pairs: [{ from: "čus", to: "čau" }],
+        tooLarge: false,
+        tooLongRun: false,
+        unrememberable: false,
+      }),
+    ).toBe(true);
+    expect(
+      isFixDiff({
+        pairs: [{ from: "čus", to: "čau" }],
+        tooLarge: false,
+        tooLongRun: false,
+      }),
+    ).toBe(false);
+    expect(
+      isFixDiff({
+        pairs: [{ from: "čus" }],
+        tooLarge: false,
+        tooLongRun: false,
+        unrememberable: false,
+      }),
+    ).toBe(false);
     expect(isFixSaved({ status: "saved" })).toBe(true);
     expect(isFixSaved({ reason: "tooManyWords", status: "refused" })).toBe(
+      true,
+    );
+    expect(isFixSaved({ reason: "conflict", status: "refused" })).toBe(true);
+    expect(isFixSaved({ reason: "tooManyFixes", status: "refused" })).toBe(
       true,
     );
     expect(isFixSaved({ reason: "other", status: "refused" })).toBe(false);
     expect(isFixSaved({ status: "notSaved" })).toBe(true);
     expect(isFixSaved(null)).toBe(false);
+    expect(isFixManySaved({ status: "saved" })).toBe(true);
+    expect(
+      isFixManySaved({ index: 1, reason: "conflict", status: "refused" }),
+    ).toBe(true);
+    expect(
+      isFixManySaved({ index: -1, reason: "same", status: "refused" }),
+    ).toBe(false);
+    expect(isFixManySaved({ status: "notSaved" })).toBe(true);
+  });
+
+  test("hasUnsavedEdits detects edits in lastDictation, selection, and empty modes", () => {
+    expect(
+      hasUnsavedEdits({
+        edited: "",
+        from: "",
+        mode: "loading",
+        original: null,
+        selection: null,
+        to: "",
+      }),
+    ).toBe(false);
+    expect(
+      hasUnsavedEdits({
+        edited: "Ahoj čus.",
+        from: "",
+        mode: "lastDictation",
+        original: "Ahoj čus.",
+        selection: null,
+        to: "",
+      }),
+    ).toBe(false);
+    expect(
+      hasUnsavedEdits({
+        edited: "Ahoj čau.",
+        from: "",
+        mode: "lastDictation",
+        original: "Ahoj čus.",
+        selection: null,
+        to: "",
+      }),
+    ).toBe(true);
+    expect(
+      hasUnsavedEdits({
+        edited: "",
+        from: "čus",
+        mode: "selection",
+        original: null,
+        selection: "čus",
+        to: "čus",
+      }),
+    ).toBe(false);
+    expect(
+      hasUnsavedEdits({
+        edited: "",
+        from: "čus",
+        mode: "selection",
+        original: null,
+        selection: "čus",
+        to: "čau",
+      }),
+    ).toBe(true);
+    expect(
+      hasUnsavedEdits({
+        edited: "",
+        from: "",
+        mode: "nothing",
+        original: null,
+        selection: null,
+        to: "",
+      }),
+    ).toBe(false);
+    expect(
+      hasUnsavedEdits({
+        edited: "",
+        from: "čus",
+        mode: "nothing",
+        original: null,
+        selection: null,
+        to: "",
+      }),
+    ).toBe(true);
+    expect(
+      hasUnsavedEdits({
+        edited: "",
+        from: "",
+        mode: "nothing",
+        original: null,
+        selection: null,
+        to: "čau",
+      }),
+    ).toBe(true);
   });
 });
 

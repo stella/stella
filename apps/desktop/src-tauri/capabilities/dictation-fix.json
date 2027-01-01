@@ -11,7 +11,10 @@
     "allow-account-record-use",
     "allow-desktop-report-error",
     "allow-dictation-fix-get-state",
+    "allow-dictation-fix-diff",
     "allow-dictation-fix-save",
-    "allow-dictation-fix-close"
+    "allow-dictation-fix-save-many",
+    "allow-dictation-fix-close",
+    "allow-fit-static-dialog"
   ]
 }

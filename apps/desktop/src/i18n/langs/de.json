@@ -1084,22 +1084,34 @@
       "title": "Tastenkürzel zum Korrigieren eines Diktats"
     },
     "fixPanel": {
+      "changesFound": "{count, plural, one {1 Änderung gefunden} other {# Änderungen gefunden}}",
       "dictatedAs": "Diktiert als",
-      "hint": "stella schreibt diese Wörter in Ihren nächsten Diktaten so, auf allen Ihren Geräten.",
+      "diffFailed": "Änderungen konnten nicht geprüft werden.",
+      "doNotRemember": "Nicht merken",
+      "doNotRememberPair": "Nicht merken: {from} → {to}",
+      "hint": "stella schreibt es in Ihren nächsten Diktaten so, auf allen Ihren Geräten.",
+      "hintLast": "stella schreibt es auf allen Ihren Geräten so. Ihr Dokument bleibt unverändert.",
       "notSaved": "Die Korrektur konnte nicht gespeichert werden. Prüfen Sie, ob stella mit Ihrem Konto verbunden ist.",
-      "nothing": "Markieren Sie zuerst die falschen Wörter in der App oder geben Sie sie hier ein.",
-      "pick": "Wählen Sie die falschen Wörter aus Ihrem letzten Diktat:",
+      "nothing": "Ihr letztes Diktat ist nicht mehr hier.",
       "refused": {
+        "conflict": "Widerspricht einer anderen Änderung.",
         "empty": "Füllen Sie beide Felder aus.",
         "lineBreak": "Eine Korrektur ist eine Textzeile.",
         "punctuation": "Wählen Sie die diktierten Wörter ohne Satzzeichen.",
         "same": "Die Wörter sind bereits so geschrieben.",
         "tooLong": "Das ist für eine Korrektur zu lang.",
+        "tooManyFixes": "Zu viele Korrekturen auf einmal.",
         "tooManyWords": "Eine Korrektur umfasst höchstens drei Wörter."
       },
       "save": "Korrektur speichern",
+      "saveCount": "{count, plural, one {Korrektur speichern} other {Korrekturen speichern}}",
       "saving": "Korrektur wird gespeichert…",
       "title": "Diktiertes Wort korrigieren",
+      "titleLast": "Letztes Diktat korrigieren",
+      "tooLarge": "Zu viele Änderungen zum Vergleichen.",
+      "tooLongRun": "Höchstens drei Wörter auf einmal.",
+      "truncated": "Die ersten {count} Wörter werden angezeigt.",
+      "unrememberable": "Einige Änderungen kann stella sich nicht merken.",
       "writtenAs": "Richtig geschrieben"
     },
     "groups": {

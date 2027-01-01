@@ -1084,22 +1084,34 @@
       "title": "Kiirklahv dikteerimise parandamiseks"
     },
     "fixPanel": {
+      "changesFound": "{count, plural, one {Leiti 1 muudatus} other {Leiti # muudatust}}",
       "dictatedAs": "Dikteeritud kujul",
-      "hint": "stella kirjutab need sõnad järgmistes dikteerimistes nii, kõigis teie seadmetes.",
+      "diffFailed": "Muudatusi ei saanud kontrollida.",
+      "doNotRemember": "Ära jäta meelde",
+      "doNotRememberPair": "Ära jäta meelde: {from} → {to}",
+      "hint": "stella kirjutab selle järgmistes dikteerimistes nii, kõigis teie seadmetes.",
+      "hintLast": "stella kirjutab selle nii kõigis teie seadmetes. Teie dokument jääb muutmata.",
       "notSaved": "Parandust ei saanud salvestada. Kontrollige, kas stella on teie kontoga ühendatud.",
-      "nothing": "Valige esmalt rakenduses valed sõnad või kirjutage need siia.",
-      "pick": "Valige viimasest dikteerimisest valed sõnad:",
+      "nothing": "Teie viimast dikteerimist pole enam siin.",
       "refused": {
+        "conflict": "Läheb vastuollu teise muudatusega.",
         "empty": "Täitke mõlemad väljad.",
         "lineBreak": "Parandus on üks tekstirida.",
         "punctuation": "Valige dikteeritud sõnad ilma kirjavahemärkideta.",
         "same": "Sõnad on juba nii kirjutatud.",
         "tooLong": "See on ühe paranduse jaoks liiga pikk.",
+        "tooManyFixes": "Liiga palju parandusi korraga.",
         "tooManyWords": "Paranduses võib olla kõige rohkem kolm sõna."
       },
       "save": "Salvesta parandus",
+      "saveCount": "{count, plural, one {Salvesta parandus} other {Salvesta parandused}}",
       "saving": "Paranduse salvestamine…",
       "title": "Paranda dikteeritud sõna",
+      "titleLast": "Paranda viimane dikteerimine",
+      "tooLarge": "Võrdlemiseks on liiga palju muudatusi.",
+      "tooLongRun": "Kuni kolm sõna korraga.",
+      "truncated": "Kuvatakse esimesed {count} sõna.",
+      "unrememberable": "Mõnda muudatust ei saa meelde jätta.",
       "writtenAs": "Õige kuju"
     },
     "groups": {

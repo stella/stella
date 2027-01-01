@@ -1084,22 +1084,34 @@
       "title": "Raccourci pour corriger une dictée"
     },
     "fixPanel": {
+      "changesFound": "{count, plural, one {1 modification trouvée} other {# modifications trouvées}}",
       "dictatedAs": "Dicté",
-      "hint": "stella écrira ces mots ainsi dans vos prochaines dictées, sur tous vos appareils.",
+      "diffFailed": "Impossible de vérifier les modifications.",
+      "doNotRemember": "Ne pas retenir",
+      "doNotRememberPair": "Ne pas retenir : {from} → {to}",
+      "hint": "stella l’écrira ainsi dans vos prochaines dictées, sur tous vos appareils.",
+      "hintLast": "stella l’écrira ainsi sur tous vos appareils. Votre document reste inchangé.",
       "notSaved": "La correction n’a pas pu être enregistrée. Vérifiez que stella est connecté à votre compte.",
-      "nothing": "Sélectionnez d’abord les mots erronés dans l’app, ou saisissez-les ici.",
-      "pick": "Choisissez les mots erronés de votre dernière dictée :",
+      "nothing": "Votre dernière dictée n’est plus ici.",
       "refused": {
+        "conflict": "Entre en conflit avec une autre modification.",
         "empty": "Remplissez les deux champs.",
         "lineBreak": "Une correction tient sur une seule ligne.",
         "punctuation": "Sélectionnez les mots dictés sans ponctuation.",
         "same": "Les mots sont déjà écrits ainsi.",
         "tooLong": "C’est trop long pour une correction.",
+        "tooManyFixes": "Trop de corrections à la fois.",
         "tooManyWords": "Une correction compte au plus trois mots."
       },
       "save": "Enregistrer la correction",
+      "saveCount": "{count, plural, one {Enregistrer la correction} other {Enregistrer les corrections}}",
       "saving": "Enregistrement de la correction…",
       "title": "Corriger un mot dicté",
+      "titleLast": "Corriger votre dernière dictée",
+      "tooLarge": "Trop de modifications à comparer.",
+      "tooLongRun": "Jusqu’à trois mots à la fois.",
+      "truncated": "Affichage des {count} premiers mots.",
+      "unrememberable": "Certaines modifications ne peuvent pas être mémorisées.",
       "writtenAs": "Orthographe correcte"
     },
     "groups": {

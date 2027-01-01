@@ -265,6 +265,11 @@ pub enum Refusal {
   /// Punctuation inside the dictated words, or at their edge without the
   /// same in how they are written: a fix matches words only.
   Punctuation,
+  /// Conflicts with another fix in the same batch (same source with another
+  /// target, or a swapped pair).
+  Conflict,
+  /// More fixes in one batch than the account limit allows.
+  TooManyFixes,
 }
 
 /// `text` as a fix's side: trimmed, single spaces between its words, within
@@ -602,14 +607,21 @@ pub fn apply_for(namespace: &str, text: &str) -> String {
   crate::dictation_spelling::apply_learned(text, &spellings)
 }
 
+/// Validates and normalizes one `from` → `to` fix pair using the shared
+/// length, word-count, punctuation, and non-identity rules.
+fn validate_pair(from: &str, to: &str) -> Result<(String, String), Refusal> {
+  let from = accepted(from)?;
+  let to = accepted(to)?;
+  let (from, to) = learnable(&from, &to)?;
+  if from == to {
+    return Err(Refusal::Same);
+  }
+  Ok((from, to))
+}
+
 /// Records that `from` is written `to`, on at once, and syncs it.
 pub fn teach(app: &AppHandle, from: &str, to: &str) -> Result<(), TeachFailure> {
-  let from = accepted(from).map_err(TeachFailure::Refused)?;
-  let to = accepted(to).map_err(TeachFailure::Refused)?;
-  let (from, to) = learnable(&from, &to).map_err(TeachFailure::Refused)?;
-  if from == to {
-    return Err(TeachFailure::Refused(Refusal::Same));
-  }
+  let (from, to) = validate_pair(from, to).map_err(TeachFailure::Refused)?;
   update_resolved(
     || dictation_namespace(app),
     |stored| {
@@ -623,6 +635,99 @@ pub fn teach(app: &AppHandle, from: &str, to: &str) -> Result<(), TeachFailure> 
   changed(app);
   sync_soon(app);
   Ok(())
+}
+
+/// Why a batch of taught fixes was not kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TeachManyFailure {
+  Refused {
+    index: usize,
+    reason: Refusal,
+  },
+  /// No account, or the file could not be read or written.
+  NotSaved,
+}
+
+fn teach_many_in<F, E>(
+  pairs: &[(String, String)],
+  update: F,
+) -> Result<(), TeachManyFailure>
+where
+  F: FnOnce(&mut dyn FnMut(&mut Stored)) -> Result<Option<()>, E>,
+{
+  if pairs.is_empty() {
+    return Err(TeachManyFailure::Refused {
+      index: 0,
+      reason: Refusal::Empty,
+    });
+  }
+  if pairs.len() > contract().max_fixes {
+    return Err(TeachManyFailure::Refused {
+      index: contract().max_fixes,
+      reason: Refusal::TooManyFixes,
+    });
+  }
+  let mut validated = Vec::with_capacity(pairs.len());
+  let mut seen: Vec<(String, String, String)> = Vec::with_capacity(pairs.len());
+  for (index, (from, to)) in pairs.iter().enumerate() {
+    let pair = validate_pair(from, to)
+      .map_err(|reason| TeachManyFailure::Refused { index, reason })?;
+    let from_key = key(&pair.0);
+    let to_key = key(&pair.1);
+    let conflicts = seen.iter().any(|(prev_from, prev_to_key, prev_to_exact)| {
+      (prev_from == &from_key && prev_to_exact != &pair.1)
+        || (prev_from == &to_key && prev_to_key == &from_key)
+    });
+    if conflicts {
+      return Err(TeachManyFailure::Refused {
+        index,
+        reason: Refusal::Conflict,
+      });
+    }
+    seen.push((from_key, to_key, pair.1.clone()));
+    validated.push(pair);
+  }
+  let mut apply = |stored: &mut Stored| {
+    for (from, to) in &validated {
+      let change = Change::Taught {
+        seq: 0,
+        from: from.clone(),
+        to: to.clone(),
+      };
+      stored.fixes = applied(&stored.fixes, &change);
+      stored.queue(change);
+    }
+  };
+  update(&mut apply)
+    .map_err(|_error| TeachManyFailure::NotSaved)?
+    .ok_or(TeachManyFailure::NotSaved)?;
+  Ok(())
+}
+
+/// Saves several taught fixes in one write; all or none.
+pub fn teach_many(
+  app: &AppHandle,
+  pairs: &[(String, String)],
+) -> Result<(), TeachManyFailure> {
+  teach_many_in(pairs, |apply| {
+    update_resolved(|| dictation_namespace(app), apply)
+  })?;
+  changed(app);
+  sync_soon(app);
+  Ok(())
+}
+
+/// Applies `teach_many` to an empty in-memory store for end-to-end tests.
+#[cfg(test)]
+pub(crate) fn teach_many_stored(
+  pairs: &[(String, String)],
+) -> Result<Vec<LearnedFix>, TeachManyFailure> {
+  let mut stored = Stored::default();
+  teach_many_in(pairs, |apply| {
+    apply(&mut stored);
+    Ok::<Option<()>, ()>(Some(()))
+  })?;
+  Ok(stored.fixes)
 }
 
 /// Why a taught fix was not kept.
@@ -1440,5 +1545,123 @@ mod tests {
     .unwrap();
     assert_eq!(snapshot.generation, 2);
     assert_eq!(snapshot.fixes.len(), 4);
+  }
+
+  #[test]
+  fn teach_many_writes_all_pairs_in_one_write_or_none_when_one_is_refused() {
+    let mut stored = Stored::default();
+    let mut writes = 0_usize;
+    let pairs = vec![
+      ("čus".to_string(), "čau".to_string()),
+      ("doktore".to_string(), "magistře".to_string()),
+    ];
+    let result: Result<(), TeachManyFailure> = teach_many_in(&pairs, |apply| {
+      writes += 1;
+      apply(&mut stored);
+      Ok::<Option<()>, ()>(Some(()))
+    });
+    assert_eq!(result, Ok(()));
+    assert_eq!(writes, 1);
+    assert_eq!(stored.fixes.len(), 2);
+    assert_eq!(stored.pending.len(), 2);
+
+    let before = stored.clone();
+    let mut refused_writes = 0_usize;
+    let bad = vec![
+      ("ahoj".to_string(), "nazdar".to_string()),
+      ("same".to_string(), "same".to_string()),
+    ];
+    let err: Result<(), TeachManyFailure> = teach_many_in(&bad, |apply| {
+      refused_writes += 1;
+      apply(&mut stored);
+      Ok::<Option<()>, ()>(Some(()))
+    });
+    assert_eq!(
+      err,
+      Err(TeachManyFailure::Refused {
+        index: 1,
+        reason: Refusal::Same,
+      })
+    );
+    assert_eq!(refused_writes, 0);
+    assert_eq!(stored, before);
+
+    // Conflicting targets for the same source key: refused before writing.
+    let mut conflict_writes = 0_usize;
+    let conflicting = vec![
+      ("Čus".to_string(), "čau".to_string()),
+      ("čus".to_string(), "ahoj".to_string()),
+    ];
+    let conflict_err: Result<(), TeachManyFailure> =
+      teach_many_in(&conflicting, |apply| {
+        conflict_writes += 1;
+        apply(&mut stored);
+        Ok::<Option<()>, ()>(Some(()))
+      });
+    assert_eq!(
+      conflict_err,
+      Err(TeachManyFailure::Refused {
+        index: 1,
+        reason: Refusal::Conflict,
+      })
+    );
+    assert_eq!(conflict_writes, 0);
+
+    // Targets that differ only in case for the same source key also conflict.
+    let case_conflict = vec![
+      ("čus".to_string(), "Čau".to_string()),
+      ("čus".to_string(), "čau".to_string()),
+    ];
+    let case_err: Result<(), TeachManyFailure> =
+      teach_many_in(&case_conflict, |apply| {
+        conflict_writes += 1;
+        apply(&mut stored);
+        Ok::<Option<()>, ()>(Some(()))
+      });
+    assert_eq!(
+      case_err,
+      Err(TeachManyFailure::Refused {
+        index: 1,
+        reason: Refusal::Conflict,
+      })
+    );
+    assert_eq!(conflict_writes, 0);
+
+    // Swapped pair (A -> B and B -> A): refused before writing.
+    let swapped = vec![
+      ("alpha".to_string(), "beta".to_string()),
+      ("Beta".to_string(), "Alpha".to_string()),
+    ];
+    let swap_err: Result<(), TeachManyFailure> = teach_many_in(&swapped, |apply| {
+      conflict_writes += 1;
+      apply(&mut stored);
+      Ok::<Option<()>, ()>(Some(()))
+    });
+    assert_eq!(
+      swap_err,
+      Err(TeachManyFailure::Refused {
+        index: 1,
+        reason: Refusal::Conflict,
+      })
+    );
+    assert_eq!(conflict_writes, 0);
+
+    // Batch larger than max_fixes: refused before writing.
+    let too_many: Vec<(String, String)> = (0..=contract().max_fixes)
+      .map(|i| (format!("from{i}"), format!("to{i}")))
+      .collect();
+    let cap_err: Result<(), TeachManyFailure> = teach_many_in(&too_many, |apply| {
+      conflict_writes += 1;
+      apply(&mut stored);
+      Ok::<Option<()>, ()>(Some(()))
+    });
+    assert_eq!(
+      cap_err,
+      Err(TeachManyFailure::Refused {
+        index: contract().max_fixes,
+        reason: Refusal::TooManyFixes,
+      })
+    );
+    assert_eq!(conflict_writes, 0);
   }
 }

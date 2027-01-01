@@ -1084,22 +1084,34 @@
       "title": "Billentyűparancs diktálás javításához"
     },
     "fixPanel": {
+      "changesFound": "{count, plural, one {1 változtatás található} other {# változtatás található}}",
       "dictatedAs": "Diktálva",
-      "hint": "A stella a következő diktálásokban így írja ezeket a szavakat, minden eszközén.",
+      "diffFailed": "A változtatásokat nem sikerült ellenőrizni.",
+      "doNotRemember": "Ne jegyezze meg",
+      "doNotRememberPair": "Ne jegyezze meg: {from} → {to}",
+      "hint": "A stella a következő diktálásokban így írja majd, minden eszközén.",
+      "hintLast": "A stella minden eszközén így írja majd. A dokumentuma változatlan marad.",
       "notSaved": "A javítást nem sikerült menteni. Ellenőrizze, hogy a stella csatlakozik-e a fiókjához.",
-      "nothing": "Előbb jelölje ki a hibás szavakat az alkalmazásban, vagy írja be őket ide.",
-      "pick": "Válassza ki a hibás szavakat az utolsó diktálásból:",
+      "nothing": "Az utolsó diktálás már nincs itt.",
       "refused": {
+        "conflict": "Ütközik egy másik változtatással.",
         "empty": "Töltse ki mindkét mezőt.",
         "lineBreak": "Egy javítás egy sor szöveg.",
         "punctuation": "Válassza ki a diktált szavakat írásjelek nélkül.",
         "same": "A szavak már így vannak írva.",
         "tooLong": "Ez túl hosszú egy javításhoz.",
+        "tooManyFixes": "Túl sok javítás egyszerre.",
         "tooManyWords": "Egy javítás legfeljebb három szó lehet."
       },
       "save": "Javítás mentése",
+      "saveCount": "{count, plural, one {Javítás mentése} other {Javítások mentése}}",
       "saving": "A javítás mentése…",
       "title": "Diktált szó javítása",
+      "titleLast": "Utolsó diktálás javítása",
+      "tooLarge": "Túl sok változtatás az összehasonlításhoz.",
+      "tooLongRun": "Egyszerre legfeljebb három szó.",
+      "truncated": "Az első {count} szó látható.",
+      "unrememberable": "Néhány módosítás nem jegyezhető meg.",
       "writtenAs": "Helyesen"
     },
     "groups": {

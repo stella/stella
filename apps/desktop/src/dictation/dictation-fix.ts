@@ -1,9 +1,27 @@
+import { panic } from "better-result";
+
+/** One replacement pair shown in the fix panel. */
+export type FixPair = {
+  from: string;
+  to: string;
+};
+
 /** What the fix panel shows, as `dictation_fix_get_state` answers. */
 export type FixRequest = {
   /** The words selected in the app the speaker works in. */
   selection: string | null;
-  /** Without a selection: the last dictation's words to pick from. */
-  lastWords: string[];
+  /** Without a selection: the last dictation as typed. */
+  lastText: string | null;
+  /** Whether the dictation exceeded the 400-word cap and only the first part is shown. */
+  lastTextTruncated: boolean;
+};
+
+/** Changes found in an edited dictation, as `dictation_fix_diff` answers. */
+export type FixDiff = {
+  pairs: FixPair[];
+  tooLongRun: boolean;
+  tooLarge: boolean;
+  unrememberable: boolean;
 };
 
 /** Why words cannot be a fix; mirrors `Refusal` in `dictation_learned.rs`. */
@@ -14,6 +32,8 @@ const FIX_REFUSALS = [
   "tooManyWords",
   "same",
   "punctuation",
+  "conflict",
+  "tooManyFixes",
 ] as const;
 
 export type FixRefusal = (typeof FIX_REFUSALS)[number];
@@ -24,20 +44,33 @@ type FixSaved =
   | { reason: FixRefusal; status: "refused" }
   | { status: "notSaved" };
 
-/** The most words one fix takes; the contract's `maxWords`. */
-const MAX_FIX_WORDS = 3;
-
-/** Picked words of the last dictation, both ends included. */
-export type WordRange = { end: number; start: number };
+/** What `dictation_fix_save_many` answers; mirrors `FixManySaved`. */
+type FixManySaved =
+  | { status: "saved" }
+  | { index: number; reason: FixRefusal; status: "refused" }
+  | { status: "notSaved" };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null;
 
+const isFixPair = (value: unknown): value is FixPair =>
+  isRecord(value) &&
+  typeof value["from"] === "string" &&
+  typeof value["to"] === "string";
+
 export const isFixRequest = (value: unknown): value is FixRequest =>
   isRecord(value) &&
   (value["selection"] === null || typeof value["selection"] === "string") &&
-  Array.isArray(value["lastWords"]) &&
-  value["lastWords"].every((word: unknown) => typeof word === "string");
+  (value["lastText"] === null || typeof value["lastText"] === "string") &&
+  typeof value["lastTextTruncated"] === "boolean";
+
+export const isFixDiff = (value: unknown): value is FixDiff =>
+  isRecord(value) &&
+  Array.isArray(value["pairs"]) &&
+  value["pairs"].every(isFixPair) &&
+  typeof value["tooLongRun"] === "boolean" &&
+  typeof value["tooLarge"] === "boolean" &&
+  typeof value["unrememberable"] === "boolean";
 
 const isFixRefusal = (value: unknown): value is FixRefusal =>
   FIX_REFUSALS.some((refusal) => refusal === value);
@@ -57,32 +90,60 @@ export const isFixSaved = (value: unknown): value is FixSaved => {
   }
 };
 
-/**
- * The words picked once `index` is picked: a word next to the picked ones
- * joins them while the phrase stays within a fix's length; any other word
- * starts over.
- */
-export const wordRange = (
-  picked: WordRange | null,
-  index: number,
-): WordRange => {
-  if (picked === null) {
-    return { end: index, start: index };
+export const isFixManySaved = (value: unknown): value is FixManySaved => {
+  if (!isRecord(value)) {
+    return false;
   }
-  const length = picked.end - picked.start + 1;
-  if (length < MAX_FIX_WORDS && index === picked.end + 1) {
-    return { end: index, start: picked.start };
+  switch (value["status"]) {
+    case "saved":
+    case "notSaved":
+      return true;
+    case "refused":
+      return (
+        typeof value["index"] === "number" &&
+        Number.isInteger(value["index"]) &&
+        value["index"] >= 0 &&
+        isFixRefusal(value["reason"])
+      );
+    default:
+      return false;
   }
-  if (length < MAX_FIX_WORDS && index === picked.start - 1) {
-    return { end: picked.end, start: index };
-  }
-  return { end: index, start: index };
 };
 
-/** The picked words, joined by single spaces. */
-export const pickWords = (words: readonly string[], range: WordRange) =>
-  words.slice(range.start, range.end + 1).join(" ");
+/** Stable key for one replacement pair so dismissed rows stay dismissed unless edited. */
+export const pairKey = (pair: FixPair) => `${pair.from}\u0000${pair.to}`;
 
-/** Each word with its place, which tells repeated words apart. */
-export const placed = (words: readonly string[]) =>
-  words.map((word, place) => ({ place, word }));
+export type PanelMode = "loading" | "selection" | "lastDictation" | "nothing";
+
+export type PanelEditState = {
+  edited: string;
+  from: string;
+  mode: PanelMode;
+  original: string | null;
+  selection: string | null;
+  to: string;
+};
+
+/** Whether the speaker has typed edits in the panel that a refresh must keep. */
+export const hasUnsavedEdits = ({
+  edited,
+  from,
+  mode,
+  original,
+  selection,
+  to,
+}: PanelEditState): boolean => {
+  switch (mode) {
+    case "loading":
+      return false;
+    case "lastDictation":
+      return original !== null && edited !== original;
+    case "selection":
+      return selection !== null && to !== selection;
+    case "nothing":
+      return from !== "" || to !== "";
+    default:
+      mode satisfies never;
+      return panic("Unhandled dictation fix panel mode");
+  }
+};
