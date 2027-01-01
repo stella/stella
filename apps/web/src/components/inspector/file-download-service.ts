@@ -44,6 +44,7 @@ type BuiltRendition = keyof typeof BUILT_RENDITION_REQUEST;
 
 type DownloadTabFileProps = {
   target?: DesktopOpenTarget | null;
+  pdfDownloadField?: (() => Promise<string | null>) | undefined;
   fieldId: string;
   fileName: string;
   /** Which copy to hand over; `getDownloadRenditions` lists the alternatives. */
@@ -117,8 +118,20 @@ const isBuiltRendition = (
  * point goes through here, so the inspector header and the matter row menu
  * cannot hand over different bytes for the same choice.
  */
-export const downloadTabFile = async (props: DownloadTabFileProps) =>
-  await downloadVersionOnce(props, async () => await downloadVersion(props));
+export const downloadTabFile = async ({
+  pdfDownloadField,
+  ...props
+}: DownloadTabFileProps) => {
+  const fieldId = pdfDownloadField ? await pdfDownloadField() : props.fieldId;
+  if (fieldId === null) {
+    return;
+  }
+  const version = { ...props, fieldId };
+  await downloadVersionOnce(
+    version,
+    async () => await downloadVersion(version),
+  );
+};
 
 const downloadVersion = async ({
   fieldId,

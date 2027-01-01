@@ -1480,7 +1480,10 @@
         "ink": "Dessiner à main levée",
         "line": "Tracer une ligne",
         "rectangle": "Tracer un rectangle",
-        "text": "Ajouter du texte"
+        "text": "Ajouter du texte",
+        "unsignedAction": "Modifier une copie non signée",
+        "unsignedDescription": "Vos modifications seront enregistrées dans une nouvelle version sans signatures numériques. L’original signé restera dans l’historique des versions.",
+        "unsignedTitle": "Modifier ce PDF signé ?"
       },
       "evidence": "Justification",
       "hiddenText": {

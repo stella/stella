@@ -1480,7 +1480,10 @@
         "ink": "Szabadkézi rajzolás",
         "line": "Vonal rajzolása",
         "rectangle": "Téglalap rajzolása",
-        "text": "Szöveg hozzáadása"
+        "text": "Szöveg hozzáadása",
+        "unsignedAction": "Nem aláírt másolat szerkesztése",
+        "unsignedDescription": "A módosítások digitális aláírások nélkül, új verzióként lesznek mentve. Az aláírt eredeti megmarad a verzióelőzményekben.",
+        "unsignedTitle": "Szerkeszti ezt az aláírt PDF-et?"
       },
       "evidence": "Indoklás",
       "hiddenText": {

@@ -1,4 +1,5 @@
 import { panic } from "better-result";
+import { readFile } from "node:fs/promises";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
@@ -7,6 +8,7 @@ import { apiDownloadFileField, apiUploadDocx } from "../helpers/api";
 import { readDocumentHistory } from "../helpers/docx";
 import { test } from "../helpers/own-organization-test";
 import { readPdfPages, textPdf } from "../helpers/pdf";
+import { openSavedView } from "../helpers/saved-views";
 import { expect } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS } from "../helpers/wait-budgets";
 import { createTestWorkspace } from "../helpers/workspace";
@@ -47,52 +49,61 @@ test(
       name: label.edit,
       exact: true,
     });
-    const editor = page.getByRole("region", { name: label.edit, exact: true });
-    await openEditor.click(ready);
-    const selectLine = editor.getByRole("button", {
-      name: ORIGINAL,
-      exact: true,
-    });
-    const draft = editor.getByRole("textbox", { name: label.editText });
+    const selectLine = page
+      .locator("[data-text-layer] span", { hasText: ORIGINAL })
+      .first();
+    const draft = page.getByRole("textbox", { name: label.editText });
     await selectLine.click(ready);
     await draft.fill("Discard this edit");
-    await editor
-      .getByRole("button", { name: messages.common.close, exact: true })
-      .click();
-    const question = page.getByRole("alertdialog");
-    await question
-      .getByRole("button", { name: messages.common.goBackToEditing })
-      .click();
-    await expect(draft).toHaveValue("Discard this edit");
-    await editor
-      .getByRole("button", { name: messages.common.close, exact: true })
-      .click();
-    await question
-      .getByRole("button", { name: messages.common.leaveUnsavedAction })
-      .click();
-    await expect(editor).toBeHidden(ready);
+    await draft.press("Escape");
+    await expect(draft).toBeHidden(ready);
     const opened = await readDocumentHistory(request, historyPath);
     expect(opened.versions).toHaveLength(1);
 
-    await openEditor.click(ready);
     await selectLine.click(ready);
     await expect(draft).toHaveValue(ORIGINAL);
     await draft.fill(EDITED);
-    await draft.press("Enter");
+
+    // Keep the first save in flight until the next draft is open.
+    const nextDraft = "Rent 300";
+    await page.route(
+      ({ pathname }) => pathname.endsWith(`/uploads/${matter.id}/presign`),
+      async (route) => {
+        await expect(draft).toHaveValue(nextDraft, ready);
+        await route.continue();
+      },
+      { times: 1 },
+    );
     const presign = page.waitForRequest(
       (req) =>
         req.method() === "POST" &&
         new URL(req.url()).pathname.endsWith(`/uploads/${matter.id}/presign`),
       ready,
     );
-    await editor
-      .getByRole("button", {
-        name: messages.workspaces.pdf.pageEditor.saveVersion,
-      })
-      .click(ready);
+    await draft.press("Enter");
+    const savedLine = page
+      .locator("[data-text-layer] span", { hasText: EDITED })
+      .first();
+    await savedLine.click(ready);
+    await draft.fill(nextDraft);
     expect((await presign).postDataJSON()).toMatchObject({
       expectedCurrentVersionId: opened.versions.at(0)?.id,
     });
+    await expect
+      .poll(
+        async () =>
+          (await readDocumentHistory(request, historyPath)).versions.length,
+        ready,
+      )
+      .toBe(2);
+    await expect(draft).toHaveValue(nextDraft);
+    await expect(
+      page.getByRole("button", {
+        name: messages.fileDetail.openCurrent,
+        exact: true,
+      }),
+    ).toBeHidden();
+    await draft.press("Escape");
     await expect(page).toHaveURL(
       ({ searchParams }) =>
         searchParams.get("entity") === entityId &&
@@ -100,10 +111,7 @@ test(
         !searchParams.has("pdfMode"),
       ready,
     );
-    await expect(editor).toBeHidden(ready);
-    const savedLine = page
-      .locator("[data-text-layer] span", { hasText: EDITED })
-      .first();
+    await expect(draft).toBeHidden(ready);
     await expect(savedLine).toBeVisible(ready);
     await page.reload({ waitUntil: "domcontentloaded" });
     await expect(savedLine).toBeVisible(ready);
@@ -121,14 +129,118 @@ test(
     expect(pages.map(({ text }) => text.trim())).toEqual([COVER, EDITED]);
     const archived = await apiDownloadFileField(request, matter.id, fieldId);
     expect(archived.equals(original)).toBe(true);
-    await page.goto(`${path}&pdfMode=edit`, { waitUntil: "domcontentloaded" });
-    await expect(page.locator("[data-text-layer]").first()).toBeVisible(ready);
+    await page.goto(path, { waitUntil: "domcontentloaded" });
+    await selectLine.click(ready);
+    await expect(draft).toBeHidden();
+    await expect(openEditor).toBeHidden();
+  },
+);
+
+test(
+  "an inspector PDF edit, undo and redo save versions while the tab stays open",
+  { tag: CORE_WORKFLOW.editPdf },
+  async ({ page, request }) => {
+    const matter = await createTestWorkspace(
+      request,
+      "inspector-pdf-content-edit",
+    );
+    const fileName = "Rent.pdf";
+    const original = textPdf([[ORIGINAL]]);
+    const { entityId, fieldId } = await apiUploadDocx(
+      request,
+      matter.id,
+      matter.filePropertyId,
+      { name: fileName, mimeType: PDF_MIME_TYPE, buffer: original },
+    );
+    const historyPath = `/entities/${matter.id}/entity/${entityId}`;
+    await page.goto(`/workspaces/${matter.id}/${matter.viewId}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await openSavedView(page, "Table", ready);
+    await page
+      .locator('[data-slot="workspace-grid-cell"]')
+      .getByRole("button", { name: fileName, exact: true })
+      .click(ready);
+    const inspector = page.locator('[data-slot="inspector-dock"]');
+    await inspector
+      .locator("[data-text-layer] span", { hasText: ORIGINAL })
+      .first()
+      .click(ready);
+    const draft = inspector.getByRole("textbox", {
+      name: messages.workspaces.pdf.contentEditor.editText,
+    });
+    await draft.fill(EDITED);
+    await draft.press("Enter");
+    const downloading = page.waitForEvent("download", ready);
+    await inspector
+      .getByRole("button", { name: messages.common.download, exact: true })
+      .click(ready);
+    const downloaded = await readFile(await (await downloading).path());
+    const readSavedVersion = async (versionCount: number) => {
+      await expect
+        .poll(
+          async () =>
+            (await readDocumentHistory(request, historyPath)).versions.length,
+          ready,
+        )
+        .toBe(versionCount);
+      const savedField =
+        (await readDocumentHistory(request, historyPath)).versions.at(0)?.file
+          ?.fieldId ?? panic("The saved PDF has no field");
+      return await apiDownloadFileField(request, matter.id, savedField);
+    };
+    const edited = await readSavedVersion(2);
+    expect(downloaded.equals(edited)).toBe(true);
+    expect((await readPdfPages(edited)).map(({ text }) => text.trim())).toEqual(
+      [EDITED],
+    );
+    await inspector
+      .locator("[data-text-layer] span", { hasText: EDITED })
+      .first()
+      .waitFor({ state: "visible", ...ready });
+    await expect(
+      inspector.getByRole("button", {
+        name: messages.workspaces.files.desktopGate.signNone,
+        exact: true,
+      }),
+    ).toBeVisible(ready);
+    // Download moved keyboard focus to the header.
+    await inspector.locator("[data-pdf-viewport]").click({
+      position: { x: 10, y: 100 },
+    });
+    await page.keyboard.press("Control+z");
+    expect((await readSavedVersion(3)).equals(original)).toBe(true);
+    await inspector
+      .locator("[data-text-layer] span", { hasText: ORIGINAL })
+      .first()
+      .waitFor({ state: "visible", ...ready });
+    await page.keyboard.press("Control+Shift+z");
+    expect((await readSavedVersion(4)).equals(edited)).toBe(true);
+    await inspector
+      .getByRole("button", { name: messages.inspector.moveToMain })
+      .click(ready);
     await expect(page).toHaveURL(
-      ({ searchParams }) =>
-        searchParams.get("field") === fieldId && !searchParams.has("pdfMode"),
+      ({ pathname, searchParams }) =>
+        pathname.endsWith("/document") &&
+        searchParams.get("entity") === entityId,
       ready,
     );
-    await expect(editor).toBeHidden();
-    await expect(openEditor).toBeHidden();
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(
+      page.locator("[data-text-layer] span", { hasText: EDITED }).first(),
+    ).toBeVisible(ready);
+    const latest =
+      (await readDocumentHistory(request, historyPath)).versions.at(0)?.file
+        ?.fieldId ?? panic("The redone PDF has no field");
+    expect(new URL(page.url()).searchParams.get("field")).toBe(latest);
+    expect(
+      (await apiDownloadFileField(request, matter.id, latest)).equals(edited),
+    ).toBe(true);
+
+    expect(
+      (await apiDownloadFileField(request, matter.id, fieldId)).equals(
+        original,
+      ),
+    ).toBe(true);
   },
 );

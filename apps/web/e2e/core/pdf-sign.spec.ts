@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import { panic } from "better-result";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { rawBytesCarrySignature } from "@stll/pdf-engine/signatures";
 
 import messages from "../../src/i18n/langs/en.json" with { type: "json" };
 import { apiDownloadFileField, apiGet, apiUploadDocx } from "../helpers/api";
@@ -210,5 +211,44 @@ test(
     const pagesSaved = await readPdfPages(signed);
     expect(pagesSaved.map(({ rotation }) => rotation)).toEqual([0, 90]);
     expect(pagesSaved.at(0)?.text).toContain(TERM);
+
+    const editor = messages.workspaces.pdf.contentEditor;
+    const heading = page
+      .locator("[data-text-layer] span", { hasText: "Lease amendment" })
+      .first();
+    const warning = page.getByRole("alertdialog", {
+      name: editor.unsignedTitle,
+    });
+    await page
+      .getByRole("button", { name: editor.edit, exact: true })
+      .click(ready);
+    await warning
+      .getByRole("button", { name: messages.common.cancel })
+      .click(ready);
+    await expect(warning).toBeHidden(ready);
+    expect((await history()).versions).toHaveLength(3);
+    await heading.click(ready);
+    await warning
+      .getByRole("button", { name: editor.unsignedAction })
+      .click(ready);
+    const draft = page.getByRole("textbox", { name: editor.editText });
+    await expect(draft).toHaveValue("Lease amendment", ready);
+    expect((await history()).versions).toHaveLength(3);
+    await draft.fill("Lease update");
+    await draft.press("Enter");
+    await expect
+      .poll(async () => (await history()).versions.length, ready)
+      .toBe(4);
+    const editedField = await expectNewestOpen(
+      "the unsigned version opens after saving",
+    );
+    const edited = await apiDownloadFileField(request, matter.id, editedField);
+    expect(rawBytesCarrySignature(edited)).toBe(false);
+    expect((await readPdfPages(edited)).at(0)?.text).toContain("Lease update");
+    expect(
+      (await apiDownloadFileField(request, matter.id, signedField)).equals(
+        signed,
+      ),
+    ).toBe(true);
   },
 );

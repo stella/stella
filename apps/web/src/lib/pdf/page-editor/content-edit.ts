@@ -10,11 +10,12 @@ import {
 } from "@stll/pdf-engine/image-header";
 import { rawBytesCarrySignature } from "@stll/pdf-engine/signatures";
 
-import { viewLines } from "../view-lines";
+import { rotationOf } from "../viewer-geometry";
 import { MAX_PAGE_EDITOR_SOURCE_BYTES } from "./page-editor-protocol";
 
 const coordinate = v.pipe(v.number(), v.finite());
 const bounds = v.tuple([coordinate, coordinate, coordinate, coordinate]);
+const spans = v.array(v.object({ text: v.string(), bounds }));
 const images = v.array(
   v.object({
     id: v.string(),
@@ -43,6 +44,7 @@ const standardFace = ({ bold, italic }: TextStyle) => {
 };
 export type ContentCommand =
   | { type: "inspect" }
+  | { type: "unsignedCopy" }
   | { type: "read"; angle: number; bounds: Bounds; expected: string }
   | {
       type: "replace";
@@ -69,7 +71,7 @@ export type EditRequest = {
   page: number;
   command: ContentCommand;
 };
-const MAX_PREVIEW_PIXELS = 8_000_000;
+
 const preview = (bytes: Uint8Array, page: number, editor: DocumentEditor) => {
   using doc = new PdfDocument(bytes);
   if (doc.hasXfa || !doc.pageCount) {
@@ -78,34 +80,58 @@ const preview = (bytes: Uint8Array, page: number, editor: DocumentEditor) => {
   const index = Math.min(page, doc.pageCount) - 1;
   const width = doc.width(index);
   const height = doc.height(index);
-  const scale = Math.min(
-    2.5,
-    Math.sqrt(MAX_PREVIEW_PIXELS / (width * height)),
-    8192 / Math.max(width, height),
-  );
-  const columns = Math.ceil(width * scale);
-  const rows = Math.ceil(height * scale);
-  if (!(rows > 0 && columns > 0)) {
+  if (!(height > 0 && width > 0)) {
     return null;
   }
+  const angle =
+    (rotationOf({ matrix: doc.transform(index), width, height }) * Math.PI) /
+    180;
   return {
     page: index + 1,
     count: doc.pageCount,
     width,
     height,
-    columns,
-    rows,
-    pixels: doc.paint(index, columns, rows, true),
-    lines: viewLines(doc, index),
+    lines: v
+      .parse(spans, JSON.parse(editor.textSpans(index)))
+      .map((span) => ({ ...span, angle })),
     images: v.parse(images, JSON.parse(editor.placedImages(index))),
   };
 };
 export type ContentPreview = NonNullable<ReturnType<typeof preview>>;
 export type EditReply =
-  | { type: "blocked" | "failed" }
+  | { type: "blocked" | "failed" | "signed" }
+  | { type: "prepared"; bytes: Uint8Array; preview: ContentPreview }
   | { type: "ready"; preview: ContentPreview }
   | { type: "line"; angle: number; run: TextRun; bounds: Bounds }
   | { type: "changed"; bytes: Uint8Array; preview: ContentPreview };
+
+const signedPreview = (
+  editor: DocumentEditor,
+  { bytes, page, command }: EditRequest,
+): EditReply => {
+  using doc = new PdfDocument(bytes);
+  if (doc.hasXfa || !doc.pageCount) {
+    return { type: "blocked" };
+  }
+  if (command.type === "inspect") {
+    return { type: "signed" };
+  }
+  if (command.type !== "unsignedCopy") {
+    return { type: "blocked" };
+  }
+  const copy = editor.unsignedCopy();
+  if (
+    copy.byteLength > MAX_PAGE_EDITOR_SOURCE_BYTES ||
+    rawBytesCarrySignature(copy)
+  ) {
+    return { type: "blocked" };
+  }
+  using reopened = new DocumentEditor(copy);
+  const result = reopened.protected ? null : preview(copy, page, reopened);
+  return result && result.count === doc.pageCount
+    ? { type: "prepared", bytes: copy, preview: result }
+    : { type: "blocked" };
+};
 
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 export const editContent = async ({
@@ -113,15 +139,17 @@ export const editContent = async ({
   page,
   command,
 }: EditRequest): Promise<EditReply> => {
-  if (
-    bytes.byteLength > MAX_PAGE_EDITOR_SOURCE_BYTES ||
-    rawBytesCarrySignature(bytes)
-  ) {
+  if (bytes.byteLength > MAX_PAGE_EDITOR_SOURCE_BYTES) {
     return { type: "blocked" };
   }
   using editor = new DocumentEditor(bytes);
-  if (editor.protected) {
-    return { type: "blocked" };
+  const signed = rawBytesCarrySignature(bytes);
+  if (signed || editor.protected || command.type === "unsignedCopy") {
+    return signed &&
+      editor.certification() === undefined &&
+      editor.annotationsAllowed()
+      ? signedPreview(editor, { bytes, page, command })
+      : { type: "blocked" };
   }
   const index = page - 1;
   switch (command.type) {

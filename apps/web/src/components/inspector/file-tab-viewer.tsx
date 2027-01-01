@@ -1,4 +1,12 @@
-import { type ComponentType, memo, type ReactNode, Suspense } from "react";
+import {
+  type ComponentProps,
+  type ComponentType,
+  memo,
+  type ReactNode,
+  Suspense,
+  useRef,
+  useState,
+} from "react";
 
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
@@ -6,7 +14,7 @@ import { useTranslations } from "use-intl";
 import { signatureFormatCandidate } from "@stll/api-contract/document-format";
 import type { LegalFileFormatKind } from "@stll/api-contract/legal-file-formats";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
-import { useLatestCallback } from "@stll/ui/effects";
+import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
 import { cn } from "@stll/ui/utils";
 
 import { FileChatWarmup } from "@/components/ai-suggestions/file-chat-warmup";
@@ -27,11 +35,16 @@ import {
 import { downloadTabFile } from "@/components/inspector/file-download-service";
 import type { FileTabDisplayState } from "@/components/inspector/file-tab-panel.logic";
 import {
+  releaseInlinePdfTab,
+  useInlinePdfTabs,
+} from "@/components/inspector/inline-pdf-tabs";
+import {
   ConversionRefusalFallback,
   FilePreviewUnavailable,
   InspectorPdfErrorFallback,
 } from "@/components/inspector/inspector-pdf-error-fallback";
 import { InspectorRestoreHold } from "@/components/inspector/inspector-restore-hold";
+import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import type { FileTab } from "@/components/inspector/inspector-tabs-store";
 import type { LegalFilePdfView } from "@/components/inspector/legal-file-pdf-view";
 import {
@@ -49,22 +62,26 @@ import type { FileTabEntity } from "@/components/inspector/use-file-tab-entity";
 import type { MarkdownFileDraft } from "@/components/inspector/use-markdown-file-draft";
 import { ViewerOverlayBar } from "@/components/inspector/viewer-overlay-bar";
 import { isOfficeEditIntentKey } from "@/components/office/office-edit-intent";
+import type { InlinePdfEditorHandle } from "@/components/pdf/inline-pdf-viewer";
 import {
   PeekPdfControls,
   PeekPdfViewer,
   PeekSuspenseFallback,
 } from "@/components/pdf/peek/peek-pdf-viewer";
 import { QuerySuspenseBoundary } from "@/components/query-suspense-boundary";
+import { UnsavedWorkDialog } from "@/components/unsaved-work-dialog";
 import {
   RecoverableViewerBoundary,
   type ViewerSurface,
 } from "@/components/viewer/recoverable-viewer-boundary";
 import { env } from "@/env";
+import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import type { TranslationKey } from "@/i18n/types";
 import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { isPreviewUnavailableError } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import type { InlinePdfReceipt } from "@/lib/pdf/page-editor/use-inline-pdf-save";
 import type { PDFColorMode } from "@/lib/pdf/pdf-color-mode";
 import { useOptionalPDFStore } from "@/lib/pdf/pdf-context";
 
@@ -504,20 +521,123 @@ const MarkdownTabViewer = ({
 const FileTabNotices = ({
   entity,
   tab,
-}: Pick<FileTabViewerProps, "entity" | "tab">) => (
-  <>
-    <EmailFilingNotice
-      refusal={entity.query.data?.emailFilingRefusal}
-      fieldId={tab.id}
-    />
-    <OlderVersionNotice
-      entityId={tab.entityId}
-      fieldId={tab.id}
-      filePropertyId={entity.filePropertyId}
-      workspaceId={tab.workspaceId}
-    />
-  </>
-);
+}: Pick<FileTabViewerProps, "entity" | "tab">) => {
+  const savedFieldId = useInlinePdfTabs(
+    (state) => state[tab.id]?.receipt?.fieldId,
+  );
+  return (
+    <>
+      <EmailFilingNotice
+        refusal={entity.query.data?.emailFilingRefusal}
+        fieldId={tab.id}
+      />
+      <OlderVersionNotice
+        entityId={tab.entityId}
+        fieldId={savedFieldId ?? tab.id}
+        filePropertyId={entity.filePropertyId}
+        workspaceId={tab.workspaceId}
+      />
+    </>
+  );
+};
+
+type InspectorPdfViewerProps = Omit<
+  ComponentProps<typeof PeekPdfViewer>,
+  "entityId" | "workspaceId" | "fieldId" | "mimeType" | "activePropertyId"
+> &
+  Pick<FileTabViewerProps, "tab" | "canUpdateEntity" | "entity"> & {
+    editOriginal: boolean;
+  };
+
+const InspectorPdfViewer = ({
+  tab,
+  entity,
+  editOriginal,
+  canUpdateEntity,
+  ...viewer
+}: InspectorPdfViewerProps) => {
+  const editorRef = useRef<InlinePdfEditorHandle>(null);
+  const [pdfDirty, setPdfDirty] = useState(false);
+  const pdfBlocker = useUnsavedWork({
+    surface: "pdf-content-editor",
+    guard: "confirm-navigation",
+    isDirty: pdfDirty,
+    shouldBlockNavigation: () => editorRef.current?.dirty === true,
+  });
+  const currentEntity = entity.query.data;
+  const currentFile = currentEntity?.fields.find(
+    (field) =>
+      field.id === tab.id &&
+      field.content.type === "file" &&
+      field.content.mimeType === PDF_MIME_TYPE,
+  );
+  const availableSource =
+    currentFile && currentEntity && canUpdateEntity
+      ? {
+          workspaceId: tab.workspaceId,
+          entityId: tab.entityId,
+          fieldId: tab.id,
+          fileName: tab.fileName,
+          propertyId: currentFile.propertyId,
+          versionId: currentEntity.currentVersionId,
+        }
+      : null;
+  const activeSession = useInlinePdfTabs((state) => state[tab.id]);
+  const source = activeSession?.source ?? availableSource;
+  const onDirtyChange = (dirty: boolean) => {
+    setPdfDirty(dirty);
+    const previous = useInlinePdfTabs.getState()[tab.id];
+    if (previous) {
+      if (previous.dirty !== dirty) {
+        useInlinePdfTabs.setState({ [tab.id]: { ...previous, dirty } });
+      }
+    } else if (dirty && source && editorRef.current) {
+      useInlinePdfTabs.setState({
+        [tab.id]: { editorRef, receipt: null, source, dirty },
+      });
+    }
+  };
+  const onSaved = (receipt: InlinePdfReceipt) => {
+    const session = useInlinePdfTabs.getState()[tab.id];
+    if (session) {
+      useInlinePdfTabs.setState({ [tab.id]: { ...session, receipt } });
+    }
+  };
+  useMountEffect(() => () => {
+    const receipt = releaseInlinePdfTab(tab.id);
+    if (receipt) {
+      useInspectorTabsStore
+        .getState()
+        .replaceFileFieldId(tab.id, receipt.fieldId);
+    }
+  });
+  const inlineEditor =
+    source && editOriginal
+      ? {
+          source,
+          currentVersionId: currentEntity?.currentVersionId ?? null,
+          canUpdateEntity,
+          editorRef,
+          onDirtyChange,
+          onSaved,
+        }
+      : undefined;
+  return (
+    <>
+      <UnsavedWorkDialog blocker={pdfBlocker} />
+      <PeekPdfViewer
+        {...viewer}
+        activePropertyId={entity.filePropertyId ?? ""}
+        entityId={tab.entityId}
+        fieldId={tab.id}
+        mimeType={tab.mimeType ?? undefined}
+        workspaceId={tab.workspaceId}
+        savedPdfFieldId={activeSession?.receipt?.fieldId}
+        inlineEditor={inlineEditor}
+      />
+    </>
+  );
+};
 
 const FileTabViewerComponent = ({
   canUpdateEntity,
@@ -596,7 +716,8 @@ const FileTabViewerComponent = ({
               workspaceId: tab.workspaceId,
             }
           : null,
-        fieldId: tab.id,
+        fieldId:
+          useInlinePdfTabs.getState()[tab.id]?.receipt?.fieldId ?? tab.id,
         fileName: tab.fileName,
         variant: "original",
         workspaceId: tab.workspaceId,
@@ -740,15 +861,15 @@ const FileTabViewerComponent = ({
       case "pdf":
       case null: {
         const renderPdf = (overlay?: (pageId: string) => ReactNode) => (
-          <PeekPdfViewer
+          <InspectorPdfViewer
+            editOriginal={nativePreviewKind === "pdf"}
+            canUpdateEntity={canUpdateEntity}
+            entity={entity}
+            tab={tab}
             pdfPageSource="portfolio"
-            activePropertyId={entity.filePropertyId ?? ""}
-            entityId={tab.entityId}
             errorFallback={viewerErrorFallback}
-            fieldId={tab.id}
             filePurpose="display"
             colorMode={pdfColorMode}
-            mimeType={tab.mimeType ?? undefined}
             onDocxScrollTopChange={docxEditor.handleScrollTopChange}
             onDownload={handleDownload}
             onError={onViewerError}
@@ -759,7 +880,6 @@ const FileTabViewerComponent = ({
             timingSurface="inspector"
             underOverlayBar={isZoomOverlayVisible}
             viewId={peekPdfViewId}
-            workspaceId={tab.workspaceId}
           />
         );
         const renderPreview = () => {

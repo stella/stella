@@ -36,7 +36,7 @@
   },
   {
     "path": "packages/pdf-engine/editor/generated/content_bg.wasm",
-    "maxBytes": 22086000,
+    "maxBytes": 22107000,
     "reason": "Darkline content editing includes the renderer and fonts for verifying text replacements. Loaded only by the PDF content worker and rebuilt by the pinned editor build."
   },
   {

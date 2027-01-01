@@ -19,6 +19,8 @@ const {
   inspectorRestorePendingEntry,
   inspectorStateEntry,
 } = await import("@/components/inspector/inspector-storage-keys");
+const { releaseInlinePdfTab, useInlinePdfTabs } =
+  await import("@/components/inspector/inline-pdf-tabs");
 const { useInspectorTabsStore } =
   await import("@/components/inspector/inspector-tabs-store");
 const { useInspectorTabPersistence } =
@@ -203,4 +205,48 @@ test("a reload on another member page restores the signal view but leaves the To
   const registration = getInspectorView(signal.viewType);
   expect(registration?.validate(signal.payload)).toBe(true);
   expect(registration?.render).toBeFunction();
+});
+
+test("reloading an edited PDF opens the saved field while the mounted tab retains its history", () => {
+  const openingField = "00000000-0000-4000-8000-000000000002";
+  const savedField = "00000000-0000-4000-8000-000000000003";
+  const source = {
+    workspaceId: "matter",
+    entityId: "entity",
+    fieldId: openingField,
+    fileName: "fee.pdf",
+    propertyId: "property",
+    versionId: "first",
+  };
+  assignUserStorage(scope.userId);
+  renderHook(() => useInspectorTabPersistence(scope));
+  act(() =>
+    useInspectorTabsStore.getState().openFile({
+      ...source,
+      id: openingField,
+      label: "Fee",
+      pdfFileId: null,
+      mimeType: "application/pdf",
+    }),
+  );
+  try {
+    act(() =>
+      useInlinePdfTabs.setState({
+        [openingField]: {
+          source,
+          dirty: false,
+          editorRef: { current: null },
+          receipt: { fieldId: savedField, versionId: "second" },
+        },
+      }),
+    );
+    expect(useInspectorTabsStore.getState().activeId).toBe(openingField);
+    const saved = readPersistedState(inspectorStateEntry, scope);
+    expect(saved).toMatchObject({
+      activeId: savedField,
+      tabs: [{ id: savedField }],
+    });
+  } finally {
+    releaseInlinePdfTab(openingField);
+  }
 });

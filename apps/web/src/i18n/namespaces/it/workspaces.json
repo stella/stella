@@ -1480,7 +1480,10 @@
         "ink": "Disegna a mano libera",
         "line": "Disegna una linea",
         "rectangle": "Disegna un rettangolo",
-        "text": "Aggiungi testo"
+        "text": "Aggiungi testo",
+        "unsignedAction": "Modifica una copia non firmata",
+        "unsignedDescription": "Le modifiche verranno salvate come nuova versione senza firme digitali. L’originale firmato resterà nella cronologia delle versioni.",
+        "unsignedTitle": "Modificare questo PDF firmato?"
       },
       "evidence": "Motivazione",
       "hiddenText": {

@@ -1,0 +1,145 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
+import { afterAll, afterEach, expect, mock, test } from "bun:test";
+
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+import messages from "@/i18n/langs/en.json";
+
+import type { InlinePdfReceipt } from "./use-inline-pdf-save";
+
+GlobalRegistrator.register({ url: "http://localhost:3000/" });
+const originalFetch = globalThis.fetch;
+const { act, cleanup, renderHook } = await import("@testing-library/react");
+const { QueryClient, QueryClientProvider } =
+  await import("@tanstack/react-query");
+const { IntlProvider } = await import("use-intl");
+const { ToastProvider, stellaToast } = await import("@stll/ui/toast");
+const { useInlinePdfSave } = await import("./use-inline-pdf-save");
+afterEach(async () => {
+  await act(async () => stellaToast.dismiss());
+  cleanup();
+  globalThis.fetch = originalFetch;
+});
+afterAll(async () => await unregisterDomEnvironment());
+
+const id = (n: number) =>
+  `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const source = {
+  workspaceId: id(1),
+  entityId: id(2),
+  propertyId: id(3),
+  fieldId: id(4),
+  versionId: id(5),
+  fileName: "report.pdf",
+};
+
+test("autosaves the latest edit, retries a receipt without writing twice and pins subsequent undo to its saved version", async () => {
+  const bases: unknown[] = [];
+  const uploaded: number[][] = [];
+  let readbackAvailable = false;
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = new URL(input instanceof Request ? input.url : input)
+        .pathname;
+      if (path.endsWith("/presign")) {
+        const body: unknown = await new Response(init?.body).json();
+        if (
+          typeof body !== "object" ||
+          body === null ||
+          !("expectedCurrentVersionId" in body)
+        ) {
+          return panic("Missing pinned version");
+        }
+        bases.push(body.expectedCurrentVersionId);
+        return Response.json({
+          uploadId: id(10),
+          url: "https://storage.example.test/file",
+          headers: {},
+        });
+      }
+      if (path === "/file") {
+        uploaded.push([
+          ...new Uint8Array(await new Response(init?.body).arrayBuffer()),
+        ]);
+        return new Response(null);
+      }
+      if (path.endsWith("/finalize")) {
+        return Response.json({
+          finalizedResult: {
+            type: "entity_version",
+            entityVersionId: id(10 + bases.length),
+            fileId: id(20 + bases.length),
+          },
+        });
+      }
+      if (path.endsWith(`/${id(10 + bases.length)}`)) {
+        return Response.json({
+          fields: readbackAvailable
+            ? [
+                {
+                  id: id(30 + bases.length),
+                  propertyId: source.propertyId,
+                  content: {
+                    type: "file",
+                    id: id(20 + bases.length),
+                    mimeType: "application/pdf",
+                  },
+                },
+              ]
+            : [],
+        });
+      }
+      return panic("Unexpected PDF save request", path);
+    },
+    { preconnect: () => undefined },
+  );
+  const client = new QueryClient();
+  const onSaved = mock((_receipt: InlinePdfReceipt) => {});
+  const props = { currentVersionId: source.versionId, canUpdateEntity: true };
+  const hook = renderHook(
+    (live: typeof props) => useInlinePdfSave({ source, ...live, onSaved }),
+    {
+      initialProps: props,
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>
+          <IntlProvider locale="en" messages={messages} timeZone="UTC">
+            <ToastProvider closeLabel="Close">{children}</ToastProvider>
+          </IntlProvider>
+        </QueryClientProvider>
+      ),
+    },
+  );
+  const first = Uint8Array.of(1);
+  act(() => {
+    hook.result.current.commit(first);
+    hook.result.current.commit(Uint8Array.of(2));
+  });
+  await act(async () => expect(await hook.result.current.flush()).toBe(false));
+  expect(hook.result.current.status).toBe("failed");
+  expect(hook.result.current.savedFieldId.current).toBe(source.fieldId);
+  expect(bases).toEqual([source.versionId]);
+  readbackAvailable = true;
+  await act(async () => expect(await hook.result.current.flush()).toBe(true));
+  expect(bases).toHaveLength(1);
+  expect(onSaved).toHaveBeenLastCalledWith({
+    fieldId: id(31),
+    versionId: id(11),
+  });
+  act(() => hook.result.current.commit(first));
+  hook.rerender({ ...props, canUpdateEntity: false });
+  await act(async () => expect(await hook.result.current.flush()).toBe(false));
+  hook.rerender({ ...props, currentVersionId: id(99) });
+  await act(async () => expect(await hook.result.current.flush()).toBe(false));
+  expect(bases).toHaveLength(1);
+  hook.rerender({ ...props, currentVersionId: id(11) });
+  await act(async () => expect(await hook.result.current.flush()).toBe(true));
+  expect(bases).toEqual([source.versionId, id(11)]);
+  expect(hook.result.current.savedFieldId.current).toBe(id(32));
+  expect(uploaded).toEqual([[2], [1]]);
+  expect(onSaved).toHaveBeenLastCalledWith({
+    fieldId: id(32),
+    versionId: id(12),
+  });
+  expect(hook.result.current.dirty).toBe(false);
+});

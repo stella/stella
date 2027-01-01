@@ -82,6 +82,7 @@ const openPdf = async () => {
       getAttachments: async () => [],
       getGlyphs: async () => ({ text: "", boxes: new Float32Array() }),
       getPage: async (pageNumber: number) => page(pageNumber),
+      encrypted: false,
       isXfa: false,
       numPages: PAGE_COUNT,
     }),

@@ -1,5 +1,4 @@
 import type { Bounds } from "@/lib/pdf/page-editor/content-edit";
-import type { ViewerLine } from "@/lib/pdf/viewer-protocol";
 
 export type Revision = { bytes: Uint8Array; page: number };
 export type ContentHistory = {
@@ -53,20 +52,6 @@ export const stepHistory = (
     : history;
 };
 
-// Viewer dimensions follow the text baseline. Darkline selects by the
-// axis-aligned rectangle on the displayed page.
-export const lineBounds = ({
-  x,
-  y,
-  width,
-  height,
-  angle,
-}: ViewerLine): Bounds => {
-  const vertical = Math.abs(Math.sin(angle)) > 0.7;
-  const dx = (vertical ? height : width) / 2;
-  const dy = (vertical ? width : height) / 2;
-  return [x - dx, y - dy, x + dx, y + dy];
-};
 export const orderedBounds = ([x, y, endX, endY]: Bounds): Bounds => [
   Math.min(x, endX),
   Math.min(y, endY),

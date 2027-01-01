@@ -95,6 +95,12 @@ export class DocumentEditor {
   scrub(date: string): Uint8Array;
   signingId(id: Uint8Array | number[]): void;
   stampPage(index: number): Float64Array | undefined;
+  textSpans(page: number): string;
+  /**
+   * Build a separate file. Removing the field via the form editor also
+   * detaches its widgets and their appearances from every page.
+   */
+  unsignedCopy(): Uint8Array;
   /**
    * The caller also checks the raw source for signatures in older revisions.
    */
@@ -555,6 +561,8 @@ export interface InitOutput {
     d: number,
   ) => void;
   readonly documenteditor_stampPage: (a: number, b: number, c: number) => void;
+  readonly documenteditor_textSpans: (a: number, b: number, c: number) => void;
+  readonly documenteditor_unsignedCopy: (a: number, b: number) => void;
   readonly encodedCopy: (
     a: number,
     b: number,

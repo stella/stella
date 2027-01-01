@@ -260,6 +260,12 @@ export const documenteditor_stampPage: (
   b: number,
   c: number,
 ) => void;
+export const documenteditor_textSpans: (
+  a: number,
+  b: number,
+  c: number,
+) => void;
+export const documenteditor_unsignedCopy: (a: number, b: number) => void;
 export const encodedCopy: (
   a: number,
   b: number,

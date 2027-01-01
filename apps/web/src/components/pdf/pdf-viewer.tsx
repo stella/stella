@@ -23,6 +23,8 @@ import { PDFPage } from "@/lib/pdf/pdf-page";
 import { PDFViewport } from "@/lib/pdf/pdf-viewport";
 import { getPDFWheelZoomScaleOffset } from "@/lib/pdf/pdf-zoom.logic";
 import { entityOptions } from "@/lib/workspaces/queries/entities";
+
+import { type InlinePdfBindings, InlinePdfViewer } from "./inline-pdf-viewer";
 import "@/components/pdf/peek/peek-docx.css";
 import { useWorkspaceStore } from "@/lib/workspaces/store";
 
@@ -30,7 +32,11 @@ const routeApi = getRouteApi(
   "/_protected/workspaces/$workspaceId/$viewId/document",
 );
 
-const FullscreenPdfViewer = () => {
+const FullscreenPdfViewer = ({
+  inlineEditor,
+}: {
+  inlineEditor?: InlinePdfBindings | undefined;
+}) => {
   const workspaceId = routeApi.useParams({
     select: (p) => p.workspaceId,
   });
@@ -59,6 +65,7 @@ const FullscreenPdfViewer = () => {
 
   const { data: file } = useSuspenseQuery(
     fileOptions({
+      purpose: inlineEditor ? "download" : "display",
       workspaceId,
       fieldId,
     }),
@@ -107,6 +114,30 @@ const FullscreenPdfViewer = () => {
     }
   };
 
+  const renderViewer = ({ buffer }: { buffer: ArrayBuffer }) => (
+    <PDFViewport
+      pageSource="portfolio"
+      buffer={buffer}
+      className={PDF_VIEWPORT_CLASS}
+      contentClassName={PDF_VIEWPORT_CONTENT_CLASS}
+      fileId={fieldId}
+      invertColors={resolvePDFInvertColors({
+        colorMode: pdfColorMode,
+        isImageOrigin,
+      })}
+      onPageChanged={handlePageChanged}
+      onWheelZoom={handleWheelZoom}
+      page={pageNumber}
+      scaleOffset={scaleOffset}
+      renderPage={(props) => (
+        <PDFPage
+          {...props}
+          renderOverlay={renderPageOverlay}
+          timingSurface="full-view"
+        />
+      )}
+    />
+  );
   return (
     <PdfSelectionActions
       entityId={entityId}
@@ -117,28 +148,16 @@ const FullscreenPdfViewer = () => {
       workspaceId={workspaceId}
     >
       <CreatingBBoxes />
-      <PDFViewport
-        pageSource="portfolio"
-        buffer={file.buffer}
-        className={PDF_VIEWPORT_CLASS}
-        contentClassName={PDF_VIEWPORT_CONTENT_CLASS}
-        fileId={fieldId}
-        invertColors={resolvePDFInvertColors({
-          colorMode: pdfColorMode,
-          isImageOrigin,
-        })}
-        onPageChanged={handlePageChanged}
-        onWheelZoom={handleWheelZoom}
-        page={pageNumber}
-        scaleOffset={scaleOffset}
-        renderPage={(props) => (
-          <PDFPage
-            {...props}
-            renderOverlay={renderPageOverlay}
-            timingSurface="full-view"
-          />
-        )}
-      />
+      {inlineEditor ? (
+        <InlinePdfViewer
+          {...inlineEditor}
+          buffer={file.buffer}
+          fileId={fieldId}
+          renderViewer={renderViewer}
+        />
+      ) : (
+        renderViewer(file)
+      )}
     </PdfSelectionActions>
   );
 };

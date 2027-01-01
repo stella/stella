@@ -1480,7 +1480,10 @@
         "ink": "Piešti laisva ranka",
         "line": "Nubrėžti liniją",
         "rectangle": "Nubrėžti stačiakampį",
-        "text": "Pridėti tekstą"
+        "text": "Pridėti tekstą",
+        "unsignedAction": "Redaguoti nepasirašytą kopiją",
+        "unsignedDescription": "Pakeitimai bus išsaugoti kaip nauja versija be skaitmeninių parašų. Pasirašytas originalas liks versijų istorijoje.",
+        "unsignedTitle": "Redaguoti šį pasirašytą PDF?"
       },
       "evidence": "Pagrindimas",
       "hiddenText": {

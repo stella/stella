@@ -86,10 +86,7 @@ globalThis.addEventListener(
     handle(data)
       .then((result) => {
         const transfers: Transferable[] = [];
-        if (result.type === "changed" || result.type === "ready") {
-          transfers.push(result.preview.pixels.buffer);
-        }
-        if (result.type === "changed") {
+        if (result.type === "changed" || result.type === "prepared") {
           transfers.push(result.bytes.buffer);
         }
         globalThis.postMessage(result, transfers);

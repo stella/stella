@@ -1480,7 +1480,10 @@
         "ink": "Draw freehand",
         "line": "Draw a line",
         "rectangle": "Draw a rectangle",
-        "text": "Add text"
+        "text": "Add text",
+        "unsignedAction": "Edit unsigned copy",
+        "unsignedDescription": "Your edits will be saved as a new version without digital signatures. The signed original will stay in version history.",
+        "unsignedTitle": "Edit this signed PDF?"
       },
       "evidence": "Justification",
       "hiddenText": {

@@ -192,6 +192,7 @@ export const createReader = () => {
       return {
         numPages: info.count,
         isXfa: info.xfa,
+        encrypted: info.encrypted,
         fingerprints: [hash],
         getGlyphs: async (page: number) => {
           const reply = await ask({ op: "glyphs", page });
