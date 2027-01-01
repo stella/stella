@@ -253,9 +253,20 @@
   place(bottom, float: true, clearance: 10mm, block(width: 100%, breakable: false, {
     caption(data.labels.payment)
     v(3mm, weak: true)
+    let notice = p.at("missingBankDetailsNotice", default: none)
     // The details keep the document's leading; the code's top edge meets the
     // first row's cap height.
-    let details = field-rows(p.details, row-gutter: 1.6mm)
+    let details = {
+      if notice != none {
+        text(size: 8.5pt, fill: label-color, notice)
+        if p.details.len() > 0 {
+          v(2mm, weak: true)
+        }
+      }
+      if p.details.len() > 0 {
+        field-rows(p.details, row-gutter: 1.6mm)
+      }
+    }
     // The details stop short of the code's quiet zone.
     let clear = if p.qr != none { p.qr.quietZoneMm * 1mm + 1mm } else { 0mm }
     grid(

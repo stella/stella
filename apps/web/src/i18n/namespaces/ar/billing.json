@@ -711,11 +711,14 @@
     },
     "settlementAccounts": {
       "accountType": "نوع الحساب",
+      "czSkDomesticHint": "يمكنك إدخال رقم حساب محلي (مثل 19-2000145399/0800) لحساب رقم IBAN تلقائيًا.",
       "defaultOption": "الحساب الافتراضي للمُصدِر",
       "defaultOptionWithAccount": "افتراضي ({label})",
+      "derivedIban": "رقم IBAN المحسوب: {iban}",
       "empty": "لا توجد حسابات بنكية مضافة.",
       "invoicePicker": "حساب التسوية",
       "label": "تسمية الحساب",
+      "missingForCurrency": "لا يوجد حساب بنكي مضبوط للعملة {currency}. أضف حسابًا في إعدادات المؤسسة قبل الإصدار.",
       "routingNumber": "رقم التوجيه (ABA)",
       "scheme": "تنسيق الحساب",
       "schemes": {

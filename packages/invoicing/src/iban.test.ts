@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { normalizeIban, parseIban } from "./iban";
+import {
+  czSkDomesticToIban,
+  normalizeCzSkCountry,
+  normalizeIban,
+  parseIban,
+} from "./iban";
 
 describe("IBAN normalization", () => {
   test("uppercases and removes formatting whitespace", () => {
@@ -45,5 +50,67 @@ describe("IBAN normalization", () => {
     expect(normalizeIban("BR6699999A03000010009795493C1")).toBe(
       "BR6699999A03000010009795493C1",
     );
+  });
+});
+
+describe("CZ/SK domestic account to IBAN conversion", () => {
+  test("converts known Czech and Slovak domestic accounts to canonical IBANs", () => {
+    expect(czSkDomesticToIban("19-2000145399/0800", "CZ").unwrap()).toBe(
+      "CZ6508000000192000145399",
+    );
+    expect(czSkDomesticToIban("2970297/0100", "CZ").unwrap()).toBe(
+      "CZ3301000000000002970297",
+    );
+    expect(czSkDomesticToIban(" 19 - 2000145399 / 0800 ", "CZ").unwrap()).toBe(
+      "CZ6508000000192000145399",
+    );
+    expect(czSkDomesticToIban("19-8742637541/1200", "SK").unwrap()).toBe(
+      "SK3112000000198742637541",
+    );
+    expect(czSkDomesticToIban("2918599669/1100", "SK").unwrap()).toBe(
+      "SK9611000000002918599669",
+    );
+  });
+
+  test("rejects invalid modulo-11 checksums on prefix or account", () => {
+    const badPrefix = czSkDomesticToIban("18-2000145399/0800", "CZ");
+    expect(badPrefix.isErr()).toBe(true);
+    if (badPrefix.isErr()) {
+      expect(badPrefix.error.message).toBe(
+        "Domestic CZ/SK account prefix checksum is invalid",
+      );
+    }
+
+    const badAccount = czSkDomesticToIban("19-2000145398/0800", "CZ");
+    expect(badAccount.isErr()).toBe(true);
+    if (badAccount.isErr()) {
+      expect(badAccount.error.message).toBe(
+        "Domestic CZ/SK account number checksum is invalid",
+      );
+    }
+  });
+
+  test("rejects malformed formats, zero account, and zero bank code", () => {
+    for (const bad of [
+      "",
+      "1234567-2000145399/0800",
+      "19-12345678901/0800",
+      "19-2000145399/800",
+      "19-2000145399/08000",
+      "2000145399",
+      "000000/0800",
+      "19-2000145399/0000",
+      "CZ6508000000192000145399",
+    ]) {
+      expect(czSkDomesticToIban(bad, "CZ").isErr()).toBe(true);
+    }
+  });
+
+  test("normalizes CZ/SK country codes", () => {
+    expect(normalizeCzSkCountry("cz")).toBe("CZ");
+    expect(normalizeCzSkCountry(" SK ")).toBe("SK");
+    expect(normalizeCzSkCountry("DE")).toBeNull();
+    expect(normalizeCzSkCountry(null)).toBeNull();
+    expect(normalizeCzSkCountry(undefined)).toBeNull();
   });
 });

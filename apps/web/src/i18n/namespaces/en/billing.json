@@ -711,11 +711,14 @@
     },
     "settlementAccounts": {
       "accountType": "Account type",
+      "czSkDomesticHint": "You can enter a domestic account number (e.g. 19-2000145399/0800) to compute the IBAN automatically.",
       "defaultOption": "Seller default account",
       "defaultOptionWithAccount": "Default ({label})",
+      "derivedIban": "Computed IBAN: {iban}",
       "empty": "No bank accounts configured.",
       "invoicePicker": "Settlement account",
       "label": "Account label",
+      "missingForCurrency": "No bank account is configured for {currency}. Add one in organization settings before finalizing.",
       "routingNumber": "Routing number (ABA)",
       "scheme": "Routing format",
       "schemes": {

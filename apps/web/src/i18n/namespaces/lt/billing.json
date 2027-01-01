@@ -711,11 +711,14 @@
     },
     "settlementAccounts": {
       "accountType": "Sąskaitos tipas",
+      "czSkDomesticHint": "Galite įvesti nacionalinį sąskaitos numerį (pvz., 19-2000145399/0800), kad IBAN būtų apskaičiuotas automatiškai.",
       "defaultOption": "Numatytoji išdavėjo sąskaita",
       "defaultOptionWithAccount": "Numatytoji ({label})",
+      "derivedIban": "Apskaičiuotas IBAN: {iban}",
       "empty": "Banko sąskaitų nėra.",
       "invoicePicker": "Atsiskaitomoji sąskaita",
       "label": "Sąskaitos pavadinimas",
+      "missingForCurrency": "Valiutai {currency} nenustatyta jokia banko sąskaita. Prieš patvirtindami pridėkite ją organizacijos nustatymuose.",
       "routingNumber": "Maršruto numeris (ABA)",
       "scheme": "Sąskaitos formatas",
       "schemes": {

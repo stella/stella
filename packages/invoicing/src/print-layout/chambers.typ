@@ -206,8 +206,15 @@
       {
         let owed = text(weight: "semibold", amount(due.amountDue.value))
         if due.dueDate != none [#owed #data.labels.dueBy #unbroken(due.dueDate.value)] else [#due.amountDue.label #owed]
-        v(2.5mm, weak: true)
-        text(size: 9pt, field-rows(due.details))
+        let notice = due.at("missingBankDetailsNotice", default: none)
+        if notice != none {
+          v(2mm, weak: true)
+          text(size: 8.5pt, fill: muted, notice)
+        }
+        if due.details.len() > 0 {
+          v(2.5mm, weak: true)
+          text(size: 9pt, field-rows(due.details))
+        }
       },
       if due.qr != none {
         qr-code(due.qr, width: qr-width)

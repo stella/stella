@@ -12,7 +12,12 @@ import type {
   SettlementAccountScheme,
   UsBankAccountType,
 } from "@stll/api-contract/billing";
-import { formatSettlementAccountSummary } from "@stll/invoicing";
+import {
+  czSkDomesticToIban,
+  formatSettlementAccountSummary,
+  normalizeCzSkCountry,
+  normalizeIban,
+} from "@stll/invoicing";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { DialogFormState } from "@stll/ui/dialog";
@@ -125,8 +130,43 @@ const isDraftDirty = (
   draft.routingNumber.trim() !== baseline.routingNumber.trim() ||
   draft.accountType !== baseline.accountType;
 
+const resolveCzSkDerivedIban = (
+  draft: AccountFormDraft,
+  sellerCountry: string | null | undefined,
+): { iban: string; accountNumber: string } | null => {
+  if (draft.scheme !== "iban") {
+    return null;
+  }
+  const country = normalizeCzSkCountry(sellerCountry);
+  if (country === null) {
+    return null;
+  }
+  const trimmedIban = draft.iban.trim();
+  const trimmedAccount = draft.accountNumber.trim();
+  if (trimmedIban !== "" && normalizeIban(trimmedIban) === null) {
+    const fromIban = czSkDomesticToIban(trimmedIban, country);
+    if (fromIban.isOk()) {
+      return {
+        iban: fromIban.value,
+        accountNumber: trimmedAccount || trimmedIban.replaceAll(/\s/gu, ""),
+      };
+    }
+  }
+  if (trimmedIban === "" && trimmedAccount !== "") {
+    const fromAccount = czSkDomesticToIban(trimmedAccount, country);
+    if (fromAccount.isOk()) {
+      return {
+        iban: fromAccount.value,
+        accountNumber: trimmedAccount.replaceAll(/\s/gu, ""),
+      };
+    }
+  }
+  return null;
+};
+
 const buildCreateAccountInput = (
   draft: AccountFormDraft,
+  sellerCountry: string | null | undefined,
 ): SettlementAccountCreateInput => {
   const label = draft.label.trim();
   const currency = draft.currency.trim().toUpperCase();
@@ -137,17 +177,20 @@ const buildCreateAccountInput = (
     ...(bankName ? { bankName } : {}),
   };
   switch (draft.scheme) {
-    case "iban":
+    case "iban": {
+      const derived = resolveCzSkDerivedIban(draft, sellerCountry);
+      const iban = derived?.iban ?? draft.iban.trim();
+      const accountNumber =
+        derived?.accountNumber ?? draft.accountNumber.trim();
       return {
         scheme: "iban",
         label,
         currency,
-        iban: draft.iban.trim(),
+        ...(iban ? { iban } : {}),
         ...optional,
-        ...(draft.accountNumber.trim()
-          ? { accountNumber: draft.accountNumber.trim() }
-          : {}),
+        ...(accountNumber ? { accountNumber } : {}),
       };
+    }
     case "uk_domestic":
       return {
         scheme: "uk_domestic",
@@ -176,6 +219,7 @@ const buildCreateAccountInput = (
 
 const buildUpdateAccountPatch = (
   draft: AccountFormDraft,
+  sellerCountry: string | null | undefined,
 ): SettlementAccountPatch => {
   const shared = {
     label: draft.label.trim(),
@@ -183,12 +227,17 @@ const buildUpdateAccountPatch = (
     bic: draft.bic.trim() || null,
   };
   switch (draft.scheme) {
-    case "iban":
+    case "iban": {
+      const derived = resolveCzSkDerivedIban(draft, sellerCountry);
+      const iban = derived?.iban ?? draft.iban.trim();
+      const accountNumber =
+        derived?.accountNumber ?? (draft.accountNumber.trim() || null);
       return {
         ...shared,
-        iban: draft.iban.trim(),
-        accountNumber: draft.accountNumber.trim() || null,
+        iban,
+        accountNumber,
       };
+    }
     case "uk_domestic":
       return {
         ...shared,
@@ -211,15 +260,19 @@ const buildUpdateAccountPatch = (
 
 const SchemeCoordinateFields = ({
   draft,
+  sellerCountry,
   busy,
   onChange,
 }: {
   draft: AccountFormDraft;
+  sellerCountry: string | null | undefined;
   busy: boolean;
   onChange: (patch: Partial<AccountFormDraft>) => void;
 }) => {
   const t = useTranslations();
   if (draft.scheme === "iban") {
+    const isCzSk = normalizeCzSkCountry(sellerCountry) !== null;
+    const derived = resolveCzSkDerivedIban(draft, sellerCountry);
     return (
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field>
@@ -248,8 +301,25 @@ const SchemeCoordinateFields = ({
             dir="ltr"
             disabled={busy}
             onChange={(e) => onChange({ accountNumber: e.target.value })}
+            placeholder={isCzSk ? "19-2000145399/0800" : undefined}
             value={draft.accountNumber}
           />
+          {derived !== null ? (
+            <p className="text-muted-foreground text-xs" role="status">
+              {t("billing.settlementAccounts.derivedIban", {
+                iban: formatSettlementAccountSummary({
+                  scheme: "iban",
+                  iban: derived.iban,
+                }),
+              })}
+            </p>
+          ) : (
+            isCzSk && (
+              <p className="text-muted-foreground text-xs">
+                {t("billing.settlementAccounts.czSkDomesticHint")}
+              </p>
+            )
+          )}
         </Field>
       </div>
     );
@@ -345,12 +415,14 @@ type SettlementAccountFormMode =
 
 type SettlementAccountFormProps = {
   mode: SettlementAccountFormMode;
+  sellerCountry?: string | null | undefined;
   busy: boolean;
   onCancel: () => void;
 };
 
 const SettlementAccountForm = ({
   mode,
+  sellerCountry,
   busy,
   onCancel,
 }: SettlementAccountFormProps) => {
@@ -363,10 +435,10 @@ const SettlementAccountForm = ({
 
   const handleSave = () => {
     if (mode.type === "edit") {
-      mode.onSubmit(buildUpdateAccountPatch(draft));
+      mode.onSubmit(buildUpdateAccountPatch(draft, sellerCountry));
       return;
     }
-    mode.onSubmit(buildCreateAccountInput(draft));
+    mode.onSubmit(buildCreateAccountInput(draft, sellerCountry));
   };
 
   return (
@@ -431,6 +503,7 @@ const SettlementAccountForm = ({
         busy={busy}
         draft={draft}
         onChange={updateDraft}
+        sellerCountry={sellerCountry}
       />
 
       <div className="flex justify-end gap-2">
@@ -462,6 +535,7 @@ type SettlementAccountsSectionProps = {
   organizationId: string;
   sellerProfileId: string;
   defaultCurrency: string;
+  sellerCountry?: string | null | undefined;
 };
 
 type AccountFormState =
@@ -473,6 +547,7 @@ export const SettlementAccountsSection = ({
   organizationId,
   sellerProfileId,
   defaultCurrency,
+  sellerCountry,
 }: SettlementAccountsSectionProps) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
@@ -665,6 +740,7 @@ export const SettlementAccountsSection = ({
             setFormState({ type: "closed" });
             setError(null);
           }}
+          sellerCountry={sellerCountry}
         />
       )}
 
@@ -690,6 +766,7 @@ export const SettlementAccountsSection = ({
             setFormState({ type: "closed" });
             setError(null);
           }}
+          sellerCountry={sellerCountry}
         />
       )}
     </div>

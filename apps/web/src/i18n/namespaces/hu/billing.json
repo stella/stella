@@ -711,11 +711,14 @@
     },
     "settlementAccounts": {
       "accountType": "Számlatípus",
+      "czSkDomesticHint": "Megadhat belföldi számlaszámot is (pl. 19-2000145399/0800), az IBAN automatikusan kiszámításra kerül.",
       "defaultOption": "Kiállító alapértelmezett számlája",
       "defaultOptionWithAccount": "Alapértelmezett ({label})",
+      "derivedIban": "Kiszámított IBAN: {iban}",
       "empty": "Nincs beállított bankszámla.",
       "invoicePicker": "Elszámolási számla",
       "label": "Számla elnevezése",
+      "missingForCurrency": "Nincs bankszámla beállítva a következő pénznemhez: {currency}. Véglegesítés előtt adjon hozzá egyet a szervezet beállításaiban.",
       "routingNumber": "ABA azonosítószám",
       "scheme": "Számlaformátum",
       "schemes": {

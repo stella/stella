@@ -13,6 +13,7 @@ const seedTables = async (database: PGlite) => {
     CREATE TABLE public.seller_profiles (
       id uuid PRIMARY KEY,
       organization_id varchar(128) NOT NULL,
+      country varchar(2),
       default_currency varchar(3) NOT NULL,
       iban varchar(34),
       bic varchar(11),
@@ -131,6 +132,121 @@ describe("settlement account online backfills", () => {
         ]);
       },
     });
+  });
+
+  test("seller backfill creates defaults for every invoice currency including when default_currency already exists, and converts CZ/SK domestic accounts", async () => {
+    await using database = new PGlite();
+    await seedTables(database);
+    await database.exec(`
+      INSERT INTO public.seller_profiles (id, organization_id, country, default_currency, iban, bic, account_number) VALUES
+        -- Seller 1 already has CZK default, also has EUR issued invoice and USD draft
+        ('00000000-0000-0000-0000-000000000001', 'org-1', 'CZ', 'CZK', 'CZ65 0800 0000 1920 0014 5399', 'gibaczpx', '19-2000145399/0800'),
+        -- Seller 2 is CZ with domestic account_number only (no IBAN) + EUR draft
+        ('00000000-0000-0000-0000-000000000002', 'org-1', 'CZ', 'CZK', NULL, 'kombczpp', '2970297/0100'),
+        -- Seller 3 is SK with domestic account_number only (no IBAN)
+        ('00000000-0000-0000-0000-000000000003', 'org-1', 'SK', 'EUR', '', NULL, '19-8742637541/1200'),
+        -- Seller 4 is CZ with invalid mod-11 domestic account_number -> skipped cleanly
+        ('00000000-0000-0000-0000-000000000004', 'org-1', 'CZ', 'CZK', NULL, NULL, '19-2000145398/0800'),
+        -- Seller 5 is DE with domestic-looking account_number only -> not CZ/SK, skipped cleanly
+        ('00000000-0000-0000-0000-000000000005', 'org-1', 'DE', 'EUR', NULL, NULL, '2970297/0100');
+
+      INSERT INTO public.settlement_accounts (id, organization_id, seller_profile_id, label, currency, scheme, iban, bic, account_number, is_default) VALUES
+        ('00000000-0000-0000-0002-000000000001', 'org-1', '00000000-0000-0000-0000-000000000001', 'Existing CZK', 'CZK', 'iban', 'CZ6508000000192000145399', 'GIBACZPX', '19-2000145399/0800', true);
+
+      INSERT INTO public.invoices (id, organization_id, seller_profile_id, status, finalized_at, currency) VALUES
+        ('00000000-0000-0000-0001-000000000001', 'org-1', '00000000-0000-0000-0000-000000000001', 'finalized', now(), 'EUR'),
+        ('00000000-0000-0000-0001-000000000002', 'org-1', '00000000-0000-0000-0000-000000000001', 'draft', NULL, 'USD'),
+        ('00000000-0000-0000-0001-000000000003', 'org-1', '00000000-0000-0000-0000-000000000002', 'draft', NULL, 'EUR');
+    `);
+    const connection = pgliteConnection(database);
+
+    expect(
+      (await SELLER_SETTLEMENT_ACCOUNTS_BACKFILL.readCompletion(connection))
+        .type,
+    ).toBe("incomplete");
+
+    expect(
+      await SELLER_SETTLEMENT_ACCOUNTS_BACKFILL.repair(connection),
+    ).toEqual({ type: "complete" });
+    expect(
+      (await SELLER_SETTLEMENT_ACCOUNTS_BACKFILL.readCompletion(connection))
+        .type,
+    ).toBe("complete");
+
+    const accounts = (
+      await database.query<{
+        seller_profile_id: string;
+        currency: string;
+        label: string;
+        iban: string;
+        bic: string | null;
+        account_number: string | null;
+        is_default: boolean;
+      }>(
+        "SELECT seller_profile_id, currency, label, iban, bic, account_number, is_default FROM public.settlement_accounts ORDER BY seller_profile_id, currency",
+      )
+    ).rows;
+    expect(accounts).toEqual([
+      {
+        seller_profile_id: "00000000-0000-0000-0000-000000000001",
+        currency: "CZK",
+        label: "Existing CZK",
+        iban: "CZ6508000000192000145399",
+        bic: "GIBACZPX",
+        account_number: "19-2000145399/0800",
+        is_default: true,
+      },
+      {
+        seller_profile_id: "00000000-0000-0000-0000-000000000001",
+        currency: "EUR",
+        label: "Operating account",
+        iban: "CZ6508000000192000145399",
+        bic: "GIBACZPX",
+        account_number: "19-2000145399/0800",
+        is_default: true,
+      },
+      {
+        seller_profile_id: "00000000-0000-0000-0000-000000000001",
+        currency: "USD",
+        label: "Operating account",
+        iban: "CZ6508000000192000145399",
+        bic: "GIBACZPX",
+        account_number: "19-2000145399/0800",
+        is_default: true,
+      },
+      {
+        seller_profile_id: "00000000-0000-0000-0000-000000000002",
+        currency: "CZK",
+        label: "Operating account",
+        iban: "CZ3301000000000002970297",
+        bic: "KOMBCZPP",
+        account_number: "2970297/0100",
+        is_default: true,
+      },
+      {
+        seller_profile_id: "00000000-0000-0000-0000-000000000002",
+        currency: "EUR",
+        label: "Operating account",
+        iban: "CZ3301000000000002970297",
+        bic: "KOMBCZPP",
+        account_number: "2970297/0100",
+        is_default: true,
+      },
+      {
+        seller_profile_id: "00000000-0000-0000-0000-000000000003",
+        currency: "EUR",
+        label: "Operating account",
+        iban: "SK3112000000198742637541",
+        bic: null,
+        account_number: "19-8742637541/1200",
+        is_default: true,
+      },
+    ]);
+
+    // Idempotent second run.
+    expect(
+      await SELLER_SETTLEMENT_ACCOUNTS_BACKFILL.repair(connection),
+    ).toEqual({ type: "complete" });
   });
 
   test("issued invoice backfill handles invalid/empty seller accounts and never overwrites post-cutover snapshots", async () => {

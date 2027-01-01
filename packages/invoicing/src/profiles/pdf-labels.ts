@@ -799,3 +799,19 @@ export const INVOICE_PDF_LABELS = {
   InvoiceLanguage,
   Record<keyof typeof EN_LABELS, string>
 >;
+
+export const INVOICE_PDF_MISSING_BANK_DETAILS = {
+  en: "Bank details are missing for {currency}.",
+  cs: "Chybí bankovní údaje pro měnu {currency}.",
+  sk: "Chýbajú bankové údaje pre menu {currency}.",
+  de: "Für die Währung {currency} fehlen die Bankdaten.",
+  fr: "Les coordonnées bancaires manquent pour la devise {currency}.",
+  es: "Faltan los datos bancarios para la moneda {currency}.",
+  "pt-BR": "Faltam os dados bancários para a moeda {currency}.",
+  pl: "Brak danych bankowych dla waluty {currency}.",
+  hu: "Hiányoznak a banki adatok a következő pénznemhez: {currency}.",
+  et: "Valuuta {currency} pangaandmed puuduvad.",
+  lv: "Trūkst bankas rekvizītu valūtai {currency}.",
+  lt: "Trūksta banko rekvizitų valiutai {currency}.",
+  ar: "بيانات البنك غير متوفرة للعملة {currency}.",
+} as const satisfies Record<InvoiceLanguage, string>;

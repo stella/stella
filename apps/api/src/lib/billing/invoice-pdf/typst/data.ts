@@ -10,6 +10,7 @@ import {
   homeCurrencyVat,
   INVOICE_COUNTRY_PROFILES,
   INVOICE_PDF_LABELS,
+  INVOICE_PDF_MISSING_BANK_DETAILS,
   INVOICE_VARIABLE_SYMBOL_PROFILES,
   invoiceCountryOf,
   type InvoiceDocumentType,
@@ -391,6 +392,18 @@ type TemplatePaymentOptions = {
   qr: PaymentQr | null;
 };
 
+const draftMissingBankNoticeField = (
+  invoice: RenderInvoicePdfOptions["invoice"],
+  hasCoordinates: boolean,
+) =>
+  invoice.status === "draft" && !hasCoordinates
+    ? {
+        missingBankDetailsNotice: INVOICE_PDF_MISSING_BANK_DETAILS[
+          invoice.language
+        ].replace("{currency}", () => invoice.currency),
+      }
+    : {};
+
 /** What the document says about payment, and how to make it. */
 const templatePayment = ({
   options: { invoice, seller, settlement },
@@ -482,6 +495,10 @@ const templatePayment = ({
             bic,
             paymentReference,
           ].filter((detail) => detail !== null),
+          ...draftMissingBankNoticeField(
+            invoice,
+            sortCode !== null || accountNumber !== null,
+          ),
           qr: null,
         };
       }
@@ -507,6 +524,10 @@ const templatePayment = ({
             bic,
             paymentReference,
           ].filter((detail) => detail !== null),
+          ...draftMissingBankNoticeField(
+            invoice,
+            routingNumber !== null || accountNumber !== null,
+          ),
           qr: null,
         };
       }
@@ -523,6 +544,10 @@ const templatePayment = ({
           ? [bankName, accountNumber, iban, bic, paymentReference]
           : [bankName, iban, bic, accountNumber, paymentReference]
         ).filter((detail) => detail !== null),
+        ...draftMissingBankNoticeField(
+          invoice,
+          iban !== null || accountNumber !== null,
+        ),
         qr,
       };
     }

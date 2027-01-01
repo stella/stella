@@ -1,12 +1,12 @@
 import { panic, Result } from "better-result";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import {
   parseSettlementAccountCoordinates,
   type SettlementAccountCoordinates,
 } from "@stll/invoicing";
 
-import { settlementAccounts } from "@/api/db/schema";
+import { sellerProfiles, settlementAccounts } from "@/api/db/schema";
 import { settlementAccountRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import {
   settlementAccountParams,
@@ -146,7 +146,21 @@ export default createSafeRootHandler(
           return candidate;
         }
 
-        const parsed = parseSettlementAccountCoordinates(candidate.coordinates);
+        const [seller] = await tx
+          .select({ country: sellerProfiles.country })
+          .from(sellerProfiles)
+          .where(
+            and(
+              eq(sellerProfiles.id, params.sellerProfileId),
+              eq(sellerProfiles.organizationId, session.activeOrganizationId),
+            ),
+          )
+          .limit(1);
+
+        const parsed = parseSettlementAccountCoordinates(
+          candidate.coordinates,
+          { country: seller?.country },
+        );
         if (parsed.isErr()) {
           return {
             status: "invalid" as const,
