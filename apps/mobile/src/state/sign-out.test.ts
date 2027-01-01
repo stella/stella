@@ -124,4 +124,29 @@ describe("signing out", () => {
       ]);
     },
   );
+
+  test("with two under way, as from Settings and the lock screen, holds until the last ends", async () => {
+    let holds = false;
+    const first = Promise.withResolvers<boolean>();
+    const phone = {
+      kept: async () => 1,
+      quickDictation: async () => {
+        holds = true;
+        return "idle" as const;
+      },
+      releaseQuickDictation: async () => {
+        holds = false;
+      },
+      signOut: async () => "signed out",
+    };
+    const waiting = signOutTelling({
+      ...phone,
+      asks: async () => await first.promise,
+    });
+    await signOutTelling({ ...phone, asks: async () => false });
+    expect(holds).toBe(true);
+    first.resolve(false);
+    await waiting;
+    expect(holds).toBe(false);
+  });
 });
