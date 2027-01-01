@@ -30,6 +30,8 @@ import type {
 } from "@stll/legal-ast/document-ast";
 import { hasInlineChildren, plainTextOf } from "@stll/legal-ast/document-ast";
 import { flattenInlineText, IMAGE_PLACEHOLDER } from "@stll/legal-ast/inline";
+import { rewriteInlineWhitespace } from "@stll/legal-ast/inline-line";
+import { readInlineLetterSpacing } from "@stll/legal-ast/letter-spacing";
 
 type RisElementSpec =
   /** Wraps block elements; read child by child. */
@@ -435,12 +437,30 @@ const extractTabMarginNumber = (
     : undefined;
 };
 
+/** A no-break space with no other white space beside it. */
+const LONE_NO_BREAK_SPACE = /(?<!\s)\u00a0(?!\s)/gu;
+
+/**
+ * The line with its spaced letters read as words. RIS prints a lone no-break
+ * space where others print a plain one, between the letters of a word as well
+ * as before a party's initials (`des\u00a0A S A A`), so it is no word gap;
+ * two or more are.
+ */
+const readSpacedLetters = (inlines: readonly Inline[]): Inline[] =>
+  readInlineLetterSpacing(
+    rewriteInlineWhitespace(inlines, (text) =>
+      text.replaceAll(LONE_NO_BREAK_SPACE, " "),
+    ),
+  );
+
 const pushBlock = (items: RisItem[], item: RisItem): void => {
   if (item.type === "break" || item.type === "table") {
     items.push(item);
     return;
   }
-  const inlines = normalizeInlineLayout(item.inlines);
+  // Spaced letters first: only the printed gaps tell a letter of a word from
+  // the next word (`z u   R e c h t`), and the layout pass evens them out.
+  const inlines = normalizeInlineLayout(readSpacedLetters(item.inlines));
   if (inlines.length > 0) {
     items.push({ ...item, inlines });
   }

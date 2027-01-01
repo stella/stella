@@ -39,7 +39,6 @@ import {
   normalizeInlineLine,
   stripInlineLinePrefix,
 } from "@stll/legal-ast/inline-line";
-import { readInlineLetterSpacing } from "@stll/legal-ast/letter-spacing";
 import { firstOpenQuotationBlock } from "@stll/legal-ast/quotation-scope";
 
 export type ParseRisDecisionInput = {
@@ -591,12 +590,7 @@ const buildTableBlock = (
   rawRows: readonly (readonly TableCell[])[],
   role?: "holding",
 ): TableBlock => {
-  const rows = rawRows.map((row) =>
-    row.map((cell) => {
-      const inlines = readInlineLetterSpacing(cell.inlines);
-      return { ...cell, inlines, plainText: plainTextOf(inlines) };
-    }),
-  );
+  const rows = rawRows.map((row) => [...row]);
   const plainText = rows
     .map((row) =>
       row
@@ -664,8 +658,7 @@ export const parseRisDecisionXml = (
     if (unit.type === "break" || unit.type === "table") {
       return undefined;
     }
-    const inlines = readInlineLetterSpacing(unit.inlines);
-    return { inlines, text: plainTextOf(inlines) };
+    return { inlines: unit.inlines, text: plainTextOf(unit.inlines) };
   });
   // The court's text is read whole before any role is given: where its
   // parts start and end can depend on lines further down.

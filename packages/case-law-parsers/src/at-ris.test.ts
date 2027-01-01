@@ -2060,4 +2060,132 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
       },
     );
   });
+
+  // The court sets words apart by a wider gap than the letters of one word.
+  describe("words printed in spaced letters", () => {
+    const SPACED = [
+      ["z u   R e c h t   e r k a n n t :", "zu Recht erkannt:"],
+      [
+        "wird gemäß §85 Abs2 VerfGG  k e i n e  F o l g e  gegeben.",
+        "wird gemäß §85 Abs2 VerfGG keine Folge gegeben.",
+      ],
+      [
+        "über Beschwerden   i n   A s y l s a c h e n   und",
+        "über Beschwerden in Asylsachen und",
+      ],
+    ] as const;
+    const PLACES = {
+      paragraph: (text: string) => `<absatz ct="text">${text}</absatz>`,
+      "bold paragraph": (text: string) =>
+        `<absatz ct="text"><b>${text}</b></absatz>`,
+      heading: (text: string) => `<ueberschrift>${text}</ueberschrift>`,
+      "table cell": (text: string) =>
+        '<table style="border: solid 1px black"><tr>' +
+        `<td><absatz ct="text">${text}</absatz></td><td><absatz ct="text">Wert</absatz></td>` +
+        "</tr></table>",
+    } as const;
+
+    it.each(
+      Object.entries(PLACES).flatMap(([place, render]) =>
+        SPACED.map(
+          ([printed, read]) => [place, read, printed, render] as const,
+        ),
+      ),
+    )(
+      "keeps the gap between two words: %s, %s",
+      (_place, read, printed, render) => {
+        const parsed = parseBody(
+          `<absatz ct="text">Vortext.</absatz>${render(printed)}<absatz ct="text">Schluss.</absatz>`,
+        );
+        expect(parsed.textFidelity).toBeUndefined();
+        expect(
+          parsed.documentAst.blocks.flatMap((block) =>
+            block.type === "table"
+              ? block.rows.flat().map((cell) => cell.plainText)
+              : [block.plainText],
+          ),
+        ).toContain(read);
+      },
+    );
+
+    // `~` stands for a no-break space in the printed line.
+    const PROTECTED = [
+      [
+        "nicht",
+        "Der Beschwerde wird~~n~i~c~h~t~~Folge gegeben.",
+        "Der Beschwerde wird nicht Folge gegeben.",
+      ],
+      [
+        "teilweise",
+        "Der Berufung wird  t~e~i~l~w~e~i~s~e  Folge gegeben",
+        "Der Berufung wird teilweise Folge gegeben",
+      ],
+      [
+        "erkannt, every gap protected",
+        "zu Recht e~r~k~a~n~n~t :",
+        "zu Recht erkannt:",
+      ],
+      [
+        "erkannt, one gap protected",
+        "zu Recht  e~r k a n n t :",
+        "zu Recht erkannt:",
+      ],
+      [
+        "Im Namen der Republik",
+        "I~M~~~N~A~M~E~N~~~D~E~R~~~R~E~P~U~B~L~I~K",
+        "IM NAMEN DER REPUBLIK",
+      ],
+      [
+        "initials ASAA",
+        "über die Revision des~A S A A, in~W, vertreten durch",
+        "über die Revision des A S A A, in W, vertreten durch",
+      ],
+      [
+        "initials RSKI",
+        "über die Revisionen 1.~des~D~B J J, 2.~der~R S K I, 3.~des~F~D B B",
+        "über die Revisionen 1. des D B J J, 2. der R S K I, 3. des F D B B",
+      ],
+      [
+        "initials SMAB",
+        "über die Revision 1.~des~A~S M A B, 2.~der~N Q N A O, 3.~der M M A B, 4.~des M~M~A~B, 5.~des T~M~A B, alle vertreten durch",
+        "über die Revision 1. des A S M A B, 2. der N Q N A O, 3. der M M A B, 4. des M M A B, 5. des T M A B, alle vertreten durch",
+      ],
+    ] as const;
+    const SPELLINGS = {
+      "the character": "\u00a0",
+      "an entity": "&#160;",
+    } as const;
+
+    it.each(
+      Object.entries(SPELLINGS).flatMap(([spelling, space]) =>
+        PROTECTED.map(
+          ([name, printed, read]) =>
+            [
+              name,
+              spelling,
+              printed.replaceAll("~", () => space),
+              read,
+            ] as const,
+        ),
+      ),
+    )(
+      "reads a lone no-break space as a plain one: %s, %s",
+      (_name, _spelling, printed, read) => {
+        const parsed = parseBody(`<absatz ct="text">${printed}</absatz>`);
+        expect(parsed.textFidelity).toBeUndefined();
+        expect(
+          parsed.documentAst.blocks.map(({ plainText }) => plainText),
+        ).toEqual([read]);
+      },
+    );
+
+    it("reads a lone no-break space at the edge of an element", () => {
+      const parsed = parseBody(
+        '<absatz ct="text">wird  <b>n\u00a0</b>i<b>\u00a0c</b> h t  Folge gegeben, des\u00a0<b>A S A A</b>, in W</absatz>',
+      );
+      expect(
+        parsed.documentAst.blocks.map(({ plainText }) => plainText),
+      ).toEqual(["wird nicht Folge gegeben, des A S A A, in W"]);
+    });
+  });
 });
