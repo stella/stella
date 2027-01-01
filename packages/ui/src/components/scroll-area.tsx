@@ -1,11 +1,8 @@
 "use client";
 
-import type { ComponentProps, Ref } from "react";
+import type { Ref } from "react";
 
-import {
-  DirectionProvider,
-  useDirection,
-} from "@base-ui/react/direction-provider";
+import { DirectionProvider } from "@base-ui/react/direction-provider";
 import { ScrollArea as ScrollAreaPrimitive } from "@base-ui/react/scroll-area";
 
 import { cn } from "../lib/utils";
@@ -25,10 +22,21 @@ import { cn } from "../lib/utils";
  */
 type ScrollAreaAxis = "both" | "vertical";
 
+type ScrollAreaDirection = "ltr" | "rtl";
+
 const AXIS_VIEWPORT_CLASS = {
   both: "",
   vertical: "overflow-x-hidden!",
 } as const satisfies Record<ScrollAreaAxis, string>;
+
+/**
+ * The overflow is measured from the content's start and end, and a mask has
+ * only a left and a right: which is which follows the direction.
+ */
+const SCROLL_FADE_CLASS = {
+  ltr: "mask-t-from-[calc(100%-min(var(--fade-size),var(--scroll-area-overflow-y-start)))] mask-r-from-[calc(100%-min(var(--fade-size),var(--scroll-area-overflow-x-end)))] mask-b-from-[calc(100%-min(var(--fade-size),var(--scroll-area-overflow-y-end)))] mask-l-from-[calc(100%-min(var(--fade-size),var(--scroll-area-overflow-x-start)))] [--fade-size:1.5rem]",
+  rtl: "mask-t-from-[calc(100%-min(var(--fade-size),var(--scroll-area-overflow-y-start)))] mask-r-from-[calc(100%-min(var(--fade-size),var(--scroll-area-overflow-x-start)))] mask-b-from-[calc(100%-min(var(--fade-size),var(--scroll-area-overflow-y-end)))] mask-l-from-[calc(100%-min(var(--fade-size),var(--scroll-area-overflow-x-end)))] [--fade-size:1.5rem]",
+} as const satisfies Record<ScrollAreaDirection, string>;
 
 const ScrollArea = ({
   axis = "both",
@@ -38,13 +46,14 @@ const ScrollArea = ({
   scrollFade = false,
   scrollbarClassName,
   scrollbarGutter = false,
-  viewportProps,
+  viewportClassName,
+  viewportLabel,
   viewportRef,
   ...props
 }: ScrollAreaPrimitive.Root.Props & {
   axis?: ScrollAreaAxis;
   /** The content's own direction, where it can differ from the interface's. */
-  direction?: "ltr" | "rtl" | undefined;
+  direction?: ScrollAreaDirection;
   scrollFade?: boolean;
   /**
    * Extra classes applied to both scrollbars, on top of their default
@@ -55,21 +64,17 @@ const ScrollArea = ({
    */
   scrollbarClassName?: string;
   scrollbarGutter?: boolean;
-  /** For the element that scrolls and takes focus: its name, its classes. */
-  viewportProps?: Pick<
-    ComponentProps<"div">,
-    "aria-label" | "className" | "role"
-  >;
+  viewportClassName?: string;
+  /** The spoken name of the element that scrolls, given only while it does. */
+  viewportLabel?: string;
   viewportRef?: Ref<HTMLDivElement>;
 }) => {
-  const inherited = useDirection();
-  return (
-    <DirectionProvider direction={direction ?? inherited}>
-      <ScrollAreaPrimitive.Root
-        className={cn("flex size-full min-h-0 flex-col", className)}
-        {...props}
-      >
-        {/* The viewport is sized by flex, not by a percentage height. A root
+  const root = (
+    <ScrollAreaPrimitive.Root
+      className={cn("flex size-full min-h-0 flex-col", className)}
+      {...props}
+    >
+      {/* The viewport is sized by flex, not by a percentage height. A root
         bounded only by a max-height (its own, or that of a flex column it
         flexes in) has no definite height for a percentage to resolve
         against, so an `h-full` viewport grows with its content past the root
@@ -80,43 +85,63 @@ const ScrollArea = ({
         inside it. Otherwise an absolute descendant (every `sr-only` label is
         one) is placed against some ancestor outside the scroll, escapes its
         clip, and gives that ancestor a scrollbar of its own. */}
-        <ScrollAreaPrimitive.Viewport
-          {...viewportProps}
-          ref={viewportRef}
-          className={cn(
-            "focus-visible:ring-ring focus-visible:ring-offset-background relative min-h-0 flex-1 overscroll-contain rounded-[inherit] outline-none focus-visible:ring-2 focus-visible:ring-offset-1 data-has-overflow-x:overscroll-x-contain",
-            scrollFade &&
-              "mask-t-from-[calc(100%-min(var(--fade-size),var(--scroll-area-overflow-y-start)))] mask-r-from-[calc(100%-min(var(--fade-size),var(--scroll-area-overflow-x-end)))] mask-b-from-[calc(100%-min(var(--fade-size),var(--scroll-area-overflow-y-end)))] mask-l-from-[calc(100%-min(var(--fade-size),var(--scroll-area-overflow-x-start)))] [--fade-size:1.5rem]",
-            scrollbarGutter &&
-              "data-has-overflow-x:pb-2.5 data-has-overflow-y:pe-2.5",
-            AXIS_VIEWPORT_CLASS[axis],
-            viewportProps?.className,
-          )}
-          data-slot="scroll-area-viewport"
-        >
-          {children}
-        </ScrollAreaPrimitive.Viewport>
-        <ScrollBar className={scrollbarClassName} orientation="vertical" />
-        {axis === "both" && (
-          <ScrollBar className={scrollbarClassName} orientation="horizontal" />
+      <ScrollAreaPrimitive.Viewport
+        ref={viewportRef}
+        className={cn(
+          "focus-visible:ring-ring focus-visible:ring-offset-background relative min-h-0 flex-1 overscroll-contain rounded-[inherit] outline-none focus-visible:ring-2 focus-visible:ring-offset-1 data-has-overflow-x:overscroll-x-contain",
+          scrollFade && SCROLL_FADE_CLASS[direction ?? "ltr"],
+          scrollbarGutter &&
+            "data-has-overflow-x:pb-2.5 data-has-overflow-y:pe-2.5",
+          AXIS_VIEWPORT_CLASS[axis],
+          viewportClassName,
         )}
-        <ScrollAreaPrimitive.Corner data-slot="scroll-area-corner" />
-      </ScrollAreaPrimitive.Root>
-    </DirectionProvider>
+        data-slot="scroll-area-viewport"
+        render={
+          viewportLabel === undefined
+            ? undefined
+            : (viewportElementProps, { hasOverflowX, hasOverflowY }) =>
+                hasOverflowX || hasOverflowY ? (
+                  <div
+                    {...viewportElementProps}
+                    aria-label={viewportLabel}
+                    role="group"
+                  />
+                ) : (
+                  <div {...viewportElementProps} />
+                )
+        }
+      >
+        {children}
+      </ScrollAreaPrimitive.Viewport>
+      <ScrollBar className={scrollbarClassName} orientation="vertical" />
+      {axis === "both" && (
+        <ScrollBar className={scrollbarClassName} orientation="horizontal" />
+      )}
+      <ScrollAreaPrimitive.Corner data-slot="scroll-area-corner" />
+    </ScrollAreaPrimitive.Root>
+  );
+  // Base UI reads the direction from context, independently of DOM dir.
+  return direction === undefined ? (
+    root
+  ) : (
+    <DirectionProvider direction={direction}>{root}</DirectionProvider>
   );
 };
 
 /** What a scroll area holds when it can grow after it was drawn: the area
  *  measures itself, not what is in it, so without this its fade and its thumb
- *  stay as they were. As wide as the area, unlike the primitive's own, which
- *  is never narrower than its content. */
-const ScrollAreaContent = (
-  props: Omit<ScrollAreaPrimitive.Content.Props, "style">,
-) => (
+ *  stay as they were. As wide as the area by default, unlike the primitive's
+ *  own; `axis="both"` is for content that can grow wider than the area. */
+const ScrollAreaContent = ({
+  axis = "vertical",
+  ...props
+}: Omit<ScrollAreaPrimitive.Content.Props, "style"> & {
+  axis?: ScrollAreaAxis;
+}) => (
   <ScrollAreaPrimitive.Content
     data-slot="scroll-area-content"
     {...props}
-    style={{ minWidth: 0 }}
+    style={axis === "vertical" ? { minWidth: 0 } : undefined}
   />
 );
 

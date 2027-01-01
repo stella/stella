@@ -3,14 +3,7 @@ import type { ReactNode } from "react";
 
 import type { TableCell } from "@stll/legal-ast/document-ast";
 import { useObservedValue } from "@stll/ui/effects-dom";
-import { ScrollArea } from "@stll/ui/scroll-area";
-import {
-  SCROLL_EDGE_FADE_CLASS,
-  writeScrollEdgeFade,
-} from "@stll/ui/scroll-edge-fade";
-import { cn } from "@stll/ui/utils";
-
-type TableScroll = "fits" | "ltr" | "rtl";
+import { ScrollArea, ScrollAreaContent } from "@stll/ui/scroll-area";
 
 /**
  * What the scrolling box is called: the table's first words, usually its
@@ -18,21 +11,31 @@ type TableScroll = "fits" | "ltr" | "rtl";
  */
 export const tableScrollerLabel = (
   rows: readonly (readonly Pick<TableCell, "plainText">[])[],
-): string =>
-  rows
-    .map((row) =>
-      row
-        .map(({ plainText }) => plainText.trim())
-        .filter((text) => text !== "")
-        .join(", "),
-    )
-    .find((text) => text !== "") ?? "";
+): string => {
+  for (const row of rows) {
+    const label = row
+      .map(({ plainText }) => plainText.trim())
+      .filter((text) => text !== "")
+      .join(", ");
+    if (label !== "") {
+      return label;
+    }
+  }
+  return "";
+};
 
 /**
  * In the window while the table is: a tall table's own end is out of sight.
  * The negative margin lays the bar over the space under the table.
  */
 const TABLE_SCROLLBAR_CLASS = "sticky! -mt-2.5 opacity-100 print:hidden";
+
+/**
+ * The page scrolls on under a pointer that rests on the table, and whatever
+ * brings a cell into view stops short of the faded edge.
+ */
+const TABLE_VIEWPORT_CLASS =
+  "scroll-px-6 overscroll-auto focus-visible:ring-offset-0 focus-visible:ring-inset print:overflow-visible! print:mask-none";
 
 type TableScrollerProps = { children: ReactNode; label: string };
 
@@ -45,53 +48,30 @@ type TableScrollerProps = { children: ReactNode; label: string };
  */
 export const TableScroller = ({ children, label }: TableScrollerProps) => {
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null);
-  const scroll = useObservedValue<HTMLDivElement, TableScroll>(
+  // The text's own, which the document's root states once; the interface
+  // around it may run the other way.
+  const direction = useObservedValue<HTMLDivElement, "ltr" | "rtl">(
     viewport,
     (node, emit) => {
-      const measure = () => {
-        writeScrollEdgeFade(node);
-        if (node.scrollWidth - node.clientWidth <= 1) {
-          emit("fits");
-          return;
-        }
-        emit(getComputedStyle(node).direction === "rtl" ? "rtl" : "ltr");
-      };
-      const observer = new ResizeObserver(measure);
-      observer.observe(node);
-      // A late font widens the table and leaves the box as it is.
-      if (node.firstElementChild) {
-        observer.observe(node.firstElementChild);
-      }
-      node.addEventListener("scroll", measure, { passive: true });
-      measure();
-      return () => {
-        observer.disconnect();
-        node.removeEventListener("scroll", measure);
-      };
+      emit(getComputedStyle(node).direction === "rtl" ? "rtl" : "ltr");
+      return () => undefined;
     },
     [],
-    "fits",
+    "ltr",
   );
-  const scrolls = scroll !== "fits";
-
   return (
     <ScrollArea
-      className="h-auto"
+      className="h-auto print:block"
       data-reader-table=""
-      direction={scrolls ? scroll : undefined}
+      direction={direction}
+      scrollFade
       scrollbarClassName={TABLE_SCROLLBAR_CLASS}
-      viewportProps={{
-        "aria-label": scrolls ? label : undefined,
-        className: cn(
-          SCROLL_EDGE_FADE_CLASS,
-          // The page scrolls on under a pointer that rests on the table.
-          "overscroll-auto focus-visible:ring-offset-0 focus-visible:ring-inset print:overflow-visible! print:mask-none",
-        ),
-        role: scrolls ? "group" : undefined,
-      }}
+      viewportClassName={TABLE_VIEWPORT_CLASS}
+      viewportLabel={label}
       viewportRef={setViewport}
     >
-      {children}
+      {/* A late font widens the table and leaves the box as it is. */}
+      <ScrollAreaContent axis="both">{children}</ScrollAreaContent>
     </ScrollArea>
   );
 };

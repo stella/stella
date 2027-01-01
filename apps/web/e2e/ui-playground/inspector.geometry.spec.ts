@@ -142,7 +142,7 @@ test("a table too wide for the column scrolls inside its own box", async ({
       `${sectionSelector}[data-pane-width="320"]`,
     );
     const table = narrow?.querySelector("table");
-    const box = table?.parentElement;
+    const box = table?.closest('[data-slot="scroll-area-viewport"]');
     if (!(box instanceof HTMLElement)) {
       throw new TypeError("inspector pane bench is missing its table");
     }

@@ -2,4 +2,4 @@
 "@stll/ui": minor
 ---
 
-`ScrollArea` takes `viewportProps` for the name, role and classes of the element that scrolls, and `direction` for content that runs the other way from the interface.
+`ScrollArea` takes `viewportLabel` (the name of the element that scrolls, given only while it does), `viewportClassName`, and `direction` for content that runs the other way from the interface. `ScrollAreaContent` takes `axis="both"` for content that can grow wider than its area.

@@ -30,6 +30,10 @@ const openTables = async (page: Page) => {
   };
 };
 
+/** The box a table scrolls in. */
+const boxOf = (table: Locator) =>
+  table.locator('xpath=ancestor::*[@data-slot="scroll-area-viewport"][1]');
+
 /** Words drawn on more than one line, and how many words were measured. */
 const wordsOf = async (tables: Locator) =>
   await tables.evaluateAll((elements) => {
@@ -58,7 +62,7 @@ const wordsOf = async (tables: Locator) =>
 /** How far a table overflows its own box, and anything around that box. */
 const overflowOf = async (table: Locator) =>
   await table.evaluate((element) => {
-    const box = element.parentElement;
+    const box = element.closest('[data-slot="scroll-area-viewport"]');
     if (box === null) {
       throw new TypeError("The table stands outside its box");
     }
@@ -119,7 +123,7 @@ for (const width of [1280, 390, 320]) {
       for (const table of [spans, amounts, wide]) {
         const { box: overflow } = await overflowOf(table);
         const scrolls = overflow > 0;
-        const box = table.locator("xpath=..");
+        const box = boxOf(table);
         const bar = box.locator(
           'xpath=following-sibling::*[@data-orientation="horizontal"]',
         );
@@ -141,7 +145,7 @@ for (const width of [1280, 390, 320]) {
       }
 
       // The widest table scrolls at every width: by keyboard, in its own box.
-      const box = wide.locator("xpath=..");
+      const box = boxOf(wide);
       await box.focus();
       await page.keyboard.press("ArrowRight");
       await expect
@@ -186,7 +190,7 @@ test("on paper a wide table shows no scroll bar and no fade", async ({
   page,
 }) => {
   const { wide } = await openTables(page);
-  const box = wide.locator("xpath=..");
+  const box = boxOf(wide);
   const bar = box.locator(
     'xpath=following-sibling::*[@data-orientation="horizontal"]',
   );
@@ -195,6 +199,21 @@ test("on paper a wide table shows no scroll bar and no fade", async ({
   await expect(bar).toBeHidden();
   await expect(box).toHaveCSS("overflow-x", "visible");
   await expect(box).toHaveCSS("mask-image", "none");
+  // A table longer than a sheet goes on over the next one as a plain block.
+  await expect(box.locator("xpath=..")).toHaveCSS("display", "block");
+});
+
+test("a table that widens after it was drawn gets its scroll bar", async ({
+  page,
+}) => {
+  const { spans } = await openTables(page);
+  const box = boxOf(spans);
+  await expect(box).toHaveAttribute("tabindex", "-1");
+  await spans.evaluate((table) => table.style.setProperty("width", "3000px"));
+  await expect(
+    box.locator('xpath=following-sibling::*[@data-orientation="horizontal"]'),
+  ).toHaveCount(1);
+  await expect(box).toHaveAttribute("tabindex", "0");
 });
 
 test.describe("in a low window", () => {
@@ -206,9 +225,9 @@ test.describe("in a low window", () => {
     const { units } = await openTables(page);
     const roomUnderBar = async () =>
       await units.evaluate((table) => {
-        const bar = table.parentElement?.parentElement?.querySelector(
-          ':scope > [data-orientation="horizontal"]',
-        );
+        const bar = table
+          .closest("[data-reader-table]")
+          ?.querySelector(':scope > [data-orientation="horizontal"]');
         if (!bar) {
           throw new TypeError("The table has no scroll bar");
         }

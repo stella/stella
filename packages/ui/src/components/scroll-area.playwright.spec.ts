@@ -212,3 +212,52 @@ test("a vertical scroll area never scrolls sideways, however wide its content", 
     .toBeGreaterThan(0);
   expect(await viewport.evaluate((element) => element.scrollLeft)).toBe(0);
 });
+
+for (const direction of ["ltr", "rtl"] as const) {
+  test(`a row that outgrows its area after it was drawn scrolls, says so and fades where it goes on (${direction})`, async ({
+    page,
+  }) => {
+    const frame = page.locator(`[data-case="sideways-${direction}"]`);
+    const viewport = frame.locator('[data-slot="scroll-area-viewport"]');
+    const bar = frame.locator(
+      '[data-slot="scroll-area-scrollbar"][data-orientation="horizontal"]',
+    );
+    /** How wide the fade is at the sides the text starts and ends on. */
+    const fades = async () =>
+      await viewport.evaluate((element, textDirection) => {
+        const { maskImage } = getComputedStyle(element);
+        const widthAt = (side: "left" | "right") => {
+          const mask = new RegExp(
+            `to ${side}, rgba?\\([^)]*\\) (?:100%|calc\\(100% - (?<width>[\\d.]+)px\\))`,
+            "u",
+          ).exec(maskImage);
+          return mask === null ? maskImage : (mask.groups?.["width"] ?? "0");
+        };
+        return textDirection === "ltr"
+          ? { end: widthAt("right"), start: widthAt("left") }
+          : { end: widthAt("left"), start: widthAt("right") };
+      }, direction);
+
+    await expect(viewport).toHaveAttribute("tabindex", "-1");
+    await expect(viewport).not.toHaveAttribute("aria-label");
+    await expect(viewport).not.toHaveAttribute("role");
+    await expect(bar).toHaveCount(0);
+
+    await frame.locator("[data-row]").evaluate((row) => {
+      if (row instanceof HTMLElement) {
+        row.style.width = "900px";
+      }
+    });
+    await expect(bar).toHaveCount(1);
+    await expect(viewport).toHaveAttribute("tabindex", "0");
+    await expect(viewport).toHaveAttribute("role", "group");
+    await expect(viewport).toHaveAccessibleName("Wide row");
+
+    await expect.poll(fades).toEqual({ end: "24", start: "0" });
+    await viewport.evaluate((element, textDirection) => {
+      const furthest = element.scrollWidth - element.clientWidth;
+      element.scrollLeft = textDirection === "ltr" ? furthest : -furthest;
+    }, direction);
+    await expect.poll(fades).toEqual({ end: "0", start: "24" });
+  });
+}
