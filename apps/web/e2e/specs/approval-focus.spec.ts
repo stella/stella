@@ -725,7 +725,17 @@ for (const { height, name, widths } of MEASURED_AGAIN) {
     await page.mouse.wheel(0, 1000);
     await expect.poll(scroller.distanceToEnd).toBeLessThan(1);
     await growAbove(bar, 40);
-    await expect.poll(scroller.distanceToEnd).toBeLessThan(1);
+    // The card fits just so: it is whole, and the room below it gives way.
+    const card = chat.locator("[data-awaits-reader]");
+    const field = messageField(chat);
+    await expect
+      .poll(async () =>
+        Math.max(
+          await scroller.hiddenAbove(card),
+          await scroller.hiddenBelow(card, field),
+        ),
+      )
+      .toBeLessThan(1);
     await expect(toEnd).toHaveCount(0);
   });
 }
