@@ -13,6 +13,7 @@ import {
   createRedisRateLimit,
   createRedisRateLimitRequestKey,
 } from "@/api/lib/rate-limit/redis-context";
+import { behindSignedInAddressBudget } from "@/api/lib/rate-limit/signed-in-address";
 
 const ORGANIZATION_CREATE_RATE_LIMIT_SCOPE = "organization-create";
 const counterKey = (identity: string) =>
@@ -73,16 +74,18 @@ export const consumeOrganizationCreateRateLimit = async ({
 };
 
 export const organizationCreateBudget = dedicatedBudget(
-  rateLimit({
-    duration: API_RATE_LIMITS.organizationCreate.duration,
-    max: API_RATE_LIMITS.organizationCreate.max,
-    ...binding,
-    skip: async (request) => (await readUserId(request)) === null,
-    errorResponse: {
-      code: "rate_limited",
-      message:
-        "Organization creation is limited to ten organizations per hour. Try again later.",
-    },
-    budget: { name: "organizations.create.user", keyKind: "user" },
-  }),
+  behindSignedInAddressBudget(
+    rateLimit({
+      duration: API_RATE_LIMITS.organizationCreate.duration,
+      max: API_RATE_LIMITS.organizationCreate.max,
+      ...binding,
+      skip: async (request) => (await readUserId(request)) === null,
+      errorResponse: {
+        code: "rate_limited",
+        message:
+          "Organization creation is limited to ten organizations per hour. Try again later.",
+      },
+      budget: { name: "organizations.create.user", keyKind: "user" },
+    }),
+  ),
 );

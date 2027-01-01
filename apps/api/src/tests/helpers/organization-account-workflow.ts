@@ -8,11 +8,14 @@ import {
   organizationAccessStates,
 } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
+import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import {
   initAgentAuthTestDb,
   releaseAgentAuthTestDb,
 } from "@/api/tests/helpers/mock-agent-auth-db";
+import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 type Person = {
@@ -116,3 +119,28 @@ export const withFirms = async (
     await releaseAgentAuthTestDb();
   }
 };
+
+/** The same firms in the migrated Postgres the handlers reach themselves,
+ *  seeded and read back over a connection of their own. */
+export const withPostgresFirms = async (
+  databaseUrl: string,
+  exercise: (firms: Awaited<ReturnType<typeof seedFirms>>) => Promise<void>,
+) =>
+  await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+    const { db } = openClient({ max: 1 });
+    const firms = await seedFirms(asTestRaw<TestDatabase>(db));
+    const people = Object.values(firms.people);
+    try {
+      await exercise(firms);
+    } finally {
+      await deleteOrganizationsForTest(db, [
+        ...new Set(people.map(({ organizationId }) => organizationId)),
+      ]);
+      await db.delete(user).where(
+        inArray(
+          user.id,
+          people.map(({ userId }) => userId),
+        ),
+      );
+    }
+  });

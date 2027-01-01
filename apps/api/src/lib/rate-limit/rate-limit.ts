@@ -230,7 +230,7 @@ export const isRouteBudget = (middleware: Middleware): boolean =>
 
 /** One route budget that decides per request which of its `rateLimit` windows to spend. */
 export const composeRateLimits = (
-  parts: readonly Middleware[],
+  parts: readonly [Middleware, ...Middleware[]],
   middleware: Middleware,
 ): Middleware => {
   composedRateLimits.set(

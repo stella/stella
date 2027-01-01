@@ -6,6 +6,7 @@ import {
   createRedisRateLimit,
   RedisRateLimitContext,
 } from "@/api/lib/rate-limit/redis-context";
+import { behindSignedInAddressBudget } from "@/api/lib/rate-limit/signed-in-address";
 
 export const ORGANIZATION_SLUG_RATE_LIMIT = {
   max: 5,
@@ -28,18 +29,22 @@ export const consumeOrganizationSlugRateLimit = async (
 };
 
 export const organizationSlugBudget = dedicatedBudget(
-  rateLimit({
-    max: ORGANIZATION_SLUG_RATE_LIMIT.max,
-    duration: ORGANIZATION_SLUG_RATE_LIMIT.windowMs,
-    ...createRedisRateLimit({
-      scope: "organization-slug",
-      failurePolicy: "fail_open_local",
+  behindSignedInAddressBudget(
+    rateLimit({
+      max: ORGANIZATION_SLUG_RATE_LIMIT.max,
+      duration: ORGANIZATION_SLUG_RATE_LIMIT.windowMs,
+      ...createRedisRateLimit({
+        scope: "organization-slug",
+        failurePolicy: "fail_open_local",
+      }),
+      generator: async (request) => {
+        const caller = await getAuth().api.getSession({
+          headers: request.headers,
+          // The route's own check renews a session and sends the new cookie.
+          query: { disableCookieCache: true, disableRefresh: true },
+        });
+        return caller?.session.activeOrganizationId ?? "unauthenticated";
+      },
     }),
-    generator: async (request) => {
-      const caller = await getAuth().api.getSession({
-        headers: request.headers,
-      });
-      return caller?.session.activeOrganizationId ?? "unauthenticated";
-    },
-  }),
+  ),
 );

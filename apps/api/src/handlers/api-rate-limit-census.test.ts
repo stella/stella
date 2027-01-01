@@ -38,13 +38,16 @@ const hasWriteBudget = (stages: readonly Middleware[]) => {
     return (
       dedicated.length === 1 &&
       dedicated.every((stage) => {
-        const policy = rateLimitWindowOf(stage);
-        return (
-          policy?.max !== undefined &&
-          Number.isSafeInteger(policy.max) &&
-          policy.max > 0 &&
-          Number.isSafeInteger(policy.duration) &&
-          policy.duration > 0
+        const policies = composedRateLimitWindowsOf(stage) ?? [
+          rateLimitWindowOf(stage),
+        ];
+        return policies.every(
+          (policy) =>
+            policy?.max !== undefined &&
+            Number.isSafeInteger(policy.max) &&
+            policy.max > 0 &&
+            Number.isSafeInteger(policy.duration) &&
+            policy.duration > 0,
         );
       })
     );
@@ -85,7 +88,11 @@ describe("composed API rate limiting", () => {
     const stages = apiApp.routes.flatMap(({ middleware }) => middleware);
     expect(hasWriteBudget([])).toBe(false);
     const shared = stages
-      .filter((stage) => composedRateLimitWindowsOf(stage) !== undefined)
+      .filter(
+        (stage) =>
+          composedRateLimitWindowsOf(stage) !== undefined &&
+          !hasDedicatedBudget([stage]),
+      )
       .slice(0, 1);
     expect(hasWriteBudget(shared)).toBe(true);
     expect(hasWriteBudget([...shared, ...shared])).toBe(false);
