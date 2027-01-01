@@ -43,7 +43,7 @@ const followStep = workflowStepByName(
     Bun.YAML.parse(
       readFileSync(new URL("deploy-outlook-addin.yml", workflows), "utf-8"),
     ),
-    "deploy-staging",
+    "deploy-production",
   ),
   "Dispatch deploy-outlook-addin.yml and follow it",
 );
@@ -83,7 +83,7 @@ const followDeploy = (reads: readonly (Error | object)[]) => {
         },
       },
     },
-    process: { env: { DEPLOY_ENVIRONMENT: "staging" } },
+    process: { env: { DEPLOY_ENVIRONMENT: "production" } },
     setTimeout: (resolve: () => void) => {
       resolve();
     },

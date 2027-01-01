@@ -363,10 +363,6 @@
     "kind": "priority",
     "qualifier": "Publication, tag creation, or deployment follows the workflow's execution conditions."
   },
-  "candidate:.github/workflows/deploy-outlook-addin.yml/deploy-staging": {
-    "kind": "priority",
-    "qualifier": "Publication, tag creation, or deployment follows the workflow's execution conditions."
-  },
   "candidate:.github/workflows/deploy-outlook-addin.yml/scope": {
     "kind": "support",
     "qualifier": "Prerequisites follow the workflow's execution conditions."
