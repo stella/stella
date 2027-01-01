@@ -88,13 +88,24 @@ describe("account link challenges", () => {
     }
     // The installed desktop from before failure reasons still links; older
     // and future protocols do not.
-    for (const protocol of ["6", String(DESKTOP_ACCOUNT_POLICY.linkProtocol)]) {
+    for (const protocol of [
+      "6",
+      "7",
+      String(DESKTOP_ACCOUNT_POLICY.linkProtocol),
+    ]) {
       const params = new URLSearchParams({ ...challenge, protocol });
       expect(
         parseDesktopAccountChallenge(`#desktop-account?${params.toString()}`),
-      ).toEqual({ ...challenge, protocol });
+      ).toEqual({
+        ...challenge,
+        protocol,
+      });
     }
-    for (const protocol of ["5", "8", "06"]) {
+    for (const protocol of [
+      "5",
+      String(DESKTOP_ACCOUNT_POLICY.linkProtocol + 1),
+      "06",
+    ]) {
       const params = new URLSearchParams({ ...challenge, protocol });
       expect(
         parseDesktopAccountChallenge(`#desktop-account?${params.toString()}`),

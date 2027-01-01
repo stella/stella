@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import {
+  DESKTOP_ACCOUNT_LINK_PROTOCOL,
   DESKTOP_ACCOUNT_POLICY,
   DESKTOP_ACCOUNT_PROTOCOL_HEADER,
 } from "@stll/api-contract/desktop-registry";
@@ -183,26 +184,26 @@ const createRedemptionFixture = async (
   };
 };
 
+const { minimum, current } = DESKTOP_ACCOUNT_LINK_PROTOCOL;
+const ACCEPTED_PROTOCOLS = Array.from(
+  { length: current - minimum + 1 },
+  (_, index) => String(minimum + index),
+);
+const REFUSED_PROTOCOLS = [
+  null,
+  "invalid",
+  String(minimum - 1),
+  String(current + 1),
+];
+
 describe("desktop link redemption over HTTP", () => {
   for (const scenario of ["credential", "connected"] as const) {
-    for (const protocol of [
-      null,
-      "3",
-      "4",
-      "5",
-      "6",
-      "invalid",
-      "7",
-      "8",
-    ] as const) {
+    for (const protocol of [...ACCEPTED_PROTOCOLS, ...REFUSED_PROTOCOLS]) {
       test(`${scenario} redemption requires supported protocol ${String(protocol)}`, async () => {
         const fixture = await createRedemptionFixture(scenario, protocol);
         await using server = fixture.serve();
         const response = await server.fetch(fixture.request);
-        // Protocol 6 stays accepted until a desktop release speaking 7 is
-        // published, so installed desktops keep linking meanwhile.
-        if (protocol === "6" || protocol === "7") {
-          expect(DESKTOP_ACCOUNT_POLICY.linkProtocol).toBe(7);
+        if (protocol !== null && ACCEPTED_PROTOCOLS.includes(protocol)) {
           expect(response.status).toBe(200);
           expect(fixture.grantBodies).toEqual([fixture.body]);
           if (scenario === "credential") {

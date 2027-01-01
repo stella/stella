@@ -51,13 +51,17 @@ const DEFAULT_ACCOUNT_BINDING = {
   credential: CREDENTIAL,
 } as const;
 
-const fixture = async () => {
-  const keys = await generateKeyPair("ES256", { extractable: true });
+/** The key a desktop makes now, and the one installed desktops linked with. */
+const DEVICE_ALGORITHMS = ["ML-DSA-65", "ES256"] as const;
+type DeviceAlgorithm = (typeof DEVICE_ALGORITHMS)[number];
+
+const fixture = async (alg: DeviceAlgorithm = "ML-DSA-65") => {
+  const keys = await generateKeyPair(alg, { extractable: true });
   const jwk = await exportJWK(keys.publicKey);
   const thumbprint = await calculateJwkThumbprint(jwk);
   const sign = async (payload: Record<string, unknown>) =>
     await new SignJWT(payload)
-      .setProtectedHeader({ typ: "dpop+jwt", alg: "ES256", jwk })
+      .setProtectedHeader({ typ: "dpop+jwt", alg, jwk })
       .sign(keys.privateKey);
   const verify = async (compact: string, now = NOW) =>
     await VerifiedDesktopDeviceProof.verify({
@@ -70,7 +74,7 @@ const fixture = async () => {
       binding: DEFAULT_ACCOUNT_BINDING,
       now,
     });
-  return { jwk, thumbprint, sign, verify };
+  return { keys, jwk, thumbprint, sign, verify };
 };
 
 const claims = () => ({
@@ -91,24 +95,86 @@ const expectRefusal = (result: ProofResult, code = "desktop_proof_invalid") => {
 };
 
 describe("desktop account request proofs", () => {
-  test("a valid signed account proof is accepted", async () => {
-    const { sign, verify, thumbprint } = await fixture();
-    const payload = claims();
-    const result = await verify(await sign(payload));
-    if (result.isErr()) {
-      panic(result.error.message);
+  test.each(DEVICE_ALGORITHMS)(
+    "a valid signed %s account proof is accepted",
+    async (alg) => {
+      const { sign, verify, thumbprint } = await fixture(alg);
+      const payload = claims();
+      const result = await verify(await sign(payload));
+      if (result.isErr()) {
+        panic(result.error.message);
+      }
+      expect(result.value).toBeInstanceOf(VerifiedDesktopDeviceProof);
+      expect(result.value).toMatchObject({
+        thumbprint,
+        jti: payload.jti,
+        binding: {
+          type: "account",
+          keyId: "fixture-key",
+          credentialHash: await defaultKeyHasher(CREDENTIAL),
+        },
+      });
+      expect(result.value.expiresAt).toEqual(new Date(NOW.getTime() + 61_000));
+    },
+  );
+
+  test("a linked device's key is never replaced by one of another type", async () => {
+    const devices = {
+      "ML-DSA-65": await fixture("ML-DSA-65"),
+      ES256: await fixture("ES256"),
+    };
+    for (const [linked, other] of [
+      ["ML-DSA-65", "ES256"],
+      ["ES256", "ML-DSA-65"],
+    ] as const) {
+      expectRefusal(
+        await devices[linked].verify(await devices[other].sign(claims())),
+        "desktop_device_mismatch",
+      );
     }
-    expect(result.value).toBeInstanceOf(VerifiedDesktopDeviceProof);
-    expect(result.value).toMatchObject({
-      thumbprint,
-      jti: payload.jti,
-      binding: {
-        type: "account",
-        keyId: "fixture-key",
-        credentialHash: await defaultKeyHasher(CREDENTIAL),
-      },
-    });
-    expect(result.value.expiresAt).toEqual(new Date(NOW.getTime() + 61_000));
+  });
+
+  test.each(DEVICE_ALGORITHMS)("a changed %s proof is refused", async (alg) => {
+    const { sign, verify } = await fixture(alg);
+    const [header, , signature] = (await sign(claims())).split(".");
+    const [, otherPayload] = (await sign(claims())).split(".");
+    expectRefusal(await verify(`${header}.${otherPayload}.${signature}`));
+  });
+
+  test("a header whose algorithm, key and key size disagree is refused", async () => {
+    const { keys, jwk, verify } = await fixture();
+    const classical = await fixture("ES256");
+    const smaller = await generateKeyPair("ML-DSA-44", { extractable: true });
+    const smallerJwk = await exportJWK(smaller.publicKey);
+    const signAs = async (
+      header: { alg: string; jwk: object },
+      key: CryptoKey,
+    ) =>
+      await new SignJWT(claims())
+        .setProtectedHeader({ typ: "dpop+jwt", ...header })
+        .sign(key);
+    for (const proof of [
+      await signAs({ alg: "ML-DSA-65", jwk: classical.jwk }, keys.privateKey),
+      await signAs({ alg: "ES256", jwk }, classical.keys.privateKey),
+      await signAs(
+        { alg: "ML-DSA-65", jwk: { ...jwk, alg: "ML-DSA-44" } },
+        keys.privateKey,
+      ),
+      await signAs({ alg: "ML-DSA-44", jwk: smallerJwk }, smaller.privateKey),
+      await signAs(
+        { alg: "ML-DSA-65", jwk: { ...jwk, pub: jwk.pub?.slice(4) } },
+        keys.privateKey,
+      ),
+    ]) {
+      expectRefusal(await verify(proof));
+    }
+  });
+
+  test("an oversized proof is refused", async () => {
+    const { sign, verify } = await fixture();
+    expectRefusal(
+      await verify(await sign({ ...claims(), padding: "a".repeat(2048) })),
+    );
   });
 
   test("a proof beyond the future-skew allowance is refused", async () => {
@@ -181,7 +247,7 @@ describe.skipIf(!postgresEnabled)(
       await withGatedTestClients(databaseUrl, async ({ openClient }) => {
         const db = openClient().db;
         const device = await fixture();
-        const unrelatedKeys = await generateKeyPair("ES256");
+        const unrelatedKeys = await generateKeyPair("ML-DSA-65");
         const userId = mintAuthProviderId<"user">();
         const organizationId = mintAuthProviderId<"organization">();
         const keyId = mintAuthProviderIdValue();
@@ -257,7 +323,7 @@ describe.skipIf(!postgresEnabled)(
           const invalid = await new SignJWT(payload)
             .setProtectedHeader({
               typ: "dpop+jwt",
-              alg: "ES256",
+              alg: "ML-DSA-65",
               jwk: device.jwk,
             })
             .sign(unrelatedKeys.privateKey);

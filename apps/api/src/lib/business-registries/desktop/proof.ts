@@ -14,13 +14,36 @@ export const DESKTOP_PROOF_HEADER = "DPoP";
 const DESKTOP_PROOF_MAX_AGE_SECONDS = 60;
 const DESKTOP_PROOF_FUTURE_SKEW_SECONDS =
   DESKTOP_ACCOUNT_POLICY.clockSkewSeconds;
-const MAX_PROOF_BYTES = 4096;
-const publicDeviceKey = v.strictObject({
-  kty: v.literal("EC"),
-  crv: v.literal("P-256"),
-  x: v.pipe(v.string(), v.regex(/^[A-Za-z0-9_-]{43}$/u)),
-  y: v.pipe(v.string(), v.regex(/^[A-Za-z0-9_-]{43}$/u)),
-});
+// An ML-DSA-65 proof is about 8.3 KB: its key and signature alone take 7.9 KB.
+const MAX_PROOF_BYTES = 10_240;
+/**
+ * The device keys a proof may carry. The desktop makes ML-DSA-65 keys (FIPS
+ * 204, RFC 9964); ES256 stays for desktops linked with a P-256 key. Neither can
+ * stand in for the other: the credential names its key by thumbprint, which
+ * covers the key type. Once `DESKTOP_ACCOUNT_LINK_PROTOCOL.minimum` reaches 8
+ * and those links are ended, the ES256 entry goes.
+ */
+const proofHeader = v.variant("alg", [
+  v.strictObject({
+    typ: v.literal("dpop+jwt"),
+    alg: v.literal("ML-DSA-65"),
+    jwk: v.strictObject({
+      kty: v.literal("AKP"),
+      alg: v.literal("ML-DSA-65"),
+      pub: v.pipe(v.string(), v.regex(/^[A-Za-z0-9_-]{2603}$/u)),
+    }),
+  }),
+  v.strictObject({
+    typ: v.literal("dpop+jwt"),
+    alg: v.literal("ES256"),
+    jwk: v.strictObject({
+      kty: v.literal("EC"),
+      crv: v.literal("P-256"),
+      x: v.pipe(v.string(), v.regex(/^[A-Za-z0-9_-]{43}$/u)),
+      y: v.pipe(v.string(), v.regex(/^[A-Za-z0-9_-]{43}$/u)),
+    }),
+  }),
+]);
 const proofPayload = v.object({
   htm: v.string(),
   htu: v.string(),
@@ -121,27 +144,18 @@ export class VerifiedDesktopDeviceProof {
             "utf-8",
           ),
         );
-        const parsed = v.safeParse(
-          v.strictObject({
-            typ: v.literal("dpop+jwt"),
-            alg: v.literal("ES256"),
-            jwk: publicDeviceKey,
-          }),
-          header,
-        );
+        const parsed = v.safeParse(proofHeader, header);
         if (!parsed.success) {
           return Result.err(deviceProofRefusal("desktop_proof_invalid"));
         }
-        const thumbprint = await calculateJwkThumbprint(
-          parsed.output.jwk,
-          "sha256",
-        );
+        const { alg, jwk } = parsed.output;
+        const thumbprint = await calculateJwkThumbprint(jwk, "sha256");
         if (thumbprint !== expectedThumbprint) {
           return Result.err(deviceProofRefusal("desktop_device_mismatch"));
         }
-        const key = await importJWK(parsed.output.jwk, "ES256");
+        const key = await importJWK(jwk, alg);
         const verified = await jwtVerify(compact, key, {
-          algorithms: ["ES256"],
+          algorithms: [alg],
           typ: "dpop+jwt",
         });
         const payload = v.safeParse(proofPayload, verified.payload);
