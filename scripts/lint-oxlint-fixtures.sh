@@ -17,6 +17,7 @@ set -euo pipefail
 base_ref="${RATCHET_BASE_REF:-}"
 if [[ -z "$base_ref" ]]; then
   script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+  # shellcheck source=scripts/canonical-base.sh
   source "$script_dir/canonical-base.sh"
   if ! base_ref="$(canonical_base_ref)"; then
     echo "This script takes no --base: set RATCHET_BASE_REF=<ref> instead." >&2
