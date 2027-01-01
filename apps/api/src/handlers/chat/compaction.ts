@@ -52,6 +52,7 @@ import {
   truncateForCompaction,
 } from "@/api/lib/chat/compaction-tokens";
 import { HISTORY_TRIMMED_NOTICE } from "@/api/lib/chat/context-notice";
+import { withoutTaggedReadings } from "@/api/lib/chat/document-reading-projection";
 import { createSkillSummaryProjection } from "@/api/lib/chat/skill-summary-projection";
 import { withoutLedgerContent } from "@/api/lib/chat/step-ledger-provider-copy";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -908,7 +909,7 @@ export const renderChatMessagesForCompaction = (
 ): string => {
   const renderedMessages: string[] = [];
 
-  for (const message of messages) {
+  for (const message of withoutTaggedReadings(messages)) {
     const visibleParts = getProviderVisibleParts(message);
     if (visibleParts.length === 0) {
       continue;

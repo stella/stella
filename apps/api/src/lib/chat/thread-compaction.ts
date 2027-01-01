@@ -61,6 +61,7 @@ import {
   stringifyForModel,
   truncateForCompaction,
 } from "@/api/lib/chat/compaction-tokens";
+import { createDocumentReadingProjection } from "@/api/lib/chat/document-reading-projection";
 import { chatMessageCursorCodec } from "@/api/lib/chat/message-cursor";
 import { createSkillSummaryProjection } from "@/api/lib/chat/skill-summary-projection";
 import type { WithThreadStoredContentEgress } from "@/api/lib/chat/thread-stored-content-egress";
@@ -866,11 +867,11 @@ const summarizeDelta = async ({
   const summaryResult = await Result.tryPromise({
     try: async () => {
       const availableParts = availableMessages.map(deltaMessageParts);
-      const projection = createSkillSummaryProjection(availableParts);
+      const skills = createSkillSummaryProjection(availableParts);
+      const readings = createDocumentReadingProjection(availableParts);
       const prompt = {
-        newMessages: renderDeltaTranscript(
-          plan.messagesToSummarize,
-          projection.parts,
+        newMessages: renderDeltaTranscript(plan.messagesToSummarize, (parts) =>
+          readings.parts(skills.parts(parts)),
         ),
         previousCheckpoint: priorSummary?.summaryMarkdown ?? null,
       };
@@ -1191,7 +1192,7 @@ const deltaMessageParts = (message: DeltaMessage): unknown[] => {
  */
 const renderDeltaTranscript = (
   messages: readonly DeltaMessage[],
-  projectParts: ReturnType<typeof createSkillSummaryProjection>["parts"],
+  projectParts: (parts: readonly unknown[]) => readonly unknown[],
 ): string => {
   const rendered: string[] = [];
 

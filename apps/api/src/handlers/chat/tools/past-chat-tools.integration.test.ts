@@ -31,6 +31,7 @@ import type { PastChatScope } from "@/api/handlers/chat/tools/past-chat-tools";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import withdrawnLabels from "@/api/lib/case-law/withdrawn-decision-labels.gen.json";
+import { EARLIER_READING_NOTE } from "@/api/lib/chat/document-reading-projection";
 import {
   type ChatRefRegistry,
   createChatRefRegistry,
@@ -40,6 +41,8 @@ import {
   type ChatRefBinding,
 } from "@/api/lib/chat/ref-token";
 import { LIMITS } from "@/api/lib/limits";
+import { MARKED_DOCX_TEXT } from "@/api/tests/helpers/marked-docx-text";
+import { savedReading } from "@/api/tests/helpers/saved-document-reading";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import { createTestWithdrawalCopyReader } from "@/api/tests/helpers/withdrawn-copy-reader";
@@ -417,6 +420,34 @@ describe("past-chat search", () => {
         { entityId: ids.entityA1, workspaceId: ids.wsA1 },
       ]);
     }
+  });
+
+  test("expanding a chat shows a note in place of a reading with review tags", async () => {
+    const chat = await seedCodeModeChat();
+    const messageId = toSafeId<"chatMessage">(Bun.randomUUIDv7());
+    await testDb.insert(chatMessages).values({
+      id: messageId,
+      threadId: chat.threadId,
+      userId: ids.userA1,
+      workspaceId: ids.wsA1,
+      role: "assistant",
+      content: toPersistedChatMessageContentV3({
+        data: [
+          ...savedReading({ id: "tagged", text: MARKED_DOCX_TEXT.stored }),
+          ...savedReading({ id: "plain", text: "PLAIN READING" }),
+        ],
+      }),
+      createdAt: new Date("2026-06-01T10:00:00Z"),
+    });
+
+    const expanded = await expandFor({ messageId, scope: ALL_CHATS_SCOPE });
+
+    const shown = expanded.contents.join("\n");
+    expect(expanded.messageIds).toContain(messageId);
+    expect(shown).toContain(EARLIER_READING_NOTE.note);
+    expect(shown).toContain("PLAIN READING");
+    expect(shown).not.toContain("review-");
+    expect(shown).not.toContain("gross-up");
   });
 
   test("expanding another chat leaves a ref-shaped token its user typed naming nothing", async () => {

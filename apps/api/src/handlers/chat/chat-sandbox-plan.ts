@@ -9,10 +9,9 @@ import type { SafeId } from "@/api/lib/branded-types";
 import type { ManagedAIResidency } from "@/api/lib/chat/ai-data-policy";
 import { checkManagedProviderAvailable } from "@/api/lib/chat/provider-data-policy";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { STELLA_MCP_SERVER_NAME } from "@/api/lib/mcp-upstream/namespace";
 import { logger } from "@/api/lib/observability/logger";
 import { mintAgentRunToken } from "@/api/mcp/agent-run-token";
-
-const MCP_SERVER_NAME = "stella";
 
 const SANDBOX_INSTRUCTIONS =
   "You are running as a stella agent. Use the stella MCP server (registered in this workspace) for all workspace actions — reading and writing matters, documents, and knowledge. Do not attempt network access outside those tools.";
@@ -111,6 +110,6 @@ export const resolveChatSandboxPlan = async (
       : {}),
     cloudNetworkMode: networkMode,
     instructions: SANDBOX_INSTRUCTIONS,
-    mcp: { serverName: MCP_SERVER_NAME, url: mcpUrl, token },
+    mcp: { serverName: STELLA_MCP_SERVER_NAME, url: mcpUrl, token },
   };
 };
