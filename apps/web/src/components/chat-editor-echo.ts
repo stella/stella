@@ -30,7 +30,10 @@ const undoPluginsByEditor = new WeakMap<object, readonly Plugin[]>();
 /** Undo and redo of a chat composer, which can start over per chat. */
 export const ChatUndoRedo = UndoRedo.extend({
   addProseMirrorPlugins() {
-    const plugins = this.parent?.() ?? [];
+    const plugins = this.parent?.();
+    if (plugins === undefined) {
+      return [];
+    }
     undoPluginsByEditor.set(this.editor, plugins);
     return plugins;
   },
@@ -42,7 +45,10 @@ export const ChatUndoRedo = UndoRedo.extend({
  * other plugins stay.
  */
 export const startUndoHistory = (editor: Editor): void => {
-  const undoPlugins = undoPluginsByEditor.get(editor) ?? [];
+  const undoPlugins = undoPluginsByEditor.get(editor);
+  if (undoPlugins === undefined) {
+    return;
+  }
   const { plugins } = editor.state;
   const without = editor.state.reconfigure({
     plugins: plugins.filter((plugin) => !undoPlugins.includes(plugin)),
