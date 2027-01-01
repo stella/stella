@@ -45,14 +45,17 @@ import {
   resolvePreserveTokensForTrigger,
 } from "@/api/lib/chat/compaction-tokens";
 import { HISTORY_TRIMMED_NOTICE } from "@/api/lib/chat/context-notice";
+import { EARLIER_READING_NOTE } from "@/api/lib/chat/document-reading-projection";
 import { ModelDeadlineExceededError } from "@/api/lib/errors/provider-call-error";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
 import { cloudSideModelsOf } from "@/api/tests/helpers/cloud-side-models";
+import { MARKED_DOCX_TEXT } from "@/api/tests/helpers/marked-docx-text";
 import { testModelAnalytics } from "@/api/tests/helpers/model-analytics";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
+import { savedReading } from "@/api/tests/helpers/saved-document-reading";
 import {
   SKILL_SUMMARY_SECRET,
   skillSummaryMessage,
@@ -100,6 +103,36 @@ const textMessage = ({
 });
 
 describe("chat history compaction", () => {
+  test("the chat summarizer reads a note in place of a reading with review tags", async () => {
+    const messages: ChatMessage[] = [
+      {
+        id: "older",
+        role: "assistant",
+        parts: [
+          ...savedReading({ id: "tagged", text: MARKED_DOCX_TEXT.stored }),
+          ...savedReading({ id: "plain", text: "The lease runs five years." }),
+        ],
+      },
+      textMessage({ id: "latest", role: "user", text: "Continue the work" }),
+    ];
+    const before = JSON.stringify(messages);
+    let captured = "";
+    await compactChatMessages({
+      messages,
+      preserveTokens: 1,
+      triggerTokens: 1,
+      summarizeTranscript: async (transcript) => {
+        captured = transcript;
+        return await Promise.resolve("Summary");
+      },
+    });
+    expect(captured).toContain(EARLIER_READING_NOTE.note);
+    expect(captured).toContain("The lease runs five years.");
+    expect(captured).not.toContain("review-");
+    expect(captured).not.toContain("gross-up");
+    expect(JSON.stringify(messages)).toBe(before);
+  });
+
   test("the chat summarizer omits skill payloads while preserving conversation, outcomes, and the authorized tail", async () => {
     const older = skillSummaryMessage({
       id: toSafeId<"chatMessage">("00000000-0000-4000-8000-0000000000a1"),

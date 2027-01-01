@@ -38,7 +38,9 @@ import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { invalidateChatCompactionChains } from "@/api/lib/chat/compaction-chain";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { MARKED_DOCX_TEXT } from "@/api/tests/helpers/marked-docx-text";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
+import { savedReading } from "@/api/tests/helpers/saved-document-reading";
 import {
   SKILL_SUMMARY_SECRET,
   skillSummaryMessage,
@@ -56,6 +58,7 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
 import { parseChatCompactionSummary } from "./compaction-summary";
 import type { IncrementalSummaryPrompt } from "./compaction-summary";
 import { MESSAGE_OVERHEAD_TOKENS } from "./compaction-tokens";
+import { EARLIER_READING_NOTE } from "./document-reading-projection";
 import { chatMessageCursorCodec } from "./message-cursor";
 import {
   CHAT_COMPACTION_DELTA_BATCH_MAX,
@@ -438,6 +441,45 @@ describe("chat thread compaction", () => {
     expect(prompt).toContain("STEP LOG");
     expect(prompt).not.toContain("LEDGER ONLY");
     expect(prompt).not.toContain(CHAT_STEP_LEDGER_KEY);
+  });
+
+  test("a checkpoint reads a note in place of a reading with review tags", async () => {
+    const threadId = await seedThread({ messageCount: 4 });
+    const [, answer] = await testDb
+      .select({ id: chatMessages.id })
+      .from(chatMessages)
+      .where(eq(chatMessages.threadId, threadId))
+      .orderBy(asc(chatMessages.createdAt), asc(chatMessages.id));
+    if (answer === undefined) {
+      throw new TypeError("Expected the seeded answer");
+    }
+    await testDb
+      .update(chatMessages)
+      .set({
+        content: toPersistedChatMessageContentV3({
+          data: [
+            ...savedReading({ id: "tagged", text: MARKED_DOCX_TEXT.stored }),
+            ...savedReading({ id: "plain", text: "PLAIN READING" }),
+          ],
+        }),
+      })
+      .where(eq(chatMessages.id, answer.id));
+    const readAnswer = async () =>
+      await testDb
+        .select({ content: chatMessages.content })
+        .from(chatMessages)
+        .where(eq(chatMessages.id, answer.id));
+    const before = await readAnswer();
+
+    const run = await runCompaction({ threadId });
+
+    expect(run.outcome.type).toBe("advanced");
+    const prompt = run.prompts.at(0)?.newMessages;
+    expect(prompt).toContain(EARLIER_READING_NOTE.note);
+    expect(prompt).toContain("PLAIN READING");
+    expect(prompt).not.toContain("review-");
+    expect(prompt).not.toContain("gross-up");
+    expect(await readAnswer()).toEqual(before);
   });
 
   test("a standalone orphan result reaches neither the background summarizer nor a checkpoint", async () => {

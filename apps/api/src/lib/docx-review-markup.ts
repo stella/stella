@@ -1,4 +1,5 @@
-const INSERT_TAG_NAME = "review-insert";
+const REVIEW_TAG_PREFIX = "review-";
+const INSERT_TAG_NAME = `${REVIEW_TAG_PREFIX}insert`;
 const INSERT_OPENER = `<${INSERT_TAG_NAME}`;
 
 /**
@@ -184,6 +185,32 @@ export const acceptedWordingOfMarkedText = (stored: string): string => {
   }
   return (out + text.slice(copiedTo)).replaceAll(ESCAPED_TAG_PATTERN, "<");
 };
+
+/** Each tag name, and every shorter start of one a cut can leave. */
+const TAG_NAME_STARTS = [
+  ...new Set(
+    DOCX_REVIEW_TAG_NAMES.flatMap((name) =>
+      Array.from(
+        { length: name.length - REVIEW_TAG_PREFIX.length + 1 },
+        (_, letters) => name.slice(0, REVIEW_TAG_PREFIX.length + letters),
+      ),
+    ),
+  ),
+];
+
+/** `<` may be written as its JSON escape, itself escaped once per nesting. */
+const SERIALIZED_TAG_PATTERN = new RegExp(
+  `(?:<|\\\\+u003[cC])\\\\*/?(?:${TAG_NAME_STARTS.join("|")})(?![a-z\\d-])`,
+  "u",
+);
+
+/**
+ * Whether a text, or JSON at any depth holding one, has a review tag: a whole
+ * one, or the start of one where the text was cut.
+ */
+export const holdsReviewTag = (serialized: string): boolean =>
+  serialized.includes(REVIEW_TAG_PREFIX) &&
+  SERIALIZED_TAG_PATTERN.test(serialized);
 
 export const docxReviewMarkupToSearchText = (text: string): string =>
   normalizeSearchWhitespace(

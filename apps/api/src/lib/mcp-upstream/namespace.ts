@@ -17,6 +17,9 @@ export type DynamicToolNamespace = keyof typeof DYNAMIC_TOOL_NAMESPACES;
 
 const NAMESPACE_SEPARATOR = "__";
 
+/** The name a harness's run reaches stella's own MCP server by. */
+export const STELLA_MCP_SERVER_NAME = "stella";
+
 export const dynamicToolNamespacePrefix = (
   namespace: DynamicToolNamespace,
 ): string => `${DYNAMIC_TOOL_NAMESPACES[namespace]}${NAMESPACE_SEPARATOR}`;
