@@ -25,6 +25,10 @@ export const PRODUCT_MEDIA_MANIFEST_PATH =
 const LANDING_PUBLIC_DIR = "apps/landing/public";
 export const PRODUCT_MEDIA_PUBLIC_DIR = `${LANDING_PUBLIC_DIR}/media/products`;
 export const CHANGELOG_MEDIA_PUBLIC_DIR = `${LANDING_PUBLIC_DIR}/media/changelog`;
+// Recordings are bundler assets, not public files: the landing build names
+// each one by its content (apps/landing/src/data/product-recordings.ts).
+const LANDING_SOURCE_DIR = "apps/landing/src";
+export const PRODUCT_RECORDINGS_DIR = `${LANDING_SOURCE_DIR}/media/products`;
 export const PRODUCT_MEDIA_BASE_URL =
   "https://downloads.stll.app/landing/product-media/v1";
 export const PRODUCT_MEDIA_OBJECT_PREFIX = "landing/product-media/v1";
@@ -145,8 +149,19 @@ const isChangelogAsset = (value: unknown): value is ProductMediaAsset =>
 /** Whether a repository path holds media that the manifest pins, not Git. */
 export const isManifestMediaFile = (filePath: string): boolean =>
   filePath.startsWith(`${CHANGELOG_MEDIA_PUBLIC_DIR}/`) ||
-  (filePath.startsWith(`${LANDING_PUBLIC_DIR}/`) &&
-    RECORDING_PATH_PATTERN.test(filePath.slice(LANDING_PUBLIC_DIR.length + 1)));
+  [LANDING_PUBLIC_DIR, LANDING_SOURCE_DIR].some(
+    (directory) =>
+      filePath.startsWith(`${directory}/`) &&
+      RECORDING_PATH_PATTERN.test(filePath.slice(directory.length + 1)),
+  );
+
+/** Where a checkout keeps the file behind a manifest path. */
+export const localMediaPath = (rootDir: string, path: string): string =>
+  nodePath.join(
+    rootDir,
+    RECORDING_PATH_PATTERN.test(path) ? LANDING_SOURCE_DIR : LANDING_PUBLIC_DIR,
+    path,
+  );
 
 const isRecording = (value: unknown): value is ProductMediaRecording =>
   isRecord(value) &&
@@ -288,7 +303,7 @@ export const updateRecordingArtifactDigest = ({
 };
 
 export const hashProductRecordingArtifacts = async (
-  publicDir: string,
+  recordingsDir: string,
   captureId: string,
   theme: "dark" | "light",
 ): Promise<string> => {
@@ -297,7 +312,7 @@ export const hashProductRecordingArtifacts = async (
   const contents = await Promise.all(
     paths.map(
       async (path) =>
-        await readFile(nodePath.join(publicDir, nodePath.basename(path))),
+        await readFile(nodePath.join(recordingsDir, nodePath.basename(path))),
     ),
   );
   for (const [index, path] of paths.entries()) {
@@ -307,6 +322,7 @@ export const hashProductRecordingArtifacts = async (
     }
     updateRecordingArtifactDigest({
       hasher,
+      // A digest label, not a location: committed digests were made with it.
       path: `apps/landing/public/${path}`,
       bytes: content,
     });
@@ -349,7 +365,7 @@ const describeLocalAsset = async (
   if (contentType === undefined) {
     return panic(`${path}: unsupported media type`);
   }
-  const localPath = nodePath.join(rootDir, LANDING_PUBLIC_DIR, path);
+  const localPath = localMediaPath(rootDir, path);
   const { size } = await stat(localPath);
   if (size === 0 || size > MAX_ASSET_BYTES) {
     throw new ProductMediaError(
@@ -389,9 +405,12 @@ const resolveAssets = async ({
 };
 
 const localRecordingPaths = async (rootDir: string): Promise<Set<string>> => {
-  const filenames = await readdir(
-    nodePath.join(rootDir, PRODUCT_MEDIA_PUBLIC_DIR),
-  );
+  const directory = nodePath.join(rootDir, PRODUCT_RECORDINGS_DIR);
+  // Git tracks nothing here, so a checkout has no folder until the first sync.
+  if (!existsSync(directory)) {
+    return new Set();
+  }
+  const filenames = await readdir(directory);
   return new Set(
     filenames
       .filter((name) => name.endsWith(".mp4") || name.endsWith("-poster.jpg"))
@@ -438,7 +457,7 @@ const resolveRecording = async ({
   const missing = paths.filter((path) => !localPaths.has(path));
   if (missing.length === 0) {
     const artifactsHash = await hashProductRecordingArtifacts(
-      nodePath.join(rootDir, PRODUCT_MEDIA_PUBLIC_DIR),
+      nodePath.join(rootDir, PRODUCT_RECORDINGS_DIR),
       captureId,
       theme,
     );
@@ -681,6 +700,20 @@ const runBounded = async <T>(
   );
 };
 
+// Astro copies public/ into the site as is, so a recording left there by an
+// older checkout would ship a second time. Only pinned bytes are removed.
+const removePublicRecordings = async (
+  manifest: ProductMediaManifest,
+  rootDir: string,
+): Promise<void> => {
+  await runBounded(manifest.assets, DOWNLOAD_CONCURRENCY, async (asset) => {
+    const copy = nodePath.join(rootDir, LANDING_PUBLIC_DIR, asset.path);
+    if (await verifyFile(copy, asset)) {
+      await rm(copy);
+    }
+  });
+};
+
 export const syncProductMedia = async (rootDir = ROOT_DIR): Promise<void> => {
   const manifest = readProductMediaManifestSync(rootDir);
   const assets = manifestAssets(manifest);
@@ -696,7 +729,7 @@ export const syncProductMedia = async (rootDir = ROOT_DIR): Promise<void> => {
   await runBounded(uniqueAssets, DOWNLOAD_CONCURRENCY, async (asset) => {
     const extension = nodePath.extname(asset.path);
     const cachePath = nodePath.join(cacheDir, `${asset.sha256}${extension}`);
-    const destination = nodePath.join(rootDir, LANDING_PUBLIC_DIR, asset.path);
+    const destination = localMediaPath(rootDir, asset.path);
     if (await verifyFile(cachePath, asset)) {
       return;
     }
@@ -709,7 +742,7 @@ export const syncProductMedia = async (rootDir = ROOT_DIR): Promise<void> => {
   await runBounded(assets, DOWNLOAD_CONCURRENCY, async (asset) => {
     const extension = nodePath.extname(asset.path);
     const cachePath = nodePath.join(cacheDir, `${asset.sha256}${extension}`);
-    const destination = nodePath.join(rootDir, LANDING_PUBLIC_DIR, asset.path);
+    const destination = localMediaPath(rootDir, asset.path);
     if (!(await verifyFile(destination, asset))) {
       await cloneFile(cachePath, destination);
     }
@@ -719,6 +752,7 @@ export const syncProductMedia = async (rootDir = ROOT_DIR): Promise<void> => {
       );
     }
   });
+  await removePublicRecordings(manifest, rootDir);
   process.stdout.write(
     `product-media: verified ${assets.length} hydrated assets\n`,
   );
@@ -732,7 +766,7 @@ const requireLocalAssets = async (
     manifestAssets(manifest),
     DOWNLOAD_CONCURRENCY,
     async (asset) => {
-      const path = nodePath.join(rootDir, LANDING_PUBLIC_DIR, asset.path);
+      const path = localMediaPath(rootDir, asset.path);
       if (!(await verifyFile(path, asset))) {
         throw new ProductMediaError(
           `${asset.path}: local file does not match manifest`,
@@ -756,7 +790,7 @@ const publishProductMedia = async (rootDir = ROOT_DIR): Promise<void> => {
   ];
   for (const asset of uniqueAssets) {
     const key = assetObjectKey(asset);
-    const localPath = nodePath.join(rootDir, LANDING_PUBLIC_DIR, asset.path);
+    const localPath = localMediaPath(rootDir, asset.path);
     const digestBase64 = Buffer.from(asset.sha256, "hex").toBase64();
     const headArgs = productMediaHeadObjectArgs(bucket, key);
     const existing = runAws(headArgs);

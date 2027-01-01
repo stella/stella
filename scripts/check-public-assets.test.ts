@@ -137,6 +137,7 @@ describe("manifest-pinned media guard", () => {
       `${landingMedia}/changelog/forced.mp4`,
       `${landingMedia}/changelog/forced.webm`,
       `${landingMedia}/products/story-editor-poster.jpg`,
+      "apps/landing/src/media/products/story-editor.mp4",
     ];
     const allowed = [`${landingMedia}/products/editor.png`];
     git("init", "--quiet");
@@ -145,7 +146,12 @@ describe("manifest-pinned media guard", () => {
       Bun.file(nodePath.join(import.meta.dir, "../.gitignore")),
     );
     await Promise.all(
-      [...tracked, ...allowed, `${landingMedia}/changelog/hydrated.mp4`].map(
+      [
+        ...tracked,
+        ...allowed,
+        `${landingMedia}/changelog/hydrated.mp4`,
+        "apps/landing/src/media/products/story-hydrated.mp4",
+      ].map(
         async (filePath) =>
           await Bun.write(nodePath.join(rootDir, filePath), filePath),
       ),

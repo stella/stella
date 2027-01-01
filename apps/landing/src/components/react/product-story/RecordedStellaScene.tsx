@@ -1,12 +1,7 @@
 import { useSyncExternalStore } from "react";
 
-import {
-  productStoryEditorPortraitMedia,
-  productStoryHeroMedia,
-  type ProductStoryMedia,
-  productStoryMedia,
-  type ProductStorySceneId,
-} from "../../../data/product-story";
+import { getSceneRecording } from "../../../data/product-recordings";
+import type { ProductStorySceneId } from "../../../data/product-story";
 
 export const RecordedStellaScene = ({
   crop = "top",
@@ -24,7 +19,7 @@ export const RecordedStellaScene = ({
     getReducedMotionPreference,
     getServerMotionPreference,
   );
-  const media = getSceneMedia(sceneId, variant);
+  const media = getSceneRecording(sceneId, variant);
   const posterSrc = isDark ? media.darkPosterSrc : media.posterSrc;
   const videoSrc = isDark ? media.darkVideoSrc : media.videoSrc;
   const shouldPlay = isActive && !prefersReducedMotion;
@@ -106,21 +101,6 @@ type RecordedStellaSceneProps = {
   | { sceneId: "editor"; variant: "portrait" }
   | { sceneId: ProductStorySceneId; variant?: "hero" | "wide" }
 );
-
-type RecordedStellaSceneVariant = "hero" | "portrait" | "wide";
-
-const getSceneMedia = (
-  sceneId: ProductStorySceneId,
-  variant: RecordedStellaSceneVariant,
-): ProductStoryMedia => {
-  if (variant === "portrait") {
-    return productStoryEditorPortraitMedia;
-  }
-  if (variant === "hero") {
-    return productStoryHeroMedia[sceneId];
-  }
-  return productStoryMedia[sceneId];
-};
 
 const getDocumentTheme = () =>
   document.documentElement.classList.contains("dark");

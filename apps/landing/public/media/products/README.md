@@ -64,8 +64,12 @@ debugging a capture; do not commit macOS-generated PNGs.
 
 The videos are recorded locally, then stored as immutable, content-addressed
 objects outside Git. `bun --filter @stll/landing dev` and `build` hydrate the
-exact manifest-pinned files into this directory before Astro starts; the local
-copies are ignored and shared through Git's common worktree cache.
+exact manifest-pinned files into `apps/landing/src/media/products/` before Astro
+starts; the local copies are ignored and shared through Git's common worktree
+cache. They are bundler assets, not public files: the build names each one by its
+content (`/_astro/story-<capture>.<hash>.mp4`), so browsers keep it for a year
+and a new recording gets a new address. `apps/landing/src/data/product-recordings.ts`
+owns these addresses, and a registry entry without its file fails the build.
 
 Start the stack, seed the authenticated test user and development data, then
 record:
@@ -91,7 +95,7 @@ cd apps/web && E2E_WEB_URL=http://localhost:3223 E2E_API_URL=http://localhost:32
 The capture suite selects the deterministic `Harbrook & Partners` organization
 (`apps/api/scripts/seed-test-user.ts`), resolves seeded
 workspace view IDs from the API, waits for real route content, and writes
-light and dark files for every product in this directory.
+light and dark files for every product to `apps/landing/src/media/products/`.
 
 After recording, regenerate the object manifest and publish it with an
 authenticated AWS session that can write to the downloads CDN:
@@ -159,9 +163,9 @@ matrix lives in `apps/web/e2e/marketing/captures.ts`; capture ids are
 | hero (`workspace-hero`, `review-hero`, `editor-hero`, `agent-hero`, `cli-hero`) | 1280x764 (~1.674:1)  | `productStoryHeroMedia`: the companion composition's main window (homepage hero, sections with `showCompanions`)                                                                                                                                                                                       |
 | portrait (`editor-portrait`)                                                    | 900x1036 (~0.869:1)  | `productStoryEditorPortraitMedia`: the floating "stella Editor" side window. Films the `editor-doc` scene: the seeded Supplier Agreement in the document full view with the app sidebar collapsed and the inspector closed, so the Word page fills the frame rather than the whole app squeezed narrow |
 
-The registry is `apps/landing/src/data/product-story.ts`;
+The registry is `apps/landing/src/data/product-story.ts`, which names captures;
 `RecordedStellaScene` picks the variant, and reduced-motion posters come from
-the same media objects, so a re-recorded variant updates both automatically.
+the same capture, so a re-recorded variant updates both automatically.
 
 Re-record a subset with the comma-separated `MARKETING_CAPTURE` filter and an
 optional `MARKETING_THEME` (`light` or `dark`):
@@ -177,8 +181,8 @@ Check that the outputs have the exact expected dimensions, then run the
 content check and the landing build:
 
 ```sh
-ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 apps/landing/public/media/products/story-workspace-hero.mp4
-sips -g pixelWidth -g pixelHeight apps/landing/public/media/products/story-workspace-hero-poster.jpg
+ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 apps/landing/src/media/products/story-workspace-hero.mp4
+sips -g pixelWidth -g pixelHeight apps/landing/src/media/products/story-workspace-hero-poster.jpg
 bun run marketing:check
 cd apps/landing && bun run build
 ```
