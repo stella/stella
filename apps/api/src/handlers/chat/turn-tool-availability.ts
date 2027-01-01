@@ -9,6 +9,7 @@ import {
   areTemplateAuthoringToolsRegistered,
   resolveRegisteredDocxEditMode,
 } from "@/api/handlers/chat/tools/chat-tools";
+import { READ_CHANGES_TOOL_NAME } from "@/api/handlers/chat/tools/folio-agent-tools";
 import { libraryToolsOffered } from "@/api/handlers/chat/tools/library-tool-availability";
 import type { ChatSkillToolContext } from "@/api/handlers/chat/tools/skill-tool-availability";
 import { SPAWN_SUBAGENTS_TOOL_NAME } from "@/api/handlers/chat/tools/spawn-subagents-tool";
@@ -72,8 +73,7 @@ export const cloudToolAvailability = ({
   context,
   offeredToolNames,
 }: CloudToolAvailabilityOptions): ChatToolAvailability => {
-  const { activeFile, hasActiveDocxFileClient, memberRole, toolScope } =
-    context;
+  const { activeFile, memberRole, toolScope } = context;
   const offered = offeredToolNames();
   return {
     docxEditMode: docxEditPromptMode(
@@ -95,7 +95,8 @@ export const cloudToolAvailability = ({
       activeFile?.supportsDocxEdits === true &&
       offered.has(RUN_DOCUMENT_REVIEW_TOOL),
     webResearch: webResearchAvailability(offered),
-    folioAgentDocTools: hasActiveDocxFileClient,
+    // Registered together, so one name stands for all of them.
+    folioAgentDocTools: offered.has(READ_CHANGES_TOOL_NAME),
     subagents: areSubagentToolsAvailableForTurn({
       activeSkillContext,
       toolScope,

@@ -288,6 +288,7 @@ import { CORPUS_SCAN_ENDS } from "@/api/tests/helpers/corpus-scan-ends";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { heldDecisionReadState } from "@/api/tests/helpers/held-decision-read";
+import { MARKED_DOCX_TEXT } from "@/api/tests/helpers/marked-docx-text";
 import {
   mcpToolHandler,
   uncheckedMcpToolName,
@@ -1271,10 +1272,11 @@ const createExtractedContentRow = ({
   workspaceId,
 });
 
-// Non-DOCX file stub (no `mimeType`) so every pre-existing `createScopedDb`
-// caller keeps exercising the plaintext fallback path unchanged.
+// Non-DOCX file stub so every pre-existing `createScopedDb` caller keeps
+// exercising the plaintext fallback path unchanged.
 const DEFAULT_CURRENT_VERSION_FILE_CONTENT: MockFieldContent = {
   type: "file",
+  mimeType: "application/octet-stream",
 };
 
 const createScopedDb =
@@ -14587,6 +14589,59 @@ describe("OpenAI-compatible MCP tools", () => {
       workspaceId: WORKSPACE_ID,
     });
   });
+
+  test.each([
+    {
+      toolName: "read_content_across_matters",
+      read: async (context: ReturnType<typeof createContext>) =>
+        await handleMcpToolCall({
+          args: { document_id: "00000000-0000-4000-8000-0000000e0001" },
+          context,
+          toolName: "read_content_across_matters",
+        }),
+    },
+    {
+      toolName: "fetch",
+      read: async (context: ReturnType<typeof createContext>) =>
+        await handleMcpToolCall({
+          args: { id: "00000000-0000-4000-8000-0000000e0001" },
+          context,
+          toolName: "fetch",
+        }),
+    },
+  ])(
+    "$toolName reads marked Word text in its accepted wording",
+    async ({ read }) => {
+      extractedWindowTextCache.clear();
+      const stored = async (text: string) => {
+        const result = await read(
+          createContext({
+            accessibleWorkspaceIds: [WORKSPACE_ID],
+            scopedDb: createScopedDb(
+              [],
+              createExtractedContentRow({
+                encrypted: await encryptContent(ORGANIZATION_ID, text),
+              }),
+            ),
+          }),
+        );
+        extractedWindowTextCache.clear();
+        return parseToolPayload(result);
+      };
+
+      expect(await stored(MARKED_DOCX_TEXT.stored)).toMatchObject({
+        text: MARKED_DOCX_TEXT.accepted,
+      });
+
+      // The deletion closes past the first window of either tool.
+      const struck = "struck clause ".repeat(2000);
+      expect(
+        await stored(
+          `Kept. <review-delete author="A">${struck}</review-delete>End.`,
+        ),
+      ).toMatchObject({ text: "Kept. End." });
+    },
+  );
 
   test("MCP extracted continuation windows reuse decrypted text for 1x and 10x documents", async () => {
     for (const scale of [1, 10]) {

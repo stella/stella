@@ -33,6 +33,7 @@ import { sleep } from "@stll/concurrency/sleep";
 import { locateQuote } from "@stll/legal-ast/quote-locate";
 
 import { aiFailureCanClearOnRetry } from "@/api/lib/ai-error";
+import { DOCX_TEXT_INSTRUCTION } from "@/api/lib/docx/text-instruction";
 import { WorkflowIntegrationError } from "@/api/lib/errors/tagged-errors";
 import {
   CLAIM_FRAMINGS,
@@ -108,7 +109,9 @@ For each claim give:
 - type: fact when the record could confirm or refute it; opinion when it is the author's judgment or characterisation; unverifiable when it is factual in form but nothing outside the author's own mind could bear on it.
 - framing: recalled when the author presents it as their own recollection or belief ("I recall", "to the best of my knowledge"); otherwise asserted.
 
-List claims in the order they appear. Only list claims in the blocks you are asked about; the blocks around them are context.`;
+List claims in the order they appear. Only list claims in the blocks you are asked about; the blocks around them are context.
+
+${DOCX_TEXT_INSTRUCTION}`;
 
 const windowTask = (
   pieces: readonly ExtractionPiece[],
