@@ -34,6 +34,7 @@ import {
   isNotNull,
   isNull,
   lt,
+  lte,
   min,
   notInArray,
   or,
@@ -1630,20 +1631,26 @@ type SelectLedgerBoundsOptions = {
   tipStart: string;
 };
 
+type LedgerBounds = {
+  /** The oldest slice with a row, at or above the floor. */
+  oldest: string | null;
+  /** The newest one below the tip window. */
+  newestBelowTips: string | null;
+  /** How many slices below the tip window have a row. */
+  belowTips: number;
+};
+
 /**
- * The oldest slice at or above the floor that this source has a ledger row
- * for, and the newest one below the tip window.
- *
- * The historical sweep fills downward from the oldest, so it is the sweep's
- * frontier: the slice below it is the newest one never surveyed. Nothing else
- * writes below the frontier, so the sweep cannot skip a slice and call the
- * source surveyed. The slices between the newest and the tip window passed
- * through the window while no turn ran; the plan records them owed.
+ * Where this source's ledger rows lie. The slices between the newest and the
+ * tip window passed through the window while no turn ran; the plan records
+ * them owed. What lies between the oldest and the newest is the sweep's to
+ * check: see `selectSweepSlice`.
  */
 const selectLedgerBounds = async (
   scopedDb: ScopedDb,
   { fromSlice, sourceId, tipStart }: SelectLedgerBoundsOptions,
-): Promise<{ oldest: string | null; newestBelowTips: string | null }> => {
+): Promise<LedgerBounds> => {
+  const belowTips = sql`${caseLawCoverageSlices.slice} < ${tipStart}`;
   const row = (
     await scopedDb(
       async (tx) =>
@@ -1652,7 +1659,8 @@ const selectLedgerBounds = async (
             oldest: min(caseLawCoverageSlices.slice),
             newestBelowTips: sql<
               string | null
-            >`max(${caseLawCoverageSlices.slice}) filter (where ${caseLawCoverageSlices.slice} < ${tipStart})`,
+            >`max(${caseLawCoverageSlices.slice}) filter (where ${belowTips})`,
+            belowTips: sql<number>`(count(*) filter (where ${belowTips}))::int`,
           })
           .from(caseLawCoverageSlices)
           .where(
@@ -1667,7 +1675,68 @@ const selectLedgerBounds = async (
   return {
     oldest: row?.oldest ?? null,
     newestBelowTips: row?.newestBelowTips ?? null,
+    belowTips: row?.belowTips ?? 0,
   };
+};
+
+type SelectSweepSliceOptions = {
+  bounds: LedgerBounds;
+  reconciliation: SourceReconciliation;
+  sourceId: SafeId<"caseLawSource">;
+  tipStart: string;
+};
+
+/**
+ * The sweep's frontier: the newest slice below the tip window that was never
+ * surveyed.
+ *
+ * The sweep fills downward, so that is the slice below the oldest row as long
+ * as every slice above it has one. A crawl records a slice it could not read
+ * wherever it lies, which can be far below everything the sweep has reached;
+ * the slices above such a row are still to be surveyed. The rows are read
+ * only when their number is not that of the walk.
+ */
+const selectSweepSlice = async (
+  scopedDb: ScopedDb,
+  { bounds, reconciliation, sourceId, tipStart }: SelectSweepSliceOptions,
+): Promise<string | null> => {
+  const { belowTips, newestBelowTips, oldest } = bounds;
+  if (oldest === null || newestBelowTips === null) {
+    return reconciliation.previousSlice(tipStart);
+  }
+  // One slice lists the whole source, so nothing is missing beside it.
+  if (reconciliation.wholeSource !== undefined) {
+    return reconciliation.previousSlice(oldest);
+  }
+  const reached: string[] = [];
+  for (
+    let slice: string | null = newestBelowTips;
+    slice !== null && slice >= oldest;
+    slice = reconciliation.previousSlice(slice)
+  ) {
+    reached.push(slice);
+  }
+  if (reached.length !== belowTips) {
+    const rows = await scopedDb(
+      async (tx) =>
+        await tx
+          .select({ slice: caseLawCoverageSlices.slice })
+          .from(caseLawCoverageSlices)
+          .where(
+            and(
+              eq(caseLawCoverageSlices.sourceId, sourceId),
+              gte(caseLawCoverageSlices.slice, oldest),
+              lte(caseLawCoverageSlices.slice, newestBelowTips),
+            ),
+          ),
+    );
+    const recorded = new Set(rows.map(({ slice }) => slice));
+    const missing = reached.find((slice) => !recorded.has(slice));
+    if (missing !== undefined) {
+      return missing;
+    }
+  }
+  return reconciliation.previousSlice(oldest);
 };
 
 /** Owed slices recorded per transaction. */
@@ -3038,6 +3107,18 @@ const listSliceForReconciliation = async ({
   });
 };
 
+const provesPublisherCount = ({
+  keyed,
+  listed,
+  publisherCount,
+  repeatedAcrossPages,
+}: ListedSlice): boolean => {
+  if (repeatedAcrossPages) {
+    return publisherCount !== undefined && keyed.size >= publisherCount;
+  }
+  return publisherCount === undefined || listed >= publisherCount;
+};
+
 const settleListedSlice = async ({
   publisherScope,
   adapterKey,
@@ -3090,14 +3171,16 @@ const settleListedSlice = async ({
   turn.enter("settling", settlementBudgetMs(publicationTurnStartedAt));
   // Only a complete identity listing can prove withdrawal. A stand-in or
   // short enumeration can reach settlement, but leaves ownership intact.
-  // Publisher counts may include repeats, so compare them with the raw list.
+  // Publisher counts may include repeats, so compare them with the raw list. A
+  // repeat on a later page may be one of those too, or stand in the raw count
+  // for an entry the pages skipped. Nothing tells the two apart, so only the
+  // distinct identities prove such a list.
   // When absence is proved, prune in bounded batches before storing coverage.
   let pruned = 0;
   const canProveAbsence =
     listing.standIn !== true &&
     listing.unidentifiable === 0 &&
-    (listing.publisherCount === undefined ||
-      listing.listed >= listing.publisherCount);
+    provesPublisherCount(listing);
   let batchRemoved = canProveAbsence ? PRUNE_ROW_LIMIT : 0;
   while (batchRemoved === PRUNE_ROW_LIMIT) {
     await lease.beforeDatabaseMark();
@@ -5613,12 +5696,15 @@ const planLegacyReconciliationUnit = async ({
   }
   turn.progress();
 
-  // The sweep frontier: the oldest slice with any row, bounded above by the
-  // tip window's own start so a source with only tip rows still sweeps.
-  const frontier =
-    ledgerBounds.oldest === null || ledgerBounds.oldest > tipStart
-      ? tipStart
-      : ledgerBounds.oldest;
+  const sweepSlice = await selectSweepSlice(scopedDb, {
+    bounds: ledgerBounds,
+    reconciliation,
+    sourceId,
+    tipStart,
+  });
+  if (isSignalAborted(signal)) {
+    return null;
+  }
   // Every slice that passed through the tip window while no turn ran, however
   // many: the leased unit records them all before any tip. The whole-source
   // slice keeps its own first-listing marker instead.
@@ -5658,7 +5744,7 @@ const planLegacyReconciliationUnit = async ({
       gap[0] === undefined
         ? failedCandidate
         : { slice: gap[0], checkedAt: SLICE_NEVER_READ_AT },
-    sweepSlice: reconciliation.previousSlice(frontier),
+    sweepSlice,
     recheckCandidate,
     slicesHeldForRetry: new Set(
       wholeSourceLedger?.documentRequestsLeft === 0

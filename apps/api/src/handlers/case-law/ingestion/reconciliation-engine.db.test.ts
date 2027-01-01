@@ -3254,6 +3254,93 @@ test("a complete listing with repeated docket rows still prunes a withdrawn iden
   ).toEqual([{ identityKey: "document:repeated-docket" }]);
 });
 
+test.each([
+  {
+    order: "an entry repeated on a later page hides one the pages skipped",
+    pages: [
+      ["first", "boundary"],
+      ["boundary", "last"],
+    ],
+    publisherCount: 4,
+    pruned: 0,
+  },
+  {
+    order: "no stated count, and an entry repeated on a later page",
+    pages: [
+      ["first", "boundary"],
+      ["boundary", "last"],
+    ],
+    publisherCount: undefined,
+    pruned: 0,
+  },
+  {
+    order: "every document the publisher states was listed",
+    pages: [
+      ["first", "boundary"],
+      ["boundary", "last"],
+    ],
+    publisherCount: 3,
+    pruned: 1,
+  },
+  {
+    order: "a repeat inside one page",
+    pages: [
+      ["first", "first"],
+      ["boundary", "last"],
+    ],
+    publisherCount: 4,
+    pruned: 1,
+  },
+])(
+  "an unlisted item is pruned only on a proven absence: $order",
+  async ({ pages, publisherCount, pruned }) => {
+    const sourceId = await seedSource();
+    await seedFreshTip(sourceId);
+    await seedSlice({
+      sourceId,
+      slice: OWED_SLICE,
+      reported: 4,
+      collected: 0,
+      checkedAt: addUtcDays(NOW, -2),
+    });
+    const unlistedKey = "document:unlisted";
+    await seedItem(sourceId, unlistedKey, {
+      status: RECONCILIATION_ITEM_STATUS.PARKED,
+      attempts: 1,
+      payload: {},
+      nextAttemptAt: addUtcDays(NOW, 1),
+    });
+    const reconciliation: SourceReconciliation = {
+      ...stubReconciliation,
+      listSlicePage: async ({ page }) =>
+        await Promise.resolve({
+          items: (pages[page] ?? []).map((sourceDocumentId) => ({
+            identity: { type: "document" as const, sourceDocumentId },
+            payload: { sourceDocumentId },
+          })),
+          publisherCount,
+          totalPages: pages.length,
+        }),
+    };
+
+    expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
+      type: "worked",
+      summary: { slice: OWED_SLICE, listed: 4, keyable: 3, pruned },
+    });
+    const kept = await db
+      .select({ identityKey: caseLawReconciliationItems.identityKey })
+      .from(caseLawReconciliationItems)
+      .where(
+        and(
+          eq(caseLawReconciliationItems.sourceId, sourceId),
+          eq(caseLawReconciliationItems.identityKey, unlistedKey),
+        ),
+      )
+      .limit(1);
+    expect(kept).toHaveLength(1 - pruned);
+  },
+);
+
 test("a lower-ranked listing accounts for an item through its owning slice", async () => {
   const sourceId = await seedSource();
   const slice = "2026-09-10";
@@ -3525,6 +3612,40 @@ test("a slice the publisher will not list is recorded, and the sweep moves past 
     summary: { slice: behind, reason: SLICE_WALK_REASON.SWEEP },
   });
   expect(listed.map(({ slice }) => slice)).toEqual([refused, behind]);
+});
+
+test("slices without a row between surveyed ones are swept before older history", async () => {
+  // A crawl records a slice it could not read wherever it lies, also far below
+  // everything the sweep has reached. That row is the source's oldest, yet the
+  // slices above it were never surveyed.
+  const sourceId = await seedSource();
+  await seedFreshTip(sourceId);
+  const surveyed = day(-TIP_WINDOW_DAYS);
+  const owed = stepDay(surveyed, -4);
+  for (const slice of [surveyed, owed]) {
+    // db-await-in-loop: two rows through the file's one seeding helper
+    await seedSlice({
+      sourceId,
+      slice,
+      reported: 0,
+      collected: 0,
+      checkedAt: NOW,
+    });
+  }
+
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    listSlicePage: async () =>
+      await Promise.resolve({ items: [], totalPages: 0, publisherCount: 0 }),
+  };
+  const expected = [-1, -2, -3, -5].map((days) => stepDay(surveyed, days));
+  for (const slice of expected) {
+    // db-await-in-loop: each turn plans from the row the turn before wrote
+    expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
+      type: "worked",
+      summary: { slice, reason: SLICE_WALK_REASON.SWEEP },
+    });
+  }
 });
 
 test("a configured floor is where the sweep stops, and nothing below it is owed", async () => {
