@@ -293,7 +293,11 @@ export const legislationShelfOptions = (country: string) =>
 
         return data;
       },
-      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+      // A shelf that could not be read is asked for again.
+      staleTime: ({ state }) =>
+        state.data?.unavailableReason !== undefined
+          ? 0
+          : ROUTE_QUERY_STALE_TIME_MS,
     }),
     { type: "independent" },
   );

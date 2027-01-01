@@ -6,7 +6,10 @@ import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
 import { isAnonymousRequest } from "@/anonymous-request";
 import { pageReaderBudgetOf } from "@/lib/account/page-reader.logic";
 import { isPublicSsrPath } from "@/lib/public-ssr-paths";
-import { ANONYMOUS_DOCUMENT_CACHE_CONTROL } from "@/route-response-policy";
+import {
+  ANONYMOUS_DOCUMENT_CACHE_CONTROL,
+  DEGRADED_DOCUMENT_CACHE_CONTROL,
+} from "@/route-response-policy";
 import { coalesceSsrRefusalLog, refusedRenderResponse } from "@/ssr-admission";
 import { SSR_BUSY_CAUSE } from "@/ssr-busy";
 import { isSsrDocumentRequest } from "@/ssr-request";
@@ -27,12 +30,15 @@ import type { SharedRender } from "@/ssr-shared-render.server";
  * a GET for a document on a public path, and matches the flight's host,
  * address, language and render variant. A response reaches a waiter only
  * when it has no `Set-Cookie` and no `Vary` on anything the key leaves out,
- * and is one of two kinds:
+ * and is one of three kinds:
  *
  * - A complete 200 with the anonymous shared-cache policy: what a shared
  *   cache may already store. Its waiters receive it, and it answers the same
- *   request for a few seconds. Any other 2xx, a private or no-store 200
- *   included, is never shared.
+ *   request for a few seconds. Any other 2xx, a private 200 included, is
+ *   never shared, except the next kind.
+ * - A degraded public 200 (`DEGRADED_DOCUMENT_CACHE_CONTROL`): a whole page
+ *   that says what could not be read. Only this render's concurrent waiters
+ *   receive it, and it is never kept, so the next request reads again.
  * - A redirect or client error that depends only on the address (301, 302,
  *   303, 307, 308, 400, 404, 410). Only this render's concurrent waiters
  *   receive it, and it is never kept. The server marks every answer that is
@@ -99,8 +105,9 @@ const shareKeyFor = (request: Request): string | null => {
 /**
  * How a response may reach other viewers of its key: `keep` (a complete
  * shared-cacheable 200, which its waiters receive and which answers the same
- * request for a few seconds), `waiters` (an allowlisted redirect or client
- * error, which only the waiters of this render receive), or `none`.
+ * request for a few seconds), `waiters` (a degraded public 200, or an
+ * allowlisted redirect or client error, which only the waiters of this render
+ * receive), or `none`.
  */
 type ResponseSharing = "keep" | "waiters" | "none";
 
@@ -129,12 +136,14 @@ const responseSharing = (response: Response): ResponseSharing => {
   if (isForOneRequest(response)) {
     return "none";
   }
-  if (
-    response.status === 200 &&
-    response.body !== null &&
-    response.headers.get("cache-control") === ANONYMOUS_DOCUMENT_CACHE_CONTROL
-  ) {
-    return "keep";
+  if (response.status === 200 && response.body !== null) {
+    const cacheControl = response.headers.get("cache-control");
+    if (cacheControl === ANONYMOUS_DOCUMENT_CACHE_CONTROL) {
+      return "keep";
+    }
+    return cacheControl === DEGRADED_DOCUMENT_CACHE_CONTROL
+      ? "waiters"
+      : "none";
   }
   return WAITER_STATUSES.includes(response.status) ? "waiters" : "none";
 };

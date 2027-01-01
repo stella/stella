@@ -25,6 +25,7 @@ import { compressResponse } from "@/response-compression";
 import { rootRedirect, rootRedirectPolicyFor } from "@/root-redirect";
 import type { RootRedirectPolicy } from "@/root-redirect";
 import {
+  DEGRADED_DOCUMENT_CACHE_CONTROL,
   responseCachePolicy,
   SSR_CACHE_CLASS_HEADER,
 } from "@/route-response-policy";
@@ -205,12 +206,18 @@ const serveRequest = async (request: Request, served: ServedResponse) =>
               setsCookie: headers.has("Set-Cookie"),
               routeCacheControl: headers.get("Cache-Control"),
             });
-          // A shared cache may store a document; it must never end as a
-          // complete transfer after the deadline cut its render short.
-          const deadlineEnding = (rendered: Response) =>
-            cachePolicy(rendered.headers, rendered.status).shared
+          // A document that may reach another viewer, from a shared cache or
+          // by waiting for this render, must never end as a complete transfer
+          // after the deadline cut its render short.
+          const deadlineEnding = (rendered: Response) => {
+            const { cacheControl, shared } = cachePolicy(
+              rendered.headers,
+              rendered.status,
+            );
+            return shared || cacheControl === DEGRADED_DOCUMENT_CACHE_CONTROL
               ? ("error" as const)
               : ("close" as const);
+          };
           const fetchPageResponse = async ({
             hold,
             startRendering,

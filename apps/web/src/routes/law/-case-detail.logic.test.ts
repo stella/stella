@@ -3,6 +3,7 @@ import { panic } from "better-result";
 import { describe, expect, spyOn, test } from "bun:test";
 
 import { DECISION_READ_RESOLUTION } from "@stll/api-contract/case-law-decision-resolution";
+import { createCaseLawDecisionRouteParams } from "@stll/api-contract/case-law-decision-route";
 import {
   CASE_LAW_BROWSER_COUNTRIES,
   publicCaseLawCountry,
@@ -17,6 +18,7 @@ import {
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
+  decisionBySlugOptions,
   decisionOptions,
   decisionPageOptions,
 } from "@/features/case-law/queries/decisions";
@@ -301,6 +303,91 @@ describe("public case-law decision route readiness", () => {
       ),
     ).toMatchObject({ isNotFound: true });
   });
+});
+
+/** How a decision's page reads it: by its slug, or by its id without one. */
+const decisionPageSourceOf = ({ id, slug }: DecisionBySlug) =>
+  slug === null
+    ? { kind: "id", decisionId: id }
+    : { kind: "slug", key: { slug } };
+
+test("a decision whose text could not be read right now is stated as degraded and asked again", async () => {
+  const key = { country: PUBLIC_COUNTRY, slug: "synthetic-decision" };
+  const options = decisionPageOptions({ kind: "slug", key });
+  const loadAt = async (
+    decision: DecisionBySlug,
+    document: ReturnType<typeof decisionPageSourceOf>,
+  ) => {
+    const queryClient = new QueryClient();
+    // The loader takes the read it is given whatever its freshness.
+    const ensured = spyOn(queryClient, "query").mockResolvedValue(decision);
+    const loaded = await loadPublicCaseLawDecisionRoute({
+      hash: "",
+      params: createCaseLawDecisionRouteParams({
+        ...decision,
+        decisionId: decision.id,
+      }),
+      queryClient,
+      search: {},
+      warmSecondaryReads: false,
+    });
+    expect(ensured).toHaveBeenCalled();
+    expect(loaded.document).toMatchObject(document);
+    return loaded.documentAnswer;
+  };
+  /** The answer of the decision's page, the same at both of its addresses. */
+  const load = async (decision: DecisionBySlug) => {
+    const answer = await loadAt(decision, decisionPageSourceOf(decision));
+    const withoutSlug = { ...decision, slug: null };
+    expect(await loadAt(withoutSlug, decisionPageSourceOf(withoutSlug))).toBe(
+      answer,
+    );
+    return answer;
+  };
+  /** How many of the three decision reads ask again when `decision` is held. */
+  const readsAskedAgain = async (decision: DecisionBySlug) => {
+    const queryClient = new QueryClient();
+    let asked = 0;
+    const queryFn = async () => {
+      asked += 1;
+      return await Promise.resolve(decision);
+    };
+    const bySlug = decisionBySlugOptions(key);
+    const byId = decisionOptions(decision.id);
+    queryClient.setQueryData(options.queryKey, decision);
+    queryClient.setQueryData(bySlug.queryKey, decision);
+    queryClient.setQueryData(byId.queryKey, decision);
+    await queryClient.query({ ...options, queryFn });
+    await queryClient.query({ ...bySlug, queryFn });
+    await queryClient.query({ ...byId, queryFn });
+    return asked;
+  };
+
+  const readable = { ...PUBLISHED_DECISION, hasDocument: true };
+  for (const settled of [
+    readable,
+    PUBLISHED_DECISION,
+    { ...PUBLISHED_DECISION, documentPending: true },
+    { ...PUBLISHED_DECISION, textIncompleteReason: "not_served" },
+    { ...PUBLISHED_DECISION, textIncompleteReason: "redistribution_withheld" },
+  ] satisfies DecisionBySlug[]) {
+    expect(await load(settled)).toBe("complete");
+    expect(await readsAskedAgain(settled)).toBe(0);
+  }
+  for (const degraded of [
+    { ...readable, documentReadFailed: true },
+    { ...readable, bodyUnavailableReason: "readFailed" },
+    { ...PUBLISHED_DECISION, textIncompleteReason: "gate_failed" },
+    { ...PUBLISHED_DECISION, textIncompleteReason: "text_changed" },
+  ] satisfies DecisionBySlug[]) {
+    expect(await load(degraded)).toBe("degraded");
+    expect(await readsAskedAgain(degraded)).toBe(3);
+  }
+
+  // A newer API may state a reason this build does not know.
+  const unknownReason = { ...PUBLISHED_DECISION };
+  Object.assign(unknownReason, { textIncompleteReason: "a_later_reason" });
+  expect(await load(unknownReason)).toBe("degraded");
 });
 
 describe("canonical decision redirect", () => {

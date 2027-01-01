@@ -15,6 +15,7 @@ import type { BodyResolutionOracleRow } from "./body-resolution-oracle-worker";
 const fields = v.looseObject({
   documentAst: v.unknown(),
   fulltext: v.nullable(v.string()),
+  documentReadFailed: v.boolean(),
   bodyUnavailableReason: v.optional(
     v.nullable(v.enum(DECISION_BODY_UNAVAILABLE_REASON)),
   ),
@@ -63,11 +64,20 @@ const withoutBodyProjection = (value: Record<string, unknown>) =>
     ),
   );
 
-const compareIntendedOutputs = (
-  actual: unknown,
-  expected: unknown,
-  phase: "stored" | "hydrated",
-): string[] => {
+type IntendedOutputs = {
+  actual: unknown;
+  expected: unknown;
+  phase: "stored" | "hydrated";
+  /** The case itself: a text is stored and cannot be read right now. */
+  storedTextUnreadable: boolean;
+};
+
+const compareIntendedOutputs = ({
+  actual,
+  expected,
+  phase,
+  storedTextUnreadable,
+}: IntendedOutputs): string[] => {
   const issues: string[] = [];
   const parsed = v.safeParse(intended, oracleComparableSurface(actual));
   const before = v.parse(
@@ -85,7 +95,12 @@ const compareIntendedOutputs = (
   }
   const after = parsed.output;
   const hasText = (before.rawResponse.fulltext ?? "") !== "";
-  const reason = hasText ? null : DECISION_BODY_UNAVAILABLE_REASON.unavailable;
+  // Both the reason and the flag follow the case, never one another: an answer
+  // that is wrong in both would otherwise agree with itself.
+  const missing = storedTextUnreadable
+    ? DECISION_BODY_UNAVAILABLE_REASON.readFailed
+    : DECISION_BODY_UNAVAILABLE_REASON.unavailable;
+  const reason = hasText ? null : missing;
   if (
     after.rawResponse.documentAst !== null ||
     after.wireResponse.documentAst !== null
@@ -101,6 +116,11 @@ const compareIntendedOutputs = (
     issues.push(`${phase}:surface-availability-disagrees`);
   }
   for (const field of ["rawResponse", "wireResponse"] as const) {
+    if (
+      after[field].documentReadFailed !== (!hasText && storedTextUnreadable)
+    ) {
+      issues.push(`${phase}:read-failed-flag-disagrees-with-case`);
+    }
     if (
       canonicalOracleJson(withoutBodyProjection(after[field])) !==
       canonicalOracleJson(withoutBodyProjection(before[field]))
@@ -136,7 +156,7 @@ const compareIntendedOutputs = (
     ) {
       issues.push(`${phase}:invented-mobile-document-text`);
     }
-    if (after.web.some(({ html }) => !html.includes("<p>unavailable</p>"))) {
+    if (after.web.some(({ html }) => !html.includes(`<p>${missing}</p>`))) {
       issues.push(`${phase}:web-unavailable-reason-missing`);
     }
     const decision = after.mcp.data.items[0]?.decision;
@@ -194,7 +214,14 @@ export const compareFullOutputRow = (
       }
       continue;
     }
-    issues.push(...compareIntendedOutputs(actual, recorded, phase));
+    issues.push(
+      ...compareIntendedOutputs({
+        actual,
+        expected: recorded,
+        phase,
+        storedTextUnreadable: row.coordinates.plaintext === "unreadable",
+      }),
+    );
   }
   return issues;
 };

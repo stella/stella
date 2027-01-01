@@ -9,6 +9,8 @@ import {
   createCaseLawDecisionRouteParams,
 } from "@stll/api-contract/case-law-decision-route";
 
+import { DOCUMENT_ANSWER } from "@/document-answer";
+import type { StatesDocumentAnswer } from "@/document-answer";
 import { publicCaseLawHubPathFor } from "@/features/case-law/browse-hub-path";
 import {
   publicCaseLawCountryFromParam,
@@ -130,7 +132,7 @@ export const Route = createFileRoute("/law/")({
       publicCaseLawCountryFromParam(deps.country) ??
       panic("The law route loaded without a launch-ready country.");
     const statuteCountry = statuteCountryOf(scope);
-    const [latest] = await Promise.all([
+    const [latest, shelf] = await Promise.all([
       ensureRouteQueryData(queryClient, latestDecisionsOptions(scope)),
       statuteCountry === null
         ? Promise.resolve(null)
@@ -140,7 +142,13 @@ export const Route = createFileRoute("/law/")({
 
     return {
       decisions: latest.courts.flatMap((group) => group.decisions),
-    };
+      // The decisions answer no court both when there is none and when they
+      // could not be read, so a page without one is never stored.
+      documentAnswer:
+        latest.courts.length === 0 || shelf?.unavailableReason !== undefined
+          ? DOCUMENT_ANSWER.degraded
+          : DOCUMENT_ANSWER.complete,
+    } satisfies StatesDocumentAnswer & Record<string, unknown>;
   },
   head: ({ loaderData, match }) => {
     const t = getTranslator();

@@ -1077,14 +1077,17 @@ const deriveBodyDocumentState = async ({
       (textColumnWritten ??= readDecisionTextColumnWritten(tx, decisionId)),
   });
 
+  // An empty structure says nothing of the text stored beside it, which may be
+  // there and only unreadable right now.
+  const missingText =
+    decisionTextShown(decision) &&
+    (corpusPayloadUnavailable || bodyPayload.unavailable)
+      ? DECISION_BODY_UNAVAILABLE_REASON.readFailed
+      : DECISION_BODY_UNAVAILABLE_REASON.unavailable;
   const documentState = normalizesEmptyAst
     ? {
         ...legacyDocumentState,
-        ...decisionBodyAvailability(
-          hasReadableDocument
-            ? null
-            : DECISION_BODY_UNAVAILABLE_REASON.unavailable,
-        ),
+        ...decisionBodyAvailability(hasReadableDocument ? null : missingText),
       }
     : legacyDocumentState;
   return { documentState, normalizesEmptyAst };
