@@ -512,7 +512,7 @@
       "dangerZone": "Veszélyes zóna",
       "datesAndNumbers": "Dátumok és számok",
       "deleteAccount": "Fiók törlése",
-      "deleteAccountConfirmDescription": "<b>Törlődik:</b> a csevegései a fájljaikkal együtt, a kollégák csevegéseiben lévő fájljai, a privát jegyzetek, a személyes memóriája a stella alkalmazásban, valamint a dokumentumok azon módosításai, amelyeket mások még nem látnak. A kollégák elveszítik az Ön által velük megosztott csevegéseket.",
+      "deleteAccountConfirmDescription": "<b>Törlődik:</b> a csevegései a fájljaikkal együtt, a kollégák csevegéseiben lévő fájljai, a privát jegyzetek és készségek, a személyes memóriája a stella alkalmazásban, valamint a dokumentumok azon módosításai, amelyeket mások még nem látnak. A kollégák elveszítik az Ön által velük megosztott csevegéseket.",
       "deleteAccountConfirmationPhrase": "A törlés visszafordíthatatlan",
       "deleteAccountKeptInMatters": "<b>Megmarad:</b> az ügyekben lévő dokumentumok, feladatok és időbejegyzések.",
       "deleteAccountOtpDescription": "Küldtünk egy 6 jegyű ellenőrző kódot az e-mail címére. A törlés megerősítéséhez adja meg alább.",

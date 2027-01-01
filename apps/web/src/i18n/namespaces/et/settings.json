@@ -512,7 +512,7 @@
       "dangerZone": "Ohutsoon",
       "datesAndNumbers": "Kuupäevad ja arvud",
       "deleteAccount": "Kustuta konto",
-      "deleteAccountConfirmDescription": "<b>Kustutatakse:</b> teie vestlused koos failidega, teie failid kolleegide vestlustes, privaatsed märkmed, teie isiklik mälu rakenduses stella ja dokumendimuudatused, mida teised veel ei näe. Kolleegid kaotavad vestlused, mida te nendega jagate.",
+      "deleteAccountConfirmDescription": "<b>Kustutatakse:</b> teie vestlused koos failidega, teie failid kolleegide vestlustes, privaatsed märkmed ja oskused, teie isiklik mälu rakenduses stella ja dokumendimuudatused, mida teised veel ei näe. Kolleegid kaotavad vestlused, mida te nendega jagate.",
       "deleteAccountConfirmationPhrase": "Kustutamine on pöördumatu",
       "deleteAccountKeptInMatters": "<b>Alles jäävad:</b> dokumendid, ülesanded ja ajakanded toimikutes.",
       "deleteAccountOtpDescription": "Saatsime teie e-postile 6-kohalise kinnituskoodi. Sisestage see allpool kustutamise kinnitamiseks.",

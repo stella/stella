@@ -512,7 +512,7 @@
       "dangerZone": "Zone de danger",
       "datesAndNumbers": "Dates et nombres",
       "deleteAccount": "Supprimer le compte",
-      "deleteAccountConfirmDescription": "<b>Sont supprimés :</b> vos conversations et leurs fichiers, vos fichiers dans les conversations de vos collègues, les notes privées, votre mémoire personnelle dans stella et les modifications de documents que les autres ne voient pas encore. Vos collègues perdent les conversations que vous partagez avec eux.",
+      "deleteAccountConfirmDescription": "<b>Sont supprimés :</b> vos conversations et leurs fichiers, vos fichiers dans les conversations de vos collègues, les notes et compétences privées, votre mémoire personnelle dans stella et les modifications de documents que les autres ne voient pas encore. Vos collègues perdent les conversations que vous partagez avec eux.",
       "deleteAccountConfirmationPhrase": "La suppression est irréversible",
       "deleteAccountKeptInMatters": "<b>Sont conservés :</b> les documents, les tâches et les saisies de temps dans les dossiers.",
       "deleteAccountOtpDescription": "Nous avons envoyé un code de vérification à 6 chiffres à votre adresse e-mail. Saisissez-le ci-dessous pour confirmer la suppression.",

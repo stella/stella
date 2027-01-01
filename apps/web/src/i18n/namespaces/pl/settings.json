@@ -512,7 +512,7 @@
       "dangerZone": "Strefa zagrożenia",
       "datesAndNumbers": "Daty i liczby",
       "deleteAccount": "Usuń konto",
-      "deleteAccountConfirmDescription": "<b>Zostaną usunięte:</b> Twoje czaty wraz z plikami, Twoje pliki w czatach współpracowników, notatki prywatne, Twoja pamięć osobista w aplikacji stella oraz zmiany w dokumentach, których inni jeszcze nie widzą. Współpracownicy stracą czaty, które im udostępniasz.",
+      "deleteAccountConfirmDescription": "<b>Zostaną usunięte:</b> Twoje czaty wraz z plikami, Twoje pliki w czatach współpracowników, prywatne notatki i umiejętności, Twoja pamięć osobista w aplikacji stella oraz zmiany w dokumentach, których inni jeszcze nie widzą. Współpracownicy stracą czaty, które im udostępniasz.",
       "deleteAccountConfirmationPhrase": "Usunięcie jest nieodwracalne",
       "deleteAccountKeptInMatters": "<b>Pozostaną:</b> dokumenty, zadania i wpisy czasu w sprawach.",
       "deleteAccountOtpDescription": "Wysłaliśmy 6-cyfrowy kod weryfikacyjny na Twój adres e-mail. Wprowadź go poniżej, aby potwierdzić usunięcie.",

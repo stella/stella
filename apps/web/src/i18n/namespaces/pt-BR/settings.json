@@ -512,7 +512,7 @@
       "dangerZone": "Zona de perigo",
       "datesAndNumbers": "Datas e números",
       "deleteAccount": "Excluir conta",
-      "deleteAccountConfirmDescription": "<b>Serão excluídos:</b> seus chats e os arquivos deles, seus arquivos nos chats de colegas, as notas privadas, sua memória pessoal no stella e as alterações em documentos que os outros ainda não veem. Seus colegas perdem os chats que você compartilha com eles.",
+      "deleteAccountConfirmDescription": "<b>Serão excluídos:</b> seus chats e os arquivos deles, seus arquivos nos chats de colegas, as notas e habilidades privadas, sua memória pessoal no stella e as alterações em documentos que os outros ainda não veem. Seus colegas perdem os chats que você compartilha com eles.",
       "deleteAccountConfirmationPhrase": "A exclusão é irreversível",
       "deleteAccountKeptInMatters": "<b>Serão mantidos:</b> documentos, tarefas e registros de tempo nos casos.",
       "deleteAccountOtpDescription": "Enviamos um código de verificação de 6 dígitos para o seu e-mail. Insira-o abaixo para confirmar a exclusão.",

@@ -512,7 +512,7 @@
       "dangerZone": "Bīstamā zona",
       "datesAndNumbers": "Datumi un skaitļi",
       "deleteAccount": "Dzēst kontu",
-      "deleteAccountConfirmDescription": "<b>Tiks dzēsts:</b> jūsu tērzēšanas un to faili, jūsu faili kolēģu tērzēšanās, privātās piezīmes, jūsu personīgā atmiņa lietotnē stella un dokumentu izmaiņas, ko citi vēl neredz. Kolēģi zaudēs tērzēšanas, ko ar viņiem kopīgojat.",
+      "deleteAccountConfirmDescription": "<b>Tiks dzēsts:</b> jūsu tērzēšanas un to faili, jūsu faili kolēģu tērzēšanās, privātās piezīmes un prasmes, jūsu personīgā atmiņa lietotnē stella un dokumentu izmaiņas, ko citi vēl neredz. Kolēģi zaudēs tērzēšanas, ko ar viņiem kopīgojat.",
       "deleteAccountConfirmationPhrase": "Dzēšana ir neatgriezeniska",
       "deleteAccountKeptInMatters": "<b>Paliks:</b> dokumenti, uzdevumi un laika ieraksti lietās.",
       "deleteAccountOtpDescription": "Mēs nosūtījām 6 ciparu apstiprinājuma kodu uz jūsu e-pastu. Ievadiet to zemāk, lai apstiprinātu dzēšanu.",
