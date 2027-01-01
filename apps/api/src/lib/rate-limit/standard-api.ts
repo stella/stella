@@ -8,6 +8,7 @@ import { API_RATE_LIMITS } from "@/api/lib/limits";
 import type { RateLimitOptions } from "@/api/lib/rate-limit/contracts";
 import { composeRateLimits, rateLimit } from "@/api/lib/rate-limit/rate-limit";
 import { createRedisRateLimit } from "@/api/lib/rate-limit/redis-context";
+import { createSignedInAddressBudget } from "@/api/lib/rate-limit/signed-in-address";
 
 const USER_SCOPE = "api-user";
 
@@ -72,15 +73,7 @@ export const createStandardApiBudget = ({
     budget: { name: "api.address", keyKind: "address" },
     ...createRedisBinding({ failurePolicy: "fail_open_local", scope: "api" }),
   });
-  const signedInAddressBudget = rateLimit({
-    duration: API_RATE_LIMITS.apiSignedInAddress.duration,
-    max: API_RATE_LIMITS.apiSignedInAddress.max,
-    budget: { name: "api.signed_in.address", keyKind: "address" },
-    ...createRedisBinding({
-      failurePolicy: "fail_open_local",
-      scope: "api-signed-in",
-    }),
-  });
+  const signedInAddressBudget = createSignedInAddressBudget(createRedisBinding);
   const userBudget = rateLimit({
     duration: API_RATE_LIMITS.apiUser.duration,
     max: API_RATE_LIMITS.apiUser.max,
