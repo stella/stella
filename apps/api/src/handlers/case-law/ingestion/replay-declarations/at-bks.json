@@ -35,5 +35,11 @@
     "parserVersion": 18,
     "type": "pending-enrolment-wave",
     "wave": "austrian-ris-structure"
+  },
+  {
+    "source": "at-bks",
+    "parserVersion": 19,
+    "type": "pending-enrolment-wave",
+    "wave": "austrian-ris-structure"
   }
 ]

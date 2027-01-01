@@ -33,6 +33,7 @@ import {
   startsDecisionBody,
   type TableBlock,
   type TableCell,
+  withProjectedPlainText,
 } from "@stll/legal-ast/document-ast";
 import { IMAGE_PLACEHOLDER } from "@stll/legal-ast/inline";
 import {
@@ -785,18 +786,16 @@ export const parseRisDecisionXml = (
     xmlCandidates,
     tableParagraphBlocks,
   });
-  const sectionBlocks = stripSections ? finalBlocks : blocks;
-  for (const [index, block] of sectionBlocks.entries()) {
-    appendSectionText(sections, blockContentTypes[index], block.plainText);
-  }
   const textFidelity = risBlocksTextFidelity(
     content,
     finalBlocks,
     strippedPrefixes,
   );
 
-  return Result.ok({
-    documentAst: {
+  // The full text and the sections are made of the block texts ingestion
+  // stores, so a raised or lowered sign reads the same in all of them.
+  const projected = (printed: Block[]): DocumentAst =>
+    withProjectedPlainText({
       version: 1,
       source: {
         system: "ris.bka.gv.at",
@@ -813,9 +812,17 @@ export const parseRisDecisionXml = (
         keywords: [],
         statutes: [],
       },
-      blocks: finalBlocks,
-    },
-    fulltext: finalBlocks.map((block) => block.plainText).join("\n\n"),
+      blocks: printed,
+    });
+  const documentAst = projected(finalBlocks);
+  const sectionBlocks = stripSections ? documentAst : projected(blocks);
+  for (const [index, block] of sectionBlocks.blocks.entries()) {
+    appendSectionText(sections, blockContentTypes[index], block.plainText);
+  }
+
+  return Result.ok({
+    documentAst,
+    fulltext: documentAst.blocks.map((block) => block.plainText).join("\n\n"),
     sections: Object.fromEntries(
       [...sections].map(([contentType, printed]) => [
         contentType,

@@ -3,7 +3,10 @@ import { describe, expect, it } from "bun:test";
 
 import { parseRisDecisionXml as uncheckedParseRisDecisionXml } from "@stll/case-law-parsers/at-ris";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
-import { headMatterPrecedesBody } from "@stll/legal-ast/document-ast";
+import {
+  headMatterPrecedesBody,
+  withProjectedPlainText,
+} from "@stll/legal-ast/document-ast";
 import { resolveDecisionParagraphRange } from "@stll/legal-ast/paragraph-range";
 import { firstOpenQuotationBlock } from "@stll/legal-ast/quotation-scope";
 import { withStableBlockAnchors } from "@stll/legal-ast/stable-block-anchors";
@@ -507,6 +510,13 @@ describe("Austrian RIS marked lists (D2)", () => {
 });
 
 describe("Austrian RIS tables and emphasis (D3)", () => {
+  /** One row is layout; a second one makes it a table of its own. */
+  const dataTable = (text: string): string =>
+    '<table style="border: solid 1px black">' +
+    '<tr><td><absatz ct="text">Kopf</absatz></td><td><absatz ct="text">Kopf</absatz></td></tr>' +
+    `<tr><td><absatz ct="text">${text}</absatz></td><td><absatz ct="text">Wert</absatz></td></tr>` +
+    "</table>";
+
   const parseBody = (body: string) =>
     parseRisDecisionXml({
       sourceDocumentId: "doc",
@@ -2079,10 +2089,11 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
       "bold paragraph": (text: string) =>
         `<absatz ct="text"><b>${text}</b></absatz>`,
       heading: (text: string) => `<ueberschrift>${text}</ueberschrift>`,
-      "table cell": (text: string) =>
+      "layout table": (text: string) =>
         '<table style="border: solid 1px black"><tr>' +
         `<td><absatz ct="text">${text}</absatz></td><td><absatz ct="text">Wert</absatz></td>` +
         "</tr></table>",
+      "table cell": dataTable,
     } as const;
 
     it.each(
@@ -2187,5 +2198,47 @@ describe("Austrian RIS tables and emphasis (D3)", () => {
         parsed.documentAst.blocks.map(({ plainText }) => plainText),
       ).toEqual(["wird nicht Folge gegeben, des A S A A, in W"]);
     });
+  });
+
+  describe("raised and lowered signs in the document's text", () => {
+    const SIGNS = {
+      "a power": "Fläche 10<super>2</super> m",
+      "a negative power": "Wert 10<super>-3</super> m",
+      "a lowered index": "Ausstoß von CO<sub>2</sub> im Jahr",
+      "a note mark behind a word": "laut Gutachten<super>1)</super> und",
+      "a note mark behind a number": "im Jahr 2012<super>3</super> und",
+    } as const;
+    const PLACES = {
+      paragraph: (text: string) => `<absatz ct="text">${text}</absatz>`,
+      "table cell": dataTable,
+    } as const;
+
+    it.each(
+      Object.entries(PLACES).flatMap(([place, render]) =>
+        Object.entries(SIGNS).map(
+          ([sign, text]) => [sign, place, render(text)] as const,
+        ),
+      ),
+    )("reads as the stored blocks do: %s in a %s", (_sign, _place, printed) => {
+      const parsed = parseBody(
+        `<absatz ct="text">Vortext.</absatz>${printed}<absatz ct="text">Schluss.</absatz>`,
+      );
+      const stored = withProjectedPlainText(parsed.documentAst)
+        .blocks.map(({ plainText }) => plainText)
+        .join("\n\n");
+      expect(parsed.textFidelity).toBeUndefined();
+      expect(parsed.fulltext).toBe(stored);
+      expect(parsed.sections["text"]).toBe(stored);
+    });
+
+    it.each(Object.entries(PLACES))(
+      "keeps a power apart from its base in a %s",
+      (_place, render) => {
+        const parsed = parseBody(render(SIGNS["a power"]));
+        for (const text of [parsed.fulltext, parsed.sections["text"]]) {
+          expect(text).toContain("Fläche 10^2 m");
+        }
+      },
+    );
   });
 });
