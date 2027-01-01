@@ -121,6 +121,7 @@
 @source "../../../ui/src/lib/popover-surface.ts";
 @source "../../../ui/src/lib/positioner-sizing.ts";
 @source "../../../ui/src/lib/renders-nothing.ts";
+@source "../../../ui/src/lib/scroll-edge-fade.ts";
 @source "../../../ui/src/lib/sideways-scroller.ts";
 @source "../../../ui/src/lib/tab-order.ts";
 @source "../../../ui/src/lib/tooltip-content.ts";

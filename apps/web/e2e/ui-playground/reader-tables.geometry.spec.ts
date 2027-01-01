@@ -127,8 +127,8 @@ for (const width of [1280, 390, 320]) {
         const bar = box.locator(
           'xpath=following-sibling::*[@data-orientation="horizontal"]',
         );
-        await expect(bar).toHaveCount(scrolls ? 1 : 0);
-        await expect(box).toHaveAttribute("tabindex", scrolls ? "0" : "-1");
+        await expect(bar).toBeVisible({ visible: scrolls });
+        await expect(box).toHaveJSProperty("tabIndex", scrolls ? 0 : -1);
         if (scrolls) {
           await expect(bar).toHaveCSS("opacity", "1");
           const { barWidth, thumbWidth } = await bar.evaluate((node) => ({
@@ -208,12 +208,122 @@ test("a table that widens after it was drawn gets its scroll bar", async ({
 }) => {
   const { spans } = await openTables(page);
   const box = boxOf(spans);
-  await expect(box).toHaveAttribute("tabindex", "-1");
+  await expect(box).toHaveJSProperty("tabIndex", -1);
   await spans.evaluate((table) => table.style.setProperty("width", "3000px"));
   await expect(
     box.locator('xpath=following-sibling::*[@data-orientation="horizontal"]'),
-  ).toHaveCount(1);
+  ).toBeVisible();
   await expect(box).toHaveAttribute("tabindex", "0");
+});
+
+for (const [change, rule] of [
+  ["the reader narrows", "max-width: 320px !important"],
+  ["the text grows", "--reader-text-scale: 8 !important"],
+] as const) {
+  test(`a table that stops fitting when ${change} gets its bar and keeps its place`, async ({
+    page,
+  }) => {
+    const { units } = await openTables(page);
+    const box = boxOf(units);
+    const bar = box.locator(
+      'xpath=following-sibling::*[@data-orientation="horizontal"]',
+    );
+    await expect(bar).toBeHidden();
+    // What a landing and Find hold on to: the last cell, and a range in it.
+    const held = await units.evaluateHandle((table) => {
+      const cell = [...table.querySelectorAll("td")].at(-2);
+      if (!cell) {
+        throw new TypeError("The table has no cells");
+      }
+      const words = document
+        .createTreeWalker(cell, NodeFilter.SHOW_TEXT)
+        .nextNode();
+      if (!words) {
+        throw new TypeError("The cell has no text");
+      }
+      // Its first letter: a long cell of large text can outgrow the window.
+      const range = document.createRange();
+      range.setStart(words, 0);
+      range.setEnd(words, 1);
+      return { cell, range, text: range.toString() };
+    });
+
+    const style = await page.addStyleTag({
+      content: `[data-playground-section="reader-tables"], [data-playground-section="reader-tables"] * { ${rule}; }`,
+    });
+    await expect(bar).toBeVisible();
+    await expect(box).toHaveJSProperty("tabIndex", 0);
+
+    const landed = await held.evaluate(({ cell, range, text }) => {
+      cell.scrollIntoView({ behavior: "instant", block: "center" });
+      const view = cell
+        .closest('[data-slot="scroll-area-viewport"]')
+        ?.getBoundingClientRect();
+      const { bottom, left, right, top } = range.getBoundingClientRect();
+      return {
+        connected: cell.isConnected,
+        sideways: view && left >= view.left - 1 && right <= view.right + 1,
+        text: range.toString() === text && text !== "",
+        vertical: top >= 0 && bottom <= window.innerHeight,
+      };
+    });
+    expect(landed).toEqual({
+      connected: true,
+      sideways: true,
+      text: true,
+      vertical: true,
+    });
+
+    await style.evaluate((node) => {
+      if (node instanceof Element) {
+        node.remove();
+      }
+    });
+    await expect(bar).toBeHidden();
+    await expect(box).toHaveJSProperty("tabIndex", -1);
+  });
+}
+
+test("the bar of a wide table takes no room, and dragging it moves the table", async ({
+  page,
+}) => {
+  const { wide } = await openTables(page);
+  const box = boxOf(wide);
+  const bar = box.locator(
+    'xpath=following-sibling::*[@data-orientation="horizontal"]',
+  );
+  await expect(bar).toBeVisible();
+  const added = await box.evaluate(
+    (node) =>
+      (node.parentElement?.getBoundingClientRect().height ?? 0) -
+      node.getBoundingClientRect().height,
+  );
+  expect(added).toBe(0);
+
+  const { rtl, x, y, width } = await bar.evaluate((node) => {
+    node.scrollIntoView({ behavior: "instant", block: "center" });
+    const rect = node.getBoundingClientRect();
+    return {
+      rtl: getComputedStyle(node).direction === "rtl",
+      width: rect.width,
+      x: rect.x,
+      y: rect.y + rect.height / 2,
+    };
+  });
+  // From the thumb at the text's start to beyond the bar's other end.
+  await page.mouse.move(rtl ? x + width - 4 : x + 4, y);
+  await page.mouse.down();
+  await page.mouse.move(rtl ? x - 50 : x + width + 50, y, { steps: 5 });
+  await page.mouse.up();
+  await expect
+    .poll(
+      async () =>
+        await box.evaluate(
+          (node) =>
+            node.scrollWidth - node.clientWidth - Math.abs(node.scrollLeft),
+        ),
+    )
+    .toBeLessThan(2);
 });
 
 test.describe("in a low window", () => {
@@ -244,6 +354,54 @@ test.describe("in a low window", () => {
         host.style.setProperty("--document-panel-bottom-inset", "100px"),
       );
     await expect.poll(roomUnderBar).toBeGreaterThanOrEqual(100);
+  });
+
+  test("nothing moves while the page scrolls past the tables", async ({
+    page,
+  }) => {
+    const { tables } = await openTables(page);
+    const places = await tables.evaluateAll(async (elements) => {
+      const scroller = (() => {
+        for (
+          let node = elements[0]?.parentElement;
+          node;
+          node = node.parentElement
+        ) {
+          if (
+            node.scrollHeight > node.clientHeight &&
+            /auto|scroll/u.test(getComputedStyle(node).overflowY) &&
+            node.dataset["slot"] !== "scroll-area-viewport"
+          ) {
+            return node;
+          }
+        }
+        return document.documentElement;
+      })();
+      const seen = new Set<string>();
+      const end = scroller.scrollHeight - scroller.clientHeight;
+      for (let top = 0; top <= end; top += 60) {
+        scroller.scrollTo({ behavior: "instant", top });
+        // Two frames: one for the scroll, one for what it sets off.
+        await new Promise<void>((resolve) => {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => resolve());
+          });
+        });
+        seen.add(
+          JSON.stringify([
+            scroller.scrollHeight,
+            ...elements.map((element) =>
+              Math.round(
+                element.getBoundingClientRect().top + scroller.scrollTop,
+              ),
+            ),
+          ]),
+        );
+      }
+      return { end, seen: [...seen] };
+    });
+    expect(places.end).toBeGreaterThan(400);
+    expect(places.seen).toHaveLength(1);
   });
 
   test("the page scrolls on under a pointer that rests on a table", async ({

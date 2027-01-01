@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 
 import { panic } from "better-result";
 
-import { ScrollArea, ScrollAreaContent } from "../scroll-area";
+import { ScrollArea } from "../scroll-area";
 
 // Each case sits in its own frame, so the cases are independent of the
 // viewport and of one another. The cases a scroll area must hold:
@@ -16,9 +16,7 @@ import { ScrollArea, ScrollAreaContent } from "../scroll-area";
 // - a root of definite height, in a parent of auto height;
 // - a root with no bound at all, which is as tall as its content;
 // - a root inside a positioned frame that scrolls, whose rows carry
-//   visually hidden labels the frame must never scroll to;
-// - a row wider than its area, in a text of either direction, that fits at
-//   first and can be made wider while its area stays as it is.
+//   visually hidden labels the frame must never scroll to.
 const FRAME_CLASS = {
   // A frame of definite height that the card's max-height resolves against.
   // `items-start` keeps the card from stretching to the frame, which would
@@ -142,22 +140,6 @@ const ScrollAreaFixture = () => {
           </div>
         </ScrollArea>
       </Case>
-      {(["ltr", "rtl"] as const).map((direction) => (
-        <Case frame="open" key={direction} name={`sideways-${direction}`}>
-          <div dir={direction}>
-            <ScrollArea
-              className="h-auto"
-              direction={direction}
-              scrollFade
-              viewportLabel="Wide row"
-            >
-              <ScrollAreaContent axis="both">
-                <div className="h-10 w-full" data-row="" />
-              </ScrollAreaContent>
-            </ScrollArea>
-          </div>
-        </Case>
-      ))}
     </main>
   );
 };

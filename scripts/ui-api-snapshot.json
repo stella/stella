@@ -2765,8 +2765,6 @@
     "RunStateMark.size": ["badge", "row"],
     "RunStateMark.state": ["needs-you", "working"],
     "ScrollArea.axis": ["both", "vertical"],
-    "ScrollArea.direction": ["ltr", "rtl"],
-    "ScrollAreaContent.axis": ["both", "vertical"],
     "SearchFieldFace.size": ["default", "sm"],
     "SegmentedIconToggle.size": ["compact", "touch"],
     "SegmentedIconToggleFace.size": ["compact", "touch"],

@@ -372,7 +372,6 @@ When a screen needs a look the components lack, add it once here and in
 | Disclosure inside a dialog or card                                 | `AccordionTrigger`/`AccordionPanel` `size="sm"`                                                                                                                                                                                    |
 | Choice row or card around a radio                                  | `Label variant="choice"` / `"choice-card"`                                                                                                                                                                                         |
 | Checkbox row in a filter list among menu rows                      | `Label variant="choice-row"`                                                                                                                                                                                                       |
-| Wide table inside a text                                           | `ScrollArea` with its bar always shown, `viewportLabel` for its spoken name and `direction` for the text's own direction                                                                                                           |
 | Short label and value record                                       | `DetailsGrid variant="list"` (+ `orientation`), or `DetailsListFace` for fixed horizontal rows                                                                                                                                     |
 | Colour dot in a kanban column header                               | `KanbanColumnColorSwatch` (`color`)                                                                                                                                                                                                |
 | Small muted caption in a filter bar or dense form                  | `Label variant="muted"`                                                                                                                                                                                                            |
@@ -544,8 +543,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `RowsSkeleton` `control`: `button`, `link`, `select`, `toggle`, `value`
 - `RunStateMark` `size`: `badge`, `row`
 - `RunStateMark` `state`: `needs-you`, `working`
-- `ScrollArea`, `ScrollAreaContent` `axis`: `both`, `vertical`
-- `ScrollArea` `direction`: `ltr`, `rtl`
+- `ScrollArea` `axis`: `both`, `vertical`
 - `SearchFieldFace`, `TabsFace`, `TabsList` `size`: `default`, `sm`
 - `SelectRow` `presentation`: `menu`, `segmented`
 - `SelectTrigger` `align`: `center`, `start`
