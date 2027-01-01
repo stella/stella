@@ -9,6 +9,7 @@ import {
   AlertDialogPanel,
   AlertDialogPopup,
   AlertDialogTitle,
+  useFocusAfterDialog,
 } from "@stll/ui/alert-dialog";
 import { Button } from "@stll/ui/button";
 
@@ -48,15 +49,17 @@ export const RowDeleteDialog = ({
   selectedCount,
 }: RowDeleteDialogProps) => {
   const t = useTranslations();
+  const { popupProps, remember } = useFocusAfterDialog({
+    isOpen: open,
+    opener: finalFocus,
+  });
   return (
     <AlertDialog
       onOpenChange={onOpenChange}
       open={open}
       {...(onOpenChangeComplete ? { onOpenChangeComplete } : {})}
     >
-      <AlertDialogPopup
-        {...(finalFocus ? { finalFocus: () => finalFocus } : {})}
-      >
+      <AlertDialogPopup {...popupProps}>
         <AlertDialogHeader>
           <AlertDialogTitle>
             {isBulk
@@ -88,7 +91,14 @@ export const RowDeleteDialog = ({
           <AlertDialogClose render={<Button variant="ghost" />}>
             {t("common.cancel")}
           </AlertDialogClose>
-          <ConfirmDeletion endingText={endingText} onConfirm={onConfirm} />
+          <ConfirmDeletion
+            endingText={endingText}
+            onConfirm={(confirmedUnsavedText) => {
+              // The rows can go in this very press.
+              remember();
+              onConfirm(confirmedUnsavedText);
+            }}
+          />
         </AlertDialogFooter>
       </AlertDialogPopup>
     </AlertDialog>

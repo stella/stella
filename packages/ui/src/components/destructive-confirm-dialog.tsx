@@ -8,7 +8,6 @@ import {
   useIsMounted,
   useKeyedState,
   useLatest,
-  useLayoutSyncEffect,
   useMountEffect,
 } from "../effects/effects";
 import {
@@ -16,7 +15,6 @@ import {
   textToType,
   typingFocus,
 } from "../lib/destructive-confirmation";
-import { createFocusAfterDialog } from "../lib/focus-after-dialog";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -27,6 +25,7 @@ import {
   AlertDialogPopup,
   AlertDialogTitle,
   AlertDialogTrigger,
+  useFocusAfterDialog,
 } from "./alert-dialog";
 import { Button } from "./button";
 import { ConfirmationCopy } from "./confirmation-copy";
@@ -90,16 +89,7 @@ const useConfirmRun = ({
   const opening = useLatest(setPhase);
   const running = React.useRef<typeof setPhase | null>(null);
   const isMounted = useIsMounted();
-  const [{ finalFocus, open, remember, setPopup, setTrigger }] = React.useState(
-    createFocusAfterDialog,
-  );
-  // Not as the popup appears: one that fades out is opened again for another
-  // item.
-  useLayoutSyncEffect(() => {
-    if (isOpen) {
-      open();
-    }
-  }, [isOpen, open]);
+  const { popupProps, remember, setTrigger } = useFocusAfterDialog({ isOpen });
 
   // The part of the page holding this dialog can go while the question is
   // open. The caller's state outlives it, so the caller hears that it closed;
@@ -178,7 +168,7 @@ const useConfirmRun = ({
       }
     },
     phase,
-    popupProps: { finalFocus, ref: setPopup },
+    popupProps,
     setTrigger,
     // `run` settles a failed action itself, so a rejection here is a bug. The
     // platform error channel surfaces it while the design-system layer stays

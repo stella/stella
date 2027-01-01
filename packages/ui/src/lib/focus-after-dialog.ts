@@ -1,5 +1,4 @@
 import { lastPlaces } from "./last-place";
-import { isEditableContextMenuTarget } from "./native-context-menu";
 
 /** An element on the way from the opener up to the page, as it stood. */
 type Step = {
@@ -288,11 +287,13 @@ const takesFocus = (element: Element, focusVisible: boolean): boolean => {
 
 const land = (steps: readonly Step[], focusVisible: boolean) => {
   for (const place of placesNear(steps)) {
-    // A field opens the keyboard of a touch screen, and so does a heading in
-    // the text of an editor.
-    const isField =
-      !isOpenerIn(steps, place) && isEditableContextMenuTarget(place);
-    if (!isField && takesFocus(place, focusVisible)) {
+    // A heading in the text of an editor would open the keyboard of a touch
+    // screen.
+    const isInEditor =
+      !isOpenerIn(steps, place) &&
+      place instanceof HTMLElement &&
+      place.isContentEditable;
+    if (!isInEditor && takesFocus(place, focusVisible)) {
       return;
     }
   }

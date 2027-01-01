@@ -1,10 +1,12 @@
 "use client";
 
-import type * as React from "react";
+import * as React from "react";
 
 import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog";
 
+import { useLayoutSyncEffect } from "../effects/effects";
 import { dialogViewportRef } from "../lib/dialog-viewport";
+import { createFocusAfterDialog } from "../lib/focus-after-dialog";
 import {
   NOTICE_ROOM_BOTTOM_SHEET_CLASS_NAME,
   NOTICE_ROOM_CENTERED_CLASS_NAME,
@@ -196,6 +198,35 @@ function AlertDialogClose({
   });
 }
 
+type FocusAfterDialogOptions = {
+  isOpen: boolean;
+  /** What opened the dialog, where the last press does not say it. */
+  opener?: Element | null | undefined;
+};
+
+/**
+ * For a dialog that may delete the item it was opened from: the focus goes back
+ * to the opener, or near to where it stood. `popupProps` belong to the popup,
+ * `remember` runs right before the deletion.
+ */
+const useFocusAfterDialog = ({
+  isOpen,
+  opener = null,
+}: FocusAfterDialogOptions) => {
+  const [{ finalFocus, open, remember, setPopup, setTrigger }] = React.useState(
+    createFocusAfterDialog,
+  );
+  // Not as the popup appears: one that fades out is opened again for another
+  // item.
+  useLayoutSyncEffect(() => {
+    if (isOpen) {
+      setTrigger(opener);
+      open();
+    }
+  }, [isOpen, open, opener, setTrigger]);
+  return { popupProps: { finalFocus, ref: setPopup }, remember, setTrigger };
+};
+
 export {
   AlertDialogCreateHandle,
   AlertDialog,
@@ -212,4 +243,5 @@ export {
   AlertDialogDescription,
   AlertDialogClose,
   AlertDialogViewport,
+  useFocusAfterDialog,
 };
