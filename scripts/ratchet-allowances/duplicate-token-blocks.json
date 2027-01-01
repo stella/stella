@@ -1,0 +1,5 @@
+{
+  "metric": "duplicate-token-blocks",
+  "delta": 4,
+  "reason": "Settlement account archive/default handlers share standard root-handler lock boilerplate (+2) and invoice PDF labels add seven localized payment coordinate labels across 13 languages (+2)."
+}

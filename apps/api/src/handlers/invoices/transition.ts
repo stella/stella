@@ -7,6 +7,7 @@ import {
   INVOICE_COUNTRY_PROFILES,
   invoiceCountryOf,
   type InvoiceDocumentType,
+  normalizeIban,
   sellerVatPayerAfterIssue,
   type VatRateCountry,
   vatRateReferenceDate,
@@ -21,6 +22,7 @@ import {
   invoiceLines,
   invoices,
   sellerProfiles,
+  settlementAccounts,
 } from "@/api/db/schema";
 import type { InvoiceStatus } from "@/api/db/schema";
 import { invoiceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
@@ -79,6 +81,11 @@ import {
   allocateNumber,
   findDefaultNumberSeries,
 } from "@/api/lib/billing/number-series";
+import {
+  resolveDraftSettlementAccount,
+  SETTLEMENT_ACCOUNT_COORDINATE_COLUMNS,
+  snapshotFromSettlementAccount,
+} from "@/api/lib/billing/settlement-accounts";
 import { guardRunningTimeEntries } from "@/api/lib/billing/time-entry-running";
 import {
   creditNoteIssuable,
@@ -837,6 +844,164 @@ const reviewInvoiceIssue = async (
   }
   return Result.ok(issue);
 };
+const snapshotInvoiceSettlement = async (
+  tx: Transaction,
+  {
+    existing: {
+      sellerProfileId,
+      settlementAccountId,
+      currency,
+      documentType,
+      paymentInstruction,
+    },
+    options: { organizationId, now },
+    set,
+  }: {
+    existing: {
+      sellerProfileId: SafeId<"sellerProfile"> | null;
+      settlementAccountId: SafeId<"settlementAccount"> | null;
+      currency: string;
+      documentType: InvoiceDocumentType;
+      paymentInstruction: string | null;
+    };
+    options: {
+      organizationId: SafeId<"organization">;
+      now: Date;
+    };
+    set: Partial<Omit<typeof invoices.$inferInsert, "id" | "status">>;
+  },
+): Promise<Result<void, HandlerError>> => {
+  set.settlementSnapshottedAt = now;
+  if (sellerProfileId === null) {
+    return Result.ok(undefined);
+  }
+  if (settlementAccountId !== null) {
+    const [selected] = await tx
+      .select(SETTLEMENT_ACCOUNT_COORDINATE_COLUMNS)
+      .from(settlementAccounts)
+      .where(
+        and(
+          eq(settlementAccounts.id, settlementAccountId),
+          eq(settlementAccounts.organizationId, organizationId),
+          eq(settlementAccounts.sellerProfileId, sellerProfileId),
+          isNull(settlementAccounts.archivedAt),
+        ),
+      )
+      .limit(1);
+    if (!selected) {
+      return Result.err(
+        new HandlerError({
+          status: 409,
+          code: "settlement_account_not_found",
+          message: "The selected settlement account is archived or unavailable",
+          hint: "Select an active settlement account matching the invoice currency before finalizing.",
+        }),
+      );
+    }
+    if (selected.currency !== currency) {
+      return Result.err(
+        new HandlerError({
+          status: 409,
+          code: "settlement_account_currency_mismatch",
+          message: `The selected settlement account currency (${selected.currency}) does not match the invoice currency (${currency})`,
+          hint: "Select a settlement account in the invoice currency or clear the selection.",
+        }),
+      );
+    }
+    const snap = snapshotFromSettlementAccount(selected);
+    set.settlementAccountId = selected.id;
+    set.settlementScheme = snap.settlementScheme;
+    set.settlementIban = snap.settlementIban;
+    set.settlementBic = snap.settlementBic;
+    set.settlementAccountNumber = snap.settlementAccountNumber;
+    set.settlementSortCode = snap.settlementSortCode;
+    set.settlementRoutingNumber = snap.settlementRoutingNumber;
+    set.settlementAccountType = snap.settlementAccountType;
+    set.settlementBankName = snap.settlementBankName;
+    return Result.ok(undefined);
+  }
+
+  const account = await resolveDraftSettlementAccount(tx, {
+    organizationId,
+    sellerProfileId,
+    settlementAccountId: null,
+    currency,
+  });
+  if (account !== null) {
+    const snap = snapshotFromSettlementAccount(account);
+    set.settlementAccountId = account.id;
+    set.settlementScheme = snap.settlementScheme;
+    set.settlementIban = snap.settlementIban;
+    set.settlementBic = snap.settlementBic;
+    set.settlementAccountNumber = snap.settlementAccountNumber;
+    set.settlementSortCode = snap.settlementSortCode;
+    set.settlementRoutingNumber = snap.settlementRoutingNumber;
+    set.settlementAccountType = snap.settlementAccountType;
+    set.settlementBankName = snap.settlementBankName;
+    return Result.ok(undefined);
+  }
+
+  if (documentType === "credit_note" || paymentInstruction !== null) {
+    return Result.ok(undefined);
+  }
+
+  const [anyAccount] = await tx
+    .select({ id: settlementAccounts.id })
+    .from(settlementAccounts)
+    .where(
+      and(
+        eq(settlementAccounts.organizationId, organizationId),
+        eq(settlementAccounts.sellerProfileId, sellerProfileId),
+      ),
+    )
+    .limit(1);
+  if (anyAccount !== undefined) {
+    return Result.err(
+      new HandlerError({
+        status: 409,
+        code: "settlement_account_not_found",
+        message: `No default settlement account is configured for ${currency}`,
+        hint: `Add a default ${currency} settlement account in seller profile settings or select one on the draft before finalizing.`,
+      }),
+    );
+  }
+
+  // Legacy seller profile with no settlement_accounts rows yet: snapshot any
+  // stored IBAN or domestic account number so bank details are not lost.
+  const [legacySeller] = await tx
+    .select({
+      iban: sellerProfiles.iban,
+      bic: sellerProfiles.bic,
+      accountNumber: sellerProfiles.accountNumber,
+    })
+    .from(sellerProfiles)
+    .where(
+      and(
+        eq(sellerProfiles.id, sellerProfileId),
+        eq(sellerProfiles.organizationId, organizationId),
+      ),
+    )
+    .limit(1);
+  if (legacySeller) {
+    const normalizedIban = legacySeller.iban
+      ? normalizeIban(legacySeller.iban)
+      : null;
+    const accountNumber = legacySeller.accountNumber?.trim() || null;
+    const bic = legacySeller.bic?.trim().toUpperCase() || null;
+    if (normalizedIban !== null) {
+      set.settlementScheme = "iban";
+      set.settlementIban = normalizedIban;
+      set.settlementBic = bic;
+      set.settlementAccountNumber = accountNumber;
+    } else if (accountNumber !== null) {
+      set.settlementScheme = null;
+      set.settlementBic = bic;
+      set.settlementAccountNumber = accountNumber;
+    }
+  }
+  return Result.ok(undefined);
+};
+
 const applyTransition = async (
   tx: Transaction,
   options: ApplyTransitionOptions,
@@ -924,6 +1089,14 @@ const applyTransition = async (
       });
       if (prepared.isErr()) {
         return Result.err(prepared.error);
+      }
+      const snapshotted = await snapshotInvoiceSettlement(tx, {
+        existing,
+        options,
+        set,
+      });
+      if (snapshotted.isErr()) {
+        return Result.err(snapshotted.error);
       }
     }
     // The same predicate as the preflight: any VAT-bearing line, so buckets

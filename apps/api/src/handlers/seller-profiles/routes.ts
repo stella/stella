@@ -1,3 +1,8 @@
+import archiveSettlementAccount from "@/api/handlers/seller-profiles/accounts/archive";
+import createSettlementAccount from "@/api/handlers/seller-profiles/accounts/create";
+import updateSettlementAccountDefault from "@/api/handlers/seller-profiles/accounts/default/update";
+import listSettlementAccounts from "@/api/handlers/seller-profiles/accounts/list";
+import updateSettlementAccount from "@/api/handlers/seller-profiles/accounts/update";
 import archiveSellerProfile from "@/api/handlers/seller-profiles/archive";
 import createSellerProfile from "@/api/handlers/seller-profiles/create";
 import updateSellerProfileDefault from "@/api/handlers/seller-profiles/default/update";
@@ -16,6 +21,19 @@ export const sellerProfilesRoute = routes(
     "/:sellerProfileId": { GET: getSellerProfile, PATCH: updateSellerProfile },
     "/:sellerProfileId/default": { POST: updateSellerProfileDefault },
     "/:sellerProfileId/archive": { POST: archiveSellerProfile },
+    "/:sellerProfileId/accounts": {
+      GET: listSettlementAccounts,
+      POST: createSettlementAccount,
+    },
+    "/:sellerProfileId/accounts/:settlementAccountId": {
+      PATCH: updateSettlementAccount,
+    },
+    "/:sellerProfileId/accounts/:settlementAccountId/default": {
+      POST: updateSettlementAccountDefault,
+    },
+    "/:sellerProfileId/accounts/:settlementAccountId/archive": {
+      POST: archiveSettlementAccount,
+    },
     "/:sellerProfileId/logo": {
       PUT: updateSellerProfileLogo,
       DELETE: deleteSellerProfileLogo,

@@ -584,6 +584,8 @@ export const ENUM_COLUMN_ROLES = {
     document_type: ATTRIBUTE,
     language: ATTRIBUTE,
     payment_instruction: ATTRIBUTE,
+    settlement_account_type: ATTRIBUTE,
+    settlement_scheme: ATTRIBUTE,
   },
   justifications: {
     entity_feature_gate: ATTRIBUTE,
@@ -905,6 +907,10 @@ export const ENUM_COLUMN_ROLES = {
   session_sign_ins: {
     location_kind: ATTRIBUTE,
     review: LIFECYCLE,
+  },
+  settlement_accounts: {
+    account_type: ATTRIBUTE,
+    scheme: ATTRIBUTE,
   },
   sharepoint_file_links: {
     entity_feature_gate: ATTRIBUTE,

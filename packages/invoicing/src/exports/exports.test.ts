@@ -613,8 +613,8 @@ describe("UBL 2.1 (EN 16931)", () => {
 
   test.each([
     ["PL61 1090 1014 0000 0712 1981 2874", "PLN", "2026-001"],
-    ["PL61 1090 1014 0000 0712 1981 2874", "EUR", "2026-001"],
-    ["DE89 3704 0044 0532 0130 00", "EUR", "2026-001"],
+    ["PL61 1090 1014 0000 0712 1981 2874", "EUR", "RF602026001"],
+    ["DE89 3704 0044 0532 0130 00", "EUR", "RF602026001"],
     ["DE89 3704 0044 0532 0130 00", "USD", "00042"],
     ["DE00 3704 0044 0532 0130 00", "EUR", "00042"],
     ["CZ6508000000192000145399", "EUR", "00042"],
@@ -655,6 +655,61 @@ describe("UBL 2.1 (EN 16931)", () => {
     ]);
     expect(between(invoice?.content ?? "", "cbc:PaymentID")).toEqual([
       "Legal &amp; Advisory",
+    ]);
+  });
+
+  test("writes UK sort code and US routing number as FinancialInstitutionBranch IDs in generic UBL", () => {
+    const { iban: _iban, bic: _bic, ...baseSeller } = DOMESTIC_INVOICE.seller;
+    const [ukInvoice] = buildUblFiles([
+      {
+        ...DOMESTIC_INVOICE,
+        currency: "GBP",
+        seller: {
+          ...baseSeller,
+          accountNumber: "12345678",
+          sortCode: "200000",
+          bankName: "Barclays",
+        },
+      },
+    ]).unwrap();
+    expect(ukInvoice?.content).toContain(
+      "<cac:PayeeFinancialAccount><cbc:ID>12345678</cbc:ID><cac:FinancialInstitutionBranch><cbc:ID>200000</cbc:ID><cac:FinancialInstitution><cbc:Name>Barclays</cbc:Name></cac:FinancialInstitution></cac:FinancialInstitutionBranch></cac:PayeeFinancialAccount>",
+    );
+
+    const [usInvoice] = buildUblFiles([
+      {
+        ...DOMESTIC_INVOICE,
+        currency: "USD",
+        seller: {
+          ...baseSeller,
+          accountNumber: "000123456789",
+          routingNumber: "021000021",
+          bankName: "JPMorgan Chase",
+        },
+      },
+    ]).unwrap();
+    expect(usInvoice?.content).toContain(
+      "<cac:PayeeFinancialAccount><cbc:ID>000123456789</cbc:ID><cac:FinancialInstitutionBranch><cbc:ID>021000021</cbc:ID><cac:FinancialInstitution><cbc:Name>JPMorgan Chase</cbc:Name></cac:FinancialInstitution></cac:FinancialInstitutionBranch></cac:PayeeFinancialAccount>",
+    );
+  });
+
+  test("preserves an explicit RF reference on a Polish PLN UBL invoice", () => {
+    const [plInvoice] = buildUblFiles([
+      {
+        ...DOMESTIC_INVOICE,
+        currency: "PLN",
+        number: "FV/2026/001",
+        reference: "RF18 5390 0754 7034",
+        seller: {
+          ...DOMESTIC_INVOICE.seller,
+          country: "PL",
+          iban: "PL61109010140000071219812874",
+          bic: "WBKPPLPP",
+        },
+      },
+    ]).unwrap();
+    expect(between(plInvoice?.content ?? "", "cbc:PaymentID")).toEqual([
+      "RF18539007547034",
     ]);
   });
 

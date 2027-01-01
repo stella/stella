@@ -208,6 +208,8 @@ export const AUDIT_RESOURCE_PROJECTIONS = {
     "settings.organization.auditResourceKinds.library_usage",
   [AUDIT_RESOURCE_TYPE.SELLER_PROFILE]:
     "settings.organization.auditResourceKinds.seller_profile",
+  [AUDIT_RESOURCE_TYPE.SETTLEMENT_ACCOUNT]:
+    "settings.organization.auditResourceKinds.settlement_account",
   [AUDIT_RESOURCE_TYPE.SAVED_TIME_NARRATIVE]:
     "settings.organization.auditResourceKinds.saved_time_narrative",
   [AUDIT_RESOURCE_TYPE.VAT_RATE]:

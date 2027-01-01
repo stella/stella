@@ -237,12 +237,6 @@ export const sellerProfilePatch = ({
     postalCode: changedValue(original.postalCode, next.postalCode ?? null),
     country: changedValue(original.country, next.country ?? null),
     email: changedValue(original.email, next.email ?? null),
-    iban: changedValue(original.iban, next.iban ?? null),
-    bic: changedValue(original.bic, next.bic ?? null),
-    accountNumber: changedValue(
-      original.accountNumber,
-      next.accountNumber ?? null,
-    ),
     defaultCurrency: changedValue(
       original.defaultCurrency,
       next.defaultCurrency,

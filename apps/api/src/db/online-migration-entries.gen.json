@@ -530,6 +530,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-settlement-accounts-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-sharepoint-access-policy-constraints",
     "lifecycle": "pending",
     "type": "constraints"
@@ -3992,6 +3997,16 @@
   },
   {
     "id": "repairs-session-sign-in-location-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-settlement-accounts-backfill",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-settlement-accounts-constraint-validation",
     "lifecycle": "pending",
     "type": "repairs"
   },

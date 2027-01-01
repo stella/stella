@@ -3938,6 +3938,10 @@ const COMPLETED_BILLING_REPAIR_QUERIES = [
   "public.number_series_allocations a",
   // No issued invoice repeats a number of its seller unmarked.
   "FROM public.invoices i WHERE NOT i.number_duplicate",
+  // Every seller profile with a valid IBAN has a default settlement account.
+  "FROM public.seller_profiles sp",
+  // Every pre-cutover issued invoice has snapshotted settlement coordinates.
+  "i.settlement_snapshotted_at IS NULL",
 ] as const;
 
 const createHarness = ({

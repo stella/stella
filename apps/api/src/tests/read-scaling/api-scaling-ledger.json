@@ -2708,6 +2708,12 @@
       }
     },
     {
+      "id": "PATCH /v1/seller-profiles/:sellerProfileId/accounts/:settlementAccountId",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "PATCH /v1/sharepoint/links/:workspaceId/:entityId",
       "reason": {
         "type": "awaits-write-harness"
@@ -4329,6 +4335,24 @@
     },
     {
       "id": "POST /v1/seller-profiles",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/seller-profiles/:sellerProfileId/accounts",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/seller-profiles/:sellerProfileId/accounts/:settlementAccountId/archive",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/seller-profiles/:sellerProfileId/accounts/:settlementAccountId/default",
       "reason": {
         "type": "awaits-write-harness"
       }

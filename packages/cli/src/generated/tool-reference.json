@@ -3433,6 +3433,41 @@
   },
   {
     "access": "write",
+    "command": ["capability", "seller-profiles", "accounts-archive"],
+    "description": "Archive an operating settlement account so it cannot be selected on new drafts. Issued invoices keep their snapshotted settlement coordinates.",
+    "name": "capability:seller-profiles.accounts.archive",
+    "title": "seller-profiles.accounts.archive"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "seller-profiles", "accounts-create"],
+    "description": "Create an operating settlement account for an active issuer profile. The first active account for a currency becomes the default for that currency.",
+    "name": "capability:seller-profiles.accounts.create",
+    "title": "seller-profiles.accounts.create"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "seller-profiles", "accounts-default-update"],
+    "description": "Make one active operating settlement account the default for its seller profile and currency.",
+    "name": "capability:seller-profiles.accounts.default.update",
+    "title": "seller-profiles.accounts.default.update"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "seller-profiles", "accounts-list"],
+    "description": "List active operating settlement accounts for an issuer profile, newest first, with cursor pagination.",
+    "name": "capability:seller-profiles.accounts.list",
+    "title": "seller-profiles.accounts.list"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "seller-profiles", "accounts-update"],
+    "description": "Update an active operating settlement account for an issuer profile. Editing an account never alters coordinates already snapshotted onto issued invoices.",
+    "name": "capability:seller-profiles.accounts.update",
+    "title": "seller-profiles.accounts.update"
+  },
+  {
+    "access": "write",
     "command": ["capability", "seller-profiles", "archive"],
     "description": "Archive an issuer profile so it is unavailable for new invoices. The retained record remains available for historical references.",
     "name": "capability:seller-profiles.archive",

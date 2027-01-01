@@ -535,7 +535,7 @@ describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
         errorCorrection: "M",
         scheme: "epc",
         payload:
-          "BCD\n002\n1\nSCT\n\nKanzlei Becker\nDE89370400440532013000\nEUR555.55\n\n\n2026-001",
+          "BCD\n002\n1\nSCT\n\nKanzlei Becker\nDE89370400440532013000\nEUR555.55\n\nRF602026001",
       });
       // A SEPA account outside the EEA must name its BIC; version 001 carries it.
       const british = {

@@ -76,6 +76,12 @@ const INVOICE_LAYOUT_COPY = {
 type SellerProfileFieldGroupEntry =
   SellerProfileTextField | "vatPayer" | "invoiceLayout";
 
+const LEGACY_BANK_FIELDS: ReadonlySet<SellerProfileFieldGroupEntry> = new Set([
+  "iban",
+  "bic",
+  "accountNumber",
+]);
+
 const FIELD_GROUPS = [
   [
     "legalName",
@@ -290,14 +296,23 @@ export const SellerProfileForm = ({
           </div>
         )}
         <fieldset className="flex min-w-0 flex-col gap-5" disabled={disabled}>
-          {FIELD_GROUPS.map((group, groupIndex) => (
-            <div key={group[0]} className="flex flex-col gap-5">
-              {groupIndex > 0 && <Separator />}
-              <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
-                {group.map(renderField)}
+          {FIELD_GROUPS.map((group, groupIndex) => {
+            const visibleFields =
+              subject.type === "saved"
+                ? group.filter((field) => !LEGACY_BANK_FIELDS.has(field))
+                : group;
+            if (visibleFields.length === 0) {
+              return null;
+            }
+            return (
+              <div key={group[0]} className="flex flex-col gap-5">
+                {groupIndex > 0 && <Separator />}
+                <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
+                  {visibleFields.map(renderField)}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </fieldset>
       </DialogPanel>
       <DialogFooter>

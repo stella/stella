@@ -709,6 +709,28 @@
       "vatPayerHelp": "As faturas deste vendedor cobram IVA. Desative para uma pessoa registrada que tem número de IVA, mas não é contribuinte.",
       "vatPayerRequiresVatId": "Informe o número de IVA para emitir faturas como contribuinte de IVA."
     },
+    "settlementAccounts": {
+      "accountType": "Tipo de conta",
+      "defaultOption": "Conta padrão do emissor",
+      "defaultOptionWithAccount": "Padrão ({label})",
+      "empty": "Nenhuma conta bancária configurada.",
+      "invoicePicker": "Conta de recebimento",
+      "label": "Nome da conta",
+      "routingNumber": "Número de roteamento (ABA)",
+      "scheme": "Formato bancário",
+      "schemes": {
+        "ukDomestic": "Sort code e conta (Reino Unido)",
+        "usDomestic": "Roteamento e conta (EUA)"
+      },
+      "setDefault": "Definir como padrão",
+      "sortCode": "Código bancário (UK)",
+      "unavailableOption": "Conta indisponível (arquivada ou outra moeda)",
+      "unavailableWarning": "A conta de liquidação selecionada está arquivada ou não corresponde à moeda desta fatura. Escolha outra conta antes de finalizar.",
+      "usAccountTypes": {
+        "checking": "Conta corrente",
+        "savings": "Conta poupança"
+      }
+    },
     "split": {
       "addSplit": "Adicionar divisão",
       "percentValue": "{value}%",

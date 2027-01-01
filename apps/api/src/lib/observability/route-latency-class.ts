@@ -507,6 +507,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "GET /v1/search-history/import-clock": "crud",
   "GET /v1/seller-profiles": "crud",
   "GET /v1/seller-profiles/:sellerProfileId": "crud",
+  "GET /v1/seller-profiles/:sellerProfileId/accounts": "crud",
   "GET /v1/sharepoint/conflicts/:workspaceId/:entityId": "crud",
   "GET /v1/sharepoint/connection": "crud",
   "GET /v1/sharepoint/drives": "crud",
@@ -708,6 +709,8 @@ export const ROUTE_LATENCY_CLASSES = {
   "PATCH /v1/saved-searches/:savedSearchId": "crud",
   "PATCH /v1/saved-time-narratives/:id": "crud",
   "PATCH /v1/seller-profiles/:sellerProfileId": "crud",
+  "PATCH /v1/seller-profiles/:sellerProfileId/accounts/:settlementAccountId":
+    "crud",
   "PATCH /v1/sharepoint/links/:workspaceId/:entityId": "crud",
   "PATCH /v1/skill-builds/:skillBuildId": "crud",
   "PATCH /v1/skills/:skillId": "crud",
@@ -1026,6 +1029,11 @@ export const ROUTE_LATENCY_CLASSES = {
   "POST /v1/search/summary": "ai",
   "POST /v1/search/summary/chat": "crud",
   "POST /v1/seller-profiles": "crud",
+  "POST /v1/seller-profiles/:sellerProfileId/accounts": "crud",
+  "POST /v1/seller-profiles/:sellerProfileId/accounts/:settlementAccountId/archive":
+    "crud",
+  "POST /v1/seller-profiles/:sellerProfileId/accounts/:settlementAccountId/default":
+    "crud",
   "POST /v1/seller-profiles/:sellerProfileId/archive": "crud",
   "POST /v1/seller-profiles/:sellerProfileId/default": "crud",
   "POST /v1/seller-profiles/:sellerProfileId/logo/uploads": "crud",

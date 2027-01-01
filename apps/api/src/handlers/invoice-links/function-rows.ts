@@ -4,6 +4,10 @@ import * as v from "valibot";
 
 import { INVOICE_LAYOUTS } from "@stll/api-contract";
 import { apiDateSchema } from "@stll/api-contract/api-date";
+import {
+  SETTLEMENT_ACCOUNT_SCHEMES,
+  US_BANK_ACCOUNT_TYPES,
+} from "@stll/api-contract/billing";
 import { SELLER_LOGO_FORMATS } from "@stll/api-contract/seller-logo";
 
 import {
@@ -30,6 +34,7 @@ import {
   brandPersistedInvoiceId,
   brandPersistedOrganizationId,
   brandPersistedSellerProfileId,
+  brandPersistedSettlementAccountId,
   brandPersistedTimeEntryId,
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
@@ -44,6 +49,8 @@ const invoicesRowSchema = createSelectSchema(invoices, {
   clientId: (schema) => v.pipe(schema, v.transform(brandPersistedContactId)),
   sellerProfileId: (schema) =>
     v.pipe(schema, v.transform(brandPersistedSellerProfileId)),
+  settlementAccountId: (schema) =>
+    v.pipe(schema, v.transform(brandPersistedSettlementAccountId)),
   originalInvoiceId: (schema) =>
     v.pipe(schema, v.transform(brandPersistedInvoiceId)),
   netAmount: (schema) => v.pipe(schema, v.transform(cents)),
@@ -95,6 +102,16 @@ const invoiceFunctionRowSchema = v.pick(invoicesRowSchema, [
   "workspaceId",
   "clientId",
   "sellerProfileId",
+  "settlementAccountId",
+  "settlementScheme",
+  "settlementIban",
+  "settlementBic",
+  "settlementAccountNumber",
+  "settlementSortCode",
+  "settlementRoutingNumber",
+  "settlementAccountType",
+  "settlementBankName",
+  "settlementSnapshottedAt",
   "originalInvoiceId",
   "status",
   "documentType",
@@ -134,29 +151,36 @@ true satisfies Exclude<
 export const parseInvoiceLinkInvoiceRow = (row: unknown) =>
   v.parse(invoiceFunctionRowSchema, row);
 
-const sellerFunctionRowSchema = v.pick(sellerProfilesRowSchema, [
-  "id",
-  "legalName",
-  "registrationId",
-  "taxId",
-  "vatId",
-  "registerEntry",
-  "barRegistration",
-  "vatPayer",
-  "addressLine1",
-  "addressLine2",
-  "city",
-  "postalCode",
-  "country",
-  "iban",
-  "bic",
-  "accountNumber",
-  "defaultCurrency",
-  "footerNotes",
-  "invoiceLayout",
-  "logoS3Key",
-  "logoFormat",
-]);
+const sellerFunctionRowSchema = v.object({
+  ...v.pick(sellerProfilesRowSchema, [
+    "id",
+    "legalName",
+    "registrationId",
+    "taxId",
+    "vatId",
+    "registerEntry",
+    "barRegistration",
+    "vatPayer",
+    "addressLine1",
+    "addressLine2",
+    "city",
+    "postalCode",
+    "country",
+    "iban",
+    "bic",
+    "accountNumber",
+    "defaultCurrency",
+    "footerNotes",
+    "invoiceLayout",
+    "logoS3Key",
+    "logoFormat",
+  ]).entries,
+  settlementScheme: v.nullable(v.picklist(SETTLEMENT_ACCOUNT_SCHEMES)),
+  settlementSortCode: v.nullable(v.string()),
+  settlementRoutingNumber: v.nullable(v.string()),
+  settlementAccountType: v.nullable(v.picklist(US_BANK_ACCOUNT_TYPES)),
+  settlementBankName: v.nullable(v.string()),
+});
 true satisfies Exclude<
   keyof typeof INVOICE_SELLER_COLUMNS,
   keyof v.InferOutput<typeof sellerFunctionRowSchema>
