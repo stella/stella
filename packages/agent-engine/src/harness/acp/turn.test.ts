@@ -2385,7 +2385,9 @@ describe("ACP JSON-RPC error classification and auth status notifications", () =
       policy: { approvals: "auto", network: "open", fs: "workspace" },
       workspaceDir: "/tmp/chat",
       unreadablePaths: [],
-      onBrokenSession: broken,
+      onBrokenSession: (reason) => {
+        broken(reason);
+      },
       onPromptError: () => undefined,
     });
     session.attach(client);
