@@ -43,6 +43,7 @@ import {
 } from "@/lib/analytics/route-error-lifecycle";
 import { createRouteNavigationTiming } from "@/lib/analytics/route-navigation-timing";
 import { getWebHangDetector } from "@/lib/analytics/web-hang/web-hang-detector";
+import { detached } from "@/lib/detached";
 import { installPageHeldNotice } from "@/lib/errors/page-held-install";
 import { installSessionExpiredNotice } from "@/lib/errors/session-expired-install";
 import { setUserErrorRouteTemplate } from "@/lib/errors/user-toast";
@@ -165,6 +166,11 @@ export function getRouter() {
     ssr: getRequestSsrOptions(),
   });
   if (typeof window !== "undefined") {
+    const keepPage = async () => {
+      const check = await import("@/lib/account/page-leave-check");
+      check.keepPageOnceSignedOut(router.history, queryClient);
+    };
+    detached(keepPage(), "router.keep-page");
     endPageHoldOnNavigation(router);
   }
   const routeTemplates = new Set<string>(WEB_ROUTE_TEMPLATES);

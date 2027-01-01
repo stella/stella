@@ -13,28 +13,29 @@ export const OPEN_WORK_LOCK = "stella-open-work";
 /** An editor tells nobody when its text comes or goes. */
 const LOOK_AGAIN_MS = 1000;
 
+/** Whether the page holds work that is not stored. An editor that saves as it
+ *  is left counts by its text: a document that is only open for editing has
+ *  nothing to lose. */
+export const isWorkHeld = (queryClient: QueryClient): boolean =>
+  hasWaitingChange(queryClient) ||
+  isTypedTextHeld() ||
+  openWorkNow().some(
+    (work) => work.asks !== "when-not-saved" && work.isUnsaved(),
+  );
+
 /** Lets the other tabs know of open work here while this one is not in use;
  *  `settle-open-work.ts` reads it. Browsers offer locks only over https. */
 export const installOpenWorkFlag = (queryClient: QueryClient): void => {
   if (!("locks" in navigator)) {
     return;
   }
-  // An editor that saves as it is left counts by its text: a document that is
-  // only open for editing has nothing to lose.
-  const holdsWork = () =>
-    isPageStoring() ||
-    hasWaitingChange(queryClient) ||
-    isTypedTextHeld() ||
-    openWorkNow().some(
-      (work) => work.asks !== "when-not-saved" && work.isUnsaved(),
-    );
   let flag: PromiseWithResolvers<undefined> | undefined;
   const lower = () => {
     flag?.resolve(undefined);
     flag = undefined;
   };
   const look = () => {
-    if (document.hasFocus() || !holdsWork()) {
+    if (document.hasFocus() || !(isPageStoring() || isWorkHeld(queryClient))) {
       lower();
     } else if (flag === undefined) {
       const raised = Promise.withResolvers<undefined>();
