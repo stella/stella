@@ -162,7 +162,7 @@ const withBackfillFixture = async (
         }
       };
 
-      const finalizeInvoice = (invoiceId: SafeId<"invoice">) => {
+      const finalizeInvoice = async (invoiceId: SafeId<"invoice">) => {
         const auditEvents: AuditEvent[] = [];
         const recordAuditEvent: Parameters<
           typeof transitionInvoice.handler
@@ -173,7 +173,7 @@ const withBackfillFixture = async (
           }
           auditEvents.push(events);
         };
-        return transitionInvoice.handler(
+        return await transitionInvoice.handler(
           asTestRaw<Parameters<typeof transitionInvoice.handler>[0]>({
             getActiveWorkspaceIds: async () => [workspaceId],
             getAccessibleWorkspaces: async () => [
@@ -885,7 +885,7 @@ describe.skipIf(!runPostgresTests)(
               .from(settlementAccounts)
               .where(eq(settlementAccounts.sellerProfileId, sellerProfileId));
             if (!backfilled) {
-              return panic("Expected backfilled CZK settlement account");
+              panic("Expected backfilled CZK settlement account");
             }
             const postDraftId = createSafeId<"invoice">();
             await tx.insert(invoices).values({
