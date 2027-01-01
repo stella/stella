@@ -475,23 +475,49 @@ export {
 export type { ExpenseCategory, TimeEntrySource, TimeEntryStatus };
 
 /**
- * Provenance of a chat thread's title. A three-state discriminator (not a
- * boolean) so background AI title generation can never clobber a title the
- * user chose:
+ * Provenance of a chat thread's title. A discriminator (not a boolean) so
+ * background AI title generation can never clobber a title the user chose:
  *   - "default": the placeholder title a freshly created thread starts with;
  *     the only source the background generator is allowed to replace.
  *   - "user": the user renamed the thread; a rename stamps this, and it is
  *     never overwritten by AI titling.
  *   - "ai": the background generator wrote the title; it stamps this after
  *     replacing a "default" title and never regenerates over its own result.
+ *   - "copied": somebody typed the title in the chat this one was copied from;
+ *     kept like "user", but not known to be this owner's words.
  */
-export const CHAT_TITLE_SOURCES = ["default", "user", "ai"] as const;
+export const CHAT_TITLE_SOURCES = ["default", "user", "ai", "copied"] as const;
 export type ChatTitleSource = (typeof CHAT_TITLE_SOURCES)[number];
 export const CHAT_TITLE_SOURCE = {
   DEFAULT: "default",
   USER: "user",
   AI: "ai",
+  COPIED: "copied",
 } as const satisfies Record<string, ChatTitleSource>;
+
+/**
+ * Whose words a chat message or an attached file holds. `user_id` names the
+ * owner of the chat the row stands in, which for a copied chat is not always
+ * the person who wrote it:
+ *   - "written": the row was made in this chat, by its `user_id`;
+ *   - "copied": it came with a copy, and `author_user_id` names who wrote it;
+ *   - "copied_unknown": it came with a copy made before authors were recorded.
+ */
+export const CHAT_CONTENT_ORIGINS = [
+  "written",
+  "copied",
+  "copied_unknown",
+] as const;
+
+/** A copied row names its author, and no other row does. */
+export const chatContentOriginCheck = (table: {
+  origin: AnyPgColumn;
+  authorUserId: AnyPgColumn;
+}) =>
+  sql`${table.origin} IN (${sql.join(
+    CHAT_CONTENT_ORIGINS.map((origin) => sql.raw(`'${origin}'`)),
+    sql`, `,
+  )}) AND (${table.origin} = 'copied') = (${table.authorUserId} IS NOT NULL)`;
 
 /**
  * Whether a compaction checkpoint's summary may be mined for AI memory, and

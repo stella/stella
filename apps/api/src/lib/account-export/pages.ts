@@ -28,7 +28,6 @@ import {
   agentSkills,
   aiMemories,
   billingDraftUserSettings,
-  CHAT_TITLE_SOURCE,
   chatBrowserSiteNotes,
   chatMessageRevisions,
   chatMessages,
@@ -56,6 +55,7 @@ import { readAccountExportAnnotationPage } from "@/api/lib/account-export/owner-
 import type { AccountExportProjections } from "@/api/lib/account-export/projections";
 import type { ExportedAccountTableName } from "@/api/lib/account-export/registry";
 import { draftChangesText } from "@/api/lib/agent-skills/skill-folder";
+import { TYPED_TITLE_SOURCES } from "@/api/lib/ai-generation/thread-title";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   type ReadWithdrawnCopies,
@@ -1136,7 +1136,7 @@ export const countLeftOutChatContent = async ({
             personalThread(userId),
             stillMember(organizationId, userId),
             isNotNull(chatThreads.forkedFromMessageId),
-            eq(chatThreads.titleSource, CHAT_TITLE_SOURCE.USER),
+            inArray(chatThreads.titleSource, TYPED_TITLE_SOURCES),
           ),
         );
       if (!messages || !files || !titles) {

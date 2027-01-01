@@ -259,6 +259,10 @@ export const ENUM_COLUMN_ROLES = {
   chat_limit_reminders: {
     on_reset: ATTRIBUTE,
   },
+  // Whose words the message holds; an edit by the owner makes them theirs.
+  chat_messages: {
+    origin: ATTRIBUTE,
+  },
   // Why a queue waits; any reason may replace another.
   chat_queue_holds: {
     reason: ATTRIBUTE,
@@ -1006,6 +1010,10 @@ export const ENUM_COLUMN_ROLES = {
   user: {
     locale: ATTRIBUTE,
     reader_answer_language: ATTRIBUTE,
+  },
+  // Who attached the file: a person in this chat, or it came with a copy.
+  user_files: {
+    origin: ATTRIBUTE,
   },
   user_professional_use_acceptances: {
     source: ATTRIBUTE,

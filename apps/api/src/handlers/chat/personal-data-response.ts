@@ -198,6 +198,9 @@ const UNEXPORTED_CHAT_MESSAGE_COLUMNS = [
   "userId",
   // Internal processing flag for background memory extraction.
   "memoryExtractionEligible",
+  // Who wrote a message that came with a copy: it can name another person.
+  "origin",
+  "authorUserId",
 ] as const satisfies readonly (keyof ChatMessageExportRow)[];
 
 type MissingExportedChatMessageColumn = UnprojectedColumns<

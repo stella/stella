@@ -309,6 +309,8 @@ export const WITHDRAWN_COPY_REGISTRY = {
       "role",
       "revision",
       "memoryExtractionEligible",
+      "origin",
+      "authorUserId",
       "createdAt",
     ],
     decision: "content;threadId->chatThreads.subjectDecisionId",

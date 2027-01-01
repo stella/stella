@@ -173,15 +173,21 @@ export const editableAnswerOf = (
   }
 };
 
+// The message is answered to its reader, who is not shown who wrote a copied
+// one.
+type UnansweredMessageColumn = "origin" | "authorUserId";
+
 true satisfies UnprojectedColumns<
   typeof chatMessages.$inferSelect,
-  EditableMessage["message"]
+  EditableMessage["message"],
+  UnansweredMessageColumn
 > extends never
   ? true
   : never;
 true satisfies UnbackedProjectionKeys<
   typeof chatMessages.$inferSelect,
-  EditableMessage["message"]
+  EditableMessage["message"],
+  UnansweredMessageColumn
 > extends never
   ? true
   : never;

@@ -135,6 +135,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-chat-content-origin",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-chat-content-v3-constraints",
     "lifecycle": "finalized",
     "type": "constraints"
@@ -1559,6 +1564,25 @@
         "tableName": "case_law_reread_items",
         "isUnique": false,
         "definitionBody": "ON public.case_law_reread_items USING btree (\"substring\"(prior_ast_s3_key, '^pack:(.+)@[0-9]+[+][0-9]+#[0-9a-f]{64}$'::text)) WHERE (\"substring\"(prior_ast_s3_key, '^pack:(.+)@[0-9]+[+][0-9]+#[0-9a-f]{64}$'::text) IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-chat-content-authors",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "chat_messages_author_user_id_idx",
+        "tableName": "chat_messages",
+        "isUnique": false,
+        "definitionBody": "ON public.chat_messages USING btree (author_user_id) WHERE (author_user_id IS NOT NULL)"
+      },
+      {
+        "name": "user_files_author_user_id_idx",
+        "tableName": "user_files",
+        "isUnique": false,
+        "definitionBody": "ON public.user_files USING btree (author_user_id) WHERE (author_user_id IS NOT NULL)"
       }
     ]
   },
@@ -3477,6 +3501,11 @@
   },
   {
     "id": "repairs-certified-email-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-chat-content-origin",
     "lifecycle": "pending",
     "type": "repairs"
   },

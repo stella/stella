@@ -40,5 +40,6 @@ describe("aiTitlingMayReplace", () => {
   test("replaces only untouched placeholder titles", () => {
     expect(aiTitlingMayReplace("default")).toBe(true);
     expect(aiTitlingMayReplace("user")).toBe(false);
+    expect(aiTitlingMayReplace("copied")).toBe(false);
   });
 });

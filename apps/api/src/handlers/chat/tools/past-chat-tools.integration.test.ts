@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { inArray, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import {
@@ -851,6 +851,28 @@ describe("chat history tools and decisions no longer published", () => {
     });
     expect((await searchPast({ term })).at(0)?.threadTitle).not.toContain(term);
   });
+
+  test.each(["user", "copied"] as const)(
+    "a title a person typed stays past the bound (%s)",
+    async (titleSource) => {
+      const term = `typed${titleSource}clause`;
+      const threadId = await seedLegacyChat(`My notes on the ${term}`);
+      await testDb
+        .update(chatThreads)
+        .set({ titleSource })
+        .where(eq(chatThreads.id, threadId));
+      await seedMessage({
+        threadId,
+        role: "user",
+        text: `Does the ${term} still apply? ${syntheticIds(LIMITS.chatHistorySearchTitleReferencesMax + 1)}`,
+        createdAt: new Date(subjectClock.now()),
+      });
+
+      expect((await searchPast({ term })).at(0)?.threadTitle).toBe(
+        `My notes on the ${term}`,
+      );
+    },
+  );
 
   test("a legacy generated title is judged with the messages of its chat", async () => {
     const term = "legacyclause";

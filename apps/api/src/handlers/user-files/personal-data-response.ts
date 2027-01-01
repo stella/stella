@@ -38,6 +38,9 @@ const UNEXPORTED_USER_FILE_COLUMNS = [
   "scanWarnings",
   // Machine-extracted text of the file, whose bytes the archive carries.
   "extractedText",
+  // Who attached a file that came with a copy: it can name another person.
+  "origin",
+  "authorUserId",
   // Moves only on those internal derivations; the upload is immutable.
   "updatedAt",
 ] as const satisfies readonly (keyof UserFileExportRow)[];

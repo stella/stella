@@ -46,7 +46,9 @@ import {
 import {
   aiMemoryPolicies,
   CHAT_COMPACTION_MEMORY_ELIGIBILITIES,
+  CHAT_CONTENT_ORIGINS,
   chatCommandReceiptPolicies,
+  chatContentOriginCheck,
   chatMessagePolicies,
   chatMessageRevisionPolicies,
   chatMessageRewritePolicies,
@@ -569,9 +571,21 @@ export const chatMessages = p.pgTable(
       // eligibility decision. Existing rows are backfilled as eligible by the
       // migration because they predate the deployment opt-out boundary.
       .default(false),
+    /** Whether the message was written in this chat or came with a copy; see
+     *  CHAT_CONTENT_ORIGINS. No answer or tool returns it or the author. */
+    origin: p.text({ enum: CHAT_CONTENT_ORIGINS }).notNull().default("written"),
+    /** Who wrote a copied message; null for every other one. */
+    authorUserId: p
+      .text("author_user_id")
+      .references(() => user.id, { onDelete: "restrict" }),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
   },
   (table) => [
+    p.check("chat_messages_origin_check", chatContentOriginCheck(table)),
+    p
+      .index("chat_messages_author_user_id_idx")
+      .on(table.authorUserId)
+      .where(isNotNull(table.authorUserId)),
     p.index("chat_messages_created_at_brin_idx").using("brin", table.createdAt),
     p
       .index("chat_messages_thread_created_idx")

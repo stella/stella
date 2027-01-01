@@ -12,6 +12,7 @@ import {
 } from "@stll/api-contract/chat-queue";
 import { isApprovalModeWithin } from "@stll/api-contract/chat-run-target";
 import {
+  CHAT_MESSAGE_REWRITE_KIND,
   CHAT_MESSAGE_REWRITE_REMOVED_MAX,
   type ChatMessageRewriteKind,
   type ChatThreadContextMode,
@@ -111,6 +112,7 @@ import {
   reviseThreadDataScopeOnTx,
   type ThreadDataScopeRevision,
 } from "@/api/lib/chat/data-scope";
+import { authorAfterEdit } from "@/api/lib/chat/own-chat-content";
 import { joinChatRefContexts } from "@/api/lib/chat/ref-token";
 import { changeStoredMessageContentOnTx } from "@/api/lib/chat/stored-message-content";
 import { lockedChatThreadOnTx } from "@/api/lib/chat/thread-access";
@@ -1345,6 +1347,7 @@ export const persistStoppedChatTurn = async (
 /** What a rewrite does to the thread's history beside the message it stores. */
 type HistoryRewrite = {
   dataScopeRevision: ThreadDataScopeRevision | undefined;
+  kind: ChatMessageRewriteKind;
   /** Whether the thread holds kept messages once this rewrite is stored. */
   holdsCopies: boolean;
   /** Keeps what has to be kept, then removes the messages. */
@@ -1428,6 +1431,8 @@ const runPersistMessage = async ({
           type: "replace",
           columns: {
             role: persistencePlan.message.role,
+            ...(historyRewrite?.kind === CHAT_MESSAGE_REWRITE_KIND.edit &&
+              authorAfterEdit(userId)),
             ...(!(await isThreadMemoryEnabled({ tx, threadId, userId })) && {
               memoryExtractionEligible: false,
             }),
@@ -2089,6 +2094,7 @@ export const persistAcceptedMessageWithClaim = async ({
               ? undefined
               : {
                   dataScopeRevision,
+                  kind: rewrite.kind,
                   holdsCopies:
                     rewrite.keeping.type !== "nothing" ||
                     rewrite.keeping.holdsCopies,

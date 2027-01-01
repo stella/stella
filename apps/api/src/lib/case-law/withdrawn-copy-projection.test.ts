@@ -170,6 +170,10 @@ test("tagged decision identities share the canonical verdict and authored thread
     title: row.title,
     recapText: marker,
   });
+  expect(projection.thread({ ...row, titleSource: "copied" })).toMatchObject({
+    title: row.title,
+    recapText: marker,
+  });
   expect(projection.thread({ ...row, titleSource: "ai" })).toMatchObject({
     title: marker,
     recapText: marker,

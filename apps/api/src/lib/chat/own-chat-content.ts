@@ -22,6 +22,25 @@ export const cameWithChatCopy = (createdAt: AnyPgColumn) =>
   sql<boolean>`(${chatThreads.forkedFromMessageId} IS NOT NULL AND ${createdAt} <= ${chatThreads.createdAt})`;
 
 /**
+ * Who wrote a message once `editorId` has edited its text, for the update that
+ * stores the edit. A message recorded as copied names the editor, for the
+ * author it names wrote other words. Any other keeps its columns: a message
+ * written in its chat keeps its writer, and one that came with a copy without
+ * a record is told by time.
+ */
+export const authorAfterEdit = (editorId: SafeId<"user">) => {
+  const recordedAsCopied = sql`${chatMessages.origin} <> 'written'`;
+  return {
+    origin: sql<
+      (typeof chatMessages.$inferSelect)["origin"]
+    >`CASE WHEN ${recordedAsCopied} THEN 'copied' ELSE ${chatMessages.origin} END`,
+    authorUserId: sql<
+      string | null
+    >`CASE WHEN ${recordedAsCopied} THEN ${editorId}::text ELSE ${chatMessages.authorUserId} END`,
+  };
+};
+
+/**
  * Whether the text a message shows was last edited by anyone but `userId`. An
  * editor whose account is gone is someone else. The outer columns name their
  * table: a select from one table alone would print them bare, and `id` would
