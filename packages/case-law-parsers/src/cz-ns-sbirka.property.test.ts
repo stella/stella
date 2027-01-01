@@ -227,7 +227,7 @@ test(
   "random nesting of p, div, br, span, em, strong, table keeps words, order, and browser block count",
   async () => {
     await assertProperty(
-      "cz-ns-sbirka random nesting preserves words, order, and browser block count",
+      "random nesting of p, div, br, span, em, strong, table keeps words, order, and browser block count",
       fc.property(
         fc.array(nestedHtml, { minLength: 1, maxLength: 5 }),
         (nodes) => {
@@ -355,7 +355,7 @@ test(
   "generated report pages agree with legacy pre-split reportEdition and section words",
   async () => {
     await assertProperty(
-      "cz-ns-sbirka generated report editions match legacy pre-split detection",
+      "generated report pages agree with legacy pre-split reportEdition and section words",
       fc.property(generatedReportHtml, (html) => {
         const legacy = parseCzNsSbirkaText(html, IDENTITY, {
           legacyRead: true,
