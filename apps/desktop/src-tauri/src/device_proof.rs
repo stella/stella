@@ -394,7 +394,9 @@ pub(crate) mod tests {
       .thumbprint()
       .unwrap();
     for has_link in [false, true, true, false] {
-      let key = prepare_with(&mut storage, has_link).await.unwrap();
+      let key = prepare_with(&mut storage, has_link, KeyAlgorithm::MlDsa65)
+        .await
+        .unwrap();
       assert_eq!(key.thumbprint().unwrap(), original);
       assert_eq!(
         required_from(&storage).await.unwrap().thumbprint().unwrap(),
