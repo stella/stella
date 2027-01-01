@@ -1048,6 +1048,53 @@ test("the MCP surface check runs when a tool, a capability or a contract schema 
   }
 });
 
+test("shared type source changes check both app projects for unchanged consumers", () => {
+  const projectChecks = (file: string, missingFiles = new Set<string>()) =>
+    planFastPreflightSteps([file], "origin/main", { missingFiles }).filter(
+      ({ id }) => id.startsWith("shared-types-"),
+    );
+  const schema = "apps/api/src/db/schema/task.ts";
+  for (const file of [
+    "apps/api/src/lib/audit/audit-types.ts",
+    schema,
+    "packages/api-contract/src/legislation-expression.ts",
+    "./packages/api-contract/src/law/citations.ts",
+  ]) {
+    expect(
+      projectChecks(file).map(({ command }) => command),
+      file,
+    ).toEqual([
+      ["bun", "--cwd=packages/cli", "run", "codegen:runtime"],
+      [
+        "bun",
+        "check",
+        "-i",
+        "--no-pretty",
+        "--all",
+        "--project=apps/api/tsconfig.json",
+      ],
+      [
+        "bun",
+        "check",
+        "-i",
+        "--no-pretty",
+        "--all",
+        "--project=apps/web/tsconfig.json",
+      ],
+    ]);
+  }
+  expect(projectChecks(schema, new Set([schema]))).toHaveLength(3);
+  for (const file of [
+    "apps/api/src/lib/audit/write-audit.ts",
+    "apps/api/src/db/schema-index/tables.ts",
+    "packages/api-contract/src/README.md",
+    "packages/api-contract/package.json",
+    "apps/web/src/features/tasks/task.tsx",
+  ]) {
+    expect(projectChecks(file), file).toEqual([]);
+  }
+});
+
 test("the ratchet runs against the selected base when its resolver, metrics or inputs change", () => {
   for (const file of [
     "packages/errors/package.json",
