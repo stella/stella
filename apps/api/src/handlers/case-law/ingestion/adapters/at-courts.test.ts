@@ -1977,6 +1977,61 @@ describe("Austrian RIS stored-raw replay", () => {
     }
   });
 
+  it("refuses a stored listing without metadata, also under the id its empty content hashes to", async () => {
+    const reparse =
+      createAtCourtsAdapter().reparseStoredRaw ??
+      panic("Expected RIS reparseStoredRaw");
+    for (const item of [{}, { Data: {} }, { Data: { Dokumentliste: {} } }]) {
+      const row = assembleAtRisDecision(AT_COURTS_SOURCE, item, {});
+      expect(row.sourceDocumentId).toStartWith("ris-quarantine:");
+      expect(
+        await withBlockedFetch(async () => await reparse(storedInputOf(row))),
+      ).toMatchObject({
+        type: "rejected",
+        rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+      });
+    }
+  });
+
+  it("tells a stored row whose XML was never listed from one whose XML was not read", async () => {
+    const reparse =
+      createAtCourtsAdapter().reparseStoredRaw ??
+      panic("Expected RIS reparseStoredRaw");
+    const withoutXml = listingItem();
+    nestedValue(withoutXml, ["Data", "Dokumentliste", "ContentReference"])[
+      "Urls"
+    ] = {
+      ContentUrl: [{ DataType: "Html", Url: documentUrl(SOURCE_ID, "html") }],
+    };
+    for (const { item, detailStatus } of [
+      { item: withoutXml, detailStatus: "xml-not-listed" },
+      { item: listingItem(), detailStatus: "detail-not-fetched" },
+    ]) {
+      const row = assembleAtRisDecision(AT_COURTS_SOURCE, item, {});
+      expect(
+        await withBlockedFetch(async () => await reparse(storedInputOf(row))),
+      ).toMatchObject({
+        type: "parsed",
+        result: { isListingOnly: true, metadata: { detailStatus } },
+      });
+    }
+  });
+
+  it("reads a stored document that holds a replacement character as before", async () => {
+    const reparse =
+      createAtCourtsAdapter().reparseStoredRaw ??
+      panic("Expected RIS reparseStoredRaw");
+    const xml = (await fixtureXml()).replace("ü", "\uFFFD");
+    expect(xml).toContain("\uFFFD");
+    const row = assembleAtRisDecision(AT_COURTS_SOURCE, listingItem(), {
+      documentXml: xml,
+    });
+    expect(row.isListingOnly).not.toBe(true);
+    expect(
+      await withBlockedFetch(async () => await reparse(storedInputOf(row))),
+    ).toEqual({ type: "parsed", result: row });
+  });
+
   it("runs the fetch identity check during replay and refuses a mismatched stored XML", async () => {
     const adapter = createAtCourtsAdapter();
     const reparse =

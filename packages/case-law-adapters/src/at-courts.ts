@@ -1,3 +1,4 @@
+// parser-output-unchanged: An unread item states the page reader's typed cause; built decisions and stored payloads are unchanged.
 // parser-output-unchanged: Stored-raw replay reads saved RIS envelopes through assembleAtRisDecision without changing fetched decisions.
 // parser-output-unchanged: The crawl consumes a transient identity reason. Listing metadata and parsed documents stay unchanged.
 // parser-output-unchanged: the adapter definition is imported from its own module; parsed output is unchanged.
@@ -128,6 +129,7 @@ import {
   PublisherPageError,
   readPublisherTextPage,
   settleCheckedPublisherPage,
+  unavailablePublisherPageCause,
 } from "./publisher-page";
 import { publisherRequestIntervalMs } from "./publisher-policy";
 import { unreadPublisherError } from "./publisher-read";
@@ -1374,7 +1376,10 @@ const buildDecision = async ({
           reason: "detail-not-fetched",
           source,
         });
-        unreadItems.push({ listing, outcome });
+        // The stored row names what the page lacked; a thrown cause names nothing.
+        const cause =
+          unavailablePublisherPageCause(outcome.cause.error) ?? outcome.cause;
+        unreadItems.push({ listing, outcome: { type: "unavailable", cause } });
         return listing;
       }
       throw unreadPublisherError({
