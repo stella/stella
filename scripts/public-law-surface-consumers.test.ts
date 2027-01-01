@@ -102,6 +102,7 @@ const CONSUMERS = {
   "apps/api/src/handlers/case-law/decisions/facets.ts": "search",
   "apps/api/src/handlers/case-law/decisions/status.ts": "search",
   "apps/api/src/handlers/case-law/decisions/coverage.ts": "search",
+  "apps/api/src/handlers/case-law/decisions/read-coverage.ts": "search",
   "apps/api/src/handlers/case-law/provisions/citing-decisions.ts": "search",
   "apps/api/src/handlers/case-law/provisions/citation-counts.ts": "search",
   "apps/api/src/handlers/legislation/shelf.ts": "search",
