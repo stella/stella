@@ -27,6 +27,7 @@ import {
   LISTING_EXCLUSION_EVIDENCE,
   LISTING_EXCLUSION_REASON,
   listingIdentityKey,
+  SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type {
   IngestionResult,
@@ -48,7 +49,10 @@ import {
   registerPublisherRequestGate,
 } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { fetchPublisher } from "@stll/case-law-ingestion-core/publisher-retry";
-import { decodeSourceRawEnvelopeObjects } from "@stll/case-law-ingestion-core/source-raw-envelope";
+import {
+  decodeSourceRawEnvelopeObjects,
+  encodeSourceRawEnvelope,
+} from "@stll/case-law-ingestion-core/source-raw-envelope";
 import { UNPACED_PUBLISHER_GATE } from "@stll/case-law-ingestion-core/test-fixtures/unpaced-publisher-gate";
 import { toMetadataUrl } from "@stll/case-law-parsers/sanitize-url";
 import { defaultConfig } from "@stll/db-load-gate/health";
@@ -77,6 +81,7 @@ import {
   systemAuditRuns,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { envBase } from "@/api/env-base";
 import { abortableSleep } from "@/api/handlers/case-law/ingestion/abortable-sleep";
 import { listAdapters } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import { coeEchrAdapter } from "@/api/handlers/case-law/ingestion/adapters/coe-echr";
@@ -153,6 +158,11 @@ import {
 } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { rememberIsirStrikeOffs } from "@/api/lib/legal-search/cz-isir-proceeding-store";
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
+import {
+  RAW_SOURCE_FAMILY,
+  rawSourcePayloadKey,
+  sourceBinaryRef,
+} from "@/api/lib/legal-search/raw-source-storage";
 import * as reconciliationStore from "@/api/lib/legal-search/reconciliation-store";
 import type { ParkReconciliationItemResult } from "@/api/lib/legal-search/reconciliation-store";
 import { registerSharedPublisherGate } from "@/api/lib/rate-limit/publisher-request-gate";
@@ -160,6 +170,7 @@ import {
   REMOVALS_ENABLED_CONFIG,
   WITHHELD_DESCRIPTOR,
 } from "@/api/tests/helpers/controlled-source-row";
+import { DAMAGED_PAYLOADS } from "@/api/tests/helpers/damaged-payload";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { publisherRemovalProbe } from "@/api/tests/helpers/publisher-removal-probe";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
@@ -11935,6 +11946,139 @@ test.each(
       expect(request).toHaveBeenCalledTimes(expectedRequests);
     } finally {
       testFetchState.restore();
+      fake.stop();
+    }
+  },
+);
+
+const RECHECK_ATTACHMENT_PART = "attachment";
+
+test.each(
+  (["payload", "attachment"] as const).flatMap((damaged) =>
+    DAMAGED_PAYLOADS.map(({ form, damage }) => ({ damaged, form, damage })),
+  ),
+)(
+  "a textless recheck leaves the row whose stored $damaged is $form and rebuilds the next",
+  async ({ damaged, damage }) => {
+    const sourceId = await seedSource();
+    await seedFreshTip(sourceId);
+    await settleHistory(sourceId);
+    const fake = startFakeS3();
+    try {
+      const seeded: { id: SafeId<"caseLawDecision">; damagedKey: string }[] =
+        [];
+      for (const [index, documentId] of ["1001", "1002"].entries()) {
+        const id = createSafeId<"caseLawDecision">();
+        const owner = {
+          family: RAW_SOURCE_FAMILY.CASE_LAW,
+          sourceId,
+          documentId: id,
+        } as const;
+        const attachment = new TextEncoder().encode(
+          `The stored attachment of document ${documentId}.`,
+        );
+        const ref = sourceBinaryRef({
+          ...owner,
+          bytes: attachment,
+          contentType: "text/plain",
+        });
+        const envelope = new TextEncoder().encode(
+          encodeSourceRawEnvelope(
+            { listing: `The stored listing of document ${documentId}.` },
+            { [RECHECK_ATTACHMENT_PART]: ref },
+          ),
+        );
+        const key = rawSourcePayloadKey({ owner, data: envelope });
+        const stored: Record<typeof damaged, Uint8Array> = {
+          payload: envelope,
+          attachment,
+        };
+        if (index === 0) {
+          stored[damaged] = damage(stored[damaged]);
+        }
+        fake.put(envBase.S3_BUCKET, key, stored.payload);
+        fake.put(envBase.S3_BUCKET, ref.location, stored.attachment);
+        // db-await-in-loop: two fixture rows in recheck order
+        await db.insert(caseLawDecisions).values({
+          id,
+          sourceId,
+          caseNumber: documentId,
+          sourceDocumentId: documentId,
+          court: FIXTURE_COURT,
+          country: "CZE",
+          language: FIXTURE_LANGUAGE,
+          metadata: { ...storedMetadata(true), documentAbsence: "unread" },
+          sourceRawS3Key: key,
+          sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+          updatedAt: addUtcDays(NOW, index - 9),
+        });
+        seeded.push({
+          id,
+          damagedKey: damaged === "payload" ? key : ref.location,
+        });
+      }
+      const [first, second] = seeded;
+      if (first === undefined || second === undefined) {
+        return panic("Expected two seeded rows");
+      }
+      const rowOf = async (id: SafeId<"caseLawDecision">) => {
+        const [row] = await db
+          .select()
+          .from(caseLawDecisions)
+          .where(eq(caseLawDecisions.id, id));
+        const { textlessDetailRecheckedAt: _claimed, ...held } =
+          row ?? panic("The seeded row is gone");
+        return held;
+      };
+      const before = await rowOf(first.id);
+
+      const outcome = await runUnitAt(NOW, {
+        sourceId,
+        reconciliation: {
+          ...stubReconciliation,
+          textlessHeldRecheck: {
+            metadataKey: "documentAbsence",
+            values: ["unread"],
+            minimumAgeDays: 7,
+            perWorkUnitLimit: 2,
+            // An adapter that answers a part it could not read with a
+            // decision that omits it.
+            buildDecisionFromStored: async (stored) => {
+              const location =
+                decodeSourceRawEnvelopeObjects(
+                  new TextDecoder().decode(stored.raw),
+                )[RECHECK_ATTACHMENT_PART]?.location ?? null;
+              const read =
+                location === null ? null : await stored.readObject?.(location);
+              const text = read?.unwrapOr(null) ?? null;
+              return {
+                type: "built",
+                decision: plainTextIngestionResult({
+                  ...plainDecision(stored.sourceDocumentId ?? ""),
+                  fulltext: `Rebuilt from what is stored. ${new TextDecoder().decode(text ?? new Uint8Array(0))}`,
+                }),
+              };
+            },
+          },
+        },
+      });
+
+      expect(outcome).toMatchObject({
+        type: "worked",
+        summary: { unit: "textless-detail-rechecks", failed: 1, written: 1 },
+      });
+      expect(await rowOf(first.id)).toEqual(before);
+      expect((await rowOf(second.id)).fulltext).toContain(
+        "The stored attachment of document 1002.",
+      );
+      expect(JSON.stringify(logs.records)).toContain(first.damagedKey);
+      expect(
+        fake.requests.filter(
+          ({ method, key }) => method === "GET" && key === first.damagedKey,
+        ),
+      ).toHaveLength(1);
+      return undefined;
+    } finally {
       fake.stop();
     }
   },

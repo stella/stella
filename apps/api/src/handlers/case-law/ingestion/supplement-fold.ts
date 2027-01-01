@@ -39,6 +39,7 @@ import type {
   SupplementStoredRawReader,
 } from "@/api/handlers/case-law/ingestion/pipeline/supplement-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { checkedPayloadReader } from "@/api/lib/case-law/checked-payload-reader";
 import { decisionAbsorptionSql } from "@/api/lib/case-law/decision-absorption";
 import { decisionTextAvailabilitySelection } from "@/api/lib/case-law/decision-text-availability";
 import {
@@ -49,6 +50,7 @@ import {
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 
+import { REPLAY_ROW_OUTCOME } from "./replay-failure";
 import { replayRawAvailable } from "./replay-input";
 
 /** What folding one stored row came to. */
@@ -65,6 +67,8 @@ export const SUPPLEMENT_FOLD_OUTCOME = {
   REJECTED: "rejected",
   /** The row names a payload object storage does not hold. */
   MISSING_PAYLOAD: "missing-payload",
+  /** The payload, or a file it names, is not the one its key names. */
+  PAYLOAD_MISMATCH: REPLAY_ROW_OUTCOME.PAYLOAD_MISMATCH,
   /** The pipeline asked for a retry; the run stops here. */
   RETRYABLE: "retryable",
 } as const;
@@ -142,6 +146,7 @@ const emptyOutcomes = (): Record<SupplementFoldOutcome, number> => ({
   [SUPPLEMENT_FOLD_OUTCOME.NOT_A_SUPPLEMENT]: 0,
   [SUPPLEMENT_FOLD_OUTCOME.REJECTED]: 0,
   [SUPPLEMENT_FOLD_OUTCOME.MISSING_PAYLOAD]: 0,
+  [SUPPLEMENT_FOLD_OUTCOME.PAYLOAD_MISMATCH]: 0,
   [SUPPLEMENT_FOLD_OUTCOME.RETRYABLE]: 0,
 });
 
@@ -217,6 +222,25 @@ const selectFoldPage = async ({
 
 type FoldRow = Awaited<ReturnType<typeof selectFoldPage>>[number];
 
+const payloadMismatch = {
+  outcome: SUPPLEMENT_FOLD_OUTCOME.PAYLOAD_MISMATCH,
+} as const;
+
+/** What the row states beside its payload, as a re-parse takes it. */
+const storedInputOf = (row: FoldRow) => ({
+  contentType: row.sourceRawContentType,
+  caseNumber: row.caseNumber,
+  sourceDocumentId: row.sourceDocumentId,
+  language: row.language,
+  court: row.court,
+  ecli: row.ecli,
+  decisionDate: row.decisionDate,
+  decisionType: row.decisionType,
+  sourceUrl: row.sourceUrl,
+  documentUrl: row.documentUrl,
+  metadata: row.metadata ?? {},
+});
+
 const foldPlacementOutcome = (
   placed: ProcessSupplementResult,
   rowId: SafeId<"caseLawDecision">,
@@ -286,10 +310,19 @@ export const foldStoredSupplements = async ({
       redactedAt: row.redactedAt,
       textWithdrawnAt: row.textWithdrawnAt,
     });
+    const payloads = checkedPayloadReader(
+      async (key) => await readStoredRaw(key, owner),
+    );
+    const mismatched = (detail: string) =>
+      Result.ok({ ...base, ...payloadMismatch, detail });
     const read = await readAdmittedCaseLawPayload(
       owner,
-      async () => await readStoredRaw(row.sourceRawS3Key, owner),
+      async () => await payloads.read(row.sourceRawS3Key),
     );
+    const damagedRaw = payloads.mismatch();
+    if (damagedRaw !== null) {
+      return mismatched(damagedRaw);
+    }
     if (Result.isError(read)) {
       return Result.ok({
         ...base,
@@ -307,25 +340,28 @@ export const foldStoredSupplements = async ({
         detail: row.sourceRawS3Key,
       });
     }
-    const reparsed = await reparseStoredRaw({
-      raw,
-      readObject: bindAdmittedCaseLawEnvelopeObjects({
-        owner,
-        envelope: raw,
-        read: async (key) => await readStoredRaw(key, owner),
-      }),
-      contentType: row.sourceRawContentType,
-      caseNumber: row.caseNumber,
-      sourceDocumentId: row.sourceDocumentId,
-      language: row.language,
-      court: row.court,
-      ecli: row.ecli,
-      decisionDate: row.decisionDate,
-      decisionType: row.decisionType,
-      sourceUrl: row.sourceUrl,
-      documentUrl: row.documentUrl,
-      metadata: row.metadata ?? {},
+    const attempted = await Result.tryPromise({
+      try: async () =>
+        await reparseStoredRaw({
+          ...storedInputOf(row),
+          raw,
+          readObject: bindAdmittedCaseLawEnvelopeObjects({
+            owner,
+            envelope: raw,
+            read: payloads.read,
+          }),
+        }),
+      catch: (cause) => cause,
     });
+    // Whatever the adapter made of it: the result lacks a part that is stored.
+    const damagedObject = payloads.mismatch();
+    if (damagedObject !== null) {
+      return mismatched(damagedObject);
+    }
+    if (Result.isError(attempted)) {
+      return attempted;
+    }
+    const reparsed = attempted.value;
     switch (reparsed.type) {
       case "rejected":
         return Result.ok({

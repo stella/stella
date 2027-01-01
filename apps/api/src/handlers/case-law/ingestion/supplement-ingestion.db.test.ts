@@ -118,6 +118,7 @@ import {
   RECONCILE_ABSORPTION_HOLDS_TASK,
 } from "@/api/lib/scheduler/tasks/case-law-absorption-holds";
 import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
+import { DAMAGED_PAYLOADS } from "@/api/tests/helpers/damaged-payload";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -243,6 +244,27 @@ const readStoredRaw: StoredRawResultReader = async (key) =>
   await Promise.resolve(
     Result.ok(fake.objects.get(`${envBase.S3_BUCKET}/${key}`)?.bytes ?? null),
   );
+
+const storedPayloadKeyOf = async (id: SafeId<"caseLawDecision">) =>
+  (
+    await db
+      .select({ key: caseLawDecisions.sourceRawS3Key })
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.id, id))
+  ).at(0)?.key ?? panic("the decision names no stored payload");
+
+/** Replace the decision's stored payload under the key it keeps. */
+const damageStoredPayload = async (
+  id: SafeId<"caseLawDecision">,
+  damage: (intact: Uint8Array) => Uint8Array,
+) => {
+  const key = await storedPayloadKeyOf(id);
+  const stored =
+    fake.objects.get(`${envBase.S3_BUCKET}/${key}`) ??
+    panic("the decision's payload is not stored");
+  fake.put(envBase.S3_BUCKET, key, damage(stored.bytes));
+  return key;
+};
 
 const reparseStoredRaw =
   plCourtsAdapter.reparseStoredRaw ??
@@ -508,6 +530,14 @@ const RULING = saosRow({
   judgmentDate: "2018-03-22",
   body: RULING_TEXT,
 });
+/** The same ruling, long enough that the middle of its payload is its text. */
+const LONG_RULING = saosRow({
+  id: 339_002,
+  judgmentType: "SENTENCE",
+  judgmentDate: "2018-03-22",
+  body: `${RULING_TEXT} `.repeat(40),
+});
+
 const REASONS = saosRow({
   id: 339_001,
   judgmentType: "REASONS",
@@ -2332,6 +2362,61 @@ describe("the reasons' stored payload", () => {
       nextErasureRetry: null,
     });
   });
+
+  test.each(DAMAGED_PAYLOADS)(
+    "erased after joining a ruling whose stored payload is $form leave it withdrawn, counted as one that cannot be rebuilt",
+    async ({ damage }) => {
+      const fixture = await newSource();
+      await ingestSupplement(fixture, supplementOf(REASONS));
+      await ingestDecision(fixture, decisionOf(LONG_RULING));
+      const absorbed = await decisionBy(fixture.sourceId, "339001");
+      const ruling = await decisionBy(fixture.sourceId, "339002");
+      await advanceSourceCounter(fixture.sourceId);
+      const key = await damageStoredPayload(ruling.id, damage);
+
+      const erased = await redactCaseLawDecisionWithSupplementHolders({
+        reason: "takedown",
+        decisionId: absorbed.id,
+        scopedDb,
+        readStoredRaw,
+        reparseStoredRaw,
+        leaseWaitMs: 0,
+      });
+
+      expect(Result.isOk(erased) && erased.value.holders).toEqual([
+        {
+          type: "cannot-rebuild",
+          judgmentId: ruling.id,
+          reason: "stored-payload-rejected",
+        },
+      ]);
+      const withheld = await decisionBy(fixture.sourceId, "339002");
+      expect(withheld.fulltext).toBeNull();
+      expect(await publishedIds(fixture.sourceId)).not.toContain("339002");
+      expect(await storedPayloadKeyOf(ruling.id)).toBe(key);
+    },
+  );
+
+  test.each(DAMAGED_PAYLOADS)(
+    "placed under a ruling whose stored payload is $form stand alone, and the ruling keeps what it holds",
+    async ({ damage }) => {
+      const fixture = await newSource();
+      await ingestDecision(fixture, decisionOf(LONG_RULING));
+      const ruling = await decisionBy(fixture.sourceId, "339002");
+      const key = await damageStoredPayload(ruling.id, damage);
+
+      expect(await ingestSupplement(fixture, supplementOf(REASONS))).toEqual({
+        status: PROCESS_DECISION_STATUS.COMPLETE,
+        disposition: { type: "standalone", reason: "judgment-unreadable" },
+      });
+
+      expect(await decisionBy(fixture.sourceId, "339002")).toEqual(ruling);
+      expect(await storedPayloadKeyOf(ruling.id)).toBe(key);
+      expect((await decisionBy(fixture.sourceId, "339001")).fulltext).toContain(
+        REASONS_TEXT,
+      );
+    },
+  );
 
   test("erased from a ruling whose source has no rebuilding adapter leave it withdrawn, counted with that reason", async () => {
     const fixture = await newSource();

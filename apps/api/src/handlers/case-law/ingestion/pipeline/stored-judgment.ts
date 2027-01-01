@@ -4,7 +4,6 @@ import { eq } from "drizzle-orm";
 import type {
   IngestionResult,
   StoredRawReadError,
-  StoredRawResultReader,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -13,6 +12,7 @@ import type { ProcessSupplementOptions } from "@/api/handlers/case-law/ingestion
 import { withdrawalEndFor } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type { ErasureWithdrawalEnd } from "@/api/handlers/case-law/ingestion/supplement-erasure";
 import type { SafeId } from "@/api/lib/branded-types";
+import { checkedPayloadReader } from "@/api/lib/case-law/checked-payload-reader";
 import {
   bindAdmittedCaseLawEnvelopeObjects,
   caseLawPayloadOwnerFromRow,
@@ -42,6 +42,12 @@ type RebuiltJudgment =
   | { type: "cannot-rebuild"; reason: CannotRebuildReason; detail: string }
   /** Object storage did not answer; nothing is known about the payload. */
   | { type: "read-failed"; error: StoredRawReadError };
+
+const rejectedPayload = (detail: string): RebuiltJudgment => ({
+  type: "cannot-rebuild",
+  reason: CANNOT_REBUILD_REASON.STORED_PAYLOAD_REJECTED,
+  detail,
+});
 
 /**
  * The judgment's own observation, rebuilt from the payload stored with it,
@@ -110,13 +116,21 @@ export const rebuildStoredJudgment = async ({
     redactedAt: row.redactedAt,
     textWithdrawnAt: ownsWithdrawal ? null : row.withdrawn,
   });
-  const readRaw: StoredRawResultReader = async (key) =>
-    await readAdmittedCaseLawPayload(owner, async ({ readStoredRawFromS3 }) =>
-      readStoredRaw === undefined
-        ? await readStoredRawFromS3(key)
-        : await readStoredRaw(key, owner),
-    );
-  const read = await readRaw(sourceRawS3Key);
+  const payloads = checkedPayloadReader(
+    async (key) =>
+      await readAdmittedCaseLawPayload(
+        owner,
+        async ({ readStoredRawFromS3 }) =>
+          readStoredRaw === undefined
+            ? await readStoredRawFromS3(key)
+            : await readStoredRaw(key, owner),
+      ),
+  );
+  const read = await payloads.read(sourceRawS3Key);
+  const damagedRaw = payloads.mismatch();
+  if (damagedRaw !== null) {
+    return rejectedPayload(damagedRaw);
+  }
   if (Result.isError(read)) {
     return read.error.permanent
       ? {
@@ -134,38 +148,43 @@ export const rebuildStoredJudgment = async ({
       detail: `no object at ${row.sourceRawS3Key}`,
     };
   }
-  const reparsed = await reparseStoredRaw({
-    raw,
-    readObject: bindAdmittedCaseLawEnvelopeObjects({
-      owner,
-      envelope: raw,
-      read: readRaw,
-    }),
-    contentType: row.sourceRawContentType,
-    caseNumber: row.caseNumber,
-    sourceDocumentId: row.sourceDocumentId,
-    language: row.language,
-    court: row.court,
-    ecli: row.ecli,
-    decisionDate: row.decisionDate,
-    decisionType: row.decisionType,
-    sourceUrl: row.sourceUrl,
-    documentUrl: row.documentUrl,
-    metadata: row.metadata ?? {},
+  const attempted = await Result.tryPromise({
+    try: async () =>
+      await reparseStoredRaw({
+        raw,
+        readObject: bindAdmittedCaseLawEnvelopeObjects({
+          owner,
+          envelope: raw,
+          read: payloads.read,
+        }),
+        contentType: row.sourceRawContentType,
+        caseNumber: row.caseNumber,
+        sourceDocumentId: row.sourceDocumentId,
+        language: row.language,
+        court: row.court,
+        ecli: row.ecli,
+        decisionDate: row.decisionDate,
+        decisionType: row.decisionType,
+        sourceUrl: row.sourceUrl,
+        documentUrl: row.documentUrl,
+        metadata: row.metadata ?? {},
+      }),
+    catch: (cause) => cause,
   });
+  // Whatever the adapter made of it: the result lacks a part that is stored.
+  const damagedObject = payloads.mismatch();
+  if (damagedObject !== null) {
+    return rejectedPayload(damagedObject);
+  }
+  if (Result.isError(attempted)) {
+    throw attempted.error;
+  }
+  const reparsed = attempted.value;
   switch (reparsed.type) {
     case "rejected":
-      return {
-        type: "cannot-rebuild",
-        reason: CANNOT_REBUILD_REASON.STORED_PAYLOAD_REJECTED,
-        detail: `${reparsed.rejection}: ${reparsed.detail}`,
-      };
+      return rejectedPayload(`${reparsed.rejection}: ${reparsed.detail}`);
     case "supplement":
-      return {
-        type: "cannot-rebuild",
-        reason: CANNOT_REBUILD_REASON.STORED_PAYLOAD_REJECTED,
-        detail: "the judgment's payload is itself a supplement",
-      };
+      return rejectedPayload("the judgment's payload is itself a supplement");
     case "parsed":
       break;
     default: {
@@ -174,11 +193,9 @@ export const rebuildStoredJudgment = async ({
     }
   }
   if ((reparsed.result.sourceDocumentId ?? null) !== row.sourceDocumentId) {
-    return {
-      type: "cannot-rebuild",
-      reason: CANNOT_REBUILD_REASON.STORED_PAYLOAD_REJECTED,
-      detail: `the payload names ${reparsed.result.sourceDocumentId ?? "no id"}`,
-    };
+    return rejectedPayload(
+      `the payload names ${reparsed.result.sourceDocumentId ?? "no id"}`,
+    );
   }
   return {
     type: "rebuilt",
