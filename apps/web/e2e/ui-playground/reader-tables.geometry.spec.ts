@@ -385,16 +385,26 @@ test.describe("on a phone", () => {
       await expect(scroller).toHaveCSS(start, "0px");
       await expect(scroller).toHaveCSS(end, "64px");
 
-      await scroller.focus();
-      await page.keyboard.press(key);
-      await expect.poll(async () => (await places()).left).toBeGreaterThan(0);
-
-      await table.hover({ position: { x: 40, y: 40 } });
+      // Over the table's start, which is in view: hovering a point outside the
+      // box would scroll it there, and the wheel would have nothing to do.
+      const width = await scroller.evaluate((node) => node.clientWidth);
+      await scroller.hover({
+        position: { x: towardsEnd === 1 ? 40 : width - 40, y: 40 },
+      });
+      expect((await places()).left).toBe(0);
       await page.mouse.wheel(towardsEnd * 5000, 0);
       await expect.poll(async () => (await places()).rest).toBeLessThan(2);
       // Nothing more on that side: the edge is sharp there.
       await expect(scroller).toHaveCSS(start, "64px");
       await expect(scroller).toHaveCSS(end, /^[01](?:\.\d+)?px$/u);
+
+      await scroller.evaluate((node) => {
+        node.scrollTo({ behavior: "instant", left: 0 });
+      });
+      await expect.poll(async () => (await places()).left).toBe(0);
+      await scroller.focus();
+      await page.keyboard.press(key);
+      await expect.poll(async () => (await places()).left).toBeGreaterThan(0);
     });
   }
 });
