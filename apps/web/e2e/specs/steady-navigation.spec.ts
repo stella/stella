@@ -12,6 +12,7 @@ import * as v from "valibot";
 
 import { toSafeId } from "@stll/api-contract/safe-id";
 
+import messages from "../../src/i18n/langs/en.json" with { type: "json" };
 import { apiPut, E2E_API_ORIGIN } from "../helpers/api";
 import { LOADED_MAIN } from "../helpers/app-shell";
 import { gotoWithBusyRetry } from "../helpers/busy-navigation";
@@ -440,6 +441,8 @@ const FRAME_PARTS = {
     '[data-slot="inspector-pending-dock"], [data-slot="inspector-dock-pane"], [data-slot="inspector-pending-sheet"], [data-slot="sheet-popup"]',
   // On a phone the panel's own head is all there is of it at first.
   back: '[data-slot="inspector-pending-sheet"] svg, [data-slot="inspector-phone-navigation"] svg',
+  // The file's mark: the name stands right behind it.
+  name: '[data-slot="inspector-pending-sheet"] [data-slot="skeleton"]:nth-last-of-type(2), [data-slot="inspector-phone-navigation"] + *',
   strip: "[data-strip-row], [data-slot='inspector-rail-content'] button",
   matters:
     '[data-pending-place="matter"], [data-slot="sidebar-content"] [role="group"] li:not(li li)',
@@ -501,6 +504,8 @@ const recordFrame = (parts: Record<string, string>) => {
     }
     const [back] = standing(parts["back"] ?? "");
     note("back", back && `${back.left}, ${back.top}`);
+    const [name] = standing(parts["name"] ?? "");
+    note("name", back && name && `${name.left}`);
     for (const part of ["strip", "matters"]) {
       const rows = standing(parts[part] ?? "");
       // A row is a tile in the middle of its place: to the nearest 8px.
@@ -585,15 +590,20 @@ const expectSteadyRefresh = async (
   });
   await page.addInitScript(recordFrame, FRAME_PARTS);
   const overview = `/workspaces/${workspace.id}/${workspace.viewId}`;
+  const timesheets = `/workspaces/${workspace.id}/timesheets`;
   const passes = [
-    { address: overview, isUpright: false },
-    { address: `/workspaces/${workspace.id}/timesheets`, isUpright: false },
+    { address: overview, isUpright: false, tabs: 1 },
+    { address: timesheets, isUpright: false, tabs: 1 },
   ];
   if (kind === "tablet") {
     // Too narrow for both: the sidebar folds to its rail beside the panel.
-    passes.push({ address: overview, isUpright: true });
+    passes.push({ address: overview, isUpright: true, tabs: 1 });
   }
-  for (const { address, isUpright } of passes) {
+  if (kind === "phone") {
+    // A button for the tabs stands before the name once there are two.
+    passes.push({ address: overview, isUpright: false, tabs: 2 });
+  }
+  for (const { address, isUpright, tabs } of passes) {
     if (isUpright) {
       await page.setViewportSize(UPRIGHT_TABLET);
     }
@@ -601,6 +611,19 @@ const expectSteadyRefresh = async (
     await expect(text).toBeVisible({
       timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
     });
+    if (tabs === 2) {
+      await page
+        .locator('[data-slot="inspector-phone-navigation"]')
+        .getByRole("button", { name: messages.common.back })
+        .click();
+      await page.locator(LOADED_MAIN).getByText("first.docx").first().click();
+      await expect(
+        page.locator('[data-slot="inspector-tab-switcher"]'),
+      ).toBeVisible();
+      await expect(text).toBeVisible({
+        timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+      });
+    }
     await page.waitForLoadState("networkidle");
     await expect
       .poll(async () => {
@@ -616,7 +639,7 @@ const expectSteadyRefresh = async (
               `"paneOpen":true.*"paneStrip":"g?t+".*"sideRail":${String(isUpright)}.*"matterRows":"[pr]*[PR].*"matterRoom":[1-9]`,
               "u",
             )
-          : /"paneOpen":true/u,
+          : new RegExp(`"paneOpen":true.*"paneStrip":"g?t{${tabs}}"`, "u"),
       );
     await page.reload({ waitUntil: "domcontentloaded" });
     await expect(text).toBeVisible({
@@ -629,7 +652,7 @@ const expectSteadyRefresh = async (
       panic("The refreshed page was not recorded");
     expect(Object.keys(places).toSorted()).toEqual(
       kind === "phone"
-        ? ["back", "page", "panel"]
+        ? ["back", "name", "page", "panel"]
         : ["matters", "page", "panel", "strip"],
     );
     expect(

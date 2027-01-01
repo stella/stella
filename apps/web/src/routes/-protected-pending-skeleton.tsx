@@ -187,9 +187,10 @@ export const pendingDock = (hints: FrameHints, isOpen: boolean) => (
 /**
  * A phone shows the pane over the page, so it is there first too: Back, the
  * file's mark and name and Close where the tab's header has them
- * (`InspectorTabHeaderPending`), and the line of the row below.
+ * (`InspectorTabHeaderPending`), and the line of the row below. With tabs to
+ * choose from, the button for them stands between Back and the name.
  */
-const PENDING_SHEET = (
+const pendingSheet = ({ paneStrip }: FrameHints) => (
   <div
     aria-hidden="true"
     className="bg-background fixed inset-0 z-10 md:hidden"
@@ -204,6 +205,9 @@ const PENDING_SHEET = (
       <span className="grid size-11 shrink-0 place-items-center">
         <DirectionalIcon className="size-4" icon={ArrowLeftIcon} />
       </span>
+      {/t.*t|g.*g/u.test(paneStrip) && (
+        <Skeleton className="ms-1.25 me-1.75 size-4.5 shrink-0" />
+      )}
       <Skeleton className="size-3.5 shrink-0" />
       <Skeleton className="h-4 w-32" />
       <XIcon className="ms-auto size-3.5" />
@@ -478,7 +482,7 @@ function ProtectedPendingSkeletonContent({
       >
         {pendingDock(prefs, paneRequested)}
       </div>
-      {paneRequested && content === undefined && PENDING_SHEET}
+      {paneRequested && content === undefined && pendingSheet(prefs)}
     </div>
   );
 }
