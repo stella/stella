@@ -1,3 +1,4 @@
+// parser-output-unchanged: a live document page without its closing root tag fails the read; whole pages and stored payloads read as before.
 // parser-output-unchanged: RIS listing transport preserves response evidence alongside the original text.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: pure helper and publisher-gate hook imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -50,6 +51,14 @@ const RIS_HOST_POLICY = {
   type: "exact-origin",
   origins: ["https://data.bka.gv.at", ...AT_RIS_DOCUMENT_ORIGINS],
 } as const;
+
+/**
+ * How every RIS document page ends. Asked of the served text, because the XML
+ * reader closes open tags itself and a page cut on its way would parse into a
+ * shorter decision.
+ */
+const RIS_DOCUMENT_END = "</risdok>";
+
 const RIS_PATH_PREFIXES = ["/ris/api/v2.6/Judikatur", "/Dokumente/"] as const;
 
 export type AtRisReadText = (
@@ -89,7 +98,7 @@ export const readAtRisText: AtRisReadText = async (url, init) => {
         const startsAsXml =
           /^<[^!?][\w:-]*/u.test(withoutXmlDecl) &&
           !looksLikeErrorOrHtmlEnvelope;
-        return startsAsXml
+        return startsAsXml && body.trimEnd().endsWith(RIS_DOCUMENT_END)
           ? Result.ok(body)
           : Result.err({ type: "expected-content-missing" });
       },

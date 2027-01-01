@@ -1,11 +1,13 @@
 import { panic } from "better-result";
 import { describe, expect, it } from "bun:test";
+import { fileURLToPath } from "node:url";
 
 import { AT_ASYLGH_SOURCE } from "@stll/case-law-adapters/at-asylgh";
 import { AT_BKS_SOURCE } from "@stll/case-law-adapters/at-bks";
 import { AT_BVWG_SOURCE } from "@stll/case-law-adapters/at-bvwg";
 import { createAtRisSourceAdapter } from "@stll/case-law-adapters/at-courts";
 import { AT_LVWG_SOURCE } from "@stll/case-law-adapters/at-lvwg";
+import { readAtRisText } from "@stll/case-law-adapters/at-ris-throttle";
 import { AT_UBAS_SOURCE } from "@stll/case-law-adapters/at-ubas";
 import { AT_UMSE_SOURCE } from "@stll/case-law-adapters/at-umse";
 import { AT_UVS_SOURCE } from "@stll/case-law-adapters/at-uvs";
@@ -13,13 +15,16 @@ import { AT_VERG_SOURCE } from "@stll/case-law-adapters/at-verg";
 import { AT_VFGH_SOURCE } from "@stll/case-law-adapters/at-vfgh";
 import { AT_VWGH_SOURCE } from "@stll/case-law-adapters/at-vwgh";
 import { readGatedResponseText } from "@stll/case-law-adapters/publisher-read";
+import { ADAPTER_TIMEOUT } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
   encodeSourceRawEnvelope,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
   STORED_RAW_REPARSE_REJECTION,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { IMAGE_PLACEHOLDER } from "@stll/legal-ast/inline";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
+import { planUnreadItems } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
 import { requireReconciliation } from "@/api/tests/helpers/case-law-adapter-test-utils";
 import { withTestFetch } from "@/api/tests/helpers/test-fetch";
 
@@ -701,4 +706,139 @@ describe("Austrian official RIS court sources", () => {
       expect(fetchCalls).toBe(0);
     },
   );
+});
+
+describe("a RIS document page cut on its way", () => {
+  const fixtures = new URL("../parsers/__fixtures__/", import.meta.url);
+  const printedPages = [
+    ...new Bun.Glob("at-ris-*.xml").scanSync(fileURLToPath(fixtures)),
+  ].toSorted();
+
+  const { id, caseNumber, court, courtField, decisionDate } = {
+    id: "BVWGT_20260115_W221_2345678_1_00",
+    caseNumber: "W221 2345678-1",
+    court: "Bundesverwaltungsgericht",
+    courtField: "Gericht",
+    decisionDate: "2026-01-15",
+  } as const;
+  const listing = () =>
+    listingResponse({
+      application: AT_BVWG_SOURCE.application,
+      caseNumber,
+      court,
+      courtField,
+      decisionDate,
+      id,
+    });
+  const serving = (page: string): typeof fetch =>
+    Object.assign(
+      async (input: Parameters<typeof fetch>[0]): Promise<Response> => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        if (url.pathname.startsWith("/Dokumente/")) {
+          return await Promise.resolve(new Response(page));
+        }
+        return await Promise.resolve(
+          url.searchParams.get("Dokumenttyp.SucheInRechtssaetzen") === "true"
+            ? emptyHeadnoteListing(AT_BVWG_SOURCE.application)
+            : listing(),
+        );
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    );
+  const readPage = async (page: string) =>
+    await withTestFetch(
+      serving(page),
+      async () =>
+        await readAtRisText(
+          `https://ogd.ris.bka.gv.at/Dokumente/Bvwg/${id}/${id}.xml`,
+          {
+            adapterKey: AT_BVWG_SOURCE.key,
+            fetchStage: "document",
+            refusalScope: "document",
+            timeoutMs: ADAPTER_TIMEOUT.REQUEST,
+          },
+        ),
+    );
+  const cutAt = (page: string, share: number) =>
+    page.slice(0, Math.floor(page.length * share));
+
+  it.each(printedPages)("reads %s whole and never in part", async (name) => {
+    const page = await Bun.file(new URL(name, fixtures)).text();
+    expect(await readPage(page)).toEqual({ type: "present", value: page });
+    for (const share of [0.3, 0.6, 0.9]) {
+      expect(await readPage(cutAt(page, share))).toMatchObject({
+        type: "unavailable",
+        cause: { kind: "thrown", error: { reason: "unexpected-format" } },
+      });
+    }
+  });
+
+  it("keeps the listed decision to be asked again and then reads it whole", async () => {
+    const page = await xmlFixture({
+      caseNumber,
+      court,
+      courtField,
+      decisionDate,
+    });
+    const adapter = createAtRisSourceAdapter(AT_BVWG_SOURCE, {
+      now: () => new Date("2026-02-01T00:00:00Z"),
+      sleep: async () => {},
+    });
+    const crawl = async (served: string) =>
+      (
+        await withTestFetch(
+          serving(served),
+          async () => await adapter.fetchPage(null, {}),
+        )
+      ).unwrap();
+
+    const cut = await crawl(cutAt(page, 0.6));
+    expect(cut.decisions).toEqual([]);
+    expect(cut.unreadItems).toMatchObject([
+      {
+        listing: {
+          sourceDocumentId: id,
+          isListingOnly: true,
+          metadata: { detailStatus: "detail-not-fetched" },
+        },
+        outcome: { type: "unavailable" },
+      },
+    ]);
+    // Held for the next cycle: nothing is stored from the cut page.
+    expect(planUnreadItems(cut.unreadItems, {})).toEqual({
+      terminal: [],
+      streaks: { [id]: 1 },
+      holding: 1,
+    });
+
+    const whole = await crawl(page);
+    expect(whole.unreadItems).toBeUndefined();
+    expect(whole.decisions).toMatchObject([
+      { sourceDocumentId: id, fulltext: expect.stringMatching(/\S/u) },
+    ]);
+  });
+
+  it("fails the reconciliation read of a cut page", async () => {
+    const page = await xmlFixture({
+      caseNumber,
+      court,
+      courtField,
+      decisionDate,
+    });
+    const reconciliation = requireReconciliation(
+      createAtRisSourceAdapter(AT_BVWG_SOURCE, { sleep: async () => {} }),
+    );
+    const read = withTestFetch(serving(cutAt(page, 0.9)), async () => {
+      const listed = await reconciliation.listSlicePage({
+        slice: "2026-01",
+        page: 0,
+      });
+      return await reconciliation.buildDecision(
+        listed.items.at(0)?.payload ?? panic("Expected the listed decision"),
+      );
+    });
+    expect(await rejectionOf(read)).toMatchObject({
+      message: expect.stringContaining("RIS detail request failed"),
+    });
+  });
 });
