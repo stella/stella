@@ -1661,57 +1661,6 @@ export const useChatEditor = ({
     [editor, setContent],
   );
 
-  // The suggestion that stands alone in its thread's composer, as it was put
-  // there. Another one takes its place; anything the person wrote stays.
-  const untouchedSuggestionRef = useRef<{
-    doc: JSONContent;
-    threadKey: string;
-  } | null>(null);
-  const selectPrompt = useLatestCallback((prompt: PromptSuggestion) => {
-    if (!isUsableEditor(editor)) {
-      return;
-    }
-    editor.view.dispatch(closeHistory(editor.state.tr));
-    const untouched = untouchedSuggestionRef.current;
-    const standsAlone =
-      editor.isEmpty ||
-      (untouched?.threadKey === threadKey &&
-        areDraftDocsEqual(editor.getJSON(), untouched.doc));
-    switch (prompt.type) {
-      case "question": {
-        const question = composerStoredMarkdown(prompt.body);
-        if (standsAlone) {
-          setContent(question);
-        } else {
-          addContent(question);
-        }
-        break;
-      }
-      case "skill": {
-        const chip = slashItemChipAttrs({ kind: "skill", skill: prompt.skill });
-        if (standsAlone) {
-          editor.commands.setContent({
-            type: "doc",
-            content: [
-              { type: "paragraph", content: pastedTextChipContent(chip) },
-            ],
-          });
-        } else {
-          insertPastedTextChip(editor, chip);
-        }
-        break;
-      }
-      default:
-        prompt satisfies never;
-        panic("Unhandled prompt suggestion");
-    }
-    untouchedSuggestionRef.current = standsAlone
-      ? { doc: editor.getJSON(), threadKey }
-      : null;
-    editor.view.dispatch(closeHistory(editor.state.tr));
-    focusEditorAtEnd(editor);
-  });
-
   const insertMention = useCallback(
     (mention: ChatMentionOption) => {
       if (!isUsableEditor(editor)) {
@@ -1737,6 +1686,46 @@ export const useChatEditor = ({
     },
     [editor, markDraftStarted],
   );
+
+  // Only another question can replace an untouched suggested question.
+  const untouchedQuestionRef = useRef<{
+    doc: JSONContent;
+    threadKey: string;
+  } | null>(null);
+  const selectPrompt = useLatestCallback((prompt: PromptSuggestion) => {
+    if (!isUsableEditor(editor)) {
+      return;
+    }
+    switch (prompt.type) {
+      case "skill":
+        untouchedQuestionRef.current = null;
+        insertPastedText(
+          slashItemChipAttrs({ kind: "skill", skill: prompt.skill }),
+        );
+        editor.view.focus();
+        return;
+      case "question": {
+        const untouched = untouchedQuestionRef.current;
+        const question = composerStoredMarkdown(prompt.body);
+        if (
+          editor.isEmpty ||
+          (untouched?.threadKey === threadKey &&
+            areDraftDocsEqual(editor.getJSON(), untouched.doc))
+        ) {
+          asOwnUndoStep(editor, () => setContent(question));
+          untouchedQuestionRef.current = { doc: editor.getJSON(), threadKey };
+        } else {
+          addContent(question);
+          untouchedQuestionRef.current = null;
+        }
+        focusEditorAtEnd(editor);
+        return;
+      }
+      default:
+        prompt satisfies never;
+        panic("Unhandled prompt suggestion");
+    }
+  });
 
   // As the stored draft does (`appendParagraphToDraftDoc`): its own
   // paragraph, or the whole content of an empty composer.
