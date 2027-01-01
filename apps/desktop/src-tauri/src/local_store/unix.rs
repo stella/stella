@@ -229,6 +229,14 @@ pub(super) fn directory(path: &Path, create: bool) -> io::Result<File> {
   Ok(directory)
 }
 
+pub(super) fn entries(path: &Path) -> io::Result<super::PrivateEntries> {
+  use std::os::unix::ffi::OsStrExt;
+  let entries = fs::Dir::new(directory(path, false)?)?;
+  Ok(Box::new(entries.map(|entry| {
+    Ok(OsStr::from_bytes(entry?.file_name().to_bytes()).to_owned())
+  })))
+}
+
 pub(super) struct Parent {
   directory: File,
   name: OsString,
@@ -372,6 +380,25 @@ impl Parent {
     )?;
     fs::fsync(&destination.directory)?;
     Ok(())
+  }
+
+  pub(super) fn metadata_no_follow(&self) -> io::Result<std::fs::Metadata> {
+    let file = File::from(fs::openat(
+      &self.directory,
+      &self.name,
+      OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC | OFlags::NONBLOCK,
+      Mode::empty(),
+    )?);
+    check_owner(&file)?;
+    file.metadata()
+  }
+
+  pub(super) fn unlink(&self, kind: super::EntryKind) -> io::Result<()> {
+    let flags = match kind {
+      super::EntryKind::File => AtFlags::empty(),
+      super::EntryKind::EmptyDirectory => AtFlags::REMOVEDIR,
+    };
+    Ok(fs::unlinkat(&self.directory, &self.name, flags)?)
   }
 
   pub(super) fn remove(&self) -> io::Result<()> {
