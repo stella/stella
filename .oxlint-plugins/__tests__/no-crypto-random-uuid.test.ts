@@ -190,3 +190,21 @@ test("the emitted API call returns a UUIDv7 and preserves the identifier format"
     /^[\da-f]{8}-[\da-f]{4}-7[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/iu,
   );
 });
+
+test("follows optional chains and logical branches only as far as a feature test", async () => {
+  const source = [
+    "if (globalThis.crypto?.randomUUID) supported();",
+    'if (typeof crypto !== "undefined" && crypto.randomUUID) supported();',
+    "const absent = !globalThis.crypto?.randomUUID;",
+    "const ok = (other || (available && crypto.randomUUID)) ? 1 : 0;",
+    'if (typeof crypto !== "undefined" && crypto.randomUUID()) consumed();',
+    "if (globalThis.crypto?.randomUUID?.()) consumed();",
+    "const generate = available && globalThis.crypto?.randomUUID;",
+    "register(crypto.randomUUID || fallback);",
+    "if (register(globalThis.crypto?.randomUUID)) consumed();",
+    "if ((available && crypto.randomUUID)()) consumed();",
+  ].join("\n");
+  expect(await lintSingleRule("no-crypto-random-uuid", source)).toEqual([
+    5, 6, 7, 8, 9, 10,
+  ]);
+});

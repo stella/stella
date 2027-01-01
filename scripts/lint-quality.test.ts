@@ -1,8 +1,10 @@
+import type { Fix } from "@oxlint/plugins";
 import { expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { fileChanges, measurePlugin, qualityReport } from "./lint-quality";
+import { observedEdits } from "./lint-quality-plugin";
 
 const plugin = "no-text-encoder-byte-length";
 const rule = `${plugin}/${plugin}`;
@@ -12,7 +14,7 @@ test("profile separates offered fixes, refused fixes, suppression churn and revi
   const file = path.join(dir, "sample.ts");
   const disable = `// oxlint-disable-next-line ${rule} -- fixture`;
   const head = [
-    'const a = new TextEncoder().encode("a").byteLength;',
+    'const prefix="č😀"; const a = new TextEncoder().encode("a").byteLength;',
     "export const b = (s?:string) => new TextEncoder().encode(s).byteLength;",
     disable,
     'const c = new TextEncoder().encode("c").byteLength;',
@@ -129,6 +131,34 @@ test("the CLI includes untracked lines and keeps literal pathspecs", () => {
       ],
     });
     expect(readFileSync(file, "utf-8")).toBe(source);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("an offered repair needs an actual edit and preserves one-shot fix iterators", () => {
+  const edit = { range: [0, 1], text: "x" } satisfies Fix;
+  for (const refusal of [undefined, null, [], [null, undefined]]) {
+    expect(observedEdits(refusal)).toEqual({ edits: refusal, offered: false });
+  }
+  expect(observedEdits(edit)).toEqual({ edits: edit, offered: true });
+  const list = [null, edit];
+  expect(observedEdits(list.values())).toEqual({ edits: list, offered: true });
+});
+test("offers stay aligned after accented and astral text on the same line", async () => {
+  const dir = mkdtempSync("scripts/.lint-quality-");
+  const file = path.join(dir, "columns.ts");
+  try {
+    const head = ["ascii", "č", "😀"]
+      .map((prefix) => `new TextEncoder().encode("${prefix}").byteLength;`)
+      .join(" ");
+    writeFileSync(file, head);
+    const measured = await measurePlugin(plugin, [file]);
+    const changes = new Map([
+      [file, fileChanges(file, { base: "", head, patch: "@@ -0,0 +1 @@" })],
+    ]);
+    const row = qualityReport({ measured, changes }).at(0);
+    expect(row?.findings.map((f) => f.offered)).toEqual([true, true, true]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

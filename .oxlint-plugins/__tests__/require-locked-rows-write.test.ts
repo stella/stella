@@ -152,6 +152,30 @@ await tx.update(t).set({ x: 1 }).where(eq(t.id, id));`),
     ).toEqual([]);
   });
 
+  test("classifies local predicate helpers using their call-site arguments", async () => {
+    const repeated = (predicate: string) =>
+      `await tx.select().from(t).where(${predicate}).for("update"); await tx.delete(t).where(${predicate});`;
+    expect(
+      await lint(
+        [
+          "const byStatus = status => eq(t.status, status);",
+          "const byStatuses = statuses => inArray(t.status, statuses);",
+          "const scoped = (org, state) => and(eq(t.orgId, org), byStatus(state));",
+          "const byKey = (org, key) => and(eq(t.orgId, org), eq(t.id, key));",
+          "const byOwner = ({ ownerId }) => eq(t.ownerId, ownerId);",
+          repeated('byStatus("open")'),
+          repeated("byStatus(STATUS.OPEN)"),
+          repeated('scoped(w, "open" as const)'),
+          repeated('byStatuses(["open", "pending"])'),
+          repeated("byStatuses(OPEN_STATUSES)"),
+          repeated("byKey(w, id)"),
+          repeated("byKey(FIXED_ORG_ID, id)"),
+          repeated("byOwner(target)"),
+        ].join("\n"),
+      ),
+    ).toEqual([7, 8, 9, 10, 11]);
+  });
+
   test("reports a key write whose lock filtered on state", async () => {
     expect(
       await lint(`await tx.select().from(t).where(and(eq(t.workspaceId, w), inArray(t.status, OPEN_STATUSES))).for("update");

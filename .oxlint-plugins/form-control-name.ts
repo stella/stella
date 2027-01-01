@@ -38,6 +38,7 @@ import {
   isIdentifier,
   isIdentifierReference,
   isSingleAssignment,
+  isUnshadowedGlobalIdentifier,
   memberPropertyName,
   NAMESPACE_IMPORT,
   repoRelativeFilename,
@@ -191,53 +192,95 @@ type IdPart =
   | { origin: "react" | "binding"; offset: number }
   | { origin: "opaque"; text: string };
 
+const nonStringId = (context: Context, node: AstNode) => {
+  if (
+    node.type === "Literal" &&
+    (node.value === null ||
+      typeof node.value === "boolean" ||
+      typeof node.value === "number" ||
+      typeof node.value === "bigint")
+  ) {
+    return String(node.value);
+  }
+  return isIdentifier(node, "undefined") &&
+    isUnshadowedGlobalIdentifier(context, node)
+    ? "undefined"
+    : null;
+};
+
+const idBinding = (context: Context, node: AstNode) => {
+  if (!isIdentifierReference(node)) {
+    return null;
+  }
+  const variable = resolveVariable(context, node);
+  const def = variable?.defs.at(0);
+  if (!variable || !def) {
+    return null;
+  }
+  const init = unwrapExpression(stableInitializer(variable));
+  if (
+    def.node.type === "VariableDeclarator" &&
+    def.node.id.type === "Identifier" &&
+    init &&
+    (isUseId(context, init) ||
+      isIdentifierReference(init) ||
+      init.type === "TemplateLiteral" ||
+      init.type === "Literal" ||
+      (init.type === "BinaryExpression" && init.operator === "+"))
+  ) {
+    return { type: "initializer", value: init } as const;
+  }
+  return { type: "reference", offset: def.name.range[0] } as const;
+};
+
 // A shared budget bounds cycles and repeated interpolation of the same alias.
 const MAX_ID_NODES = 64;
 const idParts = (context: Context, value: unknown) => {
   const parts: IdPart[] = [];
   let remaining = MAX_ID_NODES;
-  const visit = (node: AstNode) => {
+  // Return whether the result is known to be a string. Only then does
+  // binary + concatenate rather than perform arithmetic.
+  const visit = (node: AstNode, mode: "attribute" | "string"): boolean => {
     remaining -= 1;
     if (remaining < 0) {
-      return;
+      return false;
     }
     const literal = staticStringValue(node);
     if (literal !== null) {
       parts.push(literal);
-      return;
+      return true;
     }
-    if (node.type === "Literal" || isIdentifier(node, "undefined")) {
-      return;
+    const primitive = nonStringId(context, node);
+    if (primitive !== null) {
+      if (mode === "string") {
+        parts.push(primitive);
+      }
+      return false;
     }
     if (isUseId(context, node)) {
       parts.push({ origin: "react", offset: node.range[0] });
-      return;
+      return true;
     }
-    if (isIdentifierReference(node)) {
-      const variable = resolveVariable(context, node);
-      const def = variable?.defs.at(0);
-      if (variable && def) {
-        const init = unwrapExpression(stableInitializer(variable));
-        if (
-          def.node.type === "VariableDeclarator" &&
-          def.node.id.type === "Identifier" &&
-          init
-        ) {
-          if (isUseId(context, init)) {
-            parts.push({ origin: "react", offset: init.range[0] });
-            return;
-          }
-          if (
-            isIdentifierReference(init) ||
-            init.type === "TemplateLiteral" ||
-            init.type === "Literal"
-          ) {
-            visit(init);
-            return;
-          }
+    const binding = idBinding(context, node);
+    if (binding) {
+      if (binding.type === "initializer") {
+        return visit(binding.value, mode);
+      }
+      parts.push({ origin: "binding", offset: binding.offset });
+      return false;
+    }
+    if (node.type === "BinaryExpression" && node.operator === "+") {
+      const left = unwrapExpression(node.left);
+      const right = unwrapExpression(node.right);
+      if (left && right) {
+        const start = parts.length;
+        const leftString = visit(left, "string");
+        const rightString = visit(right, "string");
+        if (leftString || rightString) {
+          return true;
         }
-        parts.push({ origin: "binding", offset: def.name.range[0] });
-        return;
+        // Keep unknown sums opaque, so `"field-" + (1 + 2)` cannot match "field-12".
+        parts.length = start;
       }
     }
     if (
@@ -257,22 +300,23 @@ const idParts = (context: Context, value: unknown) => {
         }
         const expression = unwrapExpression(node.expressions.at(index));
         if (expression) {
-          visit(expression);
+          visit(expression, "string");
         }
         if (remaining < 0) {
-          return;
+          return false;
         }
       }
-      return;
+      return true;
     }
     parts.push({
       origin: "opaque",
       text: sourceOf(context.sourceCode.text, node),
     });
+    return false;
   };
   const expression = attributeExpression(value);
   if (expression) {
-    visit(expression);
+    visit(expression, "attribute");
     if (remaining < 0) {
       return [
         {

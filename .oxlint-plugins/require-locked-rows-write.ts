@@ -13,6 +13,7 @@ import {
   someNode,
   stableInitializer,
   staticStringValue,
+  unwrapExpression,
 } from "./utils.ts";
 
 /**
@@ -579,7 +580,13 @@ const isKeyShaped = (
     scope,
     table,
     ancestors = [],
-  }: { scope: ScopeIndex; table: string; ancestors?: readonly AstNode[] },
+    parameters,
+  }: {
+    scope: ScopeIndex;
+    table: string;
+    ancestors?: readonly AstNode[];
+    parameters?: ReadonlyMap<Variable, AstNode> | undefined;
+  },
   node: AstNode,
 ): boolean => {
   const { context } = scope;
@@ -603,29 +610,62 @@ const isKeyShaped = (
       operands.length > 0 &&
       operands.every((operand) =>
         conjunctsOf(scope, operand).every((part) =>
-          isKeyShaped({ scope, table, ancestors: [...ancestors, node] }, part),
+          isKeyShaped(
+            { scope, table, ancestors: [...ancestors, node], parameters },
+            part,
+          ),
         ),
       )
     );
   }
+  // A helper's formal parameter may stand for a literal state or a list of
+  // states. Carry the actual value through nested helpers by binding identity.
+  const actual = (input: unknown) => {
+    const value = unwrapExpression(input);
+    if (!parameters) {
+      return value;
+    }
+    const formal = bindingOf(context, value);
+    return formal ? (parameters.get(formal) ?? value) : value;
+  };
   if (!ID_PINS.has(operator)) {
-    // A same-file key helper: `const logKey = (org, run) => and(eq(...), ...)`.
     const helper = initializerOf(context, node.callee);
-    return (
-      helper?.type === "ArrowFunctionExpression" &&
-      isAstNode(helper.body) &&
-      helper.body.type !== "BlockStatement" &&
-      isKeyShaped(
-        {
-          scope: indexScope(context, helper),
-          table,
-          ancestors: [...ancestors, node],
-        },
-        helper.body,
-      )
+    if (
+      helper?.type !== "ArrowFunctionExpression" ||
+      !Array.isArray(helper.params) ||
+      !isAstNode(helper.body) ||
+      helper.body.type === "BlockStatement"
+    ) {
+      return false;
+    }
+    const supplied = new Map(parameters);
+    const args = argumentsOf(node);
+    for (const [index, param] of helper.params.entries()) {
+      const arg = actual(args.at(index));
+      if (!arg || arg.type === "SpreadElement") {
+        return false;
+      }
+      const parameter = bindingOf(context, param);
+      if (parameter) {
+        supplied.set(parameter, arg);
+      } else if (!isIdentifier(arg) && arg.type !== "MemberExpression") {
+        // Destructured owners can name a row. A constructed object may carry
+        // literal state in any of its fields.
+        return false;
+      }
+    }
+    return isKeyShaped(
+      {
+        scope: indexScope(context, helper),
+        table,
+        ancestors: [...ancestors, node],
+        parameters: supplied,
+      },
+      helper.body,
     );
   }
-  const [column, value] = argumentsOf(node);
+  const [column, operand] = argumentsOf(node);
+  const value = actual(operand);
   return (
     columnOf(context, column, table) !== null &&
     (operator === "inArray" ? isKeyList(value) : isKeyValue(value))

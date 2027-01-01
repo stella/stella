@@ -2,6 +2,7 @@ import type {
   Context,
   CreateOnceRule,
   Diagnostic,
+  FixFn,
   Plugin,
   Visitor,
 } from "@oxlint/plugins";
@@ -16,6 +17,24 @@ const reportStart = (context: Context, { loc, node }: Diagnostic) => {
     return panic("Missing report location");
   }
   return context.sourceCode.getLocFromIndex(node.range[0]);
+};
+
+const offerPosition = (context: Context, diagnostic: Diagnostic) => {
+  const { line, column } = reportStart(context, diagnostic);
+  const text =
+    context.sourceCode.lines.at(line - 1) ?? panic("Missing source line");
+  // The visitor uses UTF-16 offsets. Bun's JSON reporter counts UTF-8 bytes.
+  return `${line}:${Buffer.byteLength(text.slice(0, column)) + 1}`;
+};
+
+// A generator can only be consumed once. Hand the materialized edits back
+// to Oxlint so measuring an offer cannot consume its replacement.
+export const observedEdits = (result: ReturnType<FixFn>) => {
+  if (!result || "range" in result) {
+    return { edits: result, offered: Boolean(result) };
+  }
+  const edits = Array.from(result);
+  return { edits, offered: edits.some(Boolean) };
 };
 
 type Callback = NonNullable<Visitor[string]>;
@@ -52,11 +71,21 @@ export const profilePlugin = (plugin: Plugin, output: string): Plugin => {
             report: {
               value(diagnostic: Diagnostic) {
                 reports++;
-                if (diagnostic.fix) {
-                  const start = reportStart(context, diagnostic);
-                  offers.push(`${start.line}:${start.column + 1}`);
+                const fix = diagnostic.fix;
+                if (!fix) {
+                  context.report(diagnostic);
+                  return;
                 }
-                context.report(diagnostic);
+                context.report({
+                  ...diagnostic,
+                  fix(fixer) {
+                    const { edits, offered } = observedEdits(fix(fixer));
+                    if (offered) {
+                      offers.push(offerPosition(context, diagnostic));
+                    }
+                    return edits;
+                  },
+                });
               },
             },
           }),

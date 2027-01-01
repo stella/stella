@@ -338,6 +338,17 @@ test("sparse and batched reads preserve literal paths, changed lines and deletio
         expect(read(file)).toBe(read(file));
       }
     }
+    const blob = git("rev-parse", "HEAD:lost.ts").toString().trim();
+    execFileSync("git", ["update-index", "--index-info"], {
+      cwd: root,
+      input: `100644 ${blob} 2\tconflict.ts\n100644 ${blob} 3\tconflict.ts\n`,
+    });
+    const read = createChangedLineReader({ root, baseRef: "HEAD" });
+    for (const file of clean) {
+      expect(read(file)).toBeUndefined();
+    }
+    expect(read("odd [a].ts")).toEqual(new Set([3]));
+    expect(() => read("conflict.ts")).toThrow("Unmerged paths: conflict.ts");
   });
 });
 

@@ -220,3 +220,32 @@ const form = <>
     lines: [6, 7, 8, 9, 9],
   });
 });
+
+test("template interpolation preserves primitive values and keeps ID collisions distinct", async () => {
+  const code = `${IMPORTS}const index = 1;
+const form = <>
+  <Label htmlFor="field-">Empty</Label><Input id={\`field-\${index}\`}/>
+  <Label htmlFor="count-1">One</Label><Input id={\`count-\${1}\`}/>
+  <Label htmlFor="flag-false">False</Label><Input id={\`flag-\${false}\`}/>
+  <Label htmlFor="missing-null">Null</Label><Input id={\`missing-\${null}\`}/>
+  <Label htmlFor="unset-undefined">Unset</Label><Input id={\`unset-\${undefined}\`}/>
+  <Label htmlFor="field-1">Existing</Label><Input/>
+  <Label htmlFor="other-">Empty</Label><Input id={\`other-\${1}\`}/>
+</>;`;
+  expect(await runSingleRule(RULE, code, { ...SOURCE, fix: true })).toEqual({
+    source: code,
+    lines: [10, 11],
+  });
+});
+
+test("local useId concatenation matches equivalent templates without flattening arithmetic", async () => {
+  const code = `${IMPORTS}const id=useId(); const alias=id+'-alias';
+const form = <>
+  <Input id={id+'-field'}/>
+  <Label htmlFor={\`\${id}-alias\`}>Alias</Label><Input id={alias}/>
+  <Label htmlFor={'prefix-'+id}>Prefix</Label><Input id={\`prefix-\${id}\`}/>
+  <Label htmlFor={id+'-count'+1}>Count</Label><Input id={\`\${id}-count1\`}/>
+  <Label htmlFor="field-12">Twelve</Label><Input id={'field-'+(1+2)}/>
+</>;`;
+  expect(await lintSingleRule(RULE, code, SOURCE)).toEqual([5, 9]);
+});

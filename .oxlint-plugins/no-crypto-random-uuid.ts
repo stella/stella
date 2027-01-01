@@ -3,7 +3,7 @@
 // UUID generation belongs behind the runtime's UUIDv7 owner so generated
 // identifiers are time ordered and callers do not choose their own primitive.
 
-import type { Context, Plugin } from "@oxlint/plugins";
+import type { Context, ESTree, Plugin } from "@oxlint/plugins";
 
 import {
   directValueImport,
@@ -19,6 +19,7 @@ import {
   repoRelativeFilename,
   resolveImportedExpressionForEnforcement,
   staticStringValue,
+  TRANSPARENT_WRAPPERS,
   unwrapExpression,
 } from "./utils.ts";
 
@@ -61,6 +62,47 @@ const isCryptoReceiver = (context: Context, receiver: unknown): boolean => {
     CRYPTO_MODULES.has(binding.source) &&
     (binding.imported === NAMESPACE_IMPORT || binding.imported === "default")
   );
+};
+
+// A logical expression can pass the method itself to its consumer. Only
+// discard a read when the enclosing expression tests it without taking it.
+const isFeatureProbe = (context: Context, node: ESTree.Node): boolean => {
+  let current = node;
+  while (current.parent) {
+    const { parent } = current;
+    if (
+      parent.type === "LogicalExpression" &&
+      parent.operator === "&&" &&
+      parent.left === current
+    ) {
+      return true;
+    }
+    if (
+      TRANSPARENT_WRAPPERS.has(parent.type) ||
+      parent.type === "LogicalExpression"
+    ) {
+      current = parent;
+      continue;
+    }
+    if (parent.type === "CallExpression") {
+      const matcher = resolveImportedExpressionForEnforcement(
+        context,
+        parent.callee,
+      );
+      return matcher?.source === "bun:test" && matcher.imported === "expect";
+    }
+    return (
+      parent.type === "UnaryExpression" ||
+      parent.type === "BinaryExpression" ||
+      ((parent.type === "IfStatement" ||
+        parent.type === "ConditionalExpression" ||
+        parent.type === "WhileStatement" ||
+        parent.type === "DoWhileStatement" ||
+        parent.type === "ForStatement") &&
+        parent.test === current)
+    );
+  }
+  return false;
 };
 
 export default {
@@ -166,35 +208,12 @@ export default {
             if (
               (parent.type === "CallExpression" && parent.callee === node) ||
               memberPropertyName(node) !== "randomUUID" ||
-              !isCryptoReceiver(context, node.object)
-            ) {
-              return;
-            }
-            // Testing a browser's support for the method never generates an id.
-            if (
-              parent.type === "UnaryExpression" ||
-              parent.type === "BinaryExpression" ||
-              (parent.type === "LogicalExpression" &&
-                parent.operator === "&&" &&
-                parent.left === node) ||
               (parent.type === "AssignmentExpression" &&
                 parent.left === node) ||
-              (parent.type === "IfStatement" && parent.test === node) ||
-              (parent.type === "ConditionalExpression" && parent.test === node)
+              !isCryptoReceiver(context, node.object) ||
+              isFeatureProbe(context, node)
             ) {
               return;
-            }
-            if (parent.type === "CallExpression") {
-              const matcher = resolveImportedExpressionForEnforcement(
-                context,
-                parent.callee,
-              );
-              if (
-                matcher?.source === "bun:test" &&
-                matcher.imported === "expect"
-              ) {
-                return;
-              }
             }
             context.report({ node, messageId: "noCryptoRandomUuid" });
           },

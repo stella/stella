@@ -9,6 +9,7 @@ import {
 import {
   repositoryGitEnv,
   trackedPaths,
+  unmergedEntries,
 } from "../packages/scripts/src/git-tracked-paths.ts";
 import { canonicalBaseRef } from "./canonical-base.ts";
 import { type GuardRollout, guardRolloutById } from "./guard-rollout-policy.ts";
@@ -72,16 +73,22 @@ export const createChangedLineReader = ({
   const mergeBase = git(["merge-base", baseRef, "HEAD"]).trim();
   const diff = ["diff", "--no-ext-diff", "--no-renames"];
   const cache = new Map<string, ChangedLines>();
+  let pathScopedOnly = false;
   let snapshot: { tracked: Set<string>; changed: Set<string> } | undefined;
 
   const read = (file: string): ChangedLines => {
-    if (!snapshot && cache.size >= INDIVIDUAL_PROBES) {
-      snapshot = {
-        tracked: new Set(trackedPaths(root)),
-        changed: new Set(
-          git([...diff, "--name-only", "-z", mergeBase, "--"]).split("\0"),
-        ),
-      };
+    if (!snapshot && !pathScopedOnly && cache.size >= INDIVIDUAL_PROBES) {
+      // A full index read rejects conflicts anywhere in the checkout. During
+      // a merge, preserve that rejection only for the path being inspected.
+      pathScopedOnly = unmergedEntries(root).length > 0;
+      if (!pathScopedOnly) {
+        snapshot = {
+          tracked: new Set(trackedPaths(root)),
+          changed: new Set(
+            git([...diff, "--name-only", "-z", mergeBase, "--"]).split("\0"),
+          ),
+        };
+      }
     }
     const literal = `:(top,literal)${file}`;
     const tracked = snapshot
