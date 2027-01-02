@@ -395,49 +395,50 @@ describe("extraction run store contract", () => {
     expect(await readRun(running.id)).toMatchObject({ status: "running" });
   });
 
-  test("orphan recovery fails only active runs in its workspace", async () => {
+  test("ends the longest untouched runs first, and none that ended or is recent", async () => {
+    const old = new Date("2026-01-01T00:00:00.000Z");
+    const untouchedSince = async (id: typeof workspaceId, updatedAt: Date) => {
+      await testDb
+        .update(extractionRuns)
+        .set({ updatedAt })
+        .where(eq(extractionRuns.workspaceId, id));
+    };
     const planning = await createRun();
     const completed = await createRun();
     await store.start({ ...completed, total: 1 });
     await store.complete(completed);
-    const otherWorkspace = await createRun(createSafeId<"extractionRun">(), {
+    await untouchedSince(workspaceId, old);
+    const recent = await createRun();
+    const later = await createRun(createSafeId<"extractionRun">(), {
       organizationId: otherOrganizationId,
       workspaceId: otherWorkspaceId,
     });
+    await untouchedSince(otherWorkspaceId, new Date(old.getTime() + 1000));
+    const told: string[] = [];
+    const endOne = async () => {
+      await store.endAbandoned({
+        announce: (matter) => {
+          told.push(matter);
+        },
+        before: new Date("2026-01-02T00:00:00.000Z"),
+        holdsMatter: async () => await Promise.resolve(false),
+        limit: 1,
+      });
+    };
 
-    await store.failActiveForWorkspace({
-      errorCode: "ExtractionRunOrphaned",
-      workspaceId,
-    });
-
+    await endOne();
     expect(await readRun(planning.id)).toMatchObject({
-      errorCode: "ExtractionRunOrphaned",
+      errorCode: "ExtractionRunAbandoned",
       status: "failed",
     });
+    expect(await readRun(later.id)).toMatchObject({ status: "planning" });
+
+    await endOne();
+    await endOne();
+    expect(await readRun(later.id)).toMatchObject({ status: "failed" });
+    // Each matter whose run ended, and nobody when none did.
+    expect(told).toEqual([workspaceId, otherWorkspaceId]);
     expect(await readRun(completed.id)).toMatchObject({ status: "completed" });
-    expect(await readRun(otherWorkspace.id)).toMatchObject({
-      status: "planning",
-    });
-  });
-
-  test("finds stale active workspaces for recovery without returning terminal runs", async () => {
-    const stale = await createRun();
-    const recent = await createRun();
-    const terminal = await createRun();
-    await store.start({ ...terminal, total: 1 });
-    await store.complete(terminal);
-
-    await testDb
-      .update(extractionRuns)
-      .set({ updatedAt: new Date("2026-01-01T00:00:00.000Z") })
-      .where(eq(extractionRuns.id, stale.id));
-
-    const workspaceIds = await store.listStaleActiveWorkspaceIds({
-      before: new Date("2026-01-02T00:00:00.000Z"),
-      limit: 10,
-    });
-
-    expect(workspaceIds).toEqual([workspaceId]);
     expect(await readRun(recent.id)).toMatchObject({ status: "planning" });
   });
 });

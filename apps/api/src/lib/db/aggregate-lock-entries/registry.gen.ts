@@ -30,45 +30,46 @@ import entry28 from "./dictationVocabularyCapacity";
 import entry29 from "./entity";
 import entry30 from "./entityVersion";
 import entry31 from "./expenseCapacity";
-import entry32 from "./field";
-import entry33 from "./fileChatStart";
-import entry34 from "./fileComparisonCapacity";
-import entry35 from "./folioCollabRoom";
-import entry36 from "./invoiceSendCapacity";
-import entry37 from "./legislationAddress";
-import entry38 from "./legislationAmendmentWork";
-import entry39 from "./mcpConnector";
-import entry40 from "./mcpOAuthState";
-import entry41 from "./memberCleanup";
-import entry42 from "./memory";
-import entry43 from "./obligation";
-import entry44 from "./orgFeatureAdmission";
-import entry45 from "./organization";
-import entry46 from "./organizationDataBoxes";
-import entry47 from "./organizationObjectIntent";
-import entry48 from "./organizationSettings";
-import entry49 from "./outboundAction";
-import entry50 from "./personalCatalog";
-import entry51 from "./processingClaim";
-import entry52 from "./professionalUseAcceptance";
-import entry53 from "./rateCardOrganization";
-import entry54 from "./rateTableWorkspace";
-import entry55 from "./readerAnnotation";
-import entry56 from "./readerAnswer";
-import entry57 from "./readerAnswerMessage";
-import entry58 from "./requestReceipt";
-import entry59 from "./run";
-import entry60 from "./sampleCase";
-import entry61 from "./savedSearch";
-import entry62 from "./schedulerClaim";
-import entry63 from "./scoutCensus";
-import entry64 from "./searchHistory";
-import entry65 from "./searchProjectionRepair";
-import entry66 from "./sharepointConnection";
-import entry67 from "./signal";
-import entry68 from "./signingSession";
-import entry69 from "./skillBuild";
-import entry70 from "./workspace";
+import entry32 from "./extractionRun";
+import entry33 from "./field";
+import entry34 from "./fileChatStart";
+import entry35 from "./fileComparisonCapacity";
+import entry36 from "./folioCollabRoom";
+import entry37 from "./invoiceSendCapacity";
+import entry38 from "./legislationAddress";
+import entry39 from "./legislationAmendmentWork";
+import entry40 from "./mcpConnector";
+import entry41 from "./mcpOAuthState";
+import entry42 from "./memberCleanup";
+import entry43 from "./memory";
+import entry44 from "./obligation";
+import entry45 from "./orgFeatureAdmission";
+import entry46 from "./organization";
+import entry47 from "./organizationDataBoxes";
+import entry48 from "./organizationObjectIntent";
+import entry49 from "./organizationSettings";
+import entry50 from "./outboundAction";
+import entry51 from "./personalCatalog";
+import entry52 from "./processingClaim";
+import entry53 from "./professionalUseAcceptance";
+import entry54 from "./rateCardOrganization";
+import entry55 from "./rateTableWorkspace";
+import entry56 from "./readerAnnotation";
+import entry57 from "./readerAnswer";
+import entry58 from "./readerAnswerMessage";
+import entry59 from "./requestReceipt";
+import entry60 from "./run";
+import entry61 from "./sampleCase";
+import entry62 from "./savedSearch";
+import entry63 from "./schedulerClaim";
+import entry64 from "./scoutCensus";
+import entry65 from "./searchHistory";
+import entry66 from "./searchProjectionRepair";
+import entry67 from "./sharepointConnection";
+import entry68 from "./signal";
+import entry69 from "./signingSession";
+import entry70 from "./skillBuild";
+import entry71 from "./workspace";
 
 export default {
   "account": entry0,
@@ -103,43 +104,44 @@ export default {
   "entity": entry29,
   "entityVersion": entry30,
   "expenseCapacity": entry31,
-  "field": entry32,
-  "fileChatStart": entry33,
-  "fileComparisonCapacity": entry34,
-  "folioCollabRoom": entry35,
-  "invoiceSendCapacity": entry36,
-  "legislationAddress": entry37,
-  "legislationAmendmentWork": entry38,
-  "mcpConnector": entry39,
-  "mcpOAuthState": entry40,
-  "memberCleanup": entry41,
-  "memory": entry42,
-  "obligation": entry43,
-  "orgFeatureAdmission": entry44,
-  "organization": entry45,
-  "organizationDataBoxes": entry46,
-  "organizationObjectIntent": entry47,
-  "organizationSettings": entry48,
-  "outboundAction": entry49,
-  "personalCatalog": entry50,
-  "processingClaim": entry51,
-  "professionalUseAcceptance": entry52,
-  "rateCardOrganization": entry53,
-  "rateTableWorkspace": entry54,
-  "readerAnnotation": entry55,
-  "readerAnswer": entry56,
-  "readerAnswerMessage": entry57,
-  "requestReceipt": entry58,
-  "run": entry59,
-  "sampleCase": entry60,
-  "savedSearch": entry61,
-  "schedulerClaim": entry62,
-  "scoutCensus": entry63,
-  "searchHistory": entry64,
-  "searchProjectionRepair": entry65,
-  "sharepointConnection": entry66,
-  "signal": entry67,
-  "signingSession": entry68,
-  "skillBuild": entry69,
-  "workspace": entry70,
+  "extractionRun": entry32,
+  "field": entry33,
+  "fileChatStart": entry34,
+  "fileComparisonCapacity": entry35,
+  "folioCollabRoom": entry36,
+  "invoiceSendCapacity": entry37,
+  "legislationAddress": entry38,
+  "legislationAmendmentWork": entry39,
+  "mcpConnector": entry40,
+  "mcpOAuthState": entry41,
+  "memberCleanup": entry42,
+  "memory": entry43,
+  "obligation": entry44,
+  "orgFeatureAdmission": entry45,
+  "organization": entry46,
+  "organizationDataBoxes": entry47,
+  "organizationObjectIntent": entry48,
+  "organizationSettings": entry49,
+  "outboundAction": entry50,
+  "personalCatalog": entry51,
+  "processingClaim": entry52,
+  "professionalUseAcceptance": entry53,
+  "rateCardOrganization": entry54,
+  "rateTableWorkspace": entry55,
+  "readerAnnotation": entry56,
+  "readerAnswer": entry57,
+  "readerAnswerMessage": entry58,
+  "requestReceipt": entry59,
+  "run": entry60,
+  "sampleCase": entry61,
+  "savedSearch": entry62,
+  "schedulerClaim": entry63,
+  "scoutCensus": entry64,
+  "searchHistory": entry65,
+  "searchProjectionRepair": entry66,
+  "sharepointConnection": entry67,
+  "signal": entry68,
+  "signingSession": entry69,
+  "skillBuild": entry70,
+  "workspace": entry71,
 } as const;

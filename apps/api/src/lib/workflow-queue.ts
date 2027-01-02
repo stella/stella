@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import { Queue } from "bullmq";
 import type { Job } from "bullmq";
 import { sleep } from "bun";
@@ -53,7 +53,10 @@ import {
   entityIdsInOrder,
   extractionRunScope,
 } from "@/api/lib/extraction-runs/scope";
-import { createExtractionRunStore } from "@/api/lib/extraction-runs/store";
+import {
+  createExtractionRunStore,
+  joinActiveRun,
+} from "@/api/lib/extraction-runs/store";
 import type {
   ExtractionRunKey,
   ExtractionRunStartStore,
@@ -64,6 +67,7 @@ import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
+import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import { markPropertiesFresh } from "@/api/lib/properties/property-status";
 import {
   BACKGROUND_ACTION_KIND,
@@ -355,8 +359,9 @@ type StartWorkflowArgs = {
   /** The run's id, when the start was kept under it; a new one otherwise. */
   runId?: SafeId<"extractionRun">;
   /**
-   * What happens to a start another run is in the way of. `keep` records it as
-   * asked, answers `already-running`, and it runs once that run has ended.
+   * What happens to a start another run, or a long change of the matter, is in
+   * the way of. `keep` records it as asked, answers `already-running`, and it
+   * runs once that has ended.
    * `refuse` answers `refused`: for a caller that tells the person so, or that
    * comes back by itself.
    */
@@ -592,6 +597,20 @@ type PlanAndEnqueueWorkflowOptions = Omit<
   releaseClaimAndFail: (cause: unknown) => Promise<StartWorkflowResult>;
 };
 
+/**
+ * A long change holds the matter, so the run was not recorded. Only then: a
+ * start kept once its run is recorded would run twice.
+ */
+class MatterHeldError extends TaggedError("MatterHeldError")<{
+  message: string;
+  cause: unknown;
+}> {}
+
+const heldMatterOr = (cause: unknown): unknown =>
+  isPgError(cause, PG_ERROR.LOCK_NOT_AVAILABLE)
+    ? new MatterHeldError({ message: "The matter is being changed", cause })
+    : cause;
+
 const normalizeRecoveryAttempt = (attempt: 1 | undefined): 0 | 1 =>
   attempt === 1 ? 1 : 0;
 
@@ -811,9 +830,13 @@ const planAndEnqueueWorkflow = async (
           propertyIds: inputPropertyIds,
         }),
       }),
-    catch: (cause) => cause,
+    catch: heldMatterOr,
   });
   if (Result.isError(runCreated)) {
+    if (MatterHeldError.is(runCreated.error)) {
+      // Out of the kickoff, which gives the action back.
+      throw runCreated.error;
+    }
     return await releaseClaimAndFail(runCreated.error);
   }
   // Only a kept start comes back to a run that exists.
@@ -1034,10 +1057,7 @@ export const startWorkflow = async ({
     !claimed &&
     runId !== undefined &&
     (await runStateStore.getRunningValue(workspaceId)) === runId;
-  if (!claimed && !isHeld) {
-    if (whenBusy === "refuse") {
-      return { status: "refused" };
-    }
+  const keepForLater = async (): Promise<StartWorkflowResult> => {
     const kept = await Result.tryPromise({
       try: async () =>
         await extractionRunStore.waitingStarts.keep({
@@ -1071,6 +1091,11 @@ export const startWorkflow = async ({
     return {
       status: kept.value === "kept" ? "already-running" : "waiting-list-full",
     };
+  };
+  const settleBusy = async (): Promise<StartWorkflowResult> =>
+    whenBusy === "refuse" ? { status: "refused" } : await keepForLater();
+  if (!claimed && !isHeld) {
+    return await settleBusy();
   }
 
   // Recording a claimed run can fail before planning starts. Release only
@@ -1142,12 +1167,20 @@ export const startWorkflow = async ({
         organizationStateDb: scopedDb,
         actionKind: QUEUED_ACTION_KIND.extraction,
         logicalPhaseId: requestId,
+        notStarted: (error) => MatterHeldError.is(error),
         run: planAndEnqueue,
       }),
     catch: (cause) => cause,
   });
   if (Result.isOk(started)) {
     return started.value;
+  }
+  if (MatterHeldError.is(started.error)) {
+    // In the way like another run; a run that was held stays so.
+    if (!isHeld) {
+      await releaseClaim();
+    }
+    return await settleBusy();
   }
   return await releaseClaimAndFail(started.error);
 };
@@ -1175,6 +1208,9 @@ const START_NOT_KEPT = failureSink({
 });
 /** Matters whose waiting starts one pass tries; a busy one goes to the back. */
 const WAITING_MATTERS_PER_PASS = 100;
+/** Untouched this long a run is looked at; its claims decide whether it is over. */
+const ABANDONED_RUN_AGE = { minutes: 60 } as const;
+const ABANDONED_RUNS_PER_PASS = 100;
 
 /** What scheduled cell reconciliation needs from the worker host. */
 type OrphanReconciliationWorker = {
@@ -1393,6 +1429,21 @@ export const reconcileOrphanedWorkflows = async (
   );
   for (const matter of dueMatters) {
     await startWaitingWorkflows(matter, extractionRuns);
+  }
+  const count = await extractionRuns.endAbandoned({
+    announce: broadcastWorkflowStatus,
+    before: new Date(
+      Temporal.Now.instant().subtract(ABANDONED_RUN_AGE).epochMilliseconds,
+    ),
+    holdsMatter: async (run) =>
+      await runStateStore.isCurrentRequest({
+        requestId: run.id,
+        workspaceId: run.workspaceId,
+      }),
+    limit: ABANDONED_RUNS_PER_PASS,
+  });
+  if (count > 0) {
+    logger.info("workflow.abandoned_runs_ended", { count });
   }
 };
 
@@ -1955,6 +2006,22 @@ export const processWorkflowEntityRun = async ({
     if (Result.isError(drained)) {
       throw drained.error;
     }
+    if (drained.value.includes("run-over")) {
+      logger.warn("workflow.run_over", {
+        entityId,
+        runId: actor.runId,
+        workspaceId: actor.workspaceId,
+      });
+      // Not read to its end, so its columns stay for the next run.
+      await onEntityCompleted({
+        actor,
+        extractionRuns,
+        entityId: brandedEntityId,
+        readVersionId: null,
+        runLockTtlSec: data.runLockTtlSec ?? RUNNING_LOCK_TTL_SEC,
+      });
+      return;
+    }
   }
 
   // Final checkpoint — if abort fired between the last batch and
@@ -2107,7 +2174,7 @@ const processOneBatch = async ({
   forcedPropertyIds,
   recoveryAttempt,
   now,
-}: ProcessOneBatchArgs): Promise<void> => {
+}: ProcessOneBatchArgs): Promise<"done" | "run-over"> => {
   const { workspaceId, organizationId, userId, runId: requestId } = actor;
   signal.throwIfAborted();
   const isCurrentRequest = await isCurrentWorkflowRequest({
@@ -2115,7 +2182,7 @@ const processOneBatch = async ({
     workspaceId,
   });
   if (!isCurrentRequest) {
-    return;
+    return "done";
   }
 
   const version = await actor.inputDb((tx) =>
@@ -2130,7 +2197,7 @@ const processOneBatch = async ({
   );
 
   if (!version) {
-    return; // The document, or this version of it, was deleted mid-workflow
+    return "done"; // The document, or this version of it, was deleted mid-workflow
   }
 
   const propertyIds = rawBatch.properties.map((p) => p.id);
@@ -2183,7 +2250,7 @@ const processOneBatch = async ({
     forcedPropertyIds,
   );
   if (prepared.properties.length === 0) {
-    return;
+    return "done";
   }
 
   const reading = await readBatch({
@@ -2220,7 +2287,7 @@ const processOneBatch = async ({
   }
 
   if (batch.properties.length === 0) {
-    return;
+    return "done";
   }
 
   const previewPublisher = createBatchPreviewPublisher({
@@ -2232,7 +2299,7 @@ const processOneBatch = async ({
 
   try {
     // Set fields to "pending"
-    await claimPendingCells({
+    const claimed = await claimPendingCells({
       workspaceId,
       entityVersionId,
       batch,
@@ -2249,6 +2316,9 @@ const processOneBatch = async ({
       },
       writeDb: actor.writeDb,
     });
+    if (claimed === "run-over") {
+      return claimed;
+    }
 
     // Broadcast so the frontend shows pending state.
     broadcastWorkspaceResourceSetUpdated(workspaceId, RESOURCE_TYPE.ENTITY);
@@ -2512,7 +2582,7 @@ const processOneBatch = async ({
         ownerRunId: requestId,
         writeDb: actor.writeDb,
       });
-      return;
+      return "done";
     }
 
     if (erroredProperties.length > 0) {
@@ -2665,6 +2735,7 @@ const processOneBatch = async ({
 
     // Broadcast so the frontend shows updated fields.
     broadcastWorkspaceResourceSetUpdated(workspaceId, RESOURCE_TYPE.ENTITY);
+    return "done";
   } finally {
     previewPublisher.clear();
   }
@@ -2993,7 +3064,7 @@ type SetFieldsStatusArgs = {
       contentType: "pending";
       ownerRunId?: never;
       owner: {
-        runId: string;
+        runId: SafeId<"extractionRun">;
         batchId: string;
         deadlineAt: Date;
         attempt: 0 | 1;
@@ -3014,10 +3085,19 @@ const setFieldsStatus = async ({
   owner,
   ownerRunId,
   writeDb,
-}: SetFieldsStatusArgs) => {
+}: SetFieldsStatusArgs): Promise<"written" | "run-over"> => {
   const propertyIds = batch.properties.map((p) => p.id);
 
-  await writeDb(async (tx) => {
+  return await writeDb(async (tx) => {
+    if (owner) {
+      const joined = await joinActiveRun(tx, owner.runId);
+      if (Result.isError(joined)) {
+        throw joined.error;
+      }
+      if (!joined.value) {
+        return "run-over";
+      }
+    }
     // Re-check locks under the per-cell advisory lock. The
     // lockedPropertyIds snapshot above (line ~1007) is taken
     // outside any lock, so a manual edit that lands between that
@@ -3046,7 +3126,7 @@ const setFieldsStatus = async ({
     const writablePropertyIds = propertyIds.filter((id) => !lockedNow.has(id));
 
     if (writablePropertyIds.length === 0) {
-      return;
+      return "written";
     }
 
     const deleted = await tx
@@ -3088,12 +3168,13 @@ const setFieldsStatus = async ({
     }));
 
     await tx.insert(fields).values(fieldValues);
+    return "written";
   });
 };
 
 const claimPendingCells = async (
   args: Extract<SetFieldsStatusArgs, { contentType: "pending" }>,
-): Promise<void> => await setFieldsStatus(args);
+) => await setFieldsStatus(args);
 
 const settleOwnedCells = async (
   args: Extract<SetFieldsStatusArgs, { contentType: "error" | "unsupported" }>,

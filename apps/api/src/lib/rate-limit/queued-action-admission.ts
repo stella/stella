@@ -49,6 +49,8 @@ type QueuedKickoffOptions<T> = {
   logicalPhaseId: string;
   run: (signal: AbortSignal, reservePeriod: () => Promise<void>) => Promise<T>;
   periodReservation?: "on-acceptance";
+  /** As for `withActionAdmission`: the action goes back to the period. */
+  notStarted?: (error: unknown) => boolean;
   admission?: typeof withActionAdmission;
 };
 
@@ -59,6 +61,7 @@ export const runQueuedKickoff = async <T>({
   organizationStateDb,
   logicalPhaseId,
   periodReservation,
+  notStarted,
   run,
   admission = withActionAdmission,
 }: QueuedKickoffOptions<T>): Promise<T> => {
@@ -69,6 +72,7 @@ export const runQueuedKickoff = async <T>({
     execution: "queued-kickoff",
     periodIdentity: { actionKind, logicalPhaseId },
     periodReservation,
+    notStarted,
     run: async (signal) =>
       await run(signal, async () => {
         const reserved = await reserveQueuedKickoffPeriod();

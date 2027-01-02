@@ -175,6 +175,12 @@ const advisoryAcquisitions = () => {
         id: { organizationId, userId, idempotencyKey: "batch-1" },
         tx,
       }),
+    extractionRun: async (tx: AggregateAcquireTransaction) =>
+      await withAggregateLock({
+        aggregate: "extractionRun",
+        id: createSafeId<"extractionRun">(),
+        tx,
+      }),
     fileChatStart: async (tx: AggregateAcquireTransaction) =>
       await withAggregateLock({
         aggregate: "fileChatStart",

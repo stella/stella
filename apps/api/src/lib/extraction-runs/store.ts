@@ -1,20 +1,33 @@
-import { panic } from "better-result";
-import { and, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { panic, Result, TaggedError } from "better-result";
+import { and, eq, inArray, isNull, lte, notExists, or, sql } from "drizzle-orm";
 
 import type { rootDb } from "@/api/db/root";
-import { extractionRuns } from "@/api/db/schema";
+import {
+  extractionRuns,
+  fields,
+  waitingExtractionStarts,
+} from "@/api/db/schema";
 import type { ExtractionRunScope } from "@/api/db/schema";
+import { setSharedLockTimeout } from "@/api/db/shared-pool-timeouts";
+import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  lockWorkspaceLifecycle,
+  withAggregateLock,
+  withAggregateTransaction,
+} from "@/api/lib/db/aggregate-lock";
 import { readExtractionRunPhase } from "@/api/lib/extraction-runs/phase";
 import type { ExtractionRunPhase } from "@/api/lib/extraction-runs/phase";
 import { createWaitingStartStore } from "@/api/lib/extraction-runs/waiting-starts";
-import { brandPersistedWorkspaceId } from "@/api/lib/safe-id-boundaries";
 
 const ACTIVE_EXTRACTION_RUN_STATUSES = [
   "planning",
   "running",
   "finalizing",
 ] as const;
+
+/** Past it the start fails and lets go of the matter; nothing is recorded. */
+const RECORD_RUN_LOCK_WAIT_MS = 5000;
 
 export type ExtractionRunDb = typeof rootDb;
 
@@ -47,14 +60,52 @@ export type FailExtractionRunOptions = FinishExtractionRunOptions & {
   tx?: Pick<ExtractionRunDb, "update">;
 };
 
-type FailActiveExtractionRunsOptions = {
-  errorCode: string;
-  workspaceId: SafeId<"workspace">;
+type EndAbandonedExtractionRunsOptions = {
+  /** Only a run nothing was written to since then. */
+  before: Date;
+  /** Whether the run still holds its matter; failing to tell ends nothing. */
+  holdsMatter: (run: ExtractionRunKey) => Promise<boolean>;
+  /** The run has ended, for whoever still watches it. */
+  announce: (workspaceId: SafeId<"workspace">) => void;
+  limit: number;
 };
 
-type ListStaleActiveWorkspaceIdsOptions = {
-  before: Date;
-  limit: number;
+/** A run is recorded before its first job, so its workers always find it. */
+class ExtractionRunUnseenError extends TaggedError("ExtractionRunUnseenError")<{
+  message: string;
+}> {}
+
+/**
+ * Whether the run still goes on, for a worker about to claim cells in `tx`.
+ * Until `tx` ends nobody ends the run from outside, and its claims then speak
+ * for it. A run that `tx` cannot see is a fault, not an ended run.
+ */
+export const joinActiveRun = async (
+  tx: Pick<Transaction, "execute" | "select">,
+  id: SafeId<"extractionRun">,
+): Promise<Result<boolean, ExtractionRunUnseenError>> => {
+  await withAggregateLock({
+    aggregate: "extractionRun",
+    id,
+    mode: "shared",
+    tx,
+  });
+  // A statement of its own: it sees who ended the run while the lock waited.
+  const [run] = await tx
+    .select({ status: extractionRuns.status })
+    .from(extractionRuns)
+    .where(eq(extractionRuns.id, id))
+    .limit(1);
+  if (run === undefined) {
+    return Result.err(
+      new ExtractionRunUnseenError({
+        message: "The worker cannot see the run it works for",
+      }),
+    );
+  }
+  return Result.ok(
+    ACTIVE_EXTRACTION_RUN_STATUSES.some((active) => active === run.status),
+  );
 };
 
 const runKeyPredicate = ({
@@ -67,6 +118,86 @@ const runKeyPredicate = ({
     eq(extractionRuns.organizationId, organizationId),
     eq(extractionRuns.workspaceId, workspaceId),
   );
+
+/**
+ * Fail the runs whose workers are gone for good: no claim on the matter, no
+ * claimed cell, no start that comes back to them. Age alone ends nothing.
+ * Answers how many it ended.
+ */
+const endAbandonedRuns = async (
+  db: ExtractionRunDb,
+  { announce, before, holdsMatter, limit }: EndAbandonedExtractionRunsOptions,
+): Promise<number> => {
+  let count = 0;
+  const isAbandoned = and(
+    inArray(extractionRuns.status, ACTIVE_EXTRACTION_RUN_STATUSES),
+    // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- cutoff read from the caller's clock, never round-tripped through the database
+    lte(extractionRuns.updatedAt, before),
+    notExists(
+      db
+        .select({ id: waitingExtractionStarts.id })
+        .from(waitingExtractionStarts)
+        .where(eq(waitingExtractionStarts.id, extractionRuns.id)),
+    ),
+    // Only a pending cell is claimed, and those of a matter are indexed.
+    notExists(
+      db
+        .select({ id: fields.id })
+        .from(fields)
+        .where(
+          and(
+            eq(fields.workspaceId, extractionRuns.workspaceId),
+            sql`${fields.content}->>'type' = 'pending'`,
+            eq(fields.ownerRunId, sql`${extractionRuns.id}::text`),
+          ),
+        ),
+    ),
+  );
+  const runs = await db
+    .select({
+      id: extractionRuns.id,
+      organizationId: extractionRuns.organizationId,
+      workspaceId: extractionRuns.workspaceId,
+    })
+    .from(extractionRuns)
+    .where(isAbandoned)
+    .orderBy(extractionRuns.updatedAt)
+    .limit(limit);
+  for (const run of runs) {
+    if (await holdsMatter(run)) {
+      continue;
+    }
+    // db-await-in-loop: one short transaction for each of a bounded few.
+    const ended = await withAggregateTransaction(db, async (tx) => {
+      const { status } = await withAggregateLock({
+        aggregate: "extractionRun",
+        id: run.id,
+        tx,
+        wait: "nowait",
+      });
+      // A worker is claiming cells for it this very moment.
+      if (status !== "locked") {
+        return [];
+      }
+      // Looks again: no worker can claim a cell for the run from here on.
+      // audit: skip - the run's own bookkeeping; the start was recorded.
+      return await tx
+        .update(extractionRuns)
+        .set({
+          errorCode: "ExtractionRunAbandoned",
+          finishedAt: new Date(),
+          status: "failed",
+        })
+        .where(and(runKeyPredicate(run), isAbandoned))
+        .returning({ id: extractionRuns.id });
+    });
+    if (ended.length > 0) {
+      count += 1;
+      announce(run.workspaceId);
+    }
+  }
+  return count;
+};
 
 const requireNonnegativeInteger = (value: number, label: string): number => {
   if (!Number.isSafeInteger(value) || value < 0) {
@@ -130,7 +261,9 @@ export const createExtractionRunStore = (db: ExtractionRunDb) => {
 
     /**
      * Record the run, or find how far it got when a waiting start is tried again:
-     * the phase says whether it may be planned.
+     * the phase says whether it may be planned. Recorded under the matter's key:
+     * who changes a column with its cells sees the run, or the run, which reads
+     * the columns only after this, sees the change.
      */
     create: async ({
       id,
@@ -139,10 +272,14 @@ export const createExtractionRunStore = (db: ExtractionRunDb) => {
       scope,
       workspaceId,
     }: CreateExtractionRunOptions): Promise<ExtractionRunPhase> => {
-      await db
-        .insert(extractionRuns)
-        .values({ id, organizationId, requestedBy, scope, workspaceId })
-        .onConflictDoNothing();
+      await withAggregateTransaction(db, async (tx) => {
+        await setSharedLockTimeout(tx, RECORD_RUN_LOCK_WAIT_MS);
+        await lockWorkspaceLifecycle(tx, workspaceId);
+        await tx
+          .insert(extractionRuns)
+          .values({ id, organizationId, requestedBy, scope, workspaceId })
+          .onConflictDoNothing();
+      });
       const phase = await readExtractionRunPhase(db, {
         id,
         organizationId,
@@ -269,45 +406,8 @@ export const createExtractionRunStore = (db: ExtractionRunDb) => {
         );
     },
 
-    failActiveForWorkspace: async ({
-      errorCode,
-      workspaceId,
-    }: FailActiveExtractionRunsOptions): Promise<void> => {
-      await db
-        .update(extractionRuns)
-        .set({
-          errorCode: normalizeErrorCode(errorCode),
-          finishedAt: new Date(),
-          status: "failed",
-        })
-        .where(
-          and(
-            eq(extractionRuns.workspaceId, workspaceId),
-            inArray(extractionRuns.status, ACTIVE_EXTRACTION_RUN_STATUSES),
-          ),
-        );
-    },
-
-    listStaleActiveWorkspaceIds: async ({
-      before,
-      limit,
-    }: ListStaleActiveWorkspaceIdsOptions): Promise<SafeId<"workspace">[]> => {
-      const validatedLimit = requireNonnegativeInteger(limit, "limit");
-      if (validatedLimit === 0) {
-        return [];
-      }
-      const rows = await db
-        .selectDistinct({ workspaceId: extractionRuns.workspaceId })
-        .from(extractionRuns)
-        .where(
-          and(
-            inArray(extractionRuns.status, ACTIVE_EXTRACTION_RUN_STATUSES),
-            // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- cutoff read from the caller's clock, never round-tripped through the database
-            lte(extractionRuns.updatedAt, before),
-          ),
-        )
-        .limit(validatedLimit);
-      return rows.map((row) => brandPersistedWorkspaceId(row.workspaceId));
-    },
+    endAbandoned: async (
+      options: EndAbandonedExtractionRunsOptions,
+    ): Promise<number> => await endAbandonedRuns(db, options),
   };
 };

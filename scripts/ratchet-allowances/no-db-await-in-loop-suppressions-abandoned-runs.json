@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/lib/extraction-runs/store.ts",
+  "delta": 1,
+  "reason": "Each run without workers is ended in a short transaction of its own, which skips a run that a worker joins at that moment. One pass takes at most 100."
+}

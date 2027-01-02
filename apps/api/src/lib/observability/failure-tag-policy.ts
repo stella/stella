@@ -14,6 +14,7 @@ export const TAGGED_FAILURE_REASON = {
   DatabasePasswordError: "pg_auth_failed",
   DatabaseSecretError: "tagged_failure",
   TextGapsRefusedError: "tagged_failure",
+  MatterHeldError: "conflict",
   WaitingStartAbandonedError: "tagged_failure",
   InstallChannelError: "tagged_failure",
   NativeUpdateError: "tagged_failure",
@@ -842,6 +843,7 @@ export const TAGGED_FAILURE_REASON = {
   OwedWorkUnreadableError: "tagged_failure",
   TokenRevocationError: "upstream_unavailable",
   RequiredRepairBlockedError: "tagged_failure",
+  ExtractionRunUnseenError: "tagged_failure",
 } as const satisfies Record<FailureTag, FailureReason>;
 
 const reasons = new Map<string, FailureReason>(

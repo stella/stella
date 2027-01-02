@@ -138,6 +138,10 @@ export const aggregateFences = () => {
       id: { id: "desktop-credential", userId: mintAuthProviderId<"user">() },
       mode: "update",
     },
+    extractionRun: {
+      aggregate: "extractionRun",
+      id: createSafeId<"extractionRun">(),
+    },
     fileChatStart: {
       aggregate: "fileChatStart",
       id: {
