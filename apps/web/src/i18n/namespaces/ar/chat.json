@@ -669,9 +669,6 @@
       "permissionPlan": "خطة",
       "permissionPlanDescription": "يقرأ ويخطط أولًا، ويسأل قبل أي تغيير حتى توافق على الخطة.",
       "permissionSandboxed": "يعمل في بيئة معزولة، ويسأل قبل تغيير أي شيء على حاسوبك.",
-      "permissionScaleHigh": "باستقلالية",
-      "permissionScaleLow": "بحذر",
-      "permissionUnavailable": "غير متاح على هذا الحاسوب",
       "permissions": "الأذونات",
       "refusalConflictingRunMode": "يطلب هذا الطلب التشغيل في السحابة وعلى حاسوبك معًا. اختر واحدًا من قائمة التشغيل على.",
       "refusalFolderNotApproved": "اسمح أولًا للذكاء الاصطناعي بالعمل في المجلد المرتبط بهذه الدردشة.",
@@ -929,6 +926,7 @@
     "richContentTitle": "محتوى تفاعلي",
     "richContentUnavailable": "لا يمكن عرض هذا المحتوى بأمان.",
     "runOn": {
+      "browserScope": "ينطبق على علامة تبويب المتصفح التي تشاركها مع الذكاء الاصطناعي.",
       "checkFailed": "تعذّر التحقق من حاسوبك",
       "chipLabel": "مكان التشغيل: {place}",
       "cloud": "السحابة",
@@ -937,7 +935,7 @@
       "cloudPermissionAutoDescription": "ينقر أيضًا من تلقاء نفسه؛ يسأل قبل الكتابة خارج حقل البحث.",
       "cloudPermissionFullAutoDescription": "ينقر ويكتب من تلقاء نفسه. تسجّل الدخول بنفسك دائمًا.",
       "cloudPermissionPlanDescription": "يفتح المواقع الإلكترونية ويقرؤها؛ لا ينقر ولا يكتب أبدًا.",
-      "cloudPermissionsHint": "يحدد ما تفعله الدردشة في متصفحك دون أن تسأل.",
+      "connectAgent": "ربط أداة ذكاء اصطناعي أخرى",
       "hintAntigravity": "ثبّت Antigravity 1.5 أو أحدث، ثم سجّل الدخول منه",
       "hintCheck": "تحقّق منه في stella desktop",
       "hintInstall": "ثبّته من stella desktop",
@@ -948,7 +946,9 @@
       "localFolderPlace": "حاسوبك، {harness}، {folder}",
       "localFolderSelection": "حاسوبك · {harness} · {folder}",
       "localPlace": "حاسوبك، {harness}",
+      "localScope": "ينطبق على الملفات والأوامر على جهازك.",
       "localSelection": "حاسوبك · {harness}",
+      "organizationKey": "مفتاح API الخاص بالمؤسسة",
       "placeState": "{place}. {state}",
       "startedInCloud": "بدأت هذه الدردشة الجديدة في السحابة لأن {harness} غير متاح على حاسوبك ({state})",
       "startedInCloudCheckFailed": "بدأت هذه الدردشة الجديدة في السحابة لأنه تعذّر التحقق من حاسوبك",
@@ -956,9 +956,9 @@
       "stepsInstall": "جارٍ فتح stella desktop. إن لم يُفتح، فافتحه على حاسوبك، ثم اختر في الإعدادات › عام زر تثبيت بجوار {harness}.",
       "stepsSignInClaudeCode": "جارٍ فتح stella desktop لتسجيل الدخول. إن لم يُفتح، فافتحه واختر الإعدادات › عام › تسجيل الدخول باستخدام Claude.",
       "stepsSignInCodex": "جارٍ فتح stella desktop لتسجيل الدخول. إن لم يُفتح، فافتحه واختر الإعدادات › عام › المتابعة باستخدام ChatGPT.",
+      "usageBilling": "تدفع مؤسستك تكاليف استخدام الذكاء الاصطناعي.",
       "where": "مكان التشغيل",
-      "yourComputer": "حاسوبك",
-      "yourComputerDescription": "يستخدم Codex أو Claude Code على حاسوبك باشتراكك الخاص. يمكنه قراءة الملفات وتغييرها في مجلد هذه الدردشة، وتحدد الأذونات ما يمكنه فعله دون أن يسألك."
+      "yourComputer": "حاسوبك"
     },
     "selectExportContent": "حدد ما تريد تضمينه في التصدير.",
     "selection": {

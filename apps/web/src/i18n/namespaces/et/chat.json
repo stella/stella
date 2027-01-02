@@ -669,9 +669,6 @@
       "permissionPlan": "Plaan",
       "permissionPlanDescription": "Kõigepealt loeb ja planeerib; küsib enne iga muudatust, kuni plaani kinnitad.",
       "permissionSandboxed": "Töötab liivakastis; küsib enne, kui teie arvutis midagi muudab.",
-      "permissionScaleHigh": "Iseseisev",
-      "permissionScaleLow": "Ettevaatlik",
-      "permissionUnavailable": "Selles arvutis pole saadaval",
       "permissions": "Õigused",
       "refusalConflictingRunMode": "See päring soovib käivituda korraga pilves ja teie arvutis. Valige menüüs Käivita üks.",
       "refusalFolderNotApproved": "Lubage esmalt AI-l töötada selle vestlusega seotud kaustas.",
@@ -929,6 +926,7 @@
     "richContentTitle": "Interaktiivne sisu",
     "richContentUnavailable": "Seda sisu ei saa turvaliselt kuvada.",
     "runOn": {
+      "browserScope": "Kehtib brauseri vahekaardi kohta, mida AI-ga jagate.",
       "checkFailed": "Teie arvutit ei õnnestunud kontrollida",
       "chipLabel": "Töötab: {place}",
       "cloud": "Pilv",
@@ -937,7 +935,7 @@
       "cloudPermissionAutoDescription": "Klõpsab ka ise; küsib enne kirjutamist väljaspool otsinguvälja.",
       "cloudPermissionFullAutoDescription": "Klõpsab ja kirjutab ise. Sisse logite alati ise.",
       "cloudPermissionPlanDescription": "Avab ja loeb veebisaite; ei klõpsa ega kirjuta kunagi.",
-      "cloudPermissionsHint": "Määrab, mida vestlus teie brauseris küsimata teeb.",
+      "connectAgent": "Ühenda teine AI",
       "hintAntigravity": "Paigaldage Antigravity 1.5 või uuem ja logige selles sisse",
       "hintCheck": "Kontrolli seda stella desktopis",
       "hintInstall": "Paigalda see stella desktopist",
@@ -948,7 +946,9 @@
       "localFolderPlace": "Teie arvuti, {harness}, {folder}",
       "localFolderSelection": "Teie arvuti · {harness} · {folder}",
       "localPlace": "Teie arvuti, {harness}",
+      "localScope": "Kehtib teie arvutis failidega töötamise ja käskude käivitamise kohta.",
       "localSelection": "Teie arvuti · {harness}",
+      "organizationKey": "Organisatsiooni API-võti",
       "placeState": "{place}. {state}",
       "startedInCloud": "See uus vestlus algas pilves, sest {harness} pole teie arvutis saadaval ({state})",
       "startedInCloudCheckFailed": "See uus vestlus algas pilves, sest teie arvutit ei õnnestunud kontrollida",
@@ -956,9 +956,9 @@
       "stepsInstall": "stella desktop avaneb. Kui see ei avane, ava see oma arvutis ja vali jaotises Seaded › Üldine rea {harness} juures Installi.",
       "stepsSignInClaudeCode": "stella desktop avaneb sisselogimiseks. Kui see ei avane, ava see ja vali Seaded › Üldine › Logi sisse Claude’iga.",
       "stepsSignInCodex": "stella desktop avaneb sisselogimiseks. Kui see ei avane, ava see ja vali Seaded › Üldine › Jätka ChatGPT-ga.",
+      "usageBilling": "AI kasutamise eest maksab teie organisatsioon.",
       "where": "Töötab",
-      "yourComputer": "Teie arvuti",
-      "yourComputerDescription": "Kasutab teie arvutis Codexit või Claude Code'i teie enda tellimusega. See saab lugeda ja muuta selle vestluse kausta faile; õigused määravad, mida see tohib küsimata teha."
+      "yourComputer": "Teie arvuti"
     },
     "selectExportContent": "Valige, mida eksportida.",
     "selection": {

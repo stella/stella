@@ -64,7 +64,10 @@ import { useRequiredRouteProvider } from "@/components/route-provider-scope/rout
 import { useChromeQuery } from "@/hooks/use-chrome-query";
 import { getAnalytics, useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
-import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
+import {
+  useAuthenticatedUser,
+  useMaybeAuthenticatedUser,
+} from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
@@ -417,6 +420,25 @@ export const useLawSuggestionRunSaid = () => {
     run: view.type === "items" ? view.items.lawSuggestionRun : undefined,
     at: query.dataUpdatedAt,
   };
+};
+
+/** The shell owns the read. Only attribute usage to an organization key
+ * when the member's current cloud configuration confirms it. */
+export const useOrganizationModelKey = (organizationId: string) => {
+  const user = useMaybeAuthenticatedUser();
+  const view = queryView(
+    useChromeQuery({
+      ...aiAvailabilityOptions({ organizationId, userId: user?.id ?? "" }),
+      enabled: false,
+    }),
+  );
+  return (
+    user?.activeOrganizationId === organizationId &&
+    view.type === "items" &&
+    view.items.available &&
+    view.items.orgConfigured &&
+    !view.items.mockAnswers
+  );
 };
 
 /** What keeps a cloud model from answering, for a surface that explains it. */

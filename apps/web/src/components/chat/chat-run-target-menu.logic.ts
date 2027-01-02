@@ -26,6 +26,7 @@ import {
   type DesktopRunnerApprovalMode,
 } from "@stll/api-contract/desktop-runner";
 
+import { AUTOMATIC_APPROVALS } from "@/features/chat/new-chat-target.logic";
 import type { TranslationKey } from "@/i18n/types";
 import { CHAT_PERMISSION_LEVEL_LABEL_KEYS } from "@/lib/ai-execution/chat-permission-levels";
 
@@ -70,7 +71,7 @@ export const CLOUD_PERMISSION_KEYS = {
     description: "chat.runOn.cloudPermissionAutoDescription",
   },
   full_auto: {
-    label: CHAT_PERMISSION_LEVEL_LABEL_KEYS.full_auto,
+    label: CHAT_PERMISSION_LEVEL_LABEL_KEYS.auto,
     description: "chat.runOn.cloudPermissionFullAutoDescription",
   },
 } as const satisfies Record<
@@ -196,7 +197,7 @@ export const withRunFolder = (
 /**
  * The target for a model picked under a ready harness. The permission mode
  * carries over, from stella's models too, when this harness can run in it,
- * and is Ask otherwise; a mode
+ * with browser automation mapped to local Auto. Otherwise it asks. A mode
  * above the organization's ceiling falls to the highest one it allows. The
  * reasoning effort carries over when the picked model offers it, and is the
  * harness's default otherwise.
@@ -211,7 +212,14 @@ export const localRunTargetFor = ({
   option: Extract<ChatLocalHarnessOption, { state: "ready" }>;
   model: string;
   maxApprovals: DesktopRunnerApprovalMode;
-}): ChatRunTarget => {
+}): ChatLocalRunTarget => {
+  // Browser automation includes typing. Never carry that as permission
+  // to run local commands at the computer's most permissive level.
+  const mode =
+    selected.kind === "cloud" &&
+    selected.approvals === AUTOMATIC_APPROVALS.cloud
+      ? AUTOMATIC_APPROVALS.local
+      : selected.approvals;
   const effort = selected.kind === "local" ? selected.reasoningEffort : null;
   // No such model offers no effort.
   const offered = option.models.find(
@@ -228,8 +236,8 @@ export const localRunTargetFor = ({
       ? { folder: selected.folder }
       : {}),
     approvals: approvalModeWithin({
-      mode: option.approvalModes.includes(selected.approvals)
-        ? selected.approvals
+      mode: option.approvalModes.includes(mode)
+        ? mode
         : DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
       ceiling: maxApprovals,
       offered: option.approvalModes,
@@ -238,73 +246,59 @@ export const localRunTargetFor = ({
 };
 
 /**
- * Whether a permission mode can be chosen: `computer` when the computer
- * cannot run the harness in it, `organization` when it is above what the
- * organization allows.
- */
-export type PermissionAvailability = "available" | "computer" | "organization";
-
-/**
  * What the menu shows about permissions for the selected target: a choice of
  * modes, each with whether it can be chosen and why not; the harness's one
  * fixed behaviour when it reports a single mode, so nothing is offered that
  * would run the same way; `null` when its harness cannot take a turn. On
- * stella's models every mode is offered, held to the organization's ceiling.
+ * stella's models the automatic choice covers browser clicks and typing.
  */
 export type PermissionView =
   | {
       type: "choice";
       modes: {
         mode: DesktopRunnerApprovalMode;
-        availability: PermissionAvailability;
+        availability: "available" | "organization";
       }[];
     }
   | { type: "fixed"; harness: ChatLocalRunHarness };
-
-const availabilityOf = (
-  mode: DesktopRunnerApprovalMode,
-  offered: readonly DesktopRunnerApprovalMode[],
-  maxApprovals: DesktopRunnerApprovalMode,
-): PermissionAvailability => {
-  if (!offered.includes(mode)) {
-    return "computer";
-  }
-  return isApprovalModeWithin(mode, maxApprovals)
-    ? "available"
-    : "organization";
-};
 
 export const permissionView = (
   selected: ChatRunTarget,
   options: readonly ChatLocalHarnessOption[],
   maxApprovals: DesktopRunnerApprovalMode,
 ): PermissionView | null => {
-  if (selected.kind === CHAT_RUN_TARGET_KIND.cloud) {
-    return {
-      type: "choice",
-      modes: DESKTOP_RUNNER_APPROVAL_MODES.map((mode) => ({
-        mode,
-        availability: availabilityOf(
-          mode,
-          DESKTOP_RUNNER_APPROVAL_MODES,
-          maxApprovals,
-        ),
-      })),
-    };
-  }
-  const option = options.find(({ harness }) => harness === selected.harness);
-  if (option?.state !== "ready") {
+  const cloud = selected.kind === CHAT_RUN_TARGET_KIND.cloud;
+  const option = cloud
+    ? null
+    : options.find(({ harness }) => harness === selected.harness);
+  if (option !== null && option?.state !== "ready") {
     return null;
   }
-  if (option.approvalModes.length <= 1) {
+  if (option !== null && option.approvalModes.length <= 1) {
     return { type: "fixed", harness: option.harness };
   }
+  const offered = option?.approvalModes ?? DESKTOP_RUNNER_APPROVAL_MODES;
+  // A stored browser Auto still asks before typing. Show its actual scope
+  // until the member changes it, including under an Auto organization cap.
+  const automatic =
+    cloud && (maxApprovals === "auto" || selected.approvals === "auto")
+      ? "auto"
+      : AUTOMATIC_APPROVALS[selected.kind];
+  const choices = new Set([
+    automatic,
+    DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
+    selected.approvals,
+  ] as const);
   return {
     type: "choice",
-    modes: DESKTOP_RUNNER_APPROVAL_MODES.map((mode) => ({
-      mode,
-      availability: availabilityOf(mode, option.approvalModes, maxApprovals),
-    })),
+    modes: [...choices]
+      .filter((mode) => offered.includes(mode))
+      .map((mode) => ({
+        mode,
+        availability: isApprovalModeWithin(mode, maxApprovals)
+          ? "available"
+          : "organization",
+      })),
   };
 };
 
@@ -334,7 +328,12 @@ export const effectiveRunTarget = (
     ({ harness }) => harness === chosen.harness,
   );
   const approvals = approvalModeWithin({
-    mode: chosen.approvals,
+    mode:
+      chosen.approvals === AUTOMATIC_APPROVALS.local &&
+      option?.state === "ready" &&
+      !option.approvalModes.includes(chosen.approvals)
+        ? DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE
+        : chosen.approvals,
     ceiling: readiness.maxApprovals,
     offered: option?.state === "ready" ? option.approvalModes : undefined,
   });

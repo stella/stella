@@ -669,9 +669,6 @@
       "permissionPlan": "Planas",
       "permissionPlanDescription": "Pirmiausia skaito ir planuoja; prieš kiekvieną pakeitimą klausia, kol nepatvirtinsite plano.",
       "permissionSandboxed": "Veikia izoliuotoje aplinkoje; prieš ką nors keisdamas jūsų kompiuteryje, paklausia.",
-      "permissionScaleHigh": "Savarankiškai",
-      "permissionScaleLow": "Atsargiai",
-      "permissionUnavailable": "Šiame kompiuteryje nepasiekiama",
       "permissions": "Leidimai",
       "refusalConflictingRunMode": "Ši užklausa prašo veikti debesyje ir jūsų kompiuteryje. Pasirinkite vieną meniu Paleisti.",
       "refusalFolderNotApproved": "Pirmiausia leiskite DI dirbti su šiuo pokalbiu susietame aplanke.",
@@ -929,6 +926,7 @@
     "richContentTitle": "Interaktyvus turinys",
     "richContentUnavailable": "Šio turinio negalima saugiai rodyti.",
     "runOn": {
+      "browserScope": "Taikoma naršyklės skirtukui, kurią bendrinate su DI.",
       "checkFailed": "Nepavyko patikrinti jūsų kompiuterio",
       "chipLabel": "Kur veikia: {place}",
       "cloud": "Debesis",
@@ -937,7 +935,7 @@
       "cloudPermissionAutoDescription": "Spustelėja ir pats; prieš rašydamas ne paieškos lauke paklausia.",
       "cloudPermissionFullAutoDescription": "Spustelėja ir rašo pats. Prisijungiate visada patys.",
       "cloudPermissionPlanDescription": "Atidaro ir skaito svetaines; niekada nespusteli ir nerašo.",
-      "cloudPermissionsHint": "Nustato, ką pokalbis jūsų naršyklėje daro neklausdamas.",
+      "connectAgent": "Prijungti kitą DI",
       "hintAntigravity": "Įdiekite Antigravity 1.5 ar naujesnę versiją ir prisijunkite joje",
       "hintCheck": "Patikrinkite jį per stella desktop",
       "hintInstall": "Įdiekite jį per stella desktop",
@@ -948,7 +946,9 @@
       "localFolderPlace": "Jūsų kompiuteris, {harness}, {folder}",
       "localFolderSelection": "Jūsų kompiuteris · {harness} · {folder}",
       "localPlace": "Jūsų kompiuteris, {harness}",
+      "localScope": "Taikoma darbui su failais ir komandų vykdymui jūsų kompiuteryje.",
       "localSelection": "Jūsų kompiuteris · {harness}",
+      "organizationKey": "Organizacijos API raktas",
       "placeState": "{place}. {state}",
       "startedInCloud": "Šis naujas pokalbis pradėtas debesyje, nes {harness} jūsų kompiuteryje nepasiekiamas ({state})",
       "startedInCloudCheckFailed": "Šis naujas pokalbis pradėtas debesyje, nes nepavyko patikrinti jūsų kompiuterio",
@@ -956,9 +956,9 @@
       "stepsInstall": "Atidaroma stella desktop. Jei programa neatsidaro, atidarykite ją savo kompiuteryje ir skiltyje Nustatymai › Bendra prie {harness} pasirinkite Įdiegti.",
       "stepsSignInClaudeCode": "Atidaroma stella desktop prisijungimui. Jei programa neatsidaro, atidarykite ją ir pasirinkite Nustatymai › Bendra › Prisijungti su Claude.",
       "stepsSignInCodex": "Atidaroma stella desktop prisijungimui. Jei programa neatsidaro, atidarykite ją ir pasirinkite Nustatymai › Bendra › Tęsti su ChatGPT.",
+      "usageBilling": "Už DI naudojimą moka jūsų organizacija.",
       "where": "Kur veikia",
-      "yourComputer": "Jūsų kompiuteris",
-      "yourComputerDescription": "Naudoja Codex arba Claude Code jūsų kompiuteryje su jūsų pačių prenumerata. Gali skaityti ir keisti šio pokalbio aplanko failus; leidimai nustato, ką jis gali daryti neklausdamas."
+      "yourComputer": "Jūsų kompiuteris"
     },
     "selectExportContent": "Pasirinkite, ką įtraukti eksportuojant.",
     "selection": {

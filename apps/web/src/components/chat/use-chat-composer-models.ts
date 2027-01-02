@@ -182,6 +182,7 @@ type ThreadStart =
       type: "decided";
       runTarget: ChatRunTarget;
       runTargetSource: ChatRunTargetSource;
+      permissions: "initial" | "preserve";
       /** The member's last choice on a computer, to say why it was not taken. */
       remembered: ChatLocalRunTarget | null;
     }
@@ -242,13 +243,16 @@ const decidedStart = ({
   lastRunOn,
   runTarget,
   runTargetSource,
+  permissions,
 }: Pick<StoredChatModels, "lastRunOn"> & {
   runTarget: ChatRunTarget;
   runTargetSource: ChatRunTargetSource;
+  permissions: "initial" | "preserve";
 }): ThreadStart => ({
   type: "decided",
   runTarget,
   runTargetSource,
+  permissions,
   remembered:
     lastRunOn?.kind === CHAT_RUN_TARGET_KIND.local
       ? { ...lastRunOn, approvals: DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE }
@@ -272,7 +276,12 @@ const startAfterRead = ({
   if (start.type === "decided") {
     return start;
   }
-  return decidedStart({ lastRunOn, runTarget, runTargetSource });
+  return decidedStart({
+    lastRunOn,
+    runTarget,
+    runTargetSource,
+    permissions: "initial",
+  });
 };
 
 /** The member's last choice, when the server started the chat in the cloud. */
@@ -474,7 +483,7 @@ const startAsRead = ({
     place !== undefined &&
     read?.runTargetSource !== CHAT_RUN_TARGET_SOURCE.chat
   ) {
-    return decidedStart(place);
+    return decidedStart({ ...place, permissions: "preserve" });
   }
   if (read === undefined) {
     return start;
@@ -786,8 +795,14 @@ export const useChatComposerModels = ({
   const pick = (change: Partial<ComposerChoice>) => {
     const current = queryClient.getQueryData(queryKey);
     if (current !== undefined) {
+      // A model write stores the whole choice, including the permission
+      // level shown after the organization and computer limits were applied.
       owner.pick(
-        choiceOf(current, { start: thread.startFor(current), anonymized }),
+        {
+          model: current.model,
+          reasoningEffort: current.reasoningEffort,
+          runTarget: getRunTarget(),
+        },
         change,
       );
       return;

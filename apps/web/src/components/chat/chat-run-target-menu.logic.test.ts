@@ -218,25 +218,33 @@ const READY_CLAUDE: Extract<ChatLocalHarnessOption, { state: "ready" }> = {
 const CLAUDE = { ...LOCAL, harness: "claude-code", model: "sonnet" } as const;
 
 describe("the permission choice", () => {
-  test("on stella's models every level is offered, held to the organization's ceiling", () => {
+  test("browser automation includes typing unless the organization requires more prompts", () => {
     for (const ceiling of CHAT_LOCAL_RUN_APPROVAL_CEILINGS) {
       expect(
         permissionView({ kind: "cloud", approvals: "ask" }, [], ceiling),
       ).toEqual({
         type: "choice",
-        modes: DESKTOP_RUNNER_APPROVAL_MODES.map((mode) => ({
-          mode,
-          availability:
-            DESKTOP_RUNNER_APPROVAL_MODES.indexOf(mode) <=
-            DESKTOP_RUNNER_APPROVAL_MODES.indexOf(ceiling)
-              ? "available"
-              : "organization",
-        })),
+        modes: [
+          {
+            mode: ceiling === "auto" ? "auto" : "full_auto",
+            availability: ceiling === "ask" ? "organization" : "available",
+          },
+          { mode: "ask", availability: "available" },
+        ],
       });
     }
   });
 
-  test("on a computer it is offered only for a harness that is ready", () => {
+  test("the current level stays visible on existing chats without granting a wider mode", () => {
+    for (const approvals of DESKTOP_RUNNER_APPROVAL_MODES) {
+      const view = permissionView({ kind: "cloud", approvals }, [], NO_LIMIT);
+      expect(
+        view?.type === "choice" && view.modes.map(({ mode }) => mode),
+      ).toContain(approvals);
+    }
+  });
+
+  test("a computer offers supported choices and explains organization limits", () => {
     expect(
       permissionView(
         CLAUDE,
@@ -244,41 +252,18 @@ describe("the permission choice", () => {
         NO_LIMIT,
       ),
     ).toBeNull();
-    expect(permissionView(CLAUDE, [READY_CLAUDE], NO_LIMIT)).toEqual({
-      type: "choice",
-      modes: [
-        { mode: "plan", availability: "available" },
-        { mode: "ask", availability: "available" },
-        { mode: "auto", availability: "available" },
-        { mode: "full_auto", availability: "computer" },
-      ],
-    });
-  });
-
-  test("a mode above the organization's limit is unavailable for that reason; one the computer cannot run says so first", () => {
-    // Plan continues as Ask once approved, so every limit allows it.
-    expect(permissionView(CLAUDE, [READY_CLAUDE], "ask")).toEqual({
-      type: "choice",
-      modes: [
-        { mode: "plan", availability: "available" },
-        { mode: "ask", availability: "available" },
-        { mode: "auto", availability: "organization" },
-        { mode: "full_auto", availability: "computer" },
-      ],
-    });
-    const sandboxing = {
-      ...READY_CLAUDE,
-      approvalModes: ["plan", "ask", "auto", "full_auto"],
-    } as const;
-    expect(permissionView(CLAUDE, [sandboxing], "auto")).toEqual({
-      type: "choice",
-      modes: [
-        { mode: "plan", availability: "available" },
-        { mode: "ask", availability: "available" },
-        { mode: "auto", availability: "available" },
-        { mode: "full_auto", availability: "organization" },
-      ],
-    });
+    for (const ceiling of CHAT_LOCAL_RUN_APPROVAL_CEILINGS) {
+      expect(permissionView(CLAUDE, [READY_CLAUDE], ceiling)).toEqual({
+        type: "choice",
+        modes: [
+          {
+            mode: "auto",
+            availability: ceiling === "ask" ? "organization" : "available",
+          },
+          { mode: "ask", availability: "available" },
+        ],
+      });
+    }
   });
 
   test("a harness that runs in one mode offers no choice, only its fixed behaviour", () => {
@@ -315,6 +300,11 @@ describe("the permission choice", () => {
       ...CLAUDE,
       model: "opus",
       approvals: "ask",
+    });
+    expect(pick({ kind: "cloud", approvals: "full_auto" })).toEqual({
+      ...CLAUDE,
+      model: "opus",
+      approvals: "auto",
     });
     expect(pick({ kind: "cloud", approvals: "ask" })).toEqual({
       ...CLAUDE,
@@ -425,6 +415,12 @@ describe("the selected run target", () => {
       runners: [runner([harness])],
       maxApprovals,
     });
+    expect(
+      effectiveRunTarget(
+        { ...CLAUDE, approvals: "auto" },
+        readiness(NO_LIMIT, { ...sandboxingClaude, approvalModes: ["ask"] }),
+      ),
+    ).toEqual(CLAUDE);
     const stored = { ...CLAUDE, approvals: "full_auto" } as const;
     expect(effectiveRunTarget(stored, readiness("auto"))).toEqual({
       ...stored,
@@ -722,9 +718,7 @@ describe("a linked folder", () => {
       model: "opus",
       maxApprovals: NO_LIMIT,
     });
-    expect(picked.kind === "local" ? picked.folder : null).toEqual(
-      target.folder,
-    );
+    expect(picked.folder).toEqual(target.folder);
     expect(sameRunTarget(target, LOCAL)).toBe(false);
     expect(sameRunTarget(withRunFolder(target, undefined), LOCAL)).toBe(true);
   });

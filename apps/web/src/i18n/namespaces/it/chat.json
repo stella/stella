@@ -669,9 +669,6 @@
       "permissionPlan": "Piano",
       "permissionPlanDescription": "Legge e pianifica prima; chiede prima di qualsiasi modifica finché non approvi il piano.",
       "permissionSandboxed": "Viene eseguito in una sandbox; chiede prima di modificare il tuo computer.",
-      "permissionScaleHigh": "Autonomo",
-      "permissionScaleLow": "Prudente",
-      "permissionUnavailable": "Non disponibile su questo computer",
       "permissions": "Permessi",
       "refusalConflictingRunMode": "La richiesta prevede l’esecuzione sia nel cloud sia sul tuo computer. Scegline uno in Esegui su.",
       "refusalFolderNotApproved": "Consenti prima all’AI di lavorare nella cartella collegata a questa chat.",
@@ -929,6 +926,7 @@
     "richContentTitle": "Contenuto interattivo",
     "richContentUnavailable": "Questo contenuto non può essere visualizzato in sicurezza.",
     "runOn": {
+      "browserScope": "Si applica alla scheda del browser che condividi con l’AI.",
       "checkFailed": "Non è stato possibile controllare il tuo computer",
       "chipLabel": "Esegui su: {place}",
       "cloud": "Cloud",
@@ -937,7 +935,7 @@
       "cloudPermissionAutoDescription": "Fa clic anche da sé; chiede prima di digitare fuori da un campo di ricerca.",
       "cloudPermissionFullAutoDescription": "Fa clic e digita da sé. L’accesso lo effettui sempre tu.",
       "cloudPermissionPlanDescription": "Apre e legge i siti web; non fa mai clic né digita.",
-      "cloudPermissionsHint": "Stabilisce che cosa fa la chat nel tuo browser senza chiedere.",
+      "connectAgent": "Collega un’altra AI",
       "hintAntigravity": "Installa Antigravity 1.5 o successivo, poi accedi da lì",
       "hintCheck": "Controllalo in stella desktop",
       "hintInstall": "Installalo da stella desktop",
@@ -948,7 +946,9 @@
       "localFolderPlace": "Il tuo computer, {harness}, {folder}",
       "localFolderSelection": "Il tuo computer · {harness} · {folder}",
       "localPlace": "Il tuo computer, {harness}",
+      "localScope": "Si applica ai file e ai comandi sul tuo computer.",
       "localSelection": "Il tuo computer · {harness}",
+      "organizationKey": "Chiave API dell’organizzazione",
       "placeState": "{place}. {state}",
       "startedInCloud": "Questa nuova chat è stata avviata nel cloud perché {harness} sul tuo computer non è disponibile ({state})",
       "startedInCloudCheckFailed": "Questa nuova chat è stata avviata nel cloud perché non è stato possibile controllare il tuo computer",
@@ -956,9 +956,9 @@
       "stepsInstall": "Apertura di stella desktop. Se non si apre, aprilo sul tuo computer e, in Impostazioni › Generale, scegli Installa per {harness}.",
       "stepsSignInClaudeCode": "Apertura di stella desktop per l’accesso. Se non si apre, aprilo e scegli Impostazioni › Generale › Accedi con Claude.",
       "stepsSignInCodex": "Apertura di stella desktop per l’accesso. Se non si apre, aprilo e scegli Impostazioni › Generale › Continua con ChatGPT.",
+      "usageBilling": "La tua organizzazione paga per l’uso dell’AI.",
       "where": "Esecuzione su",
-      "yourComputer": "Il tuo computer",
-      "yourComputerDescription": "Usa Codex o Claude Code sul tuo computer con il tuo abbonamento. Può leggere e modificare i file nella cartella di questa chat; i suoi permessi stabiliscono cosa fa senza chiedere."
+      "yourComputer": "Il tuo computer"
     },
     "selectExportContent": "Seleziona cosa includere nell’esportazione.",
     "selection": {

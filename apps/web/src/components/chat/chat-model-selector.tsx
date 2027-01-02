@@ -18,6 +18,7 @@ import {
   CircleHelpIcon,
   CloudIcon,
   LaptopIcon,
+  ShieldCheckIcon,
   SplitIcon,
 } from "@stll/ui/icons";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
@@ -85,7 +86,7 @@ type TriggerView =
  * where the chat runs (the cloud or the member's computer, with its coding
  * agent) and which model it uses there. A composer whose turns can run only
  * in the cloud says so without a choice; a member who may not run turns on a
- * computer sees the model chip alone.
+ * computer can still choose browser permissions.
  */
 /**
  * Keep the glyph visible when a long model name has to shrink.
@@ -227,15 +228,11 @@ const ChatRunOnChip = ({
   const readiness =
     runnersView.type === "items" ? runnersView.items : undefined;
   const readFailed = runnersView.type === "error";
-  // A member who may not run turns on a computer has one place: no chip. A
-  // failed read proves nothing, so the chip stays and says so.
-  if (
+  // Browser actions still need a permission picker when the computer is unavailable.
+  const permissionsOnly =
+    selected?.kind === "cloud" &&
     !readFailed &&
-    readiness?.status !== "enabled" &&
-    selected?.kind !== "local"
-  ) {
-    return null;
-  }
+    readiness?.status !== "enabled";
   const view = (() => {
     if (selected === null) {
       const unread = t("chat.runOn.checkFailed");
@@ -243,6 +240,14 @@ const ChatRunOnChip = ({
         label: unread,
         name: unread,
         icon: <CircleHelpIcon aria-hidden="true" className="size-3.5" />,
+      };
+    }
+    if (permissionsOnly) {
+      const label = t("chat.localRun.permissions");
+      return {
+        label,
+        name: label,
+        icon: <ShieldCheckIcon aria-hidden="true" className="size-3.5" />,
       };
     }
     if (selected.kind !== "local") {
@@ -306,7 +311,7 @@ const ChatRunOnChip = ({
     };
   })();
   const name =
-    selected === null
+    selected === null || permissionsOnly
       ? view.name
       : t("chat.runOn.chipLabel", { place: view.name });
 
@@ -338,7 +343,12 @@ const ChatRunOnChip = ({
           {view.label}
         </TruncatedText>
       </MenuTrigger>
-      <MenuPopup align="start" className="w-80" side="top" sideOffset={6}>
+      <MenuPopup
+        align="start"
+        className="w-88 max-w-[calc(100vw-1rem)]"
+        side="top"
+        sideOffset={6}
+      >
         <ChatRunTargetMenu
           activeOrganizationId={activeOrganizationId}
           enabled={open}

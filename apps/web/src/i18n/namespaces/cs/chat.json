@@ -669,9 +669,6 @@
       "permissionPlan": "Plán",
       "permissionPlanDescription": "Nejdřív čte a plánuje; před každou změnou se zeptá, dokud plán neschválíte.",
       "permissionSandboxed": "Běží v izolovaném prostředí; než změní něco ve vašem počítači, zeptá se.",
-      "permissionScaleHigh": "Samostatně",
-      "permissionScaleLow": "Opatrně",
-      "permissionUnavailable": "V tomto počítači není k dispozici",
       "permissions": "Oprávnění",
       "refusalConflictingRunMode": "Tento požadavek se má spustit zároveň v cloudu i ve vašem počítači. Vyberte jedno v nabídce Spustit na.",
       "refusalFolderNotApproved": "Nejdřív povolte AI pracovat ve složce propojené s tímto chatem.",
@@ -929,6 +926,7 @@
     "richContentTitle": "Interaktivní obsah",
     "richContentUnavailable": "Tento obsah nelze bezpečně zobrazit.",
     "runOn": {
+      "browserScope": "Platí pro kartu, kterou AI zpřístupníte v prohlížeči.",
       "checkFailed": "Počítač se nepodařilo zkontrolovat",
       "chipLabel": "Kde běží: {place}",
       "cloud": "Cloud",
@@ -937,7 +935,7 @@
       "cloudPermissionAutoDescription": "Kliká i sám; před psaním mimo vyhledávací pole se zeptá.",
       "cloudPermissionFullAutoDescription": "Kliká a píše sám. Přihlašujete se vždy sami.",
       "cloudPermissionPlanDescription": "Otevírá a čte weby; nikdy neklikne ani nepíše.",
-      "cloudPermissionsHint": "Určuje, co chat ve vašem prohlížeči udělá, aniž by se zeptal.",
+      "connectAgent": "Připojit další AI",
       "hintAntigravity": "Nainstalujte Antigravity 1.5 nebo novější a přihlaste se v něm",
       "hintCheck": "Zkontrolujte ho v aplikaci stella desktop",
       "hintInstall": "Nainstalujte ho v aplikaci stella desktop",
@@ -948,7 +946,9 @@
       "localFolderPlace": "Váš počítač, {harness}, {folder}",
       "localFolderSelection": "Váš počítač · {harness} · {folder}",
       "localPlace": "Váš počítač, {harness}",
+      "localScope": "Platí pro práci se soubory a spouštění příkazů na vašem počítači.",
       "localSelection": "Váš počítač · {harness}",
+      "organizationKey": "API klíč organizace",
       "placeState": "{place}. {state}",
       "startedInCloud": "Nový chat se spustil v cloudu, protože {harness} na vašem počítači není k dispozici ({state})",
       "startedInCloudCheckFailed": "Nový chat se spustil v cloudu, protože se nepodařilo zkontrolovat váš počítač",
@@ -956,9 +956,9 @@
       "stepsInstall": "Otevírá se aplikace stella desktop. Pokud se neotevře, otevřete ji ve svém počítači a v Nastavení › Obecné zvolte u položky {harness} Nainstalovat.",
       "stepsSignInClaudeCode": "Otevírá se aplikace stella desktop k přihlášení. Pokud se neotevře, otevřete ji a zvolte Nastavení › Obecné › Přihlásit se přes Claude.",
       "stepsSignInCodex": "Otevírá se aplikace stella desktop k přihlášení. Pokud se neotevře, otevřete ji a zvolte Nastavení › Obecné › Pokračovat s ChatGPT.",
+      "usageBilling": "Organizace platí za využití AI.",
       "where": "Kde běží",
-      "yourComputer": "Váš počítač",
-      "yourComputerDescription": "Použije Codex nebo Claude Code ve vašem počítači s vaším vlastním předplatným. Může číst a měnit soubory ve složce tohoto chatu; co smí udělat bez ptaní, určují jeho oprávnění."
+      "yourComputer": "Váš počítač"
     },
     "selectExportContent": "Vyberte, co má export obsahovat.",
     "selection": {

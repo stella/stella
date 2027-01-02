@@ -88,6 +88,7 @@ export const readHandoffThread = async ({
     sentTo ??
     newChatRunTarget({
       ...data,
+      permissions: "preserve",
       anonymized: context.getSendMode?.() === CHAT_SEND_MODE.anonymized,
     }) ??
     data.runTarget;

@@ -220,64 +220,46 @@ test("the Czech chat menu shows the computer heading without opening settings", 
   expect(await view.findByText("AI ve vašem počítači")).toBeTruthy();
 });
 
-test("a local turn offers every permission mode, and the ones this computer cannot run are disabled with why", async () => {
+test("the two local choices explain their effect before a pick", async () => {
   const { view } = renderMenu(LOCAL);
-  expect(await waitFor(() => view.getByText("Permissions"))).toBeTruthy();
   const ask = await radioItem(view, "Ask");
   const auto = await radioItem(view, "Auto");
-  const fullAuto = await radioItem(view, "Full auto");
   expect(ask.getAttribute("aria-checked")).toBe("true");
   expect(auto.getAttribute("aria-checked")).toBe("false");
   expect(isDisabledControl(ask)).toBe(false);
-  expect(fullAuto.getAttribute("aria-disabled")).toBe("true");
-  expect(fullAuto.getAttribute("aria-label")).toBe(
-    "Full auto · Not available on this computer",
-  );
-  // Only the chosen mode says what it lets the agent do.
+  expect(view.queryByText("Full auto")).toBeNull();
+  expect(view.queryByText("Plan")).toBeNull();
+  expect(view.getByText(messages.chat.runOn.localScope)).toBeTruthy();
+  expect(view.getByText(messages.onboarding.aiSubscription)).toBeTruthy();
   expect(
     view.getByText(messages.chat.localRun.permissionAskDescription),
   ).toBeTruthy();
   expect(
-    view.queryByText(messages.chat.localRun.permissionAutoDescription),
-  ).toBeNull();
-});
-
-test("Plan is offered with what it does, under any limit, and choosing it keeps the harness and model", async () => {
-  const { view, chosen, rerender } = renderMenu(LOCAL, {
-    ...READINESS,
-    maxApprovals: "ask",
-  });
-  const plan = await radioItem(view, "Plan");
-  expect(isDisabledControl(plan)).toBe(false);
-  fireEvent.click(plan);
-  expect(chosen).toEqual([{ ...LOCAL, approvals: "plan" }]);
-  rerender({ ...LOCAL, approvals: "plan" });
-  expect(
-    await waitFor(() =>
-      view.getByText(
-        "Reads and plans first; asks before any change until you approve the plan.",
-      ),
-    ),
+    view.getByText(messages.chat.localRun.permissionAutoDescription),
   ).toBeTruthy();
 });
 
-test("a mode above the organization's limit is disabled with that reason, apart from the ones the computer cannot run", async () => {
+test("an existing plan stays selected until a different mode is chosen", async () => {
+  const { view, chosen } = renderMenu({ ...LOCAL, approvals: "plan" });
+  expect((await radioItem(view, "Plan")).getAttribute("aria-checked")).toBe(
+    "true",
+  );
+  fireEvent.click(await radioItem(view, "Ask"));
+  expect(chosen).toEqual([LOCAL]);
+});
+
+test("a mode above the organization's limit is disabled with the reason", async () => {
   const { view, chosen } = renderMenu(LOCAL, {
     ...READINESS,
     maxApprovals: "ask",
   });
   const auto = await radioItem(view, "Auto");
-  const fullAuto = await radioItem(view, "Full auto");
   expect(auto.getAttribute("aria-disabled")).toBe("true");
   expect(auto.getAttribute("aria-label")).toBe(
     "Auto · Not allowed by your organization",
   );
-  expect(fullAuto.getAttribute("aria-label")).toBe(
-    "Full auto · Not available on this computer",
-  );
-  // Each says why once under the row too.
   expect(
-    view.getByText("Auto · Not allowed by your organization"),
+    view.getByText(messages.chat.localRun.permissionAboveLimit),
   ).toBeTruthy();
   fireEvent.click(auto);
   expect(chosen).toEqual([]);
@@ -352,38 +334,46 @@ test("a harness that runs in one mode offers no choice and says how it behaves",
     ),
   ).toBeTruthy();
   expect(view.getByText("Permissions")).toBeTruthy();
-  // The places and the chat's folder alone: no permission mode to pick.
+  // No permission or folder choice when each has only one option.
   expect(
     view
       .getAllByRole("menuitemradio")
-      .map((item) => item.textContent.replace(/^Selected/u, "")),
+      .map(
+        (item) =>
+          item.getAttribute("aria-label") ??
+          item.textContent.replace(/^Selected/u, ""),
+      ),
   ).toEqual([
     messages.chat.runOn.cloud,
     messages.chat.runOn.yourComputer,
     "Codex",
-    "Claude Code",
-    messages.chat.localRun.folderOwn,
   ]);
 });
 
-test("a cloud turn offers every level, saying what the chosen one does in the browser", async () => {
-  const { view, chosen } = renderMenu({ kind: "cloud", approvals: "ask" });
-  await waitFor(() => view.getByText(messages.chat.runOn.cloudPermissionsHint));
-  expect(view.queryByText(messages.chat.localRun.permissions)).not.toBeNull();
-  const { localRun, runOn } = messages.chat;
-  for (const label of [
-    localRun.permissionPlan,
-    messages.common.ask,
-    messages.chat.modelSelector.autoLabel,
-    localRun.permissionFullAuto,
-  ]) {
-    expect(await radioItem(view, label)).toBeTruthy();
-  }
-  expect(view.queryByText(runOn.cloudPermissionAskDescription)).not.toBeNull();
-  expect(view.queryByText(localRun.permissionAskDescription)).toBeNull();
-  expect(view.queryByText(runOn.cloudPermissionAutoDescription)).toBeNull();
-  fireEvent.click(await radioItem(view, localRun.permissionFullAuto));
+test("browser Auto allows clicking and typing and Ask restores confirmation", async () => {
+  const { view, chosen, rerender } = renderMenu({
+    kind: "cloud",
+    approvals: "ask",
+  });
+  await waitFor(() => view.getByText(messages.chat.runOn.browserScope));
+  expect(
+    view.getByText(messages.chat.runOn.cloudPermissionFullAutoDescription),
+  ).toBeTruthy();
+  expect(
+    view.getByText(messages.chat.runOn.cloudPermissionAskDescription),
+  ).toBeTruthy();
+  expect(
+    view.queryByText(messages.chat.runOn.cloudPermissionAutoDescription),
+  ).toBeNull();
+  expect(view.queryByText("Codex")).toBeNull();
+  fireEvent.click(await radioItem(view, "Auto"));
   expect(chosen).toEqual([{ kind: "cloud", approvals: "full_auto" }]);
+  rerender({ kind: "cloud", approvals: "full_auto" });
+  expect((await radioItem(view, "Auto")).getAttribute("aria-checked")).toBe(
+    "true",
+  );
+  fireEvent.click(await radioItem(view, "Ask"));
+  expect(chosen.at(-1)).toEqual({ kind: "cloud", approvals: "ask" });
 });
 
 test("moving back to the cloud keeps the chat's level within the organization's limit", async () => {
@@ -402,7 +392,7 @@ test("moving back to the cloud keeps the chat's level within the organization's 
     return item;
   });
   fireEvent.click(cloud);
-  expect(chosen).toEqual([{ kind: "cloud", approvals: "auto" }]);
+  expect(chosen).toEqual([{ kind: "cloud", approvals: "full_auto" }]);
 });
 
 test("the places open with the cloud, the member's computer and its ready agents", async () => {
@@ -423,10 +413,14 @@ test("the places open with the cloud, the member's computer and its ready agents
 
 test("picking another agent starts it on its recommended model, and the chosen agent keeps its own", async () => {
   const { view, chosen } = renderMenu(CODEX);
+  expect(view.queryByText("Claude Code")).toBeNull();
+  fireEvent.click(await radioItem(view, "Codex"));
   const claude = await waitFor(() => {
     const item = view
       .getAllByRole("menuitemradio")
-      .find((candidate) => candidate.textContent.endsWith("Claude Code"));
+      .find(
+        (candidate) => candidate.getAttribute("aria-label") === "Claude Code",
+      );
     if (item === undefined) {
       throw new Error("no Claude Code choice");
     }
@@ -472,6 +466,7 @@ test("choosing an agent on a computer that is not connected opens stella desktop
     offline,
   );
 
+  fireEvent.click(await radioItem(view, messages.chat.runOn.yourComputer));
   const codex = await waitFor(() => {
     const item = view
       .getAllByRole("menuitem")
@@ -575,6 +570,7 @@ test("an agent that needs signing in opens stella desktop at its card and then s
     withHarnessStates({ codex: "needs_login", "claude-code": "needs_login" }),
   );
 
+  fireEvent.click(await radioItem(view, messages.chat.runOn.yourComputer));
   const claude = await harnessRow(view, "Claude Code");
   expect(isDisabledControl(claude)).toBe(false);
   const status = within(claude).getByRole("status");
@@ -619,6 +615,7 @@ test.each([
       { kind: "cloud", approvals: "ask" },
       withHarnessStates({ codex: state, "claude-code": "needs_login" }),
     );
+    fireEvent.click(await radioItem(view, messages.chat.runOn.yourComputer));
     const codex = await harnessRow(view, "Codex");
     const status = within(codex).getByRole("status");
     expect(status.textContent).toBe(messages.chat.runOn[hintKey]);
@@ -643,6 +640,7 @@ test("an agent the member sets up themselves says how, and opens nothing", async
     { kind: "cloud", approvals: "ask" },
     withHarnessStates({ codex: "needs_login", antigravity: "needs_login" }),
   );
+  fireEvent.click(await radioItem(view, messages.chat.runOn.yourComputer));
   const antigravity = await harnessRow(view, "Antigravity");
   expect(antigravity.getAttribute("aria-disabled")).toBe("true");
   expect(antigravity.textContent).toContain(

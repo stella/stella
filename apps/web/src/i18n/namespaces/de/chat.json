@@ -669,9 +669,6 @@
       "permissionPlan": "Planen",
       "permissionPlanDescription": "Liest und plant zuerst; fragt vor jeder Änderung, bis Sie den Plan genehmigen.",
       "permissionSandboxed": "Läuft in einer Sandbox; fragt, bevor es etwas an Ihrem Computer ändert.",
-      "permissionScaleHigh": "Selbstständig",
-      "permissionScaleLow": "Vorsichtig",
-      "permissionUnavailable": "Auf diesem Computer nicht verfügbar",
       "permissions": "Berechtigungen",
       "refusalConflictingRunMode": "Diese Anfrage soll zugleich in der Cloud und auf Ihrem Computer laufen. Wählen Sie unter „Ausführen auf“ eines aus.",
       "refusalFolderNotApproved": "Erlauben Sie der KI zuerst, im mit diesem Chat verknüpften Ordner zu arbeiten.",
@@ -929,6 +926,7 @@
     "richContentTitle": "Interaktiver Inhalt",
     "richContentUnavailable": "Dieser Inhalt kann nicht sicher angezeigt werden.",
     "runOn": {
+      "browserScope": "Gilt für den Browser-Tab, den Sie für die KI freigeben.",
       "checkFailed": "Ihr Computer konnte nicht geprüft werden",
       "chipLabel": "Läuft auf: {place}",
       "cloud": "Cloud",
@@ -937,7 +935,7 @@
       "cloudPermissionAutoDescription": "Klickt auch selbstständig; fragt vor dem Tippen außerhalb eines Suchfelds.",
       "cloudPermissionFullAutoDescription": "Klickt und tippt selbstständig. Anmelden müssen Sie sich immer selbst.",
       "cloudPermissionPlanDescription": "Öffnet und liest Websites; klickt und tippt nie.",
-      "cloudPermissionsHint": "Legt fest, was der Chat in Ihrem Browser tut, ohne zu fragen.",
+      "connectAgent": "Weitere KI verbinden",
       "hintAntigravity": "Installieren Sie Antigravity 1.5 oder neuer und melden Sie sich dort an",
       "hintCheck": "Prüfen Sie es in stella desktop",
       "hintInstall": "Installieren Sie es in stella desktop",
@@ -948,7 +946,9 @@
       "localFolderPlace": "Ihr Computer, {harness}, {folder}",
       "localFolderSelection": "Ihr Computer · {harness} · {folder}",
       "localPlace": "Ihr Computer, {harness}",
+      "localScope": "Gilt für Dateien und Befehle auf Ihrem Computer.",
       "localSelection": "Ihr Computer · {harness}",
+      "organizationKey": "API-Schlüssel der Organisation",
       "placeState": "{place}. {state}",
       "startedInCloud": "Dieser neue Chat wurde in der Cloud gestartet, weil {harness} auf Ihrem Computer nicht verfügbar ist ({state})",
       "startedInCloudCheckFailed": "Dieser neue Chat wurde in der Cloud gestartet, weil Ihr Computer nicht geprüft werden konnte",
@@ -956,9 +956,9 @@
       "stepsInstall": "stella desktop wird geöffnet. Falls es sich nicht öffnet, öffnen Sie es auf Ihrem Computer und wählen Sie unter Einstellungen › Allgemein bei {harness} Installieren.",
       "stepsSignInClaudeCode": "stella desktop wird zur Anmeldung geöffnet. Falls es sich nicht öffnet, öffnen Sie es und wählen Sie Einstellungen › Allgemein › Mit Claude anmelden.",
       "stepsSignInCodex": "stella desktop wird zur Anmeldung geöffnet. Falls es sich nicht öffnet, öffnen Sie es und wählen Sie Einstellungen › Allgemein › Weiter mit ChatGPT.",
+      "usageBilling": "Ihre Organisation zahlt für die Nutzung der KI.",
       "where": "Läuft auf",
-      "yourComputer": "Ihr Computer",
-      "yourComputerDescription": "Nutzt Codex oder Claude Code auf Ihrem Computer mit Ihrem eigenen Abo. Es kann Dateien im Ordner dieses Chats lesen und ändern; was es ohne Nachfrage tun darf, legen seine Berechtigungen fest."
+      "yourComputer": "Ihr Computer"
     },
     "selectExportContent": "Wählen Sie aus, was exportiert werden soll.",
     "selection": {
