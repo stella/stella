@@ -56,6 +56,7 @@ import { LinksSection } from "@/components/workspaces/tasks/task-links";
 import { WorkflowQueryFeedback } from "@/components/workspaces/workflow-query-feedback";
 import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { detached } from "@/lib/detached";
+import { useVisibleData } from "@/lib/errors/use-visible-data";
 import { queryView } from "@/lib/query-view.logic";
 import { formatFullTimestamp, formatRelativeTime } from "@/lib/relative-time";
 import type {
@@ -252,7 +253,11 @@ const EntityMetadataContent = ({
   });
   const sawWorkflowRunning = useRef(false);
   const propertiesQuery = useQuery(propertiesOptions(workspaceId));
-  const properties = propertiesQuery.data ?? EMPTY_PROPERTIES;
+  const visibleAnswer = useVisibleData(
+    propertiesOptions(workspaceId).queryKey,
+    propertiesQuery,
+  );
+  const properties = visibleAnswer ?? EMPTY_PROPERTIES;
   // Version metadata renders in shared chrome (sidepeek + fullscreen);
   // use a non-suspending query so a cache miss does not collapse the
   // surrounding layout.
@@ -348,10 +353,7 @@ const EntityMetadataContent = ({
     );
   }
 
-  if (propertiesQuery.isError) {
-    return null;
-  }
-  if (propertiesQuery.data === undefined) {
+  if (visibleAnswer === undefined) {
     return null;
   }
 

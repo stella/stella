@@ -94,6 +94,7 @@ const ALLOWED_LEAF_IMPORTS = new Set([
   "@/lib/errors/session-expired",
   "@/lib/errors/session-expired-install",
   "@/lib/errors/telemetry",
+  "@/lib/errors/use-visible-data",
   "@/lib/errors/user-safe",
   "@/lib/errors/user-toast",
 ]);

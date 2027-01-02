@@ -36,6 +36,7 @@ import {
 } from "@/lib/errors/api";
 import { AuthClientError } from "@/lib/errors/auth";
 import { notifySessionExpired } from "@/lib/errors/session-expired";
+import { noteWithdrawnAnswer } from "@/lib/errors/use-visible-data";
 import {
   reportsOwnFailure,
   reportUserVisibleError,
@@ -511,7 +512,10 @@ export const createAppQueryClient = () => {
       },
     }),
     queryCache: new QueryCache({
-      onError: (error) => handleCacheError(error, "query"),
+      onError: (error, query) => {
+        noteWithdrawnAnswer(error, query);
+        handleCacheError(error, "query");
+      },
     }),
     defaultOptions: {
       queries: {

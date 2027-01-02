@@ -52,6 +52,7 @@ import { useCreateContact } from "@/lib/contacts/mutations";
 import { contactsKeys } from "@/lib/contacts/queries";
 import { detached } from "@/lib/detached";
 import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
+import { useVisibleData } from "@/lib/errors/use-visible-data";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { describeUserError, notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
@@ -76,7 +77,10 @@ export const PartiesSection = ({ workspaceId }: PartiesSectionProps) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
   const workspaceQuery = useQuery(workspaceOptions(workspaceId));
-  const workspace = workspaceQuery.data;
+  const workspace = useVisibleData(
+    workspaceOptions(workspaceId).queryKey,
+    workspaceQuery,
+  );
   const updateWorkspace = useUpdateWorkspace();
   const createContact = useCreateContact();
 
@@ -141,7 +145,7 @@ export const PartiesSection = ({ workspaceId }: PartiesSectionProps) => {
     );
   };
 
-  if (workspaceQuery.isError || !workspace) {
+  if (!workspace) {
     return null;
   }
 
