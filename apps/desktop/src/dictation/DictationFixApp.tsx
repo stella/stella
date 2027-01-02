@@ -255,25 +255,16 @@ const DictationFixApp = () => {
     focusAfterDismiss(rowsScrollRef, textareaRef, index);
   };
 
-  const runSave = async (action: () => Promise<Outcome>) => {
-    saving.current = true;
-    setOutcome({ status: "saving" });
-    try {
-      const nextOutcome = await action();
-      setOutcome(nextOutcome);
-      if (needsRefocusAfterSave(nextOutcome)) {
-        setFocusTicket((n) => n + 1);
-      }
-    } finally {
-      saving.current = false;
-    }
-  };
-
   const saveSingle = async () => {
     if (saving.current || readFlag(closingRef) || !canSaveSingle) {
       return;
     }
-    await runSave(async () => await saveSingleFix(from, to));
+    await executeSave({
+      action: async () => await saveSingleFix(from, to),
+      saving,
+      setFocusTicket,
+      setOutcome,
+    });
   };
 
   const saveMany = async () => {
@@ -312,7 +303,12 @@ const DictationFixApp = () => {
     if (pairsToSave.length === 0) {
       return;
     }
-    await runSave(async () => await saveManyFixes(pairsToSave));
+    await executeSave({
+      action: async () => await saveManyFixes(pairsToSave),
+      saving,
+      setFocusTicket,
+      setOutcome,
+    });
   };
 
   const statusAnnouncement = useDebouncedStatus(
@@ -435,6 +431,30 @@ const useFixClose = (
       return;
     });
   });
+
+const executeSave = async ({
+  action,
+  saving,
+  setFocusTicket,
+  setOutcome,
+}: {
+  action: () => Promise<Outcome>;
+  saving: RefObject<boolean>;
+  setFocusTicket: (update: (current: number) => number) => void;
+  setOutcome: (next: Outcome) => void;
+}) => {
+  saving.current = true;
+  setOutcome({ status: "saving" });
+  try {
+    const nextOutcome = await action();
+    setOutcome(nextOutcome);
+    if (needsRefocusAfterSave(nextOutcome)) {
+      setFocusTicket((n) => n + 1);
+    }
+  } finally {
+    saving.current = false;
+  }
+};
 
 const runDiffRequest = async ({
   commitDiffState,
