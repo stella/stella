@@ -1,16 +1,26 @@
+import { eq } from "drizzle-orm";
+
 import type { ScopedDb } from "@/api/db/safe-db-types";
+import { caseLawSources } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
+import { censusHeldPayloads } from "@/api/lib/legal-search/case-law-raw-held-payloads";
+import type { RefusedHeldPayload } from "@/api/lib/legal-search/case-law-raw-held-payloads";
+import { isPackedWithoutFiles } from "@/api/lib/legal-search/case-law-raw-key-columns";
 import {
+  PACKED_PAYLOADS,
   RAW_LAYOUT_MODE,
   RAW_LAYOUT_ROW_OUTCOME,
   reconcileCaseLawRawLayoutPage,
 } from "@/api/lib/legal-search/case-law-raw-layout";
-import type { RawLayoutPageResult } from "@/api/lib/legal-search/case-law-raw-layout";
+import type {
+  PackedPayloads,
+  RawLayoutPageResult,
+} from "@/api/lib/legal-search/case-law-raw-layout";
 import {
   LEGACY_REFERENCE_HOLDER,
   listLegacyReferences,
-} from "@/api/lib/legal-search/case-law-raw-sweeps";
-import type { LegacyReference } from "@/api/lib/legal-search/case-law-raw-sweeps";
+} from "@/api/lib/legal-search/case-law-raw-references";
+import type { LegacyReference } from "@/api/lib/legal-search/case-law-raw-references";
 import {
   deleteRawKeys,
   isLegacyCaseLawRawKey,
@@ -20,19 +30,25 @@ import { listS3ObjectPage } from "@/api/lib/s3";
 
 /**
  * Deletes one source's objects in the older, source-wide raw layout, once a
- * census proves no decision that is not erased needs any of them. Whatever it
- * cannot prove refuses the sweep.
+ * census proves no stored row that is not erased needs any of them. Whatever
+ * it cannot prove refuses the sweep.
  *
- * Those objects are addressed by content, so one of them may be named by
- * any decision of the source, through its pointer or through a file its
- * payload names. The proof is therefore about the whole source and is read,
- * not assumed: every pointer, a withdrawn decision's included, is pack-owned
- * or inside its own prefix, no publisher identity or supplement keeps a key
- * of the older layout, and each unpacked payload is stored, is the one its
- * key names, and names only stored files in its own prefix. Only
- * then is every key of the older layout under the source deleted. The
- * pointers are checked once more afterwards, so a writer that re-used the
- * older layout while this ran is reported rather than silently broken.
+ * Those objects are addressed by content, so one of them may be named by any
+ * row, through a key of its own or through a file its payload names. The
+ * proof is therefore read, not assumed, over every column
+ * `CASE_LAW_RAW_KEY_COLUMNS` lists:
+ *
+ * - No row of any source names a key of the older layout, and no decision of
+ *   the source has a former row saved outside the database.
+ * - Every payload the source's decisions and publisher documents hold, in the
+ *   store or in the row, is the one its key names, reads back whole, and
+ *   names only files in its decision's own prefix, stored whole. A payload
+ *   in a pack is not opened, so the source must be one whose packs name none.
+ *
+ * Payloads that only other sources hold, under their own prefixes, are not
+ * opened. Only then is every key of the older layout under the source
+ * deleted. The keys are asked once more afterwards, so a writer that re-used
+ * the older layout while this ran is reported rather than silently broken.
  *
  * Nothing live may still be writing the older layout while this runs: every
  * writer of it must have been replaced first.
@@ -52,7 +68,7 @@ type CensusCounts = RawLayoutPageResult["counts"];
 export type LegacyRawSweepResult =
   | {
       type: "refused";
-      /** A stored row names a key outside its own prefix and the pack layout. */
+      /** A stored row names a key of the older layout, or may. */
       reason: "pointer";
       census: null;
       /** The first such rows of each kind. */
@@ -69,13 +85,17 @@ export type LegacyRawSweepResult =
       census: CensusCounts;
       /** The first decisions the census could not vouch for. */
       reported: RawLayoutPageResult["reported"];
+      /** The first publisher documents it could not vouch for. */
+      held: RefusedHeldPayload[];
     }
   | {
       type: "swept";
       mode: LegacyRawSweepMode;
       census: CensusCounts;
+      /** Payloads of publisher documents checked beside the decisions'. */
+      heldPayloads: number;
       legacyObjects: number;
-      /** An unpacked live pointer outside its own prefix appeared during the sweep. */
+      /** A row that names the older layout appeared during the sweep. */
       referencedAfter: boolean;
     };
 
@@ -109,18 +129,22 @@ const emptyCounts = (): CensusCounts => ({
   copies: 0,
 });
 
+type CensusSourceOptions = {
+  scopedDb: ScopedDb;
+  sourceId: SafeId<"caseLawSource">;
+  packedPayloads: PackedPayloads;
+  pageLimit: number;
+  signal: AbortSignal;
+};
+
 /** Account for every live payload, reading unpacked payloads for file references. */
 const censusSource = async ({
   scopedDb,
   sourceId,
+  packedPayloads,
   pageLimit,
   signal,
-}: {
-  scopedDb: ScopedDb;
-  sourceId: SafeId<"caseLawSource">;
-  pageLimit: number;
-  signal: AbortSignal;
-}): Promise<SourceCensus> => {
+}: CensusSourceOptions): Promise<SourceCensus> => {
   const counts = emptyCounts();
   const reported: SourceCensus["reported"] = [];
   const walk = async (
@@ -133,6 +157,7 @@ const censusSource = async ({
       mode: RAW_LAYOUT_MODE.PLAN,
       sourceId,
       readEveryPayload: true,
+      packedPayloads,
       signal,
     });
     for (const outcome of Object.values(RAW_LAYOUT_ROW_OUTCOME)) {
@@ -160,17 +185,36 @@ export const sweepCaseLawLegacyRawSource = async ({
   pageLimit = 500,
 }: SweepLegacyRawSourceOptions): Promise<LegacyRawSweepResult> => {
   const readReferences = async (limit: number): Promise<LegacyReference[]> =>
-    await scopedDb(
-      async (tx) => await listLegacyReferences(tx, { sourceId, limit }),
-    );
+    await listLegacyReferences({ scopedDb, sourceId, limit });
   const references = await readReferences(MAX_REPORTED_ROWS);
   if (references.length > 0) {
     return { type: "refused", reason: "pointer", census: null, references };
   }
+  const source = (
+    await scopedDb(
+      async (tx) =>
+        await tx
+          .select({ adapterKey: caseLawSources.adapterKey })
+          .from(caseLawSources)
+          .where(eq(caseLawSources.id, sourceId)),
+    )
+  ).at(0);
+  const packedPayloads =
+    source !== undefined && isPackedWithoutFiles(source.adapterKey)
+      ? PACKED_PAYLOADS.DELEGATED
+      : PACKED_PAYLOADS.UNPROVEN;
   const { counts: census, reported } = await censusSource({
     scopedDb,
     sourceId,
+    packedPayloads,
     pageLimit,
+    signal,
+  });
+  const held = await censusHeldPayloads({
+    scopedDb,
+    sourceId,
+    packedPayloads,
+    limit: MAX_REPORTED_ROWS,
     signal,
   });
   // A row the census would still move, could not move, could not read, or
@@ -178,11 +222,19 @@ export const sweepCaseLawLegacyRawSource = async ({
   // proven to name their own, stored objects let the sweep go ahead.
   if (
     census.migrated > 0 ||
+    census.overtaken > 0 ||
     census.unmovable > 0 ||
     census.dangling > 0 ||
-    census.retry > 0
+    census.retry > 0 ||
+    held.refused.length > 0
   ) {
-    return { type: "refused", reason: "payload", census, reported };
+    return {
+      type: "refused",
+      reason: "payload",
+      census,
+      reported,
+      held: held.refused,
+    };
   }
 
   const prefix = legacyCaseLawRawPrefix(sourceId);
@@ -214,6 +266,7 @@ export const sweepCaseLawLegacyRawSource = async ({
     type: "swept",
     mode,
     census,
+    heldPayloads: held.checked,
     legacyObjects,
     referencedAfter: (await readReferences(1)).length > 0,
   };
@@ -229,6 +282,14 @@ const REFERENCE_ADVICE = {
     "Publisher identities that name an object of the older layout. `rows` does not move them:",
   [LEGACY_REFERENCE_HOLDER.SUPPLEMENT]:
     "Supplements that name an object of the older layout. `rows` does not move them:",
+  [LEGACY_REFERENCE_HOLDER.ATTACHMENT]:
+    "Attachments to held decisions that name an object of the older layout. `rows` does not move them:",
+  [LEGACY_REFERENCE_HOLDER.PARSED_DECISION]:
+    "Decisions whose stored parse was made from an object of the older layout they no longer point at:",
+  [LEGACY_REFERENCE_HOLDER.ISIR_ATTACHMENT]:
+    "Insolvency register attachments recorded for deletion in the older layout:",
+  [LEGACY_REFERENCE_HOLDER.SAVED_STATE]:
+    "Decisions whose former row a replacing load saved. It may name the older layout; wait until the saved state expires:",
 } as const satisfies Record<LegacyReference["holder"], string>;
 
 /** A refusal as the operator reads it: why, then each row it names. */
@@ -243,10 +304,18 @@ export const legacyRawSweepRefusalLines = (
           "\t",
         ),
       ),
+      ...(refusal.held.length === 0
+        ? []
+        : [
+            "Publisher documents whose payload does, or may. `rows` does not move them:",
+            ...refusal.held.map(({ holder, id, detail }) =>
+              [holder, id, detail].join("\t"),
+            ),
+          ]),
     ];
   }
   return [
-    "Refused: stored rows of this source still name objects of the older layout.",
+    "Refused: stored rows still name, or may name, objects of this source's older layout.",
     ...Object.values(LEGACY_REFERENCE_HOLDER).flatMap((holder) => {
       const rows = refusal.references.filter((row) => row.holder === holder);
       return rows.length === 0

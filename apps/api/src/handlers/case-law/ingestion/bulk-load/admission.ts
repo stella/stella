@@ -29,7 +29,7 @@ export const BULK_LOAD_PROJECTED_BYTES_PER_DECISION = 15_000;
  * dockets in its observations, all of which the online path resolves and
  * the bulk transform does not carry.
  */
-const BULK_LOAD_ADAPTERS: ReadonlySet<string> = new Set([
+export const BULK_LOAD_ADAPTERS: ReadonlySet<string> = new Set([
   courtListenerImport.key,
 ]);
 

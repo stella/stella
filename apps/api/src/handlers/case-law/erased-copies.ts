@@ -8,10 +8,7 @@ import { DAY_IN_MS } from "@stll/time";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   caseLawDecisions,
-  caseLawDecisionSourceIdentities,
-  caseLawDecisionSupplements,
   caseLawDroppedCopies,
-  caseLawHeldDecisionAttachments,
   caseLawSavedStates,
 } from "@/api/db/schema";
 import { eraseDecisionFromSave } from "@/api/handlers/case-law/ingestion/bulk-load/erase-save";
@@ -19,6 +16,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { isCorpusObjectInUseTx } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
+import { CASE_LAW_DOCUMENT_ROWS } from "@/api/lib/legal-search/case-law-raw-key-columns";
 import {
   deleteHeldCorpusObject,
   isHoldableCorpusAddress,
@@ -133,28 +131,6 @@ const claimDroppedCopies = async (scopedDb: ScopedDb) => {
 
 type ClaimedCopy = Awaited<ReturnType<typeof claimDroppedCopies>>[number];
 
-/** The tables whose rows join a publisher document to a decision. */
-const DOCUMENT_ROWS = [
-  {
-    table: caseLawDecisionSourceIdentities,
-    decisionId: caseLawDecisionSourceIdentities.decisionId,
-    addresses: [caseLawDecisionSourceIdentities.sourceRawS3Key],
-  },
-  {
-    table: caseLawDecisionSupplements,
-    decisionId: caseLawDecisionSupplements.decisionId,
-    addresses: [caseLawDecisionSupplements.sourceRawS3Key],
-  },
-  {
-    table: caseLawHeldDecisionAttachments,
-    decisionId: caseLawHeldDecisionAttachments.hostDecisionId,
-    addresses: [
-      caseLawHeldDecisionAttachments.sourceRawS3Key,
-      caseLawHeldDecisionAttachments.documentBodyS3Key,
-    ],
-  },
-] as const;
-
 type PayloadUnderOwner = Pick<
   ClaimedCopy,
   "address" | "sourceDocumentId" | "sourceId"
@@ -182,7 +158,9 @@ const isStillNamed = async (
       addresses.map((column) => sql`${column} = ${address}`),
       sql` OR `,
     )})`;
-  const hasLeftOwner = (table: (typeof DOCUMENT_ROWS)[number]["table"]) => sql`
+  const hasLeftOwner = (
+    table: (typeof CASE_LAW_DOCUMENT_ROWS)[number]["table"],
+  ) => sql`
     (${table.sourceId}, ${table.sourceDocumentId}) IN (
       SELECT ${sourceId}::uuid, ${sourceDocumentId}::text
       UNION
@@ -191,12 +169,14 @@ const isStillNamed = async (
       WHERE dropped.decision_id = ${ownerId}::uuid AND dropped.address = ${address}
     )`;
   // One branch per index: an OR over both keys would read the whole table.
-  const documentRows = DOCUMENT_ROWS.flatMap(
-    ({ table, decisionId, addresses }) =>
+  const documentRows = CASE_LAW_DOCUMENT_ROWS.flatMap(
+    ({ table, decisionId, payload, body }) =>
       [isOwner(decisionId), hasLeftOwner(table)].map(
         (isCandidate) => sql`
           SELECT 1 FROM ${table}
-          WHERE ${isCandidate} AND ${names(addresses)} AND NOT EXISTS (
+          WHERE ${isCandidate}
+            AND ${names(body === null ? [payload] : [payload, body])}
+            AND NOT EXISTS (
             SELECT 1 FROM ${caseLawDecisions} AS erased
             WHERE erased.id = ${decisionId} AND erased.redacted_at IS NOT NULL
           )`,

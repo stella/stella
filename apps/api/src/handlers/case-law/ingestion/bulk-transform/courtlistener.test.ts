@@ -1,5 +1,10 @@
+import { panic } from "better-result";
 import { expect, test } from "bun:test";
 
+import { decodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/ingestion-types";
+import { rejectionOf } from "@stll/property-testing/rejection";
+
+import { courtListenerImport } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/import";
 import {
   citationRow,
   clusterRow,
@@ -8,8 +13,11 @@ import {
   docketRow,
   opinionRow,
 } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/test-records";
+import { BULK_LOAD_ADAPTERS } from "@/api/handlers/case-law/ingestion/bulk-load/admission";
 import { planCourtListenerBulkDecision } from "@/api/handlers/case-law/ingestion/bulk-transform/courtlistener";
+import { planBulkDecision } from "@/api/handlers/case-law/ingestion/bulk-transform/plan-bulk-decision";
 import { toSafeId } from "@/api/lib/branded-types";
+import { PACKED_WITHOUT_FILES_ADAPTER_KEYS } from "@/api/lib/legal-search/case-law-raw-key-columns";
 
 const SOURCE_ID = toSafeId<"caseLawSource">(
   "0190c6a4-0000-7000-8000-000000000001",
@@ -47,6 +55,33 @@ test("a refusal names the court its docket states, or what kept it from naming o
       type: "quarantined",
       record: { court },
     });
+  }
+});
+
+test("a source whose packs the raw sweep does not open names no files in them", async () => {
+  // The sweep trusts exactly the sources a bulk load admits, and the load's
+  // planner takes no files beside an envelope that names none.
+  expect([...PACKED_WITHOUT_FILES_ADAPTER_KEYS].map(String)).toEqual([
+    ...BULK_LOAD_ADAPTERS,
+  ]);
+  const mapped = courtListenerImport.mapRecord(courtListenerRecord()).unwrap();
+  const envelope = mapped.sourceRaw ?? panic("The record has no envelope");
+  expect(decodeSourceRawEnvelope(envelope)).not.toBeNull();
+  expect(JSON.parse(envelope)).not.toHaveProperty("objects");
+  for (const adapterKey of PACKED_WITHOUT_FILES_ADAPTER_KEYS) {
+    const planned = planBulkDecision({
+      adapterKey,
+      sourceId: SOURCE_ID,
+      court: { type: "known", id: "scotus" },
+      result: {
+        ...mapped,
+        sourceRawObjects: {
+          file: { bytes: new Uint8Array([1]), contentType: "application/pdf" },
+        },
+      },
+      refusalRaw: () => panic("The record is not refused"),
+    });
+    expect(String(await rejectionOf(planned))).toContain("no publisher files");
   }
 });
 

@@ -52,7 +52,10 @@ import {
 } from "@/api/lib/s3";
 import { copyObject, S3PresignError } from "@/api/lib/s3-presign";
 import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
-import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
+import {
+  brandPersistedCaseLawDecisionId,
+  brandPersistedCaseLawSourceId,
+} from "@/api/lib/safe-id-boundaries";
 
 export {
   rawDocumentPrefix,
@@ -437,7 +440,7 @@ const CASE_LAW_RAW_PAYLOAD_KEY = new RegExp(
   `^${rawDocumentPayloadKey(
     {
       family: RAW_SOURCE_FAMILY.CASE_LAW,
-      sourceId: UUID_PATTERN,
+      sourceId: `(?<sourceId>${UUID_PATTERN})`,
       documentId: `(?<documentId>${UUID_PATTERN})`,
     },
     "[0-9a-f]{64}",
@@ -446,16 +449,32 @@ const CASE_LAW_RAW_PAYLOAD_KEY = new RegExp(
 );
 
 /**
- * The decision whose prefix a payload's key lies under, whatever its source;
- * null for a key of any other form. A file a payload names is another form:
- * no row points at one.
+ * The decision whose prefix a payload's key lies under, and the source that
+ * prefix belongs to; null for a key of any other form. A file a payload names
+ * is another form: no row points at one.
  */
+export const caseLawRawPayloadOwner = (
+  key: string,
+): {
+  sourceId: SafeId<"caseLawSource">;
+  documentId: SafeId<"caseLawDecision">;
+} | null => {
+  const groups = CASE_LAW_RAW_PAYLOAD_KEY.exec(key)?.groups;
+  const sourceId = groups?.["sourceId"];
+  const documentId = groups?.["documentId"];
+  return sourceId === undefined || documentId === undefined
+    ? null
+    : {
+        sourceId: brandPersistedCaseLawSourceId(sourceId),
+        documentId: brandPersistedCaseLawDecisionId(documentId),
+      };
+};
+
+/** The decision of {@link caseLawRawPayloadOwner}, whatever its source. */
 export const caseLawRawPayloadOwnerId = (
   key: string,
-): SafeId<"caseLawDecision"> | null => {
-  const id = CASE_LAW_RAW_PAYLOAD_KEY.exec(key)?.groups?.["documentId"];
-  return id === undefined ? null : brandPersistedCaseLawDecisionId(id);
-};
+): SafeId<"caseLawDecision"> | null =>
+  caseLawRawPayloadOwner(key)?.documentId ?? null;
 
 export const classifyCaseLawRawKey = (
   key: string,

@@ -1666,6 +1666,38 @@ describe("the reasons' stored payload", () => {
     expect(fake.objects.has(`${envBase.S3_BUCKET}/${sourceWide}`)).toBe(true);
   });
 
+  test("other bytes at the address a supplement would move to hold up no crawl", async () => {
+    const fixture = await newSource();
+    await ingestDecision(fixture, decisionOf(RULING));
+    await ingestSupplement(fixture, supplementOf(REASONS));
+    const target =
+      (await supplementRow(fixture.sourceId, "339001")).sourceRawS3Key ??
+      panic("no pointer");
+    const { bytes } =
+      fake.objects.get(`${envBase.S3_BUCKET}/${target}`) ??
+      panic("no stored payload");
+    const sourceWide = `case-law/raw/${fixture.sourceId}/${target.slice(target.lastIndexOf("/") + 1)}`;
+    fake.put(envBase.S3_BUCKET, sourceWide, bytes);
+    fake.put(envBase.S3_BUCKET, target, bytes.slice(1));
+    await db
+      .update(caseLawDecisionSupplements)
+      .set({ sourceRawS3Key: sourceWide })
+      .where(
+        and(
+          eq(caseLawDecisionSupplements.sourceId, fixture.sourceId),
+          eq(caseLawDecisionSupplements.sourceDocumentId, "339001"),
+        ),
+      );
+
+    // A step that is not complete makes the crawl read the page again.
+    await ingestDecision(fixture, decisionOf(RULING));
+    expect(
+      await ingestSupplement(fixture, supplementOf(REASONS)),
+    ).toMatchObject({ status: PROCESS_DECISION_STATUS.COMPLETE });
+    // The intact copy stays, whichever address the row names.
+    expect(fake.objects.has(`${envBase.S3_BUCKET}/${sourceWide}`)).toBe(true);
+  });
+
   test("stands under their own row while they stand alone", async () => {
     const fixture = await newSource();
     await ingestSupplement(fixture, supplementOf(REASONS));

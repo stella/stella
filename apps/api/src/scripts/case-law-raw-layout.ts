@@ -19,12 +19,14 @@
  * and every pointer moves by compare-and-set, so a run repeated from any
  * point converges.
  *
- * `sweep-legacy` refuses unless no stored row of the source names a key of
- * the older layout and every payload of a decision that is not erased, read
- * back, is the one its key names and names only stored files in its own
- * prefix. A refusal names the rows, with or without `--apply`. Run it only
- * once no running writer still stores the older layout. Erasures of the source's decisions stay pending until it
- * has run.
+ * `sweep-legacy` refuses unless no stored row, of any source, names a key of
+ * the older layout and every payload held by a decision that is not erased,
+ * or by a publisher document, reads back as the one its key names and names
+ * only files stored whole in its decision's own prefix. A refusal names the
+ * rows, with or without `--apply`. Run it only once no running writer still
+ * stores the older layout. It reads each such payload once, and each file
+ * that has a copy in the older layout. Erasures of the source's decisions stay
+ * pending until it has run.
  */
 import { panic } from "better-result";
 
@@ -150,7 +152,7 @@ const exitCode = ((): number => {
       return 1;
     case "swept":
       console.log(
-        `${result.mode === LEGACY_RAW_SWEEP_MODE.APPLY ? "Deleted" : "Would delete"} ${String(result.legacyObjects)} objects of the older layout; census ${JSON.stringify(result.census)}.`,
+        `${result.mode === LEGACY_RAW_SWEEP_MODE.APPLY ? "Deleted" : "Would delete"} ${String(result.legacyObjects)} objects of the older layout; census ${JSON.stringify(result.census)}, and ${String(result.heldPayloads)} payloads of publisher documents.`,
       );
       if (result.referencedAfter) {
         console.error(
