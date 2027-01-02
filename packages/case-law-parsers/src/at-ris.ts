@@ -1,3 +1,4 @@
+// parser-output-unchanged: checks fidelity on projected blocks whose plainText matches projectPlainText(inlines); RIS output is unchanged.
 import { Result } from "better-result";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
@@ -770,12 +771,6 @@ export const parseRisDecisionXml = (
     xmlCandidates,
     tableParagraphBlocks,
   });
-  const textFidelity = risBlocksTextFidelity(
-    content,
-    finalBlocks,
-    strippedPrefixes,
-  );
-
   // The full text and the sections are made of the block texts ingestion
   // stores, so a raised or lowered sign reads the same in all of them.
   const documentAst: DocumentAst = withProjectedPlainText({
@@ -797,6 +792,11 @@ export const parseRisDecisionXml = (
     },
     blocks: finalBlocks,
   });
+  const textFidelity = risBlocksTextFidelity(
+    content,
+    documentAst.blocks,
+    strippedPrefixes,
+  );
   for (const [index, block] of documentAst.blocks.entries()) {
     appendSectionText(sections, blockContentTypes[index], block.plainText);
   }

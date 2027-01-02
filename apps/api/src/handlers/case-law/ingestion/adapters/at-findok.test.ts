@@ -21,8 +21,10 @@ import {
   planIdentityFailures,
 } from "@stll/case-law-ingestion-core/item-build-failure";
 import { listFindokDocumentFields } from "@stll/case-law-parsers/at-findok";
+import { AST_CONTENT_LOST } from "@stll/case-law-parsers/validate-ast";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import {
   assembleAtFindokDecision,
@@ -3382,4 +3384,218 @@ describe("Austrian Findok adapter", () => {
     // Goes red immediately if the comparison ever always agrees.
     expect(refusedPairs).toBeGreaterThan(2000);
   });
+
+  it("emits no ast_content_lost event for powers, raised note signs, or lowered signs, and keeps reporting real losses", async () => {
+    const baseXml = await xmlFixture();
+    const item = parseFindokManifest(
+      "bfg",
+      JSON.stringify({
+        generierungsdatum: "07.08.2026 06:16",
+        data: [MANIFEST_ITEM],
+      }),
+    ).items.at(0);
+    if (item?.type !== "document") {
+      panic("Expected Findok document manifest item");
+    }
+    const withParagraph = (xhtml: string): string => {
+      const escaped = Bun.escapeHTML(xhtml);
+      const updated = baseXml.replace(
+        "&lt;/body&gt;",
+        () => `${escaped}&lt;/body&gt;`,
+      );
+      expect(updated).not.toBe(baseXml);
+      return updated;
+    };
+    const errorSpy = spyOn(getIngestionDiagnosticsSink(), "error");
+    try {
+      for (const [label, xhtml, expectedText] of [
+        ["a power", "<p>Wert 10<sup>6</sup> Euro</p>", "Wert 10^6 Euro"],
+        [
+          "a negative power",
+          "<p>Wert 10<sup>-3</sup> Euro</p>",
+          "Wert 10^-3 Euro",
+        ],
+        [
+          "a raised note sign behind a number",
+          "<p>im Jahr 2012<sup>3</sup> und</p>",
+          "im Jahr 2012^3 und",
+        ],
+        [
+          "a raised note sign behind a word",
+          "<p>laut Gutachten<sup>1)</sup> und</p>",
+          "laut Gutachten1) und",
+        ],
+        [
+          "a lowered sign",
+          "<p>Ausstoß von CO<sub>2</sub> und 10<sub>2</sub> im Jahr</p>",
+          "Ausstoß von CO2 und 102 im Jahr",
+        ],
+        [
+          "a caret the document itself prints",
+          "<p>Wert 10^6 Euro</p>",
+          "Wert 10^6 Euro",
+        ],
+      ] as const) {
+        errorSpy.mockClear();
+        const decision = assembleAtFindokDecision(
+          { collection: "bfg", item },
+          { documentXml: withParagraph(xhtml) },
+        );
+        expect(decision.fulltext, label).toContain(expectedText);
+        expect(decision.metadata["textFidelity"], label).toBeUndefined();
+        expect(
+          errorSpy.mock.calls.filter(([event]) => event === AST_CONTENT_LOST),
+          label,
+        ).toEqual([]);
+      }
+
+      for (const [label, xhtml, expected] of [
+        [
+          "a lost digit of the power",
+          "<p>Wert 10<sup><template>6</template></sup> Euro</p>",
+          { status: "mismatch", missingChars: 1, extraChars: 0 },
+        ],
+        [
+          "10^6 stored as 106 (printed caret lost)",
+          "<p>Wert 10<template>^</template>6 Euro</p>",
+          { status: "mismatch", missingChars: 1, extraChars: 0 },
+        ],
+        [
+          "a lost word beside a power",
+          "<p>Wert 10<sup>6</sup> <template>Euro</template> gezahlt</p>",
+          { status: "mismatch", missingChars: 4, extraChars: 0 },
+        ],
+      ] as const) {
+        errorSpy.mockClear();
+        const decision = assembleAtFindokDecision(
+          { collection: "bfg", item },
+          { documentXml: withParagraph(xhtml) },
+        );
+        expect(decision.metadata["textFidelity"], label).toMatchObject(
+          expected,
+        );
+        const lostCalls = errorSpy.mock.calls.filter(
+          ([event]) => event === AST_CONTENT_LOST,
+        );
+        expect(lostCalls, label).toHaveLength(1);
+        expect(lostCalls[0]?.[1], label).toMatchObject({
+          codes: "TEXT_FIDELITY_MISMATCH",
+          fidelity: expected.status,
+          missingChars: expected.missingChars,
+          extraChars: expected.extraChars,
+        });
+      }
+    } finally {
+      errorSpy.mockRestore();
+    }
+  });
+
+  // The expected values were written down from the reader before the fidelity
+  // check read projected blocks: the check must never rewrite what is stored.
+  it.each([
+    {
+      file: "at-findok-bfg-2026.xml",
+      row: {},
+      expected: {
+        characters: 500,
+        spacesBeforeLineBreak: 0,
+        fulltext:
+          "5ca70a7ce880df22464d593dd458bcbdf386fa1e069981702525715ec1887cb0",
+        sections:
+          "b19fbf6692156ea729bbf10e6b4508e4c7a7ba339c7c1872ee4026cb2042bdfd",
+        documentAst:
+          "7f120f49533a6de8940b867d7cd593f58e38c2dec82d75c54b1b42f9a6cd229f",
+        anchors:
+          "9104ddcc926e7a92e865c89ff6eebab8e69481bf0ff4a10cf67c4aaabe57fdc0",
+      },
+    },
+    {
+      file: "at-findok-bfg-umbrueche.xml",
+      row: {
+        stammNr: 125_328,
+        appdat: "13.08.2019",
+        pathZip: "125/125328/125328.zip",
+        pathPdf: "125/125328/125328.1.pdf",
+        gz: "RV/2100288/2018",
+        dokumentId: "2dcc2361-fff7-4d02-8f65-70e46cc21004",
+      },
+      expected: {
+        characters: 68_597,
+        spacesBeforeLineBreak: 3,
+        fulltext:
+          "c90f636841bf265c9d55c03d3d12c94fe44931f68e850da06a490d0ea7d4b873",
+        sections:
+          "c21c33c34be972eb057ec3f7d7e5612ce08e9731f5b80374d9a36581f5406fdf",
+        documentAst:
+          "085eb0dce092638e509fe8375bdbc344c96479d4df7adcbed7420a1972cc82b4",
+        anchors:
+          "e14e1bca2cd1b3a7b73d3ed560e881354a890340a633243db4bf5032aa4fdf00",
+      },
+    },
+    {
+      file: "at-findok-152649.zip",
+      row: {
+        stammNr: 152_649,
+        appdat: "10.09.2026",
+        pathZip: "152/152649/152649.zip",
+        pathPdf: "152/152649/152649.1.pdf",
+        gz: "RV/2100968/2026",
+        dokumentId: "ffa6f670-dc36-42cc-ae37-52683327a048",
+      },
+      expected: {
+        characters: 4851,
+        spacesBeforeLineBreak: 0,
+        fulltext:
+          "5c63a0bc880967f1d2e0222ef0b2460590411c4e25913e8dc971859b42be63fe",
+        sections:
+          "f5a12cf19b5579cbae211fccc8d9e69e215fd7d890e2194bb2c9f0483b2a680b",
+        documentAst:
+          "97c532a8ae7af0a41893ec0c54db9f44c6877e92e910ce06faff1d6ce214bae1",
+        anchors:
+          "f4813b56214d98585e9cbd777cd3db0cd505d14801a167439d34c34095fe7f9a",
+      },
+    },
+  ])(
+    "stores the same full text, sections, AST and anchors for $file",
+    async ({ file, row, expected }) => {
+      const captured = Bun.file(
+        new URL(`../parsers/__fixtures__/${file}`, import.meta.url),
+      );
+      const documentXml = file.endsWith(".zip")
+        ? await (
+            await loadDocxArchive(await captured.bytes(), {
+              maxEntries: 20,
+              maxEntryBytes: 4_000_000,
+              maxTotalBytes: 4_000_000,
+            })
+          ).readEntryString("Gesamt/152649.Entscheidungstext.xml")
+        : await captured.text();
+      const item = parseFindokManifest(
+        "bfg",
+        JSON.stringify({
+          generierungsdatum: "18.09.2026 06:17",
+          data: [{ ...MANIFEST_ITEM, ...row }],
+        }),
+      ).items.at(0);
+      if (item === undefined || documentXml === null) {
+        panic("the captured Findok decision is incomplete");
+      }
+      const { documentAst, fulltext, metadata, sections } =
+        assembleAtFindokDecision({ collection: "bfg", item }, { documentXml });
+      if (fulltext === undefined) {
+        panic("the captured Findok decision was not read");
+      }
+      expect(metadata["textFidelity"]).toBeUndefined();
+      expect({
+        characters: fulltext.length,
+        spacesBeforeLineBreak: fulltext.match(/ \n/gu)?.length ?? 0,
+        fulltext: sha256Hex(fulltext),
+        sections: sha256Hex(JSON.stringify(sections)),
+        documentAst: sha256Hex(JSON.stringify(documentAst)),
+        anchors: sha256Hex(
+          JSON.stringify(documentAst.blocks.map(({ anchorId }) => anchorId)),
+        ),
+      }).toEqual(expected);
+    },
+  );
 });

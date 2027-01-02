@@ -14,6 +14,7 @@ import {
   parseFindokHeadnoteXml,
 } from "@stll/case-law-parsers/at-findok";
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
+import { withProjectedPlainText } from "@stll/legal-ast/document-ast";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import { sha256Hex } from "@stll/sha256/bun";
 
@@ -768,4 +769,101 @@ it("limits group reservations incrementally when the initial shape fits", () => 
   expect(usage.spent).toBeLessThanOrEqual(usage.limit);
   expect(entry).toEqual({ type: "invalid", reason: "over-budget" });
   expect(listFindokDocumentFields(xml)).toEqual(entry);
+});
+
+describe("raised and lowered signs in Findok text fidelity", () => {
+  const parseBody = (body: string) =>
+    parseFindokDecisionXml({
+      caseNumber: "RV/1/2026",
+      court: "BFG",
+      decisionDate: "2026-07-14",
+      decisionType: "erkenntnis",
+      sourceDocumentId: "test",
+      sourceUrl: "https://findok.bmf.gv.at/",
+      xml: `<Segmente><Segk><txt><![CDATA[<body>${body}</body>]]></txt></Segk></Segmente>`,
+    }).unwrap();
+
+  it.each([
+    ["a power", "<p>Fläche 10<sup>6</sup> m</p>", "Fläche 10^6 m"],
+    ["a negative power", "<p>Wert 10<sup>-3</sup> m</p>", "Wert 10^-3 m"],
+    ["a Unicode power", "<p>Wert 10\u2076 Euro</p>", "Wert 10^6 Euro"],
+    [
+      "a raised note sign behind a number",
+      "<p>im Jahr 2012<sup>3</sup> und</p>",
+      "im Jahr 2012^3 und",
+    ],
+    [
+      "a raised note sign behind a word",
+      "<p>laut Gutachten<sup>1)</sup> und</p>",
+      "laut Gutachten1) und",
+    ],
+    [
+      "a lowered sign",
+      "<p>Ausstoß von CO<sub>2</sub> und 10<sub>2</sub> im Jahr</p>",
+      "Ausstoß von CO2 und 102 im Jahr",
+    ],
+    [
+      "a caret the document itself prints when kept",
+      "<p>Wert 10^6 Euro</p>",
+      "Wert 10^6 Euro",
+    ],
+  ] as const)(
+    "reports no fidelity mismatch for %s",
+    (_kind, body, expected) => {
+      const parsed = parseBody(`<p>Vortext.</p>${body}<p>Schluss.</p>`);
+      const stored = withProjectedPlainText(parsed.documentAst)
+        .blocks.map(({ plainText }) => plainText)
+        .join("\n\n");
+      expect(parsed.textFidelity).toBeUndefined();
+      expect(parsed.fulltext).toBe(stored);
+      expect(parsed.fulltext).toContain(expected);
+    },
+  );
+
+  // The check compares characters; the blanks the reader wrote stay stored.
+  it.each([
+    ["a blank before a line break", "<p>vor <br/>nach</p>", ["vor \nnach"]],
+    ["a letter-spaced heading", "<h1>T E I L</h1>", ["T E I L"]],
+    [
+      "letter-spaced paragraphs",
+      "<p>E R K E N N T</p><p>N I S</p>",
+      ["E R K E N N T", "N I S"],
+    ],
+  ] as const)("keeps the stored text of %s", (_kind, body, expected) => {
+    const parsed = parseBody(body);
+    expect(parsed.textFidelity).toBeUndefined();
+    expect(parsed.fulltext).toBe(expected.join("\n\n"));
+    expect(parsed.documentAst.blocks.map(({ plainText }) => plainText)).toEqual(
+      [...expected],
+    );
+  });
+
+  it.each([
+    [
+      "a lost digit of the power",
+      "<p>Wert 10<sup><template>6</template></sup> Euro</p>",
+      { status: "mismatch", missingChars: 1, extraChars: 0 },
+    ],
+    [
+      "a lost second digit of a two-digit power",
+      "<p>Wert 10<sup>1<template>6</template></sup> Euro</p>",
+      { status: "mismatch", missingChars: 1, extraChars: 0 },
+    ],
+    [
+      "a printed caret dropped from 10^6 to 106",
+      "<p>Wert 10<template>^</template>6 Euro</p>",
+      { status: "mismatch", missingChars: 1, extraChars: 0 },
+    ],
+    [
+      "a lost word beside a power",
+      "<p>Wert 10<sup>6</sup> <template>Euro</template> gezahlt</p>",
+      { status: "mismatch", missingChars: 4, extraChars: 0 },
+    ],
+  ] as const)(
+    "reports exact character loss for %s",
+    (_kind, body, expected) => {
+      const parsed = parseBody(body);
+      expect(parsed.textFidelity).toMatchObject(expected);
+    },
+  );
 });

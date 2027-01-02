@@ -38,7 +38,7 @@ import { type AnyNode, type Element, isTag, isText } from "@stll/html/nodes";
 import type { Block, DocumentAst, Inline } from "@stll/legal-ast/document-ast";
 import { sha256Hex } from "@stll/sha256/bun";
 
-import { compareTextFidelity, normalizeInlineLayout } from "./at-ris-markup";
+import { blocksTextFidelity, normalizeInlineLayout } from "./at-ris-markup";
 
 export type ParseFindokDecisionInput = {
   caseNumber: string;
@@ -676,10 +676,7 @@ const readDecision = (
     }
   }
 
-  const textFidelity = compareTextFidelity(
-    printed,
-    blocks.map((block) => block.plainText).join(""),
-  );
+  const textFidelity = blocksTextFidelity(printed, blocks);
   const fiscal = entry.projection;
   return Result.ok({
     ...fiscal,

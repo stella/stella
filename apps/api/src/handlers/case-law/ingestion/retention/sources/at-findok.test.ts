@@ -106,6 +106,24 @@ describe("Findok retention projection", () => {
     );
   });
 
+  test("a Findok decision with powers, raised note signs, and lowered signs keeps its publisher text", async () => {
+    const baseXml = await Bun.file(
+      new URL("at-findok-bfg-2026.xml", PARSERS_DIR),
+    ).text();
+    const xmlWithScripts = baseXml.replace(
+      "&lt;/body&gt;",
+      () =>
+        `${Bun.escapeHTML("<p>Die Anlage erzeugte 10<sup>6</sup> kWh im Jahr 2012<sup>3</sup> bei CO<sub>2</sub>-Ausstoß.</p>")}&lt;/body&gt;`,
+    );
+    const decision = assembleAtFindokDecision(
+      { collection: "bfg", item: listedItem(MANIFEST_ITEM) },
+      { documentXml: xmlWithScripts },
+    );
+    expect(decision.metadata["textFidelity"]).toBeUndefined();
+    expect(decision.fulltext).toContain("10^6 kWh im Jahr 2012^3 bei CO2");
+    await expectRetained(decision);
+  });
+
   test("at-findok-152649.zip keeps its publisher text", async () => {
     const archive = await loadDocxArchive(
       await Bun.file(new URL("at-findok-152649.zip", PARSERS_DIR)).bytes(),

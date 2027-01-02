@@ -94,7 +94,7 @@ export const PARSER_VERSIONS = {
 
   [ADAPTER_KEYS.AT_COURTS]: 19,
 
-  [ADAPTER_KEYS.AT_FINDOK]: 20,
+  [ADAPTER_KEYS.AT_FINDOK]: 21,
 
   [ADAPTER_KEYS.AT_LVWG]: 19,
 
@@ -254,7 +254,7 @@ export const PARSER_VERSION_SCOPES = {
 
   [ADAPTER_KEYS.AT_COURTS]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_COURTS], scope: {"type":"all","reason":"Build the full text and the sections from the stored block text."} },
 
-  [ADAPTER_KEYS.AT_FINDOK]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_FINDOK], scope: {"type":"all","reason":"Verify every Grundk group and ECLI within each Findok segment against the manifest before attaching text or fiscal metadata."} },
+  [ADAPTER_KEYS.AT_FINDOK]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_FINDOK], scope: {"type":"all","reason":"Compare printed characters against the block inlines and their stored text through the shared block-fidelity helper; the stored text itself is unchanged."} },
 
   [ADAPTER_KEYS.AT_LVWG]: { version: PARSER_VERSIONS[ADAPTER_KEYS.AT_LVWG], scope: {"type":"all","reason":"Build the full text and the sections from the stored block text."} },
 
