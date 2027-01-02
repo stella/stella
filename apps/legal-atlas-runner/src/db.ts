@@ -108,15 +108,16 @@ type NewCaseLawSource = {
 };
 
 /**
- * Look up a source by adapter key. Uses the root pool because the
- * ingestion role has only narrow grants on `case_law_sources`.
+ * Look up a source by adapter key under `stella_ingestion` so NOINHERIT
+ * runtime logins with `SET` access to `stella_ingestion` can read existing
+ * source rows without direct grants on the root pool.
  */
 export const findCaseLawSource = async (
   adapterKey: string,
 ): Promise<CaseLawSource | undefined> =>
-  await withTimeout(
-    () => rootDb.query.caseLawSources.findFirst({ where: { adapterKey } }),
-    { label: "case-law-source-lookup", timeoutMs: rootQueryTimeoutMs },
+  await ingestionDb(
+    async (tx) =>
+      await tx.query.caseLawSources.findFirst({ where: { adapterKey } }),
   );
 
 /**
