@@ -242,6 +242,7 @@ const undecidedReasonOf = ({
     case "stopped_by_member":
     case "failed":
     case "too_large":
+    case "disk_full":
     case "timed_out":
     case "invalid_answer":
       return "failed";

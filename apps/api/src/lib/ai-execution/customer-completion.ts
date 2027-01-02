@@ -336,6 +336,8 @@ const endedGap = (run: RunView): ComputerGap | null => {
           return { type: "harness_unavailable" };
         case "run_too_large":
           return { type: "too_large" };
+        case "disk_full":
+          return { type: "disk_full" };
         case "unknown_run":
         case "network_policy_unsupported":
         case "folder_busy":
@@ -1019,6 +1021,7 @@ const GAP_STOPS_COMPUTER = {
   stopped_by_member: true,
   failed: true,
   too_large: false,
+  disk_full: true,
   timed_out: true,
   invalid_answer: false,
 } as const satisfies Record<ComputerGap["type"], boolean>;

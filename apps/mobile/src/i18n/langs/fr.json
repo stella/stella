@@ -180,6 +180,7 @@
       "aiUnknown": "La requête d’IA a échoué. Réessayez.",
       "errorAccessEnded": "Votre accès à un dossier de cette conversation ou à l’IA sur votre ordinateur a pris fin, l’IA s’est donc arrêtée. Adressez-vous à un administrateur si vous en avez encore besoin.",
       "errorActionsUnchecked": "L’IA de votre ordinateur n’a pas pu vérifier certaines de ses actions, elles n’ont donc pas été exécutées. Choisissez une autre option sous Autorisations pour qu’elle vous les soumette, puis renvoyez votre message.",
+      "errorDiskFull": "Votre ordinateur n’a presque plus d’espace disque, cette réponse n’a donc pas pu démarrer. Libérez-y de l’espace, puis réessayez.",
       "errorFailed": "L’IA de votre ordinateur a mis fin à cette réponse sans en donner la raison. Réessayez.",
       "errorFolderUnavailable": "Le dossier lié à cette conversation n’est pas disponible sur votre ordinateur. Vérifiez-le dans stella desktop, puis renvoyez ceci.",
       "errorLimitReached": "L’IA de votre ordinateur a atteint sa limite d’utilisation. Réessayez une fois la limite réinitialisée.",

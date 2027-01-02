@@ -129,6 +129,7 @@
       "policy_unsupported",
       "network_policy_unsupported",
       "at_capacity",
+      "disk_full",
       "run_too_large",
       "unknown_run",
       "folder_busy",
@@ -480,6 +481,11 @@
       {
         "type": "run.rejected",
         "runId": "0192f3a0-6b1c-7d2e-8f30-000000000002",
+        "reason": "disk_full"
+      },
+      {
+        "type": "run.rejected",
+        "runId": "0192f3a0-6b1c-7d2e-8f30-000000000002",
         "reason": "run_too_large"
       },
       {
@@ -698,6 +704,12 @@
         "type": "welcome",
         "protocol": 6,
         "resume": []
+      },
+      {
+        "type": "welcome",
+        "protocol": 7,
+        "resume": [],
+        "capabilities": ["disk_full_rejection"]
       },
       {
         "type": "upgrade_required",

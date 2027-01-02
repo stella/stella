@@ -40,8 +40,9 @@ use crate::runner_protocol::{
   ActiveRun, CloseCode, DESKTOP_ID_HEADER, DesktopCapability, DesktopMessage,
   HELLO_TIMEOUT, HarnessReport, HarnessStatus, Hello, LinkedFolderReport,
   LinkedFoldersStatus, MAX_FRAME_BYTES, PATH, PING_INTERVAL, POLICY_VIOLATION_CODE,
-  PROTOCOL, RunRef, RunRejected, RunStartCommand, ServerMessage, SiteGrantsRevision,
-  UNACCEPTED_RUN, Welcome,
+  PROTOCOL, RejectReason, RunRef, RunRejected, RunStartCommand,
+  SERVER_CAP_DISK_FULL_REJECTION, ServerMessage, SiteGrantsRevision, UNACCEPTED_RUN,
+  Welcome,
 };
 
 /// How long a connection waits for the first probes before its hello.
@@ -212,6 +213,8 @@ pub(crate) struct Runner {
   /// The linked folders the API last received, in `hello` or
   /// `linked_folders.status`.
   sent_linked_folders: Vec<LinkedFolderReport>,
+  /// Whether the connected API advertised `disk_full_rejection` in `welcome`.
+  server_accepts_disk_full: bool,
 }
 
 impl Runner {
@@ -227,6 +230,7 @@ impl Runner {
       report_changes,
       sent_reports: Vec::new(),
       sent_linked_folders: Vec::new(),
+      server_accepts_disk_full: false,
       config: parts.config,
       auth: parts.auth,
       journals: parts.journals,
@@ -716,9 +720,23 @@ impl Runner {
     }
   }
 
+  /// The reason as the connected API knows it.
+  fn wire_reject_reason(&self, reason: RejectReason) -> RejectReason {
+    match reason {
+      RejectReason::DiskFull if !self.server_accepts_disk_full => {
+        RejectReason::AtCapacity
+      }
+      other => other,
+    }
+  }
+
   /// Trim what the API stored, forget runs it no longer holds, and resend
   /// the rest in position order.
   async fn resume(&mut self, socket: &mut Socket, welcome: Welcome) -> Result<(), ()> {
+    self.server_accepts_disk_full = welcome
+      .capabilities
+      .iter()
+      .any(|capability| capability == SERVER_CAP_DISK_FULL_REJECTION);
     let resume: HashMap<String, u32> = welcome
       .resume
       .into_iter()
@@ -864,80 +882,62 @@ impl Runner {
     message: ServerMessage,
   ) -> Result<(), ()> {
     match message {
-      // Journaled like a chat run; it holds no MCP token to refresh.
-      ServerMessage::RunStart(RunStartCommand::Completion(start)) => {
-        let run_id = start.run_id.clone();
-        let decision = match self.journal.get(&run_id) {
-          // Answered before (maybe before a restart): answer the same again.
-          Some(record) => record.decision,
-          None => {
-            self
-              .journal
-              .insert(run_id.clone(), Decision::Accepted, now_ms())
-              .map_err(log_journal_error)?;
-            let sink = RunSink::new(run_id.clone(), Arc::clone(&self.journal));
-            let decision = match self.host.start_completion(*start, sink) {
-              Ok(()) => Decision::Accepted,
-              Err(reason) => Decision::Rejected { reason },
-            };
-            if decision != Decision::Accepted {
+      ServerMessage::RunStart(command) => {
+        let run_id = match &command {
+          RunStartCommand::Completion(start) => start.run_id.clone(),
+          RunStartCommand::Chat(start) => start.run_id.clone(),
+        };
+        let decision = if let Some(record) = self.journal.get(&run_id) {
+          // A replay keeps its original answer even if capacity changed.
+          record.decision
+        } else if let Err(reason) = self.host.check_storage() {
+          let refusal = Decision::Rejected { reason };
+          // Even a full journal must not prevent the refusal reaching the API.
+          if let Err(error) = self.journal.insert(run_id.clone(), refusal, now_ms()) {
+            log_journal_error(error);
+          }
+          refusal
+        } else {
+          // Hold the run before the host starts so its first output finds it.
+          self
+            .journal
+            .insert(run_id.clone(), Decision::Accepted, now_ms())
+            .map_err(log_journal_error)?;
+          let sink = RunSink::new(run_id.clone(), Arc::clone(&self.journal));
+          let started = match command {
+            RunStartCommand::Completion(start) => {
+              self.host.start_completion(*start, sink)
+            }
+            RunStartCommand::Chat(start) => {
+              let expires_at = parse_instant(&start.mcp.expires_at);
+              let result = self.host.start(*start, sink);
+              if let (Ok(()), Some(expires_at)) = (&result, expires_at) {
+                self.tokens.insert(run_id.clone(), expires_at);
+              }
+              result
+            }
+          };
+          match started {
+            Ok(()) => Decision::Accepted,
+            Err(reason) => {
+              let refusal = Decision::Rejected { reason };
               self
                 .journal
                 .update(&run_id, |record| {
-                  record.decision = decision;
+                  record.decision = refusal;
                   (Change::Store, ())
                 })
                 .map_err(log_journal_error)?;
+              refusal
             }
-            decision
           }
         };
         let answer = match decision {
           Decision::Accepted => DesktopMessage::RunAccepted(RunRef { run_id }),
-          Decision::Rejected { reason } => {
-            DesktopMessage::RunRejected(RunRejected { run_id, reason })
-          }
-        };
-        send(socket, &answer).await
-      }
-      ServerMessage::RunStart(RunStartCommand::Chat(start)) => {
-        let run_id = start.run_id.clone();
-        let decision = match self.journal.get(&run_id) {
-          // Answered before (maybe before a restart): answer the same again.
-          Some(record) => record.decision,
-          None => {
-            let expires_at = parse_instant(&start.mcp.expires_at);
-            // Held as accepted before the host starts, so its first output
-            // finds the run in the journal.
-            self
-              .journal
-              .insert(run_id.clone(), Decision::Accepted, now_ms())
-              .map_err(log_journal_error)?;
-            let sink = RunSink::new(run_id.clone(), Arc::clone(&self.journal));
-            let decision = match self.host.start(*start, sink) {
-              Ok(()) => Decision::Accepted,
-              Err(reason) => Decision::Rejected { reason },
-            };
-            if decision != Decision::Accepted {
-              self
-                .journal
-                .update(&run_id, |record| {
-                  record.decision = decision;
-                  (Change::Store, ())
-                })
-                .map_err(log_journal_error)?;
-            }
-            if let (Decision::Accepted, Some(expires_at)) = (decision, expires_at) {
-              self.tokens.insert(run_id.clone(), expires_at);
-            }
-            decision
-          }
-        };
-        let answer = match decision {
-          Decision::Accepted => DesktopMessage::RunAccepted(RunRef { run_id }),
-          Decision::Rejected { reason } => {
-            DesktopMessage::RunRejected(RunRejected { run_id, reason })
-          }
+          Decision::Rejected { reason } => DesktopMessage::RunRejected(RunRejected {
+            run_id,
+            reason: self.wire_reject_reason(reason),
+          }),
         };
         send(socket, &answer).await
       }

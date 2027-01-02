@@ -92,6 +92,10 @@ impl FolderDiffAnswer {
 pub(crate) trait HarnessHost: Send + Sync + 'static {
   /// The version `hello` reports for the process that runs harnesses.
   fn sidecar_version(&self) -> String;
+  /// Check local storage before the journal records a new chat or completion.
+  fn check_storage(&self) -> Result<(), RejectReason> {
+    Ok(())
+  }
   /// Take the run or refuse it. After `Ok`, everything the run produces goes
   /// through `sink`, ending with [`RunOutput::Finished`].
   fn start(&self, start: RunStart, sink: RunSink) -> Result<(), RejectReason>;

@@ -84,6 +84,7 @@ export type ComputerGap =
   | { type: "stopped_by_member" }
   | { type: "failed" }
   | { type: "too_large" }
+  | { type: "disk_full" }
   | { type: "timed_out" }
   | { type: "invalid_answer" };
 
@@ -107,6 +108,7 @@ const RECORDED_REASON = {
   stopped_by_member: "member_disallows",
   failed: "desktop_refused",
   too_large: "desktop_refused",
+  disk_full: "desktop_refused",
   timed_out: "desktop_refused",
   invalid_answer: "invalid_result",
 } as const satisfies Record<ComputerGap["type"], FallbackReason>;

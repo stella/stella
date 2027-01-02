@@ -19,6 +19,7 @@ export const AI_ERROR_KINDS = [
   // A chat turn run by a harness on the member's own computer.
   "local_runner_needs_login",
   "local_runner_limit_reached",
+  "local_runner_disk_full",
   "local_runner_unavailable",
   "local_runner_lost",
   "local_runner_failed",
@@ -133,6 +134,7 @@ export const AI_FAILURE_CODES = {
   turn_too_large: "ai_turn_too_large",
   local_runner_needs_login: "ai_local_runner_needs_login",
   local_runner_limit_reached: "ai_local_runner_limit_reached",
+  local_runner_disk_full: "ai_local_runner_disk_full",
   local_runner_unavailable: "ai_local_runner_unavailable",
   local_runner_lost: "ai_local_runner_lost",
   local_runner_failed: "ai_local_runner_failed",

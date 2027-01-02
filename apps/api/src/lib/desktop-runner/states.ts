@@ -129,6 +129,7 @@ export const DESKTOP_RUNNER_STORED_REJECT_REASONS = [
   "policy_unsupported",
   "network_policy_unsupported",
   "at_capacity",
+  "disk_full",
   "run_too_large",
   "unknown_run",
   "folder_busy",

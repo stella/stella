@@ -353,6 +353,7 @@ type LocalRunFailure =
   | typeof AI_FAILURE_CODES.local_runner_needs_login
   | typeof AI_FAILURE_CODES.local_runner_limit_reached
   | typeof AI_FAILURE_CODES.local_runner_unavailable
+  | typeof AI_FAILURE_CODES.local_runner_disk_full
   | typeof AI_FAILURE_CODES.local_runner_lost
   | typeof AI_FAILURE_CODES.local_runner_failed
   | typeof AI_FAILURE_CODES.local_runner_turn_too_large
@@ -378,6 +379,8 @@ const FAILURE_MESSAGE = {
     "The harness on the computer reached its usage limit.",
   [AI_FAILURE_CODES.local_runner_unavailable]:
     "The computer stopped running the turn.",
+  [AI_FAILURE_CODES.local_runner_disk_full]:
+    "The computer is almost out of disk space, so the turn could not start.",
   [AI_FAILURE_CODES.local_runner_lost]:
     "The computer took the turn and then stopped answering, so the turn ended.",
   [AI_FAILURE_CODES.local_runner_failed]:
@@ -465,6 +468,7 @@ const LOCAL_RUN_REJECTION = {
   network_policy_unsupported:
     AI_FAILURE_CODES.local_runner_network_policy_unavailable,
   at_capacity: AI_FAILURE_CODES.local_runner_unavailable,
+  disk_full: AI_FAILURE_CODES.local_runner_disk_full,
   run_too_large: AI_FAILURE_CODES.local_runner_turn_too_large,
   unknown_run: AI_FAILURE_CODES.local_runner_unavailable,
   // The computer is still undoing an earlier turn's file changes.

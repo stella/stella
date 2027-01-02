@@ -366,6 +366,15 @@ export type DesktopRunnerHarnessCapability =
   (typeof DESKTOP_RUNNER_HARNESS_CAPABILITIES)[number];
 
 /**
+ * Server capabilities advertised in `welcome` so a desktop can tell whether
+ * the API understands newer closed values (and fall back to an older value
+ * when talking to an older server). Unknown entries are ignored by both sides.
+ */
+export const DESKTOP_RUNNER_SERVER_CAPABILITIES = [
+  "disk_full_rejection",
+] as const;
+
+/**
  * Why a desktop refused a run command. `harness_unavailable` matches a harness
  * reported `unavailable`; `run_too_large` is a `run.start` the desktop cannot
  * hand to its harness host whole, which no retry on that computer fixes. The
@@ -387,6 +396,7 @@ export const DESKTOP_RUNNER_REJECT_REASONS = [
   "policy_unsupported",
   "network_policy_unsupported",
   "at_capacity",
+  "disk_full",
   "run_too_large",
   "unknown_run",
   "folder_busy",
@@ -1254,6 +1264,16 @@ export const desktopRunnerServerMessageSchema = v.variant("type", [
       v.check(
         (runs) => listsOnce(runs.map(({ runId }) => runId)),
         "Each run is listed once",
+      ),
+    ),
+    /**
+     * Capabilities this API understands; absent in older servers, so a desktop
+     * falls back to older closed values when a capability is missing.
+     */
+    capabilities: v.optional(
+      v.pipe(
+        v.array(v.pipe(v.string(), v.nonEmpty(), v.maxLength(64))),
+        v.maxLength(32),
       ),
     ),
   }),

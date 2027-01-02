@@ -89,6 +89,7 @@ export const createComputer = () => {
   let steering: ChatTurnSteering = CHAT_TURN_STEERING.notSteerable;
   let chatReadSeq = 0;
   let outcome: DesktopRunnerRunView["outcome"] = null;
+  let rejectReason: DesktopRunnerRunView["rejectReason"] = null;
   /** The text each steer handed the run, as the API queued it. */
   const inputs = new Map<string, string>();
   /** What the turn made of the run's steer reports, in order. */
@@ -146,7 +147,7 @@ export const createComputer = () => {
         harnessVersion: DESTINATION.harnessVersion,
         state,
         outcome,
-        rejectReason: null,
+        rejectReason,
         harnessSessionId: null,
         ackSeq: stored.length,
         leaseExpiresAt: new Date(0),
@@ -295,6 +296,12 @@ export const createComputer = () => {
     /** What the gateway's sweep does to the run's row. */
     moveTo: (next: DesktopRunnerRunView["state"]) => {
       state = next;
+      runBell.ring(RUNNER_RUN_ID);
+    },
+    /** The computer refused the run with `reason`. */
+    reject: (reason: NonNullable<DesktopRunnerRunView["rejectReason"]>) => {
+      state = "rejected";
+      rejectReason = reason;
       runBell.ring(RUNNER_RUN_ID);
     },
   };

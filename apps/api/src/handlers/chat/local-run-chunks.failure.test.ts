@@ -88,3 +88,17 @@ test("a failure about the run's permissions names the harness to update, whateve
     expect({ code, named }).toEqual({ code, named: [harness] });
   }
 });
+
+test("a disk_full rejection ends the turn with local_runner_disk_full rather than local_runner_unavailable", async () => {
+  const computer = createComputer();
+  computer.reject("disk_full");
+  const codes: (string | undefined)[] = [];
+  for await (const chunk of localSource(computer)(
+    new AbortController().signal,
+  )) {
+    if (chunk.type === EventType.RUN_ERROR) {
+      codes.push(chunk.code);
+    }
+  }
+  expect(codes).toEqual([AI_FAILURE_CODES.local_runner_disk_full]);
+});

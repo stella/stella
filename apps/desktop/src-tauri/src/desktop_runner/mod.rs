@@ -12,6 +12,7 @@
 
 mod awaited_steps;
 mod client;
+mod disk_pressure;
 mod harness;
 mod journal;
 mod lifecycle;

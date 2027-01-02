@@ -1,0 +1,3 @@
+{
+  "add-constraint": "Drops and re-adds desktop_runner_runs_reject_reason_check in one statement to widen the allowed enum values with disk_full; desktop_runner_runs holds only active and recent runs (ended runs are pruned), lock_timeout is 1s and statement_timeout is 5s."
+}

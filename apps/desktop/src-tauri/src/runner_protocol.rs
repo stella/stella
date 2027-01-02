@@ -12,6 +12,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 pub(crate) const PROTOCOL: u32 = 7;
+/// Server capability advertised in `welcome` when the API understands
+/// `RejectReason::DiskFull`; absent in older servers, which receive
+/// `RejectReason::AtCapacity` instead.
+pub(crate) const SERVER_CAP_DISK_FULL_REJECTION: &str = "disk_full_rejection";
 /// Largest frame either side sends or accepts, in UTF-8 bytes.
 pub(crate) const MAX_FRAME_BYTES: usize = 4 * 1024 * 1024;
 /// Sequenced messages one run may store; the API refuses more.
@@ -177,6 +181,7 @@ wire_values!(RejectReason {
   PolicyUnsupported => "policy_unsupported",
   NetworkPolicyUnsupported => "network_policy_unsupported",
   AtCapacity => "at_capacity",
+  DiskFull => "disk_full",
   RunTooLarge => "run_too_large",
   UnknownRun => "unknown_run",
   FolderBusy => "folder_busy",
@@ -589,6 +594,8 @@ pub(crate) struct ResumePoint {
 pub(crate) struct Welcome {
   pub(crate) protocol: u32,
   pub(crate) resume: Vec<ResumePoint>,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub(crate) capabilities: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -359,6 +359,18 @@
       }
     },
     {
+      "name": "local_runner_disk_full",
+      "origin": "local-runner",
+      "evidence": {
+        "code": "ai_local_runner_disk_full"
+      },
+      "expected": {
+        "kind": "local_runner_disk_full",
+        "status": null,
+        "grade": "transient"
+      }
+    },
+    {
       "name": "local_runner_unavailable",
       "origin": "local-runner",
       "evidence": {
