@@ -1,7 +1,7 @@
 // The rows a release is checked by in Safari, each once, judged by the stored
 // file. The record says "ok" or "not ok" and technical lines only.
 import { execFile } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { promisify } from "node:util";
 
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -111,10 +111,57 @@ const shown = async () => {
   const text = await page.texts(".layout-run-text");
   return { first: text.includes(FIRST), later: text.includes(LATER) };
 };
+/** What stands on the page and what the API answered last, for a stopped row. */
+const tellPage = async (number) => {
+  const answers = await fetch("http://127.0.0.1:3445/answers", {
+    signal: AbortSignal.timeout(5000),
+  });
+  const text = await safari
+    .evaluate("return document.body.innerText")
+    .catch((error) => `no text: ${error.message}`);
+  await writeFile(
+    `${process.env.OUT_DIR}/row-${number}-page.txt`,
+    `${await page.path().catch(() => "no address")}\n\n${text}\n\n${await answers.text()}\n`,
+  );
+};
 const openLease = async (matter) => {
   await page.openMatter(matter);
   await page.openFile(LEASE);
   await until("the document", async () => await page.see(".layout-run-text"));
+};
+
+const searchField = async () =>
+  await safari.element(
+    `return [...document.querySelectorAll('[role="dialog"] input')].find((node) => node.getBoundingClientRect().width > 0) ?? null;`,
+  );
+/** Key first; without a window, whether the key arrived and what a click does. */
+const searchByKey = async () => {
+  const matter = await newLease("search");
+  await page.openMatter(matter);
+  await until(
+    "the file",
+    async () => await page.see('[role="grid"] button', LEASE),
+  );
+  await safari.evaluate(
+    `window.pressed = []; window.addEventListener("keydown", (event) => { const one = { key: event.key, meta: event.metaKey }; window.pressed.push(one); setTimeout(() => { one.taken = event.defaultPrevented; }); }, true);`,
+  );
+  await safari.chord("\uE03D", "k");
+  const byKey = await until("the search", searchField, 10_000).catch(
+    () => null,
+  );
+  const pressed = await safari.evaluate(
+    "return { pressed: window.pressed, focus: document.hasFocus(), at: document.activeElement?.tagName }",
+  );
+  say(`by key ${byKey !== null}, ${JSON.stringify(pressed)}`);
+  if (byKey !== null) {
+    return true;
+  }
+  await page.clickSearch();
+  const byClick = await until("the search", searchField, 10_000).catch(
+    () => null,
+  );
+  say(`by click ${byClick !== null}`);
+  return false;
 };
 
 const rows = {
@@ -206,17 +253,7 @@ const rows = {
     return true;
   },
   "6 Cmd+K opens the search": async () => {
-    const matter = await newLease("search");
-    await page.openMatter(matter);
-    await safari.chord("\uE03D", "k");
-    const field = await until(
-      "the search",
-      async () =>
-        await safari.element(
-          `return [...document.querySelectorAll('[role="dialog"] input')].find((node) => node.getBoundingClientRect().width > 0) ?? null;`,
-        ),
-    );
-    return field !== undefined;
+    return await searchByKey();
   },
   "8 PDF in the panel, line cut while away": async () => {
     const matter = await createTestWorkspace(api, "panel");
@@ -293,35 +330,49 @@ const CANVAS = `
   const webgl = document.createElement("canvas").getContext("webgl") === null ? "none" : "there";
   return { onePixel: read(1), inMemory: read(1, { willReadFrequently: true }), large: read(300), largeInMemory: read(300, { willReadFrequently: true }), webgl };
 `;
-// Quick rows first; the one that leaves the signed-in page last.
-const ORDER = ["3", "6", "4", "1", "8", "2"];
-const wanted = process.env.ROWS?.split(",") ?? [];
+// The quick rows, then the two that sleep; a step names its own in ROWS. Each row runs
+// on the release and on the build before it, with the same steps.
+const ORDER = ["6", "3", "4", "2", "1", "8"];
+const BUILDS = ["candidate", "second"];
+const wanted = process.env.ROWS?.split(",") ?? ORDER;
 const results = [];
+const runRow = async (number, build) => {
+  const [name, row] = Object.entries(rows).find(([key]) =>
+    key.startsWith(`${number} `),
+  );
+  await line(build);
+  say(`${build}, row ${name} starts`);
+  let result = "not ok";
+  try {
+    result = (await row()) ? "ok" : "not ok";
+  } catch (error) {
+    say(`row ${number} stopped: ${String(error.message).slice(0, 300)}`);
+  }
+  if (result !== "ok") {
+    await tellPage(`${number}-${build}`);
+  }
+  say(
+    `build ${JSON.stringify(await safari.evaluateAsync('return (await (await fetch("/version.json", { cache: "no-store" })).text()).slice(0, 200)').catch((error) => error.message))}`.slice(
+      0,
+      260,
+    ),
+  );
+  await line("join");
+  await screen(`row-${number}-${build}`);
+  await safari.oneTab();
+  say(`${build}, row ${number} ${result}`);
+  results.push(`${build} row ${number} ${result}`);
+};
 try {
   say(`Safari ${safari.capabilities.browserVersion}`);
   await signIn(page, PERSON, STATEMENT);
   say(
     `canvas without the app ${JSON.stringify(await safari.evaluate(CANVAS))}`,
   );
-  for (const number of ORDER) {
-    const [name, row] = Object.entries(rows).find(([key]) =>
-      key.startsWith(`${number} `),
-    );
-    if (wanted.length > 0 && !wanted.includes(number)) {
-      continue;
+  for (const number of ORDER.filter((each) => wanted.includes(each))) {
+    for (const build of BUILDS) {
+      await runRow(number, build);
     }
-    say(`row ${name} starts`);
-    let result = "not ok";
-    try {
-      result = (await row()) ? "ok" : "not ok";
-    } catch (error) {
-      say(`row ${number} stopped: ${String(error.message).slice(0, 300)}`);
-    }
-    await line("join");
-    await screen(`row-${number}`);
-    await safari.oneTab();
-    say(`row ${number} ${result}`);
-    results.push(`row ${number} ${result}`);
   }
 } finally {
   await safari.quit();

@@ -17,7 +17,6 @@ import {
   clickAt,
   openPlainSafari,
   pressEscape,
-  pressKey,
   quitPlainSafari,
   resizeWindow,
   say,
@@ -99,36 +98,61 @@ const control = async (what) => {
   });
   return await answer.text();
 };
-await control("help");
-await control("notes");
-say("canvas helped");
-
 const tell = (what, answer) => say(`${what} ${JSON.stringify(answer)}`);
-await openPlainSafari(`${WEB}/safari-runner/open`);
-await wait(5000);
-tell("resized", await resizeWindow(900, 640));
-let open = false;
-for (let attempt = 0; attempt < 3 && !open; attempt += 1) {
-  await wait(15_000);
-  open = (await control("notes")).includes("documentOpen");
+/** The last place the page named for a button, or nothing. */
+const placeOf = async (name) =>
+  JSON.parse(await control("seen"))
+    .map((note) => JSON.parse(note))
+    .findLast(({ place }) => place === name);
+const pressButton = async (name) => {
+  let place;
+  for (let attempt = 0; attempt < 10 && !place; attempt += 1) {
+    await wait(1000);
+    place = await placeOf(name);
+  }
+  if (!place) {
+    say(`${name} is not on the page`);
+    return false;
+  }
+  tell(
+    `click ${name} at ${place.x}, ${place.y}`,
+    await clickAt(place.x, place.y),
+  );
+  return true;
+};
+const printOn = async (build) => {
+  await control(build);
+  await control("help");
+  say(`${build}, row 5 our Print starts, canvas helped`);
+  await openPlainSafari(`${WEB}/safari-runner/open`);
+  await wait(5000);
+  tell("resized", await resizeWindow(900, 640));
+  let open = false;
+  for (let attempt = 0; attempt < 15 && !open; attempt += 1) {
+    await wait(3000);
+    open = (await control("seen")).includes("documentOpen");
+  }
   say(`document on the page: ${open}`);
+  if (!open) {
+    await screen(`row-5-${build}-no-document`);
+    return;
+  }
+  await wait(3000);
+  const pressed =
+    (await pressButton("actions")) && (await pressButton("print"));
+  await wait(15_000);
+  await screen(`row-5-${build}-print`);
+  tell("windows", await windowsOfSafari());
+  say(
+    pressed
+      ? `${build}, row 5: read the page count in the picture`
+      : `${build}, row 5 not started: Print was not reached`,
+  );
+  tell("Escape", await pressEscape());
+  await wait(2000);
+};
+for (const build of ["candidate", "second"]) {
+  await printOn(build);
+  tell("quit", await quitPlainSafari());
+  await wait(2000);
 }
-await screen("row-5-opened");
-tell("windows", await windowsOfSafari());
-if (!open) {
-  await quitPlainSafari();
-  say("row 5 not started: the document's text was not found");
-  process.exit(1);
-}
-tell("click into the text", await clickAt(560, 480));
-await wait(3000);
-tell("Cmd+P", await pressKey("p", " using command down"));
-await wait(20_000);
-await screen("row-5-print");
-tell("windows", await windowsOfSafari());
-tell("Escape", await pressEscape());
-await wait(3000);
-await screen("row-5-after");
-tell("windows after", await windowsOfSafari());
-tell("quit", await quitPlainSafari());
-say("row 5: read the page count in row-5-print.png");

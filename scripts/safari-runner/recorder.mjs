@@ -84,7 +84,7 @@ export const RECORDER = `(() => {
 /**
  * Answers the page's read of a single pixel in white where this Mac gives
  * none. Every larger read keeps the answer of the machine. Also tells once the
- * made-up long document is on the page.
+ * made-up long document is on the page, and where its Print stands.
  */
 export const HELP = `(() => {
   const read = CanvasRenderingContext2D.prototype.getImageData;
@@ -107,6 +107,22 @@ export const HELP = `(() => {
       navigator.sendBeacon("/safari-runner/note", JSON.stringify({ documentOpen: true }));
     }
   }, 2000);
+  // Where the two buttons of Print stand on the screen, for a click of the system.
+  const told = new Set();
+  const place = (name, node) => {
+    const box = node?.getBoundingClientRect();
+    if (!box || box.width === 0) return;
+    const x = Math.round(screenX + box.left + box.width / 2);
+    const y = Math.round(screenY + outerHeight - innerHeight + box.top + box.height / 2);
+    const note = JSON.stringify({ place: name, x, y });
+    if (told.has(note)) return;
+    told.add(note);
+    navigator.sendBeacon("/safari-runner/note", note);
+  };
+  setInterval(() => {
+    place("actions", document.querySelector('button[aria-label="Document actions"]'));
+    place("print", [...document.querySelectorAll('[role="menuitem"]')].find((node) => node.innerText.trim() === "Print"));
+  }, 1000);
 })();`;
 
 /** Puts scripts first in the page's head, under the page's own nonce. */

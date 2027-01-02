@@ -38,6 +38,35 @@ export const openPage = async () => {
       `return [...document.querySelectorAll(${JSON.stringify(css)})].map((node) => node.innerText).join(" ")`,
     );
   const panel = '[data-slot="inspector-panel-header"]';
+  // While a matter loads, a second strip of tabs stands in for the real one,
+  // which alone carries the measured copy of its tabs.
+  const strip =
+    '[data-slot="workspace-view-switcher"]:has([data-slot="workspace-view-measure"][data-measured])';
+  const pressTable = async () => {
+    const tab = await see(`${strip} [role="tab"]`, "Table");
+    if (tab !== undefined) {
+      await safari.click(tab);
+      return;
+    }
+    await click(`${strip} [data-slot="workspace-view-overflow-trigger"]`);
+    await click('[role="menuitem"]', "Table");
+  };
+  /** A narrow strip keeps the view in its menu; the open view is a tab. */
+  const openTable = async () => {
+    await until("the matter's tabs", async () => await see(strip));
+    await until("the table", async () => {
+      if (await see(`${strip} [role="tab"][aria-selected="true"]`, "Table")) {
+        return true;
+      }
+      try {
+        await pressTable();
+      } catch (error) {
+        say(`table: ${String(error.message).slice(0, 160)}`);
+      }
+      await wait(1000);
+      return false;
+    });
+  };
   return {
     safari,
     see,
@@ -45,10 +74,7 @@ export const openPage = async () => {
     texts,
     openMatter: async ({ id, viewId }) => {
       await safari.go(`${WEB}/workspaces/${id}/${viewId}`);
-      await click(
-        '[data-slot="workspace-view-switcher"] [role="tab"]',
-        "Table",
-      );
+      await openTable();
     },
     openFile: async (name) => await click('[role="grid"] button', name),
     /** Clicks into the first line of the open document and types into it. */
@@ -65,6 +91,8 @@ export const openPage = async () => {
       );
     },
     closePanel: async () => await click(`${panel} button`, "Close"),
+    clickSearch: async () =>
+      await click('[data-slot="sidebar"] button', "Search"),
     openLegalDatabase: async () =>
       await click('a[href="/law"], a[href^="/law?"]'),
     signOut: async (email) => {

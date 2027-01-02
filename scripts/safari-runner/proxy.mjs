@@ -52,6 +52,19 @@ let webPort = 3000;
 let recording = false;
 let helping = false;
 let notes = [];
+// The last answers of the API: method, path without ids, status.
+const answers = [];
+const answered = (request, status) => {
+  const path = request.url
+    .split("?")[0]
+    .replaceAll(/[\da-f]{8}-[\da-f-]{27}/gu, "ID");
+  answers.push(
+    `${new Date().toISOString().slice(11, 23)} ${request.method} ${path} ${status}`,
+  );
+  if (answers.length > 60) {
+    answers.shift();
+  }
+};
 
 const forward = (door, ownPort) => (request, response) => {
   // A page at the web app's address, the only one the API signs people in from.
@@ -103,6 +116,9 @@ const forward = (door, ownPort) => (request, response) => {
       note(
         `${name} HTTP/${request.httpVersion} ${request.method} ${answer.statusCode}`,
       );
+      if (name === "api") {
+        answered(request, answer.statusCode);
+      }
       const sent = {};
       for (const [key, value] of Object.entries(answer.headers)) {
         if (!NOT_FORWARDED.has(key)) {
@@ -144,6 +160,9 @@ const forward = (door, ownPort) => (request, response) => {
   );
   back.on("error", (error) => {
     note(`${name} no answer ${error.code}`);
+    if (name === "api") {
+      answered(request, error.code);
+    }
     if (!response.headersSent) {
       response.writeHead(502);
     }
@@ -181,7 +200,8 @@ serve("api", API_PORT, 3001);
 // /open tells what kinds of requests have no whole answer yet, /second and
 // /candidate choose the web build behind the same address, /record puts the
 // recorder into pages and /help also a white pixel; /notes ends the recorder,
-// not the help, and gives what it told.
+// not the help, and gives what it told; /answers gives the API's last answers;
+// /seen gives what was told so far.
 createServer((request, response) => {
   if (request.url === "/open") {
     const now = Date.now();
@@ -192,11 +212,19 @@ createServer((request, response) => {
     );
     return;
   }
+  if (request.url === "/answers") {
+    response.end(answers.join("\n"));
+    return;
+  }
   if (request.url === "/record" || request.url === "/help") {
     recording = true;
     helping = request.url === "/help";
     notes = [];
     response.end("ok");
+    return;
+  }
+  if (request.url === "/seen") {
+    response.end(JSON.stringify(notes));
     return;
   }
   if (request.url === "/notes") {

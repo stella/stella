@@ -18,7 +18,7 @@ defaults:
 jobs:
   rows:
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 80
     permissions:
       contents: read
       # The web build comes from an earlier run.
@@ -135,6 +135,7 @@ jobs:
             NODE_ENV=production PORT=3000 nohup bun dist/runtime.js > "$RUNNER_TEMP/web.log" 2>&1 &
             NODE_ENV=production PORT=3010 nohup bun dist-second/runtime.js > "$RUNNER_TEMP/second.log" 2>&1 &
           )
+          nohup bun scripts/safari-runner/converter.mjs > "$RUNNER_TEMP/converter.log" 2>&1 &
           nohup node scripts/safari-runner/proxy.mjs > "$RUNNER_TEMP/proxy-start.log" 2>&1 &
           bash scripts/safari-runner/wait-for.sh http 3001 /live
           bash scripts/safari-runner/wait-for.sh http 3000 /health
@@ -146,6 +147,7 @@ jobs:
         run: |
           . scripts/safari-runner/target.env
           echo "PART=$PART" >> "$GITHUB_ENV"
+          echo "API_STATE=$RUNNER_TEMP/api-state.json" >> "$GITHUB_ENV"
 
       # Before the driver has touched this Safari.
       - name: Name what keeps the page busy
@@ -176,16 +178,34 @@ jobs:
           OPEN_PAGE: ${{ runner.temp }}/open.html
         run: bun scripts/safari-runner/signed-out.mjs
 
-      - name: Run the rows
+      - name: Run the quick rows
         if: env.PART == 'rows'
-        timeout-minutes: 32
+        timeout-minutes: 16
+        env:
+          OUT_DIR: ${{ runner.temp }}/out-quick
+          ROWS: "6,3,4,2"
+        run: bun scripts/safari-runner/rows.mjs
+
+      - name: Keep the quick rows
+        if: always() && env.PART == 'rows'
+        timeout-minutes: 3
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: safari-rows-quick
+          path: ${{ runner.temp }}/out-quick
+          retention-days: 1
+
+      - name: Run the rows that sleep
+        if: always() && env.PART == 'rows'
+        timeout-minutes: 35
         env:
           OUT_DIR: ${{ runner.temp }}/out
+          ROWS: "1,8"
         run: bun scripts/safari-runner/rows.mjs
 
       - name: Print the long document
         if: always() && env.PART == 'rows'
-        timeout-minutes: 5
+        timeout-minutes: 7
         env:
           OUT_DIR: ${{ runner.temp }}/out
           OPEN_PAGE: ${{ runner.temp }}/open.html
