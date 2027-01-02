@@ -48,16 +48,19 @@ const createDeviceDrafts = () =>
       }
       const key = await AESEncryptionKey.import(stored, "base64");
       const combined = await file.bytes();
-      // The key and the file were read, so a failure from here on is the
-      // draft's own and no later read mends it.
-      const opened = await Result.tryPromise(async () =>
-        decodeDraftContent(
+      // The key and the file were read, so a draft that does not decrypt is
+      // damaged and no later read mends it.
+      const opened = await Result.tryPromise(
+        async () =>
           await decryptDraft(AESSealedData.fromCombined(combined), key, {
             additionalData: new TextEncoder().encode(slot),
           }),
-        ),
       );
-      return opened.unwrapOr({ type: "damaged" } as const);
+      // One that decrypts is whole. If its content cannot be read, another
+      // version of the app wrote it, so this throws and the draft stays.
+      return Result.isError(opened)
+        ? ({ type: "damaged" } as const)
+        : decodeDraftContent(opened.value);
     },
     write: async ({ owner, slot }, text) => {
       const { name, folder } = await filesFor(owner);
