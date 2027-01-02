@@ -30,61 +30,55 @@ export const openPage = async () => {
       : await openSafari();
   const see = async (css, name = null) =>
     await safari.element(NAMED, css, name);
+  /** Looks again when something stood in the way, as a person would. */
   const click = async (css, name = null) => {
-    const target = await until(
-      `${css} ${name ?? ""}`,
-      async () => await see(css, name),
-    );
-    await safari.click(target);
+    let refusals = 0;
+    await until(`a click on ${css} ${name ?? ""}`, async () => {
+      const target = await see(css, name);
+      if (target === undefined) {
+        return false;
+      }
+      try {
+        await safari.click(target);
+        return true;
+      } catch (error) {
+        refusals += 1;
+        if (refusals <= 3) {
+          say(`click: ${String(error.message).slice(-60)}`);
+        }
+        return false;
+      }
+    });
   };
   const texts = async (css) =>
     await safari.evaluate(
       `return [...document.querySelectorAll(${JSON.stringify(css)})].map((node) => node.innerText).join(" ")`,
     );
   const panel = '[data-slot="inspector-panel-header"]';
-  // While a matter loads, a second strip of tabs stands in for the real one,
-  // which alone carries the measured copy of its tabs.
-  const strip =
-    '[data-slot="workspace-view-switcher"]:has([data-slot="workspace-view-measure"][data-measured])';
-  const pressTable = async () => {
-    const tab = await see(`${strip} [role="tab"]`, "Table");
-    if (tab !== undefined) {
-      await safari.click(tab);
-      return;
-    }
-    await click(`${strip} [data-slot="workspace-view-overflow-trigger"]`);
-    // A new measure can turn the menu's entry into a tab: then look again.
-    const entry = await until(
-      "the view in the menu",
-      async () => await see('[role="menuitem"]', "Table"),
-      3000,
+  /** Opens a view of a matter, once the page before it is gone. */
+  const openView = async ({ id, viewId }) => {
+    const path = `/workspaces/${id}/${viewId}`;
+    await safari.evaluate("window.before = true");
+    await safari.go(`${WEB}${path}`);
+    await until(
+      "the new page",
+      async () =>
+        await safari
+          .evaluate(
+            `return window.before !== true && location.pathname === ${JSON.stringify(path)}`,
+          )
+          .catch(() => false),
     );
-    await safari.click(entry);
-  };
-  /** A narrow strip keeps the view in its menu; the open view is a tab. */
-  const openTable = async () => {
-    await until("the matter's tabs", async () => await see(strip));
-    await until("the table", async () => {
-      if (await see(`${strip} [role="tab"][aria-selected="true"]`, "Table")) {
-        return true;
-      }
-      try {
-        await pressTable();
-      } catch (error) {
-        say(`table: ${String(error.message).slice(0, 160)}`);
-      }
-      await wait(1000);
-      return false;
-    });
   };
   return {
     safari,
     see,
     click,
     texts,
-    openMatter: async ({ id, viewId }) => {
-      await safari.go(`${WEB}/workspaces/${id}/${viewId}`);
-      await openTable();
+    openOverview: openView,
+    openMatter: async (matter) => {
+      await openView(matter);
+      await until("the table", async () => await see('[role="grid"]'));
     },
     openFile: async (name) => await click('[role="grid"] button', name),
     startEditing: async () => {

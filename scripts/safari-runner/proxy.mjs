@@ -138,6 +138,8 @@ const forward = (door, ownPort) => (request, response) => {
           call: `${request.method} ${call}`,
           status: answer.statusCode,
           size: sentBody.length,
+          // The matter of an opened edit, and which edit the later calls mean.
+          id: /[\da-f-]{36}/u.exec(request.url)?.[0],
         });
         if (call === "checkpoint") {
           saved = sentBody;
@@ -175,6 +177,9 @@ const forward = (door, ownPort) => (request, response) => {
       const body = Buffer.from(
         outward(Buffer.concat(await answer.toArray()).toString("utf8")),
       );
+      if (isEdit && request.url.endsWith("/open")) {
+        edits.at(-1).session = JSON.parse(body.toString("utf8")).sessionId;
+      }
       if (answer.statusCode !== 204 && answer.statusCode !== 304) {
         sent["content-length"] = String(body.length);
       }

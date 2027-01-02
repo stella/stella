@@ -18,7 +18,7 @@ defaults:
 jobs:
   rows:
     runs-on: macos-26
-    timeout-minutes: 80
+    timeout-minutes: 90
     permissions:
       contents: read
       # The web build comes from an earlier run.
@@ -178,12 +178,29 @@ jobs:
           OPEN_PAGE: ${{ runner.temp }}/open.html
         run: bun scripts/safari-runner/signed-out.mjs
 
-      - name: Run the plain edits in Safari
+      - name: Run the sign-out row
         if: env.PART == 'rows'
-        timeout-minutes: 12
+        timeout-minutes: 8
+        env:
+          OUT_DIR: ${{ runner.temp }}/out-sign-out
+          ROWS: "2"
+        run: bun scripts/safari-runner/rows.mjs
+
+      - name: Keep the sign-out row
+        if: always() && env.PART == 'rows'
+        timeout-minutes: 3
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: safari-rows-sign-out
+          path: ${{ runner.temp }}/out-sign-out
+          retention-days: 1
+
+      - name: Run the plain edits in Safari
+        if: always() && env.PART == 'rows'
+        timeout-minutes: 15
         env:
           OUT_DIR: ${{ runner.temp }}/out-quick
-          ROWS: "S1,S3"
+          ROWS: "3,S1,S3"
         run: bun scripts/safari-runner/rows.mjs
 
       - name: Keep the plain edits
@@ -195,30 +212,12 @@ jobs:
           path: ${{ runner.temp }}/out-quick
           retention-days: 1
 
-      - name: Run the plain edits in Chrome
-        if: always() && env.PART == 'rows'
-        timeout-minutes: 12
-        env:
-          OUT_DIR: ${{ runner.temp }}/out-chrome
-          ROWS: "S1,S3"
-          BROWSER_NAME: chrome
-        run: bun scripts/safari-runner/rows.mjs
-
-      - name: Keep the control
-        if: always() && env.PART == 'rows'
-        timeout-minutes: 3
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: safari-rows-chrome
-          path: ${{ runner.temp }}/out-chrome
-          retention-days: 1
-
       - name: Run the other rows
         if: always() && env.PART == 'rows'
-        timeout-minutes: 18
+        timeout-minutes: 45
         env:
           OUT_DIR: ${{ runner.temp }}/out
-          ROWS: "S2,3,2"
+          ROWS: "S2,6,V,1,8"
         run: bun scripts/safari-runner/rows.mjs
 
       - name: Print the long document

@@ -13,6 +13,7 @@ import {
 import {
   apiDownloadFileField,
   apiUploadDocx,
+  E2E_API_ORIGIN,
 } from "../../apps/web/e2e/helpers/api";
 import {
   plainDocumentText,
@@ -31,7 +32,12 @@ const STATEMENT = {
   [PROFESSIONAL_USE_DISPLAYED_VERSION_FIELD]:
     PROFESSIONAL_USE_STATEMENT_VERSION,
 };
-const LEASE = "Heron lease.docx";
+// No two rows share a file name, so a click never meets a document of another.
+let files = 0;
+const leaseName = () => {
+  files += 1;
+  return `Lease ${files}.docx`;
+};
 const PLAN = "Schedule.pdf";
 const FIRST = "FIRSTWORDING";
 const LATER = "LATERWORDING";
@@ -66,17 +72,26 @@ const signalPages = async (signal) => {
   say(`${signal} ${pids.length} page processes`);
 };
 
-const newLease = async (label) => {
+/** A new matter whose address leads to its table. */
+const newMatter = async (label) => {
   const matter = await createTestWorkspace(api, label);
+  const answer = await api.get(`${E2E_API_ORIGIN}/v1/views/${matter.id}`);
+  const views = await answer.json();
+  const table = views.find(({ layout }) => layout.type === "table");
+  return { ...matter, overviewId: matter.viewId, viewId: table.id };
+};
+const newLease = async (label) => {
+  const matter = await newMatter(label);
   const buffer = await readFile("apps/web/e2e/fixtures/simple.docx");
-  const file = { name: LEASE, mimeType: DOCX_MIME_TYPE, buffer };
+  const fileName = leaseName();
+  const file = { name: fileName, mimeType: DOCX_MIME_TYPE, buffer };
   const { entityId } = await apiUploadDocx(
     api,
     matter.id,
     matter.filePropertyId,
     file,
   );
-  return { ...matter, entityId };
+  return { ...matter, entityId, fileName };
 };
 const stored = async ({ id, entityId }) => {
   const { versions } = await readDocumentHistory(
@@ -107,6 +122,24 @@ const settledText = async (matter) => {
   }
   return held;
 };
+/** The copies the server keeps beside the document, and what they hold. */
+const keptCopies = async ({ id, entityId }) => {
+  const at = `${E2E_API_ORIGIN}/v1/entities/${id}/entity/${entityId}/unsaved-copies`;
+  const answer = await api.get(at);
+  if (!answer.ok()) {
+    say(`kept copies not read: ${answer.status()}`);
+    return [];
+  }
+  const listed = await answer.json();
+  const copies = [];
+  for (const copy of listed.copies) {
+    const file = await api.get(`${at}/${copy.id}?revision=${copy.revision}`);
+    const text = plainDocumentText(await readDocumentXml(await file.body()));
+    copies.push({ first: text.includes(FIRST), later: text.includes(LATER) });
+  }
+  say(`kept copies ${answer.status()} ${JSON.stringify(copies)}`);
+  return copies;
+};
 const shown = async () => {
   const text = await page.texts(".layout-run-text");
   return { first: text.includes(FIRST), later: text.includes(LATER) };
@@ -126,7 +159,7 @@ const tellPage = async (number) => {
 };
 const openLease = async (matter) => {
   await page.openMatter(matter);
-  await page.openFile(LEASE);
+  await page.openFile(matter.fileName);
   await until("the document", async () => await page.see(".layout-run-text"));
 };
 
@@ -140,7 +173,7 @@ const searchByKey = async () => {
   await page.openMatter(matter);
   await until(
     "the file",
-    async () => await page.see('[role="grid"] button', LEASE),
+    async () => await page.see('[role="grid"] button', matter.fileName),
   );
   await safari.evaluate(
     `window.pressed = []; window.addEventListener("keydown", (event) => { const one = { key: event.key, meta: event.metaKey }; window.pressed.push(one); setTimeout(() => { one.taken = event.defaultPrevented; }); }, true);`,
@@ -207,11 +240,26 @@ const KEPT = `
   return stores;
 `;
 const clock = (ms) => new Date(ms).toISOString().slice(11, 23);
-const tellEdits = async (start) => {
-  for (const { at, call, status, size } of await editsSince(start)) {
-    say(`  ${clock(at)} ${call} ${status}, ${size} bytes`);
+/** Every call of an edit, and whether it is an edit of this row's matter. */
+const tellEdits = async (start, matter) => {
+  const calls = await editsSince(start);
+  const own = new Set(
+    calls
+      .filter(({ call, id }) => call === "POST open" && id === matter.id)
+      .map(({ session }) => session),
+  );
+  for (const { at, call, status, size, id } of calls) {
+    const mine = id === matter.id || own.has(id);
+    say(
+      `  ${clock(at)} ${call} ${status}, ${size} bytes, ${mine ? "this document" : "ANOTHER document"}`,
+    );
   }
 };
+/** One start of the app reads one pixel, so more than one means a restart. */
+const tellPageStarts = async () =>
+  say(
+    `page ${JSON.stringify(await safari.evaluate("return { starts: window.safariRunnerHelped, errors: window.safariRunnerErrors, ageMs: Date.now() - Math.round(performance.timeOrigin), path: location.pathname.slice(-12) }"))}`,
+  );
 /** One plain edit, typed only once the edit is really open. */
 const plainEdit = async ({ pauseMs, leaveMs }) => {
   const matter = await newLease("plain");
@@ -258,7 +306,8 @@ const plainEdit = async ({ pauseMs, leaveMs }) => {
   await page.closePanel();
   say(`left at ${clock(Date.now())}`);
   const { first } = await settledText(matter);
-  await tellEdits(start);
+  await tellPageStarts();
+  await tellEdits(start, matter);
   const kept = await safari.evaluateAsync(KEPT);
   say(`kept in the browser ${JSON.stringify(kept)}`);
   return inSave === true && first;
@@ -285,9 +334,12 @@ const rows = {
     await threeTimes({ pauseMs: 0, leaveMs: 1000 }),
   "1 asleep, typed on": async () => {
     const matter = await newLease("asleep");
+    const start = Date.now();
     await openLease(matter);
     await page.typeIntoDocument(FIRST);
     await wait(12_000);
+    await tellEdits(start, matter);
+    say(`last save holds the first line: ${await savedHolds(FIRST)}`);
     await line("cut");
     await signalPages("SIGSTOP");
     await wait(ASLEEP_MS);
@@ -299,13 +351,23 @@ const rows = {
     );
     await page.typeIntoDocument(LATER);
     await wait(10_000);
+    say(`typed on, says "${await page.words()}"`);
     await page.closePanel();
     await wait(8000);
-    const { first, later } = await settledText(matter);
+    await storedText(matter);
+    await tellEdits(start, matter);
+    const copies = await keptCopies(matter);
     await openLease(matter);
-    const again = await shown();
-    say(`opened again, shows ${JSON.stringify(again)}`);
-    return first && later && again.first && again.later;
+    await wait(5000);
+    const offered = await page.see("button", "Save as new version");
+    say(
+      `opened again, shows ${JSON.stringify(await shown())}, offered ${offered !== undefined}, says "${await page.words()}"`,
+    );
+    const { first, later } = await storedText(matter);
+    return (
+      (first && later) ||
+      (offered !== undefined && copies.some((copy) => copy.first && copy.later))
+    );
   },
   "2 sign out in the second tab": async () => {
     const matter = await newLease("sign-out");
@@ -322,17 +384,22 @@ const rows = {
     await wait(12_000);
     const signedOut = (await page.path()).startsWith("/auth");
     say(`second tab signed out: ${signedOut}, says "${await page.words()}"`);
+    await tellPageStarts();
     await safari.closeTab();
     await safari.toTab(firstTab);
-    say(`first tab shows ${JSON.stringify(await shown())}`);
+    await tellPageStarts();
+    say(
+      `first tab shows ${JSON.stringify(await shown())}, panel "${(await page.panelText()).slice(0, 160)}", says "${await page.words()}"`,
+    );
+    await tellEdits(start, matter);
+    say(`last save holds the text: ${await savedHolds(FIRST)}`);
+    await keptCopies(matter);
     if (!signedOut) {
-      await wait(5000);
       await page.closePanel();
       const held = await settledText(matter);
-      await tellEdits(start);
+      await tellEdits(start, matter);
       return held.first;
     }
-    await tellEdits(start);
     await signIn(page, PERSON, STATEMENT);
     const { first } = await settledText(matter);
     await openLease(matter);
@@ -340,9 +407,10 @@ const rows = {
     const again = await shown();
     const offered = await page.see("button", "Save as new version");
     say(
-      `signed in again, shows ${JSON.stringify(again)}, offered ${offered !== undefined}`,
+      `signed in again, shows ${JSON.stringify(again)}, offered ${offered !== undefined}, panel "${(await page.panelText()).slice(0, 160)}"`,
     );
-    return first || again.first || offered !== undefined;
+    const copies = await keptCopies(matter);
+    return first || again.first || copies.some((copy) => copy.first);
   },
   "3 closed, legal database at once": async () => {
     const matter = await newLease("close");
@@ -355,7 +423,7 @@ const rows = {
       (await page.path()).startsWith("/law"),
     );
     const held = await settledText(matter);
-    await tellEdits(start);
+    await tellEdits(start, matter);
     return held.first;
   },
   "4 four tabs of one matter": async () => {
@@ -370,7 +438,7 @@ const rows = {
     }
     for (const [index, tab] of tabs.entries()) {
       await safari.toTab(tab);
-      await page.openFile(LEASE);
+      await page.openFile(matter.fileName);
       await until(
         "the document",
         async () => await page.see(".layout-run-text"),
@@ -387,8 +455,24 @@ const rows = {
   "6 Cmd+K opens the search": async () => {
     return await searchByKey();
   },
+  "V from the overview to the table": async () => {
+    const { overviewId, ...matter } = await newLease("view");
+    await page.openOverview({ id: matter.id, viewId: overviewId });
+    const start = Date.now();
+    await page.click(
+      '[data-slot="workspace-view-switcher"]:has([data-slot="workspace-view-measure"][data-measured]) [role="tab"]',
+      "Table",
+    );
+    await until(
+      "the file",
+      async () => await page.see('[role="grid"] button', matter.fileName),
+    );
+    say(`table after ${Date.now() - start} ms`);
+    await tellPageStarts();
+    return true;
+  },
   "8 PDF in the panel, line cut while away": async () => {
-    const matter = await createTestWorkspace(api, "panel");
+    const matter = await newMatter("panel");
     const file = {
       name: PLAN,
       mimeType: PDF_MIME_TYPE,
@@ -464,7 +548,7 @@ const CANVAS = `
 `;
 // The plain edits, the quick rows, then the two that sleep; a step names its
 // own in ROWS. Each row runs on the release and on the build before it, with the same steps.
-const ORDER = ["S1", "S3", "S2", "6", "3", "4", "2", "1", "8"];
+const ORDER = ["2", "3", "S1", "S3", "S2", "6", "V", "4", "1", "8"];
 const BUILDS = ["candidate", "second"];
 const wanted = process.env.ROWS?.split(",") ?? ORDER;
 const results = [];

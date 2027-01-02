@@ -100,6 +100,8 @@ export const HELP = `(() => {
       return new ImageData(new Uint8ClampedArray([255, 255, 255, 255]), 1, 1);
     }
   };
+  window.safariRunnerErrors = 0;
+  addEventListener("error", () => { window.safariRunnerErrors += 1; });
   const look = setInterval(() => {
     const open = (document.body?.innerText ?? "").includes("Article 1 (test document");
     if (open) {
