@@ -49,7 +49,7 @@
     "@types/react-dom": "catalog:react19",
     "bun-types": "catalog:",
     "fast-check": "catalog:",
-    "postal-mime": "4.3.0",
+    "postal-mime": "4.3.1",
     "tailwindcss": "catalog:",
     "xmllint-wasm": "catalog:"
   },
