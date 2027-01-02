@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { UI_LOCALES } from "@stll/locales";
 
@@ -1981,6 +1981,28 @@ const measureScrollbarVisuals = async (
     };
   }, cardSelector);
 
+/** Where a viewport rests. A wheel scroll can glide on for some frames, so a
+ *  position read while it still moves is not where it stops. */
+const restingScrollTop = async (viewport: Locator): Promise<number> =>
+  await viewport.evaluate(
+    async (el) =>
+      await new Promise<number>((resolve) => {
+        const STILL_FRAMES = 15;
+        let last = el.scrollTop;
+        let still = 0;
+        const check = () => {
+          still = el.scrollTop === last ? still + 1 : 0;
+          last = el.scrollTop;
+          if (still >= STILL_FRAMES) {
+            resolve(last);
+          } else {
+            requestAnimationFrame(check);
+          }
+        };
+        requestAnimationFrame(check);
+      }),
+  );
+
 test("floating preview shows always-visible scrollbar only on overflow, auto-follows, and stays put when scrolled up", async ({
   page,
 }) => {
@@ -2067,7 +2089,7 @@ test("floating preview shows always-visible scrollbar only on overflow, auto-fol
   await expect
     .poll(async () => await viewport.evaluate((el) => el.scrollTop))
     .toBeLessThan(initialScroll.scrollTop - 20);
-  const scrolledUpTop = await viewport.evaluate((el) => el.scrollTop);
+  const scrolledUpTop = await restingScrollTop(viewport);
 
   await answer(page, {
     ...floating,
@@ -2075,7 +2097,7 @@ test("floating preview shows always-visible scrollbar only on overflow, auto-fol
     text: `${LONG_TRANSCRIPT} Newest words. Even newer sentence appended at the end.`,
   });
   await expect(box).toContainText("Even newer sentence");
-  expect(await viewport.evaluate((el) => el.scrollTop)).toBe(scrolledUpTop);
+  expect(await restingScrollTop(viewport)).toBe(scrolledUpTop);
 
   // Scroll back to bottom: auto-follow resumes.
   await viewport.evaluate((el) => {
@@ -2225,7 +2247,7 @@ for (const theme of ["light", "dark"] as const) {
       .toBeLessThan(
         await viewport.evaluate((el) => el.scrollHeight - el.clientHeight - 20),
       );
-    const stayed = await viewport.evaluate((el) => el.scrollTop);
+    const stayed = await restingScrollTop(viewport);
     await answer(page, {
       id: 51,
       floating: false,
@@ -2234,7 +2256,7 @@ for (const theme of ["light", "dark"] as const) {
       text: `${LONG_TRANSCRIPT} One more line.`,
     });
     await expect(box).toContainText("One more line.");
-    expect(await viewport.evaluate((el) => el.scrollTop)).toBe(stayed);
+    expect(await restingScrollTop(viewport)).toBe(stayed);
   });
 }
 
