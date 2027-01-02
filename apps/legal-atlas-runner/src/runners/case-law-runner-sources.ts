@@ -11,6 +11,11 @@ import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants"
 import type { SourceAdapter } from "@stll/case-law-ingestion-core/ingestion-types";
 
 import { LEGAL_ATLAS_RUNNER_ENV } from "../env";
+import {
+  type CaseLawLoadGuardEnv,
+  type CaseLawLoadModeConfig,
+  resolveCaseLawLoadMode,
+} from "../load-guards";
 
 type RunnerSourceOptions = {
   adapters: readonly Pick<SourceAdapter, "key" | "name">[];
@@ -86,18 +91,26 @@ export type RunnableSelection = Exclude<
   { type: "unknown" } | { type: "no-stored-raw-reader" }
 >;
 
+export type RunSelectedCaseLawSourcesOptions = {
+  maxPages?: number | undefined;
+  maxDecisions?: number | undefined;
+  loadMode?: CaseLawLoadModeConfig | undefined;
+  writeErr?: ((text: string) => Promise<number>) | undefined;
+};
+
 const startWorker = async (
   selection: RunnableSelection,
-  bounds: Omit<IngestCliArgs, "filterKey">,
+  options: RunSelectedCaseLawSourcesOptions,
 ) => {
   const { runSelectedCaseLawSources } = await import("./case-law-ingest.js");
-  return await runSelectedCaseLawSources(selection, bounds);
+  return await runSelectedCaseLawSources(selection, options);
 };
 
 type StartupOptions = {
   writeErr: (text: string) => Promise<number>;
   writeOut: (text: string) => Promise<number>;
   activation?: typeof LEGAL_ATLAS_RUNNER_ENV.adapterActivation;
+  loadGuardEnv?: CaseLawLoadGuardEnv | undefined;
   start?: typeof startWorker;
 };
 
@@ -132,6 +145,20 @@ const parseIngestArgs = async (
       i += 1;
       continue;
     }
+    if (arg === "--run-id" || arg === "--min-free-storage-gib") {
+      if (argv[i + 1] === undefined) {
+        await writeErr(`${arg} requires a non-empty value`);
+        return null;
+      }
+      i += 1;
+      continue;
+    }
+    if (
+      arg !== undefined &&
+      (arg.startsWith("--run-id=") || arg.startsWith("--min-free-storage-gib="))
+    ) {
+      continue;
+    }
     if (arg !== undefined && !arg.startsWith("--") && !args.filterKey) {
       args.filterKey = arg;
       continue;
@@ -148,9 +175,24 @@ export const runCaseLawIngest = async (
     writeOut,
     writeErr,
     activation = LEGAL_ATLAS_RUNNER_ENV.adapterActivation,
+    loadGuardEnv = {
+      onlySourcesRaw: LEGAL_ATLAS_RUNNER_ENV.caseLawOnlySources,
+      ingestRunIdRaw: LEGAL_ATLAS_RUNNER_ENV.caseLawIngestRunId,
+      minFreeStorageGibRaw: LEGAL_ATLAS_RUNNER_ENV.caseLawMinFreeStorageGib,
+      expectedLoginRaw: LEGAL_ATLAS_RUNNER_ENV.caseLawLoadLogin,
+    },
     start = startWorker,
   }: StartupOptions,
 ): Promise<number> => {
+  // 1. Complete load-mode + source-list check before source selection or DB imports.
+  const loadModeResolution = resolveCaseLawLoadMode(argv, loadGuardEnv);
+  if (loadModeResolution.type === "refused") {
+    await writeErr(loadModeResolution.reason);
+    return 64;
+  }
+  const loadMode =
+    loadModeResolution.type === "load" ? loadModeResolution.config : undefined;
+
   const parsed = await parseIngestArgs(argv, writeErr);
   if (parsed === null) {
     return 64;
@@ -169,6 +211,7 @@ export const runCaseLawIngest = async (
       `Disabled adapters: ${[...activation.disabledAdapters].join(", ")}`,
     );
   }
+  // 2. Source selection and stored-raw reader refusal before importing the worker.
   const selection = selectCaseLawRunnerSources({
     adapters: Object.values(ADAPTER_KEYS).map((key) => ADAPTER_MANIFESTS[key]),
     ...activation,
@@ -185,7 +228,12 @@ export const runCaseLawIngest = async (
       await writeErr(storedRawReaderRefusal(selection.key));
       return 1;
     case "manual":
-      return await start(selection, { maxPages, maxDecisions });
+      return await start(selection, {
+        maxPages,
+        maxDecisions,
+        ...(loadMode === undefined ? {} : { loadMode }),
+        writeErr,
+      });
     case "daemon":
       for (const key of selection.refusedWithoutStoredRawReader ?? []) {
         await writeErr(storedRawReaderRefusal(key));
@@ -197,7 +245,11 @@ export const runCaseLawIngest = async (
         );
         return 1;
       }
-      return await start(selection, { maxPages, maxDecisions });
+      return await start(selection, {
+        maxPages,
+        maxDecisions,
+        writeErr,
+      });
     default:
       selection satisfies never;
       return panic("Unhandled case-law runner mode");

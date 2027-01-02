@@ -6388,3 +6388,8 @@ export const expireReconciliationContinuations = async (
   );
   await discardOldWholeSourceRollover(scopedDb, utcDayOf(now));
 };
+
+export {
+  createCaseLawFreeStorageFloorFromEnv,
+  createCaseLawLoadGovernorFromDb,
+} from "@/api/handlers/case-law/ingestion/pipeline/load-safety-runtime";

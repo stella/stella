@@ -8,6 +8,12 @@ import {
 } from "@stll/legal-atlas";
 import { childExitStatus } from "@stll/scripts/src/child-exit-status";
 
+import { LEGAL_ATLAS_RUNNER_ENV } from "./env.js";
+import {
+  type CaseLawLoadGuardEnv,
+  preDatabaseLoadGuardRefusal,
+} from "./load-guards.js";
+
 const HELP = `Usage:
   legal-atlas list
   legal-atlas run <runner>
@@ -27,6 +33,7 @@ const writeErr = async (text: string): Promise<number> =>
 
 type RunCliOptions = {
   refetch?: (argv: readonly string[]) => Promise<number>;
+  loadGuardEnv?: CaseLawLoadGuardEnv | undefined;
 };
 
 const refetchEuDecisions = async (argv: readonly string[]): Promise<number> => {
@@ -65,11 +72,13 @@ type ImplementedRunnerOptions = {
   runnerName: string;
   argv: readonly string[];
   refetch: (argv: readonly string[]) => Promise<number>;
+  loadGuardEnv: CaseLawLoadGuardEnv;
 };
 const runImplementedRunner = async ({
   runnerName,
   argv,
   refetch,
+  loadGuardEnv,
 }: ImplementedRunnerOptions): Promise<number> => {
   if (runnerName === "eu-ecj-refetch") {
     return await refetch(argv);
@@ -78,7 +87,7 @@ const runImplementedRunner = async ({
   if (runnerName === "case-law-ingest") {
     const { runCaseLawIngest } =
       await import("./runners/case-law-runner-sources.js");
-    return await runCaseLawIngest(argv, { writeOut, writeErr });
+    return await runCaseLawIngest(argv, { writeOut, writeErr, loadGuardEnv });
   }
 
   await writeErr(`Runner ${runnerName} is registered without an entrypoint.`);
@@ -87,8 +96,22 @@ const runImplementedRunner = async ({
 
 export const runCli = async (
   argv: readonly string[],
-  { refetch = refetchEuDecisions }: RunCliOptions = {},
+  {
+    refetch = refetchEuDecisions,
+    loadGuardEnv = {
+      onlySourcesRaw: LEGAL_ATLAS_RUNNER_ENV.caseLawOnlySources,
+      ingestRunIdRaw: LEGAL_ATLAS_RUNNER_ENV.caseLawIngestRunId,
+      minFreeStorageGibRaw: LEGAL_ATLAS_RUNNER_ENV.caseLawMinFreeStorageGib,
+      expectedLoginRaw: LEGAL_ATLAS_RUNNER_ENV.caseLawLoadLogin,
+    },
+  }: RunCliOptions = {},
 ): Promise<number> => {
+  const refusal = preDatabaseLoadGuardRefusal(argv, loadGuardEnv);
+  if (refusal !== null) {
+    await writeErr(refusal);
+    return 64;
+  }
+
   const command = argv.at(0) ?? "--help";
 
   if (command === "--help" || command === "-h") {
@@ -145,6 +168,7 @@ export const runCli = async (
     runnerName: runner.name,
     argv: argv.slice(2),
     refetch,
+    loadGuardEnv,
   });
 };
 

@@ -92,6 +92,13 @@ import {
   unsettledItemBuildFailures,
 } from "@/api/handlers/case-law/ingestion/pipeline/item-build-failure-hold";
 import {
+  type CaseLawFreeStorageFloor,
+  type CaseLawLoadGovernor,
+  checkCaseLawFreeStorageFloor,
+  ensureCachedCaseLawFreeStorageFloor,
+  freeStorageFloorHaltMessage,
+} from "@/api/handlers/case-law/ingestion/pipeline/load-safety";
+import {
   PROCESS_DECISION_RETRY_REASON,
   PROCESS_DECISION_STATUS,
   wrappedErrorDetail,
@@ -212,6 +219,10 @@ type PipelineInput = {
   dbSlot?: DbSlot;
   /** Revalidate the caller's grant before each bounded decision batch. */
   acquireBatchAdmission?: () => Promise<"granted" | "paused">;
+  /** Optional database free-storage floor; stops fail-closed when breached or unreadable. */
+  freeStorageFloor?: CaseLawFreeStorageFloor | undefined;
+  /** Optional shared database load governor for guarded manual loads. */
+  loadGovernor?: CaseLawLoadGovernor | undefined;
   corpus?: CaseLawCorpusDependencies;
   /** Reads stored raw payloads kept out of their rows; replaced in tests. */
   readStoredRaw?: AdmittedPayloadReaders["readStoredRawFromS3"];
@@ -513,6 +524,141 @@ const sourceControlsRefusedResult = ({
   };
 };
 
+const enforceFreeStorageFloor = async ({
+  freeStorageFloor,
+  adapterKey,
+  cursor,
+  pagesProcessed,
+  inserted,
+  skipped,
+}: {
+  freeStorageFloor: CaseLawFreeStorageFloor | undefined;
+  adapterKey: string;
+  cursor: string | null;
+  pagesProcessed: number;
+  inserted: number;
+  skipped: number;
+}): Promise<string | null> => {
+  if (freeStorageFloor === undefined) {
+    return null;
+  }
+  const checked = await checkCaseLawFreeStorageFloor(freeStorageFloor);
+  if (checked.type === "ok") {
+    return null;
+  }
+  const reason = freeStorageFloorHaltMessage(checked);
+  logger.error(
+    checked.type === "below-floor"
+      ? "case_law.ingestion.free_storage_floor_reached"
+      : "case_law.ingestion.free_storage_unreadable",
+    {
+      adapterKey,
+      cursor: cursor ?? "",
+      reason,
+      pagesProcessed,
+      inserted,
+      skipped,
+    },
+  );
+  return reason;
+};
+
+type HaltedCycleTermination = Exclude<
+  IngestionCycleTermination,
+  { outcome: typeof CYCLE_OUTCOME.COMPLETED }
+>;
+
+type GuardedStepAdmission =
+  | { type: "continue"; batchSize?: number | undefined }
+  | {
+      type: "halt";
+      reason: string;
+      termination: HaltedCycleTermination;
+    };
+
+const admitGuardedPipelineStep = async ({
+  freeStorageFloor,
+  loadGovernor,
+  signal,
+  adapterKey,
+  cursor,
+  pagesProcessed,
+  inserted,
+  skipped,
+}: {
+  freeStorageFloor: CaseLawFreeStorageFloor | undefined;
+  loadGovernor: CaseLawLoadGovernor | undefined;
+  signal: AbortSignal | undefined;
+  adapterKey: string;
+  cursor: string | null;
+  pagesProcessed: number;
+  inserted: number;
+  skipped: number;
+}): Promise<GuardedStepAdmission> => {
+  const storageHalt = await enforceFreeStorageFloor({
+    freeStorageFloor,
+    adapterKey,
+    cursor,
+    pagesProcessed,
+    inserted,
+    skipped,
+  });
+  if (storageHalt !== null) {
+    return {
+      type: "halt",
+      reason: storageHalt,
+      termination: failedCycleTermination(INGESTION_STOP_KIND.INTERNAL_ERROR),
+    };
+  }
+  if (loadGovernor === undefined) {
+    return { type: "continue" };
+  }
+  const admitted = await loadGovernor.admitStep(signal);
+  if (Result.isError(admitted)) {
+    return {
+      type: "halt",
+      reason: `Database load governor failed: ${admitted.error}`,
+      termination: failedCycleTermination(INGESTION_STOP_KIND.INTERNAL_ERROR),
+    };
+  }
+  const admission = admitted.value;
+  if (admission.type === "aborted") {
+    return {
+      type: "halt",
+      reason: CYCLE_HALT_REASON.TIMEOUT,
+      termination: failedCycleTermination(INGESTION_STOP_KIND.DEADLINE),
+    };
+  }
+  if (admission.type === "hold") {
+    return {
+      type: "halt",
+      reason: `Held by database load governor (${admission.verdict.kind})`,
+      termination: {
+        outcome: CYCLE_OUTCOME.PAUSED,
+        pauseReason: INGESTION_PAUSE_REASON.LOAD_GOVERNOR_YIELD,
+      },
+    };
+  }
+  return { type: "continue", batchSize: admission.batchSize };
+};
+
+const optionalCachedFreeStorageFloor = (
+  floor: CaseLawFreeStorageFloor | undefined,
+): CaseLawFreeStorageFloor | undefined =>
+  floor === undefined ? undefined : ensureCachedCaseLawFreeStorageFloor(floor);
+
+const haltTerminationOf = (
+  halted:
+    | { termination: HaltedCycleTermination }
+    | {
+        stopKind: IngestionStopKind;
+        unusableAnswer?: UnusableAnswer | undefined;
+      },
+): HaltedCycleTermination =>
+  "termination" in halted
+    ? halted.termination
+    : failedCycleTermination(halted.stopKind, halted.unusableAnswer);
+
 const runScopedIngestionPipeline = async ({
   source,
   sourceLease,
@@ -525,9 +671,13 @@ const runScopedIngestionPipeline = async ({
   batchRecordLimit = CASE_LAW_INGESTION_BATCH_LIMITS.records,
   dbSlot,
   acquireBatchAdmission,
+  freeStorageFloor: rawFreeStorageFloor,
+  loadGovernor,
   corpus = caseLawCorpusDependencies(),
   readStoredRaw,
 }: PipelineInput): Promise<IngestionPipelineResult> => {
+  const freeStorageFloor = optionalCachedFreeStorageFloor(rawFreeStorageFloor);
+  let governedBatchSize: number | undefined;
   const resolveSourceContract = createSourceContractResolver(scopedDb);
   const adapter = getAdapter(source.adapterKey);
 
@@ -755,7 +905,24 @@ const runScopedIngestionPipeline = async ({
     } as const;
   };
 
+  const admitGuardedStep = async (): Promise<GuardedStepAdmission> =>
+    await admitGuardedPipelineStep({
+      freeStorageFloor,
+      loadGovernor,
+      signal: deadline?.signal,
+      adapterKey: adapter.key,
+      cursor,
+      pagesProcessed,
+      inserted,
+      skipped,
+    });
+
   const fetchNextObservedPage = async () => {
+    const guarded = await admitGuardedStep();
+    if (guarded.type === "halt") {
+      return guarded;
+    }
+    governedBatchSize = guarded.batchSize ?? governedBatchSize;
     // Starting a page the remaining budget cannot cover buys nothing: the
     // cycle deadline aborts it mid-flight, its work is discarded and the
     // cycle is reported as an adapter failure instead of a timeout. Stop on
@@ -1267,7 +1434,20 @@ const runScopedIngestionPipeline = async ({
     decisions: SyncPage["decisions"];
     observation: { order: bigint; observedAt: Date };
   }): Promise<string | null> => {
-    for (const batch of admitPageDecisions(decisions, batchRecordLimit)) {
+    const effectiveBatchRecordLimit =
+      governedBatchSize === undefined
+        ? batchRecordLimit
+        : Math.min(batchRecordLimit, governedBatchSize);
+    for (const batch of admitPageDecisions(
+      decisions,
+      effectiveBatchRecordLimit,
+    )) {
+      const guarded = await admitGuardedStep();
+      if (guarded.type === "halt") {
+        termination = guarded.termination;
+        return guarded.reason;
+      }
+      governedBatchSize = guarded.batchSize ?? governedBatchSize;
       if (
         deadline?.signal.aborted ||
         (await acquireBatchAdmission?.()) === "paused"
@@ -1289,6 +1469,7 @@ const runScopedIngestionPipeline = async ({
           limitBytes: CASE_LAW_INGESTION_BATCH_LIMITS.encodedBytes,
         });
       }
+      const batchT0 = performance.now();
       // db-await-in-loop: one admitted part at a time, each settled before the next, ordered per observation
       const applied = await applyDecisionBatch(
         {
@@ -1305,6 +1486,9 @@ const runScopedIngestionPipeline = async ({
             maxDecisions === undefined ? undefined : maxDecisions - inserted,
         },
         resolveSourceContract,
+      );
+      loadGovernor?.recordBatchDuration(
+        Math.max(1, Math.round(performance.now() - batchT0)),
       );
       inserted += applied.inserted;
       skipped += applied.skipped;
@@ -1379,7 +1563,14 @@ const runScopedIngestionPipeline = async ({
       );
     }
     const failures: IngestionFailureRow[] = [];
+    let guardHalt: string | null = null;
     for (const supplement of supplements) {
+      const guarded = await admitGuardedStep();
+      if (guarded.type === "halt") {
+        termination = guarded.termination;
+        guardHalt = guarded.reason;
+        break;
+      }
       const placed = (
         await Result.tryPromise({
           try: async () =>
@@ -1480,7 +1671,8 @@ const runScopedIngestionPipeline = async ({
           return panic("Unhandled supplement placement status");
       }
     }
-    return await flushIngestionFailures(failures);
+    const flushHalt = await flushIngestionFailures(failures);
+    return guardHalt ?? flushHalt;
   };
 
   /**
@@ -1895,10 +2087,7 @@ const runScopedIngestionPipeline = async ({
     const observedPage = await fetchNextObservedPage();
     if (observedPage.type === "halt") {
       haltReason = observedPage.reason;
-      termination = failedCycleTermination(
-        observedPage.stopKind,
-        observedPage.unusableAnswer,
-      );
+      termination = haltTerminationOf(observedPage);
       break;
     }
     const { page } = observedPage;
@@ -2014,3 +2203,5 @@ export const runIngestionPipeline = async (
       (await runScopedIngestionPipeline(input)),
   );
 };
+
+export { verifyCaseLawLoadDatabaseLoginPosture } from "@/api/handlers/case-law/ingestion/pipeline/load-safety";
