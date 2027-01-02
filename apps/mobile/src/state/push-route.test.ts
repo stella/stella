@@ -1,8 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
-import { openedPush } from "./push-route";
+import { isPushOnScreen, openedPush } from "./push-route";
 
-const routeForPush = (data: unknown) => openedPush(data).href;
+/** A push as iOS hands it over: all of it under the trigger. */
+const pushed = (payload: unknown) => ({
+  content: { data: undefined },
+  trigger: { type: "push", payload },
+});
+
+const routeForPush = (data: unknown) => openedPush(pushed(data)).href;
 
 describe("where a tapped notification leads", () => {
   test("a mention on a list item opens the item in its matter", () => {
@@ -66,16 +72,18 @@ describe("where a tapped notification leads", () => {
 
   test("news of a comment opens the task at that comment, and names what was read", () => {
     expect(
-      openedPush({
-        stella: {
-          commentId: "c1",
-          entityId: "t1",
-          entityType: "task",
-          kind: "comment",
-          notificationId: "n1",
-          workspaceId: "w1",
-        },
-      }),
+      openedPush(
+        pushed({
+          stella: {
+            commentId: "c1",
+            entityId: "t1",
+            entityType: "task",
+            kind: "comment",
+            notificationId: "n1",
+            workspaceId: "w1",
+          },
+        }),
+      ),
     ).toEqual({
       href: {
         params: { commentId: "c1", entityId: "t1", workspaceId: "w1" },
@@ -144,5 +152,37 @@ describe("where a tapped notification leads", () => {
     ).toBe("/");
     expect(routeForPush("garbage")).toBe("/");
     expect(routeForPush(undefined)).toBe("/");
+  });
+});
+
+describe("a push that arrives while the app is open", () => {
+  const news = (stella: Record<string, unknown>) =>
+    pushed({
+      stella: { entityId: "c1", entityType: "chat_thread", ...stella },
+    });
+
+  test("data handed over as content is read too", () => {
+    const stella = { entityId: "c1", entityType: "chat_thread" };
+    const request = { content: { data: { stella } }, trigger: null };
+    expect(isPushOnScreen(request, "c1")).toBe(true);
+  });
+
+  test("news of the chat on screen raises no alert", () => {
+    expect(isPushOnScreen(news({}), "c1")).toBe(true);
+    expect(isPushOnScreen(news({ commentId: null }), "c1")).toBe(true);
+  });
+
+  test.each([
+    { told: "another chat", data: news({}), onScreen: "c2" },
+    {
+      told: "a chat, with none on screen",
+      data: news({}),
+      onScreen: undefined,
+    },
+    { told: "a comment", data: news({ commentId: "m1" }), onScreen: "c1" },
+    { told: "a task", data: news({ entityType: "task" }), onScreen: "c1" },
+    { told: "nothing readable", data: pushed(null), onScreen: "c1" },
+  ])("news of $told still alerts", ({ data, onScreen }) => {
+    expect(isPushOnScreen(data, onScreen)).toBe(false);
   });
 });

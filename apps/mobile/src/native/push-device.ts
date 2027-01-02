@@ -1,5 +1,6 @@
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
+import { AppState } from "react-native";
 
 import { platformTimer, withDeadline } from "@/connection/deadline";
 import type { AccessTokenSource } from "@/connection/session";
@@ -8,17 +9,35 @@ import { createPhonePushStore } from "@/state/phone-push";
 import type { PhonePushStore, PushPermission } from "@/state/phone-push";
 import { createPushRegistration } from "@/state/push-devices";
 import type { PushAddress, PushRegistration } from "@/state/push-devices";
+import { isPushOnScreen } from "@/state/push-route";
 
-// A notification that arrives while the app is open still shows, as a banner.
+let threadOnScreen: string | undefined;
+let screenCovered = false;
+
+/** Says whether the lock screen hides what is open. */
+export const setScreenCovered = (covered: boolean) => {
+  screenCovered = covered;
+};
+
+/** Says which chat the person looks at; undefined for none. */
+export const setThreadOnScreen = (threadId: string | undefined) => {
+  threadOnScreen = threadId;
+};
+
+// A notification that arrives while the app is open still shows, as a banner,
+// unless it tells of the chat on screen: that one goes to the list alone.
 if (PUSH_NOTIFICATIONS) {
   Notifications.setNotificationHandler({
-    handleNotification: async () =>
-      await Promise.resolve({
-        shouldPlaySound: true,
+    handleNotification: async ({ request }) => {
+      const inSight = AppState.currentState === "active" && !screenCovered;
+      const alerts = !(inSight && isPushOnScreen(request, threadOnScreen));
+      return await Promise.resolve({
+        shouldPlaySound: alerts,
         shouldSetBadge: true,
-        shouldShowBanner: true,
+        shouldShowBanner: alerts,
         shouldShowList: true,
-      }),
+      });
+    },
   });
 }
 

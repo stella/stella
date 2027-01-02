@@ -25,6 +25,7 @@ import {
   setShieldLanguage,
 } from "@/native/device-privacy";
 import { setKeyboardPins } from "@/native/keyboard-dictation";
+import { setScreenCovered } from "@/native/push-device";
 import {
   DEFAULT_DEVICE_PRIVACY_PREFERENCES,
   effectivePrivacyBlur,
@@ -68,6 +69,14 @@ export const DeviceLockGate = () => {
   } else if (gate?.signInId === session.signInId) {
     status = gate.status;
   }
+
+  const covered = status !== "unlocked";
+  useExternalSyncEffect(() => {
+    setScreenCovered(covered);
+    return () => {
+      setScreenCovered(false);
+    };
+  }, [covered]);
 
   const attemptUnlock = useLatestCallback(async (signInId: string) => {
     if (unlocking) {
