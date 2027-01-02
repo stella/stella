@@ -12,6 +12,7 @@ import { VISUAL_PREVIEW_TOOL_NAME } from "@stll/api-contract/visual-preview";
 
 import { installDockedChatHistory } from "../helpers/docked-chat-fixtures";
 import { dockedChatMessagePage } from "../helpers/docked-chat-history";
+import { HYDRATION_TIMEOUT_MS } from "../helpers/global-search";
 import { apiJson, contractJson, respond } from "../helpers/route-mock";
 import { expect, test } from "../helpers/test";
 
@@ -99,9 +100,16 @@ for (const viewport of SIZES) {
       );
     });
     await page.goto(`/chat/${threadId}`, { waitUntil: "commit" });
+    await expect(
+      page.locator("[data-chat-message-id]"),
+      "the chat shows its message",
+    ).toBeVisible({ timeout: HYDRATION_TIMEOUT_MS });
     const frame = page.locator(`iframe[title="${title}"]`);
+    await expect(frame, "the view has its frame").toBeAttached();
     const frameHeight = async () => (await frame.boundingBox())?.height ?? 0;
-    await expect.poll(frameHeight).toBeGreaterThanOrEqual(TALL);
+    await expect
+      .poll(frameHeight, { message: "the frame is as high as its view" })
+      .toBeGreaterThanOrEqual(TALL);
     const line = page.getByText(LINE, { exact: true });
     const top = async () => (await line.boundingBox())?.y ?? Number.NaN;
     const space = page
