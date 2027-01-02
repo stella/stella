@@ -105,20 +105,147 @@
     "changelog": "Változásnapló",
     "chooseLanguage": "Válasszon nyelvet",
     "docxEditor": "Önálló DOCX-szerkesztő",
-    "featurePreviews": {
-      "documents": {
-        "comments": "Megjegyzések"
+    "github": "stella a GitHubon",
+    "groups": {
+      "contact": "Kapcsolat",
+      "follow": "A stella követése",
+      "start": "Első lépések",
+      "trust": "Bizalom",
+      "updates": "Hírek"
+    },
+    "linkScenes": {
+      "addDocuments": "Dokumentumok hozzáadása",
+      "answer": "Próbálja meg sablonként menteni.",
+      "askQuestion": "Kérdés feltevése",
+      "body": "Szeretnénk kipróbálni a stella alkalmazást…",
+      "community": "közösség",
+      "controls": "Saját beállítások",
+      "createMatter": "Ügy létrehozása",
+      "earlier": "Korábban",
+      "edit": "Szerkesztheti",
+      "gettingStarted": "Első lépések",
+      "handling": "Adatkezelés",
+      "history": "A szolgáltatás előzményei · példa",
+      "message": "Új üzenet",
+      "notes": "Hírek a csapattól",
+      "providers": "Modellszolgáltatók",
+      "question": "Hogyan használhatok újra egy tervezetet?",
+      "ready": "Kész",
+      "setup": "A csapat beállítása",
+      "starting": "Szolgáltatások indítása…",
+      "subject": "Tárgy",
+      "to": "Címzett",
+      "today": "Ma",
+      "view": "Csak megtekintés",
+      "workspace": "Nyílt forráskódú jogi munkaterület"
+    },
+    "menu": {
+      "links": {
+        "Discord": {
+          "caption": "Kérjen tanácsot a stella közösségétől.",
+          "description": "Kérdések és ötletek",
+          "title": "Csatlakozzon a beszélgetéshez"
+        },
+        "GitHub": {
+          "caption": "Böngésszen a forráskódban és a hibajegyek között, vagy javasoljon módosítást.",
+          "description": "Forráskód és kiadások",
+          "title": "A kódtár áttekintése"
+        },
+        "LinkedIn": {
+          "caption": "Értesüljön a csapat híreiről és bejelentéseiről.",
+          "description": "Hírek a csapattól",
+          "title": "Kövesse a stella LinkedIn-oldalát"
+        },
+        "X": {
+          "caption": "Olvasson rövid híreket az új funkciók megjelenésekor.",
+          "description": "Termékújdonságok",
+          "title": "Kövesse a stella híreit az X-en"
+        },
+        "aiFactSheet": {
+          "caption": "Ismerje meg a modelleket, az adatkezelést és a beállítási lehetőségeket.",
+          "description": "Így használja a stella az AI-t",
+          "title": "Az AI működése a stella alkalmazásban"
+        },
+        "blog": {
+          "caption": "Ismerje meg az új funkciókat és gyakorlati alkalmazásukat.",
+          "description": "Hírek és útmutatók",
+          "title": "Olvassa el a blogot"
+        },
+        "contact": {
+          "caption": "Írja meg, min dolgozik, és miben segíthetünk.",
+          "description": "Kapcsolat a csapattal",
+          "title": "Írjon nekünk"
+        },
+        "documentation": {
+          "caption": "Hozzon létre egy ügyet, adjon hozzá dokumentumokat, és tegyen fel egy kérdést.",
+          "description": "A stella használata",
+          "title": "Az első ügy létrehozása"
+        },
+        "press": {
+          "caption": "Töltse le a stella logóját, emblémáját és sajtócsomagját.",
+          "description": "Logók és sajtóanyagok",
+          "title": "Arculati elemek letöltése"
+        },
+        "security": {
+          "caption": "Nézze meg, hogyan kezeli a stella az ügy fájljaihoz való hozzáférést.",
+          "description": "Adatvédelmi intézkedések",
+          "title": "Hozzáférési jogok ellenőrzése"
+        },
+        "selfHost": {
+          "caption": "Ellenőrizze a követelményeket, és kövesse a telepítési útmutatót.",
+          "description": "Futtatás saját szerveren",
+          "title": "A stella saját üzemeltetése"
+        },
+        "status": {
+          "caption": "Tekintse meg az aktuális elérhetőséget és a korábbi üzemzavarokat.",
+          "description": "Elérhetőség ellenőrzése",
+          "title": "A szolgáltatások állapota"
+        }
       },
-      "matters": {
-        "done": "Kész",
-        "inProgress": "Folyamatban",
-        "open": "Nyitott"
-      },
-      "research": {
-        "caseLaw": "Ítélkezési gyakorlat"
+      "practice": "A gyakorlatban",
+      "products": {
+        "agent": {
+          "caption": "A hivatkozásra kattintva megnyithatja az eredeti dokumentumot.",
+          "description": "Kérdések és forrásellenőrzés",
+          "title": "Válasz ellenőrzése"
+        },
+        "anonymization": {
+          "caption": "Megosztás előtt takarja ki a neveket és a címeket.",
+          "description": "Személyes adatok eltávolítása",
+          "title": "Dokumentum anonimizálása"
+        },
+        "cli-mcp": {
+          "caption": "Kezelje az ügy fájljait a parancssorból.",
+          "description": "Eszközök és AI-alkalmazások összekapcsolása",
+          "title": "Piszkozat készítése terminálból"
+        },
+        "editor": {
+          "caption": "Nézze meg, mi változott egy szerződéses kikötésben.",
+          "description": "Szerkesztés és változáskövetés",
+          "title": "Szerződés ellenőrzése"
+        },
+        "public-data": {
+          "caption": "Ugorjon közvetlenül az ítélet megfelelő részéhez.",
+          "description": "Keresés az ítélkezési gyakorlatban és a nyilvántartásokban",
+          "title": "Határozat keresése"
+        },
+        "tabular-review": {
+          "caption": "Hasonlítsa össze a felmondási időket, és nyissa meg az egyes válaszokban idézett kikötéseket.",
+          "description": "Dokumentumok összevetése táblázatban",
+          "title": "Több szerződés áttekintése"
+        },
+        "templates": {
+          "caption": "Töltse ki a sablont az ügy adataival.",
+          "description": "Saját sablonok használata",
+          "title": "Piszkozat készítése"
+        },
+        "workspace": {
+          "caption": "Egy helyen találja az összetartozó fájlokat és feladatokat.",
+          "description": "Fájlok rendezése ügyenként",
+          "title": "Ügy megnyitása"
+        }
       }
     },
-    "github": "stella a GitHubon",
     "openMenu": "Navigáció megnyitása",
     "pillars": {
       "data": "Adatok",
@@ -175,6 +302,36 @@
         "eyebrow": "Munkaterület",
         "title": "Ügyek, dokumentumok, ellenőrzés és csevegés egyetlen munkaterületen."
       }
+    },
+    "scenes": {
+      "agreement": "Szerződés",
+      "answer": "A bérlet 2027. június 30-án jár le.",
+      "buyer": "Vevő",
+      "contact": "Az aláírt szerződés másolatát itt kérheti: {name}, {address}.",
+      "distribution": "Forgalmazás",
+      "draftSaved": "Tervezet mentve az ügybe",
+      "extract": "Átvilágítási jelentés részlete",
+      "fieldsFilled": "12 mező kitöltve",
+      "friday": "Péntek",
+      "judgment": "Ítélet · 18. pont",
+      "lease": "Bérleti szerződés.pdf",
+      "notice": "Felmondási idő",
+      "project": "Atlas projekt",
+      "question": "Mikor jár le a bérlet?",
+      "review": "Tervezet ellenőrzése",
+      "ruling": "A levél kézbesítésekor kezdődött a {noticePeriod}.",
+      "search": "Bírói gyakorlat · „felmondási idő”",
+      "searchTerm": "felmondási idő",
+      "services": "Szolgáltatás",
+      "signature": "Küldés aláírásra",
+      "sixtyDays": "60 nap",
+      "supplier": "Szállító",
+      "supply": "Szállítás",
+      "template": "A szerződést {buyer} és {supplier} köti meg.",
+      "termination": "Bármelyik fél írásban, {days} napos felmondási idővel felmondhatja a szerződést.",
+      "thirtyDays": "30 nap",
+      "trackedChanges": "Követett változások · 4.2. pont",
+      "tuesday": "Kedd"
     },
     "security": "Biztonság"
   },

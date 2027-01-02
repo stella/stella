@@ -49,23 +49,60 @@ const statusUrl = "https://status.stll.app";
 const contactHref = "mailto:contact@stll.app";
 const selfHostingUrl = `${githubUrl}/blob/main/docs/self-hosting.md`;
 
-export const resourceLinks = [
-  { kind: "translated", labelKey: "footer.documentation", href: "/docs/" },
-  { kind: "translated", labelKey: "nav.security", href: "/security/" },
-  { kind: "translated", labelKey: "nav.blog", href: "/blog/" },
-  { kind: "translated", labelKey: "nav.aiFactSheet", href: "/ai-info/" },
-  { kind: "translated", labelKey: "hero.selfHost", href: selfHostingUrl },
-  { kind: "translated", labelKey: "footer.press", href: "/press/" },
-  { kind: "translated", labelKey: "footer.status", href: statusUrl },
-] as const satisfies readonly NavLink[];
+const linksById = {
+  documentation: {
+    kind: "translated",
+    labelKey: "footer.documentation",
+    href: "/docs/",
+  },
+  security: {
+    kind: "translated",
+    labelKey: "nav.security",
+    href: "/security/",
+  },
+  blog: { kind: "translated", labelKey: "nav.blog", href: "/blog/" },
+  aiFactSheet: {
+    kind: "translated",
+    labelKey: "nav.aiFactSheet",
+    href: "/ai-info/",
+  },
+  selfHost: {
+    kind: "translated",
+    labelKey: "hero.selfHost",
+    href: selfHostingUrl,
+  },
+  press: { kind: "translated", labelKey: "footer.press", href: "/press/" },
+  status: { kind: "translated", labelKey: "footer.status", href: statusUrl },
+  contact: {
+    kind: "translated",
+    labelKey: "footer.contact",
+    href: contactHref,
+  },
+  Discord: { kind: "literal", label: "Discord", href: discordUrl },
+  GitHub: { kind: "literal", label: "GitHub", href: githubUrl },
+  X: { kind: "literal", label: "X", href: xUrl },
+  LinkedIn: { kind: "literal", label: "LinkedIn", href: linkedinUrl },
+} as const satisfies Record<string, NavLink>;
 
-export const connectLinks = [
-  { kind: "translated", labelKey: "footer.contact", href: contactHref },
-  { kind: "literal", label: "Discord", href: discordUrl },
-  { kind: "literal", label: "GitHub", href: githubUrl },
-  { kind: "literal", label: "X", href: xUrl },
-  { kind: "literal", label: "LinkedIn", href: linkedinUrl },
-] as const satisfies readonly NavLink[];
+export const resourceGroups = [
+  { heading: "start", ids: ["documentation", "selfHost"] },
+  { heading: "trust", ids: ["security", "aiFactSheet", "status"] },
+  { heading: "updates", ids: ["blog", "press"] },
+] as const;
+
+export const connectGroups = [
+  { heading: "contact", ids: ["contact", "Discord"] },
+  { heading: "follow", ids: ["GitHub", "LinkedIn", "X"] },
+] as const;
+
+export const menuLink = (id: keyof typeof linksById) => linksById[id];
+
+export const resourceLinks = resourceGroups.flatMap(({ ids }) =>
+  ids.map(menuLink),
+);
+export const connectLinks = connectGroups.flatMap(({ ids }) =>
+  ids.map(menuLink),
+);
 
 export const isExternal = (href: string) => href.startsWith("http");
 

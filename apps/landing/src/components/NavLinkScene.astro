@@ -1,0 +1,352 @@
+---
+import { GitHubLogoIcon, LinkedInLogoIcon, XLogoIcon } from "@stll/ui/brand-icons";
+import { FileTextIcon } from "@stll/ui/icons";
+import { menuLink } from "../data/site-nav";
+import { defaultLocale, isLocale } from "../i18n/config";
+import { getTranslations } from "../i18n/utils";
+
+type Props = { id: Parameters<typeof menuLink>[0] };
+const { id } = Astro.props;
+const rawLocale = Astro.currentLocale ?? defaultLocale;
+const t = getTranslations(isLocale(rawLocale) ? rawLocale : defaultLocale);
+---
+
+<div class="scene" data-scene={id} aria-hidden="true">
+  {id === "documentation" && (
+    <div class="paper">
+      <b>{t("nav.linkScenes.gettingStarted")}</b>
+      <div class="row"><span>01</span>{t("nav.linkScenes.createMatter")}</div>
+      <div class="row first"><span>02</span>{t("nav.linkScenes.addDocuments")}</div>
+      <div class="row second"><span>03</span>{t("nav.linkScenes.askQuestion")}</div>
+    </div>
+  )}
+  {id === "selfHost" && (
+    <div class="paper terminal">
+      <div class="dots"><span></span><span></span><span></span></div>
+      <div dir="ltr">$ docker compose up -d</div>
+      <div class="first">› {t("nav.linkScenes.starting")}</div>
+      <div class="second">✓ {t("nav.linkScenes.ready")}</div>
+    </div>
+  )}
+  {id === "security" && (
+    <div class="paper access">
+      <div class="file">
+        <FileTextIcon size={17} />
+        <span>{t("apps.agreement")}.docx</span>
+      </div>
+      <div class="person first">
+        <span>AM</span><bdi>Alex Morgan</bdi><span class="muted">{t("nav.linkScenes.edit")}</span>
+      </div>
+      <div class="person second">
+        <span>JL</span><bdi>Jamie Lee</bdi><span class="muted">{t("nav.linkScenes.view")}</span>
+      </div>
+    </div>
+  )}
+  {id === "aiFactSheet" && (
+    <div class="paper facts">
+      <b>{t("nav.aiFactSheet")}</b>
+      <div class="row first">{t("nav.linkScenes.providers")}</div>
+      <div class="row second">{t("nav.linkScenes.handling")}</div>
+      <div class="row third">{t("nav.linkScenes.controls")}</div>
+    </div>
+  )}
+  {id === "status" && (
+    <div class="paper">
+      <b>{t("nav.linkScenes.history")}</b>
+      <div class="bars">
+        {Array.from({ length: 24 }, (_, i) => <span class="first" style={{ animationDelay: `${i * 35}ms` }}></span>)}
+      </div>
+      <div class="range muted"><span>{t("nav.linkScenes.earlier")}</span><span>{t("nav.linkScenes.today")}</span></div>
+    </div>
+  )}
+  {id === "blog" && (
+    <div class="paper">
+      <div>stella　 /　 {t("nav.blog")}</div>
+      <div class="headline first">{t("nav.linkScenes.notes")}</div>
+    </div>
+  )}
+  {id === "press" && (
+    <div class="paper center">
+      <img src="/brand/stella-wordmark.svg" alt="" />
+      <div class="swatches first"><span></span><span></span><span></span></div>
+    </div>
+  )}
+  {id === "contact" && (
+    <div class="paper">
+      <b>{t("nav.linkScenes.message")}</b>
+      <div class="row">{t("nav.linkScenes.to")}<bdi>{menuLink("contact").href.slice("mailto:".length)}</bdi></div>
+      <div class="row first">{t("nav.linkScenes.subject")}<span>{t("nav.linkScenes.setup")}</span></div>
+      <div class="muted second">{t("nav.linkScenes.body")}</div>
+    </div>
+  )}
+  {id === "Discord" && (
+    <div class="paper">
+      <b class="channel">#　{t("nav.linkScenes.community")}</b>
+      <div class="question first">{t("nav.linkScenes.question")}</div>
+      <div class="second">{t("nav.linkScenes.answer")}</div>
+    </div>
+  )}
+  {id === "GitHub" && (
+    <div class="repository" dir="ltr">
+      <strong><GitHubLogoIcon width={22} height={22} /> stella / stella</strong>
+      <svg viewBox="0 0 320 64" width="100%" height="64" stroke-width="2.4">
+        <g stroke="var(--terminal-accent)">
+          <path d="M-20 44H340" />
+          <circle cx="32" cy="44" r="5" />
+          <circle cx="146" cy="44" r="5" />
+          <circle cx="287" cy="44" r="5" />
+        </g>
+        <g stroke="var(--ready)">
+          <path fill="none" d="M78 44C99 44 92 14 120 14H202C226 14 218 44 245 44" />
+          <circle cx="78" cy="44" r="5" />
+          <circle cx="128" cy="14" r="5" />
+          <circle cx="183" cy="14" r="5" />
+          <circle cx="245" cy="44" r="5" />
+        </g>
+      </svg>
+    </div>
+  )}
+  {id === "LinkedIn" && (
+    <div class="paper center">
+      <LinkedInLogoIcon width={40} height={40} />
+      <div class="handle first">stella</div>
+      <div class="muted second">{t("nav.linkScenes.workspace")}</div>
+    </div>
+  )}
+  {id === "X" && (
+    <div class="paper center">
+      <XLogoIcon width={40} height={40} />
+      <div class="handle first" dir="ltr">@stll_app</div>
+    </div>
+  )}
+</div>
+
+<style>
+  .scene {
+    --night: color-mix(in srgb, var(--terminal-background) 86%, var(--illustration-accent));
+    --ready: color-mix(in srgb, var(--success) 60%, var(--color-white));
+    --soft: color-mix(in srgb, var(--illustration-accent) 12%, var(--background));
+    container-type: inline-size;
+    width: 100%;
+    height: 164px;
+    overflow: hidden;
+    border-radius: var(--radius);
+    background: var(--background);
+    color: var(--foreground);
+    box-shadow:
+      0 6px 18px color-mix(in srgb, var(--preview-window-shadow) 16%, transparent),
+      0 1px 3px color-mix(in srgb, var(--preview-window-shadow) 16%, transparent);
+  }
+  .paper {
+    padding: 5% 7% 2%;
+    font-size: clamp(11.5px, 4.35cqw, 14.5px);
+    line-height: 1.45;
+    font-weight: 450;
+    letter-spacing: -0.02em;
+    overflow-wrap: anywhere;
+  }
+  b {
+    display: block;
+    font-weight: 600;
+    margin-block-end: 0.75em;
+  }
+  .muted {
+    color: var(--muted-foreground);
+    font-size: 0.92em;
+  }
+  .row {
+    display: flex;
+    gap: 0.75em;
+    border-block-start: 1px solid var(--border);
+    padding-block: 0.29em;
+  }
+  .facts {
+    padding: 0;
+  }
+  .facts b,
+  .facts .row {
+    margin: 0;
+    padding: 0.34em 6%;
+  }
+  .facts b,
+  .question {
+    background: var(--soft);
+  }
+  .access {
+    display: grid;
+    align-content: center;
+    height: 100%;
+    padding: 0 6%;
+    gap: 0.6em;
+  }
+  .person,
+  .file,
+  strong {
+    display: flex;
+    align-items: center;
+    gap: 0.65em;
+  }
+  .file {
+    font-weight: 600;
+    border-block-end: 1px solid var(--border);
+    padding-block-end: 0.7em;
+  }
+  .person span:first-child {
+    flex: none;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    width: 2.35em;
+    height: 2.35em;
+    background: var(--soft);
+    font-size: 0.8em;
+    font-weight: 600;
+  }
+  .person:last-child span:first-child {
+    background: var(--border);
+  }
+  .person .muted {
+    margin-inline-start: auto;
+    text-align: end;
+  }
+  .bars,
+  .range {
+    display: flex;
+    justify-content: space-between;
+    gap: 3px;
+  }
+  .bars {
+    margin-block: 12px;
+  }
+  .bars span {
+    flex: 1;
+    background: var(--terminal-accent);
+    height: 28px;
+    border-radius: 3px;
+  }
+  .scene[data-scene="blog"] {
+    background: linear-gradient(
+      125deg,
+      var(--night),
+      color-mix(in srgb, var(--night) 45%, var(--illustration-accent))
+    );
+    color: var(--color-white);
+  }
+  .headline {
+    font:
+      1.5em/1.1 Georgia,
+      serif;
+    margin-block-start: 10px;
+  }
+  .center,
+  .repository {
+    height: 100%;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    text-align: center;
+    padding-block: 0;
+  }
+  .center img {
+    width: 55%;
+    margin-block-end: 10px;
+  }
+  :global(.dark) .center img {
+    filter: invert(1);
+  }
+  .swatches,
+  .dots {
+    display: flex;
+    gap: 7px;
+  }
+  .swatches span {
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--terminal-background);
+  }
+  .swatches span:nth-child(2) {
+    background: var(--color-white);
+  }
+  .swatches span:last-child {
+    background: var(--illustration-accent);
+  }
+  .handle {
+    margin-block-start: 12px;
+  }
+  .channel {
+    color: color-mix(in srgb, var(--accent-iris) 75%, var(--foreground));
+  }
+  .question {
+    width: fit-content;
+    margin-block-end: 8px;
+    border-radius: 8px;
+    padding: 0.42em 0.7em;
+  }
+  .scene[data-scene="X"] {
+    background: var(--terminal-background);
+    color: var(--color-white);
+  }
+  .repository,
+  .terminal {
+    background: var(--night);
+    color: var(--terminal-foreground);
+  }
+  .repository {
+    background-image: radial-gradient(
+      color-mix(in srgb, var(--night) 65%, var(--terminal-muted)) 0.7px,
+      transparent 1px
+    );
+    background-size: 13px 13px;
+    grid-template-columns: 100%;
+    gap: 6px;
+    fill: var(--night);
+  }
+  strong {
+    font-weight: 500;
+    font-size: 17px;
+    letter-spacing: -0.02em;
+  }
+  .terminal {
+    height: 100%;
+    line-height: 1.85;
+    font-family: var(--font-mono);
+  }
+  .terminal .first,
+  .terminal .second {
+    color: var(--ready);
+  }
+  .dots {
+    margin-block: 3px 10px;
+  }
+  .dots span {
+    border-radius: 50%;
+    width: 6px;
+    height: 6px;
+    background: var(--terminal-muted);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .first,
+    .second,
+    .third {
+      animation: appear 0.32s ease-out 0.45s both;
+    }
+    .second {
+      animation-delay: 0.9s;
+    }
+    .third {
+      animation-delay: 1.35s;
+    }
+  }
+  @keyframes appear {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+</style>

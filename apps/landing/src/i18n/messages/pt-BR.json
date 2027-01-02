@@ -105,20 +105,147 @@
     "changelog": "Novidades",
     "chooseLanguage": "Escolha um idioma",
     "docxEditor": "Editor DOCX independente",
-    "featurePreviews": {
-      "documents": {
-        "comments": "Comentários"
+    "github": "stella no GitHub",
+    "groups": {
+      "contact": "Contato",
+      "follow": "Siga a stella",
+      "start": "Primeiros passos",
+      "trust": "Confiança",
+      "updates": "Novidades"
+    },
+    "linkScenes": {
+      "addDocuments": "Adicionar documentos",
+      "answer": "Tente salvá-lo como modelo.",
+      "askQuestion": "Fazer uma pergunta",
+      "body": "Gostaríamos de testar stella…",
+      "community": "comunidade",
+      "controls": "Seus controles",
+      "createMatter": "Criar um caso",
+      "earlier": "Antes",
+      "edit": "Pode editar",
+      "gettingStarted": "Primeiros passos",
+      "handling": "Tratamento de dados",
+      "history": "Histórico do serviço · Exemplo",
+      "message": "Nova mensagem",
+      "notes": "Notas da equipe",
+      "providers": "Provedores de modelos",
+      "question": "Como reutilizo um rascunho?",
+      "ready": "Pronto",
+      "setup": "Configuração da equipe",
+      "starting": "Iniciando serviços…",
+      "subject": "Assunto",
+      "to": "Para",
+      "today": "Hoje",
+      "view": "Somente leitura",
+      "workspace": "Espaço de trabalho jurídico de código aberto"
+    },
+    "menu": {
+      "links": {
+        "Discord": {
+          "caption": "Peça orientação à comunidade da stella.",
+          "description": "Tire dúvidas e compartilhe ideias",
+          "title": "Participe da conversa"
+        },
+        "GitHub": {
+          "caption": "Leia o código-fonte, confira as questões em aberto ou proponha uma mudança.",
+          "description": "Código e versões",
+          "title": "Explore o repositório"
+        },
+        "LinkedIn": {
+          "caption": "Receba notícias e comunicados da equipe.",
+          "description": "Notícias da equipe",
+          "title": "Siga a stella no LinkedIn"
+        },
+        "X": {
+          "caption": "Leia atualizações curtas sobre os novos recursos.",
+          "description": "Novidades do produto",
+          "title": "Siga a stella no X"
+        },
+        "aiFactSheet": {
+          "caption": "Conheça os modelos, o tratamento de dados e suas opções.",
+          "description": "Como a stella usa a IA",
+          "title": "Entenda a IA na stella"
+        },
+        "blog": {
+          "caption": "Conheça os novos recursos e veja como usá-los na prática.",
+          "description": "Novidades e guias",
+          "title": "Leia o blog"
+        },
+        "contact": {
+          "caption": "Conte em que você está trabalhando e como podemos ajudar.",
+          "description": "Fale com a equipe",
+          "title": "Envie um e-mail"
+        },
+        "documentation": {
+          "caption": "Crie um caso, adicione documentos e faça uma pergunta.",
+          "description": "Aprenda a usar a stella",
+          "title": "Crie seu primeiro caso"
+        },
+        "press": {
+          "caption": "Baixe o logotipo, o símbolo e o kit de imprensa da stella.",
+          "description": "Logos e materiais de imprensa",
+          "title": "Baixe os materiais da marca"
+        },
+        "security": {
+          "caption": "Veja como a stella gerencia o acesso aos arquivos do caso.",
+          "description": "Como protegemos os dados",
+          "title": "Confira os controles de acesso"
+        },
+        "selfHost": {
+          "caption": "Confira os requisitos e siga o guia de instalação.",
+          "description": "Execute a stella nos seus servidores",
+          "title": "Hospede a stella por conta própria"
+        },
+        "status": {
+          "caption": "Consulte a disponibilidade atual e o histórico de incidentes.",
+          "description": "Confira a disponibilidade",
+          "title": "Veja o status dos serviços"
+        }
       },
-      "matters": {
-        "done": "Concluído",
-        "inProgress": "Em andamento",
-        "open": "Aberta"
-      },
-      "research": {
-        "caseLaw": "Jurisprudência"
+      "practice": "Na prática",
+      "products": {
+        "agent": {
+          "caption": "Siga a citação para abrir o documento original.",
+          "description": "Faça perguntas e confira as fontes",
+          "title": "Confira uma resposta"
+        },
+        "anonymization": {
+          "caption": "Oculte nomes e endereços antes de compartilhar o arquivo.",
+          "description": "Remova dados pessoais",
+          "title": "Anonimize um documento"
+        },
+        "cli-mcp": {
+          "caption": "Gerencie os arquivos do caso pela linha de comando.",
+          "description": "Conecte ferramentas e apps de IA",
+          "title": "Crie um rascunho no terminal"
+        },
+        "editor": {
+          "caption": "Veja o que mudou em uma cláusula do contrato.",
+          "description": "Edite e acompanhe alterações",
+          "title": "Revise um contrato"
+        },
+        "public-data": {
+          "caption": "Vá direto ao trecho relevante da decisão judicial.",
+          "description": "Pesquise jurisprudência e registros",
+          "title": "Encontre uma decisão"
+        },
+        "tabular-review": {
+          "caption": "Compare os prazos de aviso prévio e abra a cláusula citada em cada resposta.",
+          "description": "Compare documentos em uma tabela",
+          "title": "Analise vários contratos"
+        },
+        "templates": {
+          "caption": "Preencha um modelo com os dados do caso.",
+          "description": "Use seus próprios modelos",
+          "title": "Prepare um rascunho"
+        },
+        "workspace": {
+          "caption": "Encontre arquivos e tarefas relacionados em um só lugar.",
+          "description": "Organize os arquivos por caso",
+          "title": "Abra um caso"
+        }
       }
     },
-    "github": "stella no GitHub",
     "openMenu": "Abrir navegação",
     "pillars": {
       "data": "Dados",
@@ -175,6 +302,36 @@
         "eyebrow": "Espaço de trabalho",
         "title": "Casos, documentos, revisão e chat em um só espaço de trabalho."
       }
+    },
+    "scenes": {
+      "agreement": "Contrato",
+      "answer": "Termina em 30 de junho de 2027.",
+      "buyer": "Comprador",
+      "contact": "Para obter uma cópia do contrato assinado, escreva para {name} no endereço {address}.",
+      "distribution": "Distribuição",
+      "draftSaved": "Rascunho salvo no caso",
+      "extract": "Trecho da auditoria jurídica",
+      "fieldsFilled": "12 campos preenchidos",
+      "friday": "Sexta-feira",
+      "judgment": "Decisão · § 18",
+      "lease": "Locação.pdf",
+      "notice": "Aviso prévio",
+      "project": "Projeto Atlas",
+      "question": "Quando termina a locação?",
+      "review": "Revisar rascunho",
+      "ruling": "O {noticePeriod} começou a contar com o recebimento da carta.",
+      "search": "Jurisprudência · “aviso prévio”",
+      "searchTerm": "aviso prévio",
+      "services": "Serviços",
+      "signature": "Enviar para assinatura",
+      "sixtyDays": "60 dias",
+      "supplier": "Fornecedor",
+      "supply": "Fornecimento",
+      "template": "Este contrato é celebrado entre {buyer} e {supplier}.",
+      "termination": "Qualquer das partes pode rescindir o contrato mediante aviso prévio por escrito de {days} dias.",
+      "thirtyDays": "30 dias",
+      "trackedChanges": "Alterações controladas · § 4.2",
+      "tuesday": "Terça-feira"
     },
     "security": "Segurança"
   },

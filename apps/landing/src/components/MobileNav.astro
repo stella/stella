@@ -1,14 +1,7 @@
 ---
 import LanguageSwitcher from "./LanguageSwitcher.astro";
 import ThemeToggle from "./ThemeToggle.astro";
-import {
-  connectLinks,
-  isExternal,
-  productNavEntries,
-  resolveNavLinks,
-  resourceLinks,
-} from "../data/site-nav";
-import { productHref } from "../data/products/links";
+import MainNav from "./MainNav.astro";
 import { defaultLocale, isLocale } from "../i18n/config";
 import { getTranslations } from "../i18n/utils";
 
@@ -16,8 +9,6 @@ const rawLocale = Astro.currentLocale ?? defaultLocale;
 const locale = isLocale(rawLocale) ? rawLocale : defaultLocale;
 const t = getTranslations(locale);
 
-const resources = resolveNavLinks(resourceLinks, t);
-const connect = resolveNavLinks(connectLinks, t);
 ---
 
 <details class="mobile-nav relative md:hidden" data-mobile-nav>
@@ -34,56 +25,7 @@ const connect = resolveNavLinks(connectLinks, t);
   <div
     class="mobile-nav-panel fixed inset-x-3 top-[4.7rem] max-h-[calc(100dvh-5.5rem)] overflow-y-auto rounded-[1.25rem] p-5"
   >
-    <section aria-labelledby="mobile-nav-product">
-      <p class="mobile-nav-heading" id="mobile-nav-product">{t("nav.product")}</p>
-      <div class="mt-3 grid grid-cols-2 gap-x-2">
-        {
-          productNavEntries.map((product) => (
-            <a href={productHref(product.slug, locale)} class="mobile-nav-link">
-              {t(product.eyebrowKey)}
-            </a>
-          ))
-        }
-      </div>
-    </section>
-
-    <div class="mt-5 grid grid-cols-2 gap-5 border-t pt-5" style="border-color: var(--border)">
-      <section aria-labelledby="mobile-nav-resources">
-        <p class="mobile-nav-heading" id="mobile-nav-resources">{t("footer.resources")}</p>
-        <div class="mt-3">
-          {
-            resources.map((link) => (
-              <a
-                href={link.href}
-                class="mobile-nav-link"
-                target={isExternal(link.href) ? "_blank" : undefined}
-                rel={isExternal(link.href) ? "noopener noreferrer" : undefined}
-              >
-                {link.label}
-              </a>
-            ))
-          }
-        </div>
-      </section>
-      <section aria-labelledby="mobile-nav-connect">
-        <p class="mobile-nav-heading" id="mobile-nav-connect">{t("footer.connect")}</p>
-        <div class="mt-3">
-          {
-            connect.map((link) => (
-              <a
-                href={link.href}
-                class="mobile-nav-link"
-                target={isExternal(link.href) ? "_blank" : undefined}
-                rel={isExternal(link.href) ? "noopener noreferrer" : undefined}
-              >
-                {link.label}
-              </a>
-            ))
-          }
-        </div>
-      </section>
-    </div>
-
+    <MainNav mobile />
     <div class="mt-4 flex min-h-11 items-center gap-2 border-t pt-4" style="border-color: var(--border)">
       <ThemeToggle />
       <LanguageSwitcher />
@@ -146,29 +88,6 @@ const connect = resolveNavLinks(connectLinks, t);
     opacity: 1;
     pointer-events: auto;
     transform: translate3d(0, 0, 0);
-  }
-
-  /* Group labels, not headings: the panel renders before <main>, so real
-     headings here would open every page's outline above its <h1>. */
-  .mobile-nav-heading {
-    color: var(--muted-foreground);
-    font-size: var(--text-2xs);
-    font-weight: 600;
-  }
-
-  .mobile-nav-link {
-    display: flex;
-    min-height: 2.75rem;
-    align-items: center;
-    color: var(--foreground);
-    font-size: var(--text-sm);
-    font-weight: 500;
-    text-decoration: none;
-  }
-
-  .mobile-nav-link:hover,
-  .mobile-nav-link:focus-visible {
-    color: var(--muted-foreground);
   }
 
   @media (prefers-reduced-motion: reduce) {

@@ -105,20 +105,147 @@
     "changelog": "Seznam změn",
     "chooseLanguage": "Vyberte jazyk",
     "docxEditor": "Samostatný DOCX editor",
-    "featurePreviews": {
-      "documents": {
-        "comments": "Komentáře"
+    "github": "stella na GitHubu",
+    "groups": {
+      "contact": "Kontakt",
+      "follow": "Sledujte stella",
+      "start": "Začínáme",
+      "trust": "Důvěra",
+      "updates": "Novinky"
+    },
+    "linkScenes": {
+      "addDocuments": "Přidat dokumenty",
+      "answer": "Zkuste ho uložit jako vzor.",
+      "askQuestion": "Položit otázku",
+      "body": "Rádi bychom vyzkoušeli aplikaci stella…",
+      "community": "komunita",
+      "controls": "Co můžete nastavit",
+      "createMatter": "Vytvořit spis",
+      "earlier": "Dříve",
+      "edit": "Může upravovat",
+      "gettingStarted": "Začínáme",
+      "handling": "Nakládání s daty",
+      "history": "Historie provozu · ukázka",
+      "message": "Nová zpráva",
+      "notes": "Novinky od týmu",
+      "providers": "Poskytovatelé modelů",
+      "question": "Jak znovu použít návrh?",
+      "ready": "Připraveno",
+      "setup": "Nastavení týmu",
+      "starting": "Spouštím služby…",
+      "subject": "Předmět",
+      "to": "Komu",
+      "today": "Dnes",
+      "view": "Jen pro čtení",
+      "workspace": "Open source právní pracovní prostor"
+    },
+    "menu": {
+      "links": {
+        "Discord": {
+          "caption": "Požádejte o radu ostatní uživatele stella.",
+          "description": "Dotazy a nápady",
+          "title": "Zapojte se do diskuse"
+        },
+        "GitHub": {
+          "caption": "Projděte si kód a otevřené úkoly nebo přispějte vlastní úpravou.",
+          "description": "Zdrojový kód a nové verze",
+          "title": "Prozkoumejte repozitář"
+        },
+        "LinkedIn": {
+          "caption": "Získejte novinky a oznámení přímo od týmu.",
+          "description": "Novinky od týmu",
+          "title": "Sledujte stella na LinkedInu"
+        },
+        "X": {
+          "caption": "O nových funkcích píšeme krátce po vydání.",
+          "description": "Nové funkce",
+          "title": "Sledujte stella na X"
+        },
+        "aiFactSheet": {
+          "caption": "Zjistěte, jaké modely stella používá, jak zpracovává data a co můžete nastavit.",
+          "description": "Jak stella využívá AI",
+          "title": "Jak funguje AI v aplikaci stella"
+        },
+        "blog": {
+          "caption": "Objevte nové funkce a zjistěte, jak je využít v praxi.",
+          "description": "Novinky a návody",
+          "title": "Přečtěte si blog"
+        },
+        "contact": {
+          "caption": "Řekněte nám, na čem pracujete a s čím můžeme pomoci.",
+          "description": "Kontakt s týmem",
+          "title": "Napište nám"
+        },
+        "documentation": {
+          "caption": "Vytvořte spis, přidejte dokumenty a položte otázku.",
+          "description": "Jak používat stella",
+          "title": "Založte první spis"
+        },
+        "press": {
+          "caption": "Získejte logo, symbol značky stella a materiály pro média.",
+          "description": "Loga a podklady pro média",
+          "title": "Stáhněte si podklady"
+        },
+        "security": {
+          "caption": "Podívejte se, jak stella řídí přístup k souborům ve spisu.",
+          "description": "Jak chráníme data",
+          "title": "Zjistěte, kdo má přístup"
+        },
+        "selfHost": {
+          "caption": "Ověřte si požadavky a postupujte podle návodu k instalaci.",
+          "description": "Provoz na vlastních serverech",
+          "title": "Provozujte stella u sebe"
+        },
+        "status": {
+          "caption": "Prohlédněte si aktuální dostupnost i historii výpadků.",
+          "description": "Dostupnost služeb",
+          "title": "Zkontrolujte stav služeb"
+        }
       },
-      "matters": {
-        "done": "Hotový",
-        "inProgress": "Rozpracovaný",
-        "open": "Otevřený"
-      },
-      "research": {
-        "caseLaw": "Judikatura"
+      "practice": "V praxi",
+      "products": {
+        "agent": {
+          "caption": "Kliknutím na citaci přejdete do zdrojového dokumentu.",
+          "description": "Otázky a ověření zdrojů",
+          "title": "Ověřte si odpověď"
+        },
+        "anonymization": {
+          "caption": "Před sdílením souboru skryjte jména a adresy.",
+          "description": "Odstranění osobních údajů",
+          "title": "Anonymizujte dokument"
+        },
+        "cli-mcp": {
+          "caption": "Se soubory ve spisu můžete pracovat i z příkazové řádky.",
+          "description": "Propojení nástrojů a AI aplikací",
+          "title": "Vytvořte návrh v terminálu"
+        },
+        "editor": {
+          "caption": "Podívejte se, co se změnilo v konkrétním ustanovení smlouvy.",
+          "description": "Úpravy a sledování změn",
+          "title": "Zkontrolujte smlouvu"
+        },
+        "public-data": {
+          "caption": "Přejděte přímo k důležité pasáži rozsudku.",
+          "description": "Hledání v judikatuře a rejstřících",
+          "title": "Vyhledejte rozhodnutí"
+        },
+        "tabular-review": {
+          "caption": "Porovnejte výpovědní doby a u každé odpovědi si otevřete příslušné ustanovení.",
+          "description": "Porovnání dokumentů v tabulce",
+          "title": "Prověřte více smluv najednou"
+        },
+        "templates": {
+          "caption": "Doplňte do vzoru údaje ze spisu.",
+          "description": "Psaní podle vlastních vzorů",
+          "title": "Připravte koncept"
+        },
+        "workspace": {
+          "caption": "Související soubory a úkoly najdete na jednom místě.",
+          "description": "Soubory podle spisů",
+          "title": "Otevřete spis"
+        }
       }
     },
-    "github": "stella na GitHubu",
     "openMenu": "Otevřít navigaci",
     "pillars": {
       "data": "Data",
@@ -175,6 +302,36 @@
         "eyebrow": "Pracovní prostor",
         "title": "Spisy, dokumenty, revize i chat na jednom místě."
       }
+    },
+    "scenes": {
+      "agreement": "Smlouva",
+      "answer": "Nájem končí 30. června 2027.",
+      "buyer": "Kupující",
+      "contact": "O kopii podepsané smlouvy požádejte na adrese {name}, {address}.",
+      "distribution": "Distribuční",
+      "draftSaved": "Návrh uložen do spisu",
+      "extract": "Výňatek z právní prověrky",
+      "fieldsFilled": "Vyplněno 12 polí",
+      "friday": "Pátek",
+      "judgment": "Rozsudek · bod 18",
+      "lease": "Nájemní smlouva.pdf",
+      "notice": "Výpovědní doba",
+      "project": "Projekt Atlas",
+      "question": "Kdy končí nájem?",
+      "review": "Zkontrolovat návrh",
+      "ruling": "Doručením dopisu začala běžet {noticePeriod}.",
+      "search": "Judikatura · „výpovědní doba“",
+      "searchTerm": "výpovědní doba",
+      "services": "O službách",
+      "signature": "Odeslat k podpisu",
+      "sixtyDays": "60 dní",
+      "supplier": "Dodavatel",
+      "supply": "Dodavatelská",
+      "template": "Tuto smlouvu uzavírají {buyer} a {supplier}.",
+      "termination": "Každá ze stran může smlouvu písemně vypovědět s výpovědní dobou {days} dní.",
+      "thirtyDays": "30 dní",
+      "trackedChanges": "Sledované změny · čl. 4.2",
+      "tuesday": "Úterý"
     },
     "security": "Zabezpečení"
   },
