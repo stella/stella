@@ -412,6 +412,10 @@ export class LegislationRevision {
   get documentAbsence() {
     return structuredClone(this.#input.documentAbsence);
   }
+  /** Whether the observation brought the publisher's own payload. */
+  get carriesOriginal() {
+    return this.#input.sourceRaw !== undefined;
+  }
   /** Whether the observation brought anything a reader could open. */
   get carriesDocument() {
     return payloadCarriesDocument({
