@@ -16,14 +16,18 @@ const toRgb = (cssColor: string): string | null =>
     const canvas = document.createElement("canvas");
     canvas.width = 1;
     canvas.height = 1;
-    const context = canvas.getContext("2d");
+    // Painted by the processor: some browsers let no page read back a canvas
+    // that the graphics card paints.
+    const context = canvas.getContext("2d", { willReadFrequently: true });
     if (context === null) {
       return null;
     }
     context.fillStyle = cssColor;
     context.fillRect(0, 0, 1, 1);
-    const channels = context.getImageData(0, 0, 1, 1).data.subarray(0, 3);
-    return `rgb(${channels.join(" ")})`;
+    const { data } = context.getImageData(0, 0, 1, 1);
+    // A body that shows what lies under it names no colour; its pixel would
+    // read as black. The head's own light and dark colours then hold.
+    return data[3] === 0 ? null : `rgb(${data.subarray(0, 3).join(" ")})`;
   }).unwrapOr(null);
 
 /** Publish the painted page background as the active browser chrome colour. */

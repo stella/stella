@@ -85,6 +85,7 @@ import { AppFrameHost } from "@/routes/-app-frame-host";
 import { APP_FRAME_SCOPE } from "@/routes/-app-frame-scope";
 import { requireProfessionalUseForSignedInRoute } from "@/routes/-auth-context";
 import { HydrationMatchesProvider } from "@/routes/-hydration-matches";
+import { RootErrorFloor, RootErrorFloorHost } from "@/routes/-root-error-floor";
 import { createRootHead } from "@/routes/-root-head";
 import { RootPendingComponent } from "@/routes/-root-pending";
 import { runsSignedInGuard } from "@/routes/-signed-in-guard-routes";
@@ -219,12 +220,14 @@ function RootErrorComponent(props: ErrorComponentProps) {
   });
 
   return (
-    <AppProviders
-      analyticsValue={appContext.analyticsValue}
-      queryClient={appContext.queryClient}
-    >
-      <DefaultErrorComponent className="h-dvh" {...props} />
-    </AppProviders>
+    <RootErrorFloor error={props.error}>
+      <AppProviders
+        analyticsValue={appContext.analyticsValue}
+        queryClient={appContext.queryClient}
+      >
+        <DefaultErrorComponent className="h-dvh" {...props} />
+      </AppProviders>
+    </RootErrorFloor>
   );
 }
 
@@ -395,13 +398,17 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
           <script nonce={nonce} src="/prepaint-init.js" />
         </head>
         <body>
-          <RouteErrorLifecycleProvider controller={routeErrorLifecycle}>
-            <RouteProviderScopeBoundary>
-              <PresentationPrefsProvider initialPrefs={prefs}>
-                <HydrationMatchesProvider>{children}</HydrationMatchesProvider>
-              </PresentationPrefsProvider>
-            </RouteProviderScopeBoundary>
-          </RouteErrorLifecycleProvider>
+          <RootErrorFloorHost>
+            <RouteErrorLifecycleProvider controller={routeErrorLifecycle}>
+              <RouteProviderScopeBoundary>
+                <PresentationPrefsProvider initialPrefs={prefs}>
+                  <HydrationMatchesProvider>
+                    {children}
+                  </HydrationMatchesProvider>
+                </PresentationPrefsProvider>
+              </RouteProviderScopeBoundary>
+            </RouteErrorLifecycleProvider>
+          </RootErrorFloorHost>
           <Scripts />
         </body>
       </html>

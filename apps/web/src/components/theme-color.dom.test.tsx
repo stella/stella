@@ -19,14 +19,17 @@ const canvasContextDescriptor =
 const canvasReads = { refused: false };
 Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
   configurable: true,
-  value: () => ({
+  value: (_kind: string, options?: CanvasRenderingContext2DSettings) => ({
     fillStyle: "",
     fillRect: () => undefined,
     getImageData() {
-      if (canvasReads.refused) {
+      // A browser may hand out a canvas that can only be painted on.
+      if (canvasReads.refused || options?.willReadFrequently !== true) {
         throw new DOMException("The canvas is not readable", "SecurityError");
       }
       switch (this.fillStyle) {
+        case "rgba(0, 0, 0, 0)":
+          return { data: new Uint8ClampedArray([0, 0, 0, 0]) };
         case "rgb(255, 255, 255)":
           return { data: new Uint8ClampedArray([255, 255, 255, 255]) };
         case "rgb(22, 22, 22)":
@@ -103,6 +106,23 @@ test("the page stands without a tint when the browser gives no page colour", asy
       }),
   );
   expect(document.head.querySelectorAll("style")).toHaveLength(headStyles);
+});
+
+test("a page whose body shows what lies under it sets no colour of its own", () => {
+  const style = document.createElement("style");
+  style.textContent = "body { background-color: rgba(0, 0, 0, 0); }";
+  document.head.append(style);
+  render(
+    <PresentationPrefsProvider
+      initialPrefs={{ ...defaultPresentationPrefs, theme: "light" }}
+      sync={createTestPresentationPrefsSync(defaultPresentationPrefs)}
+    >
+      <ThemeProvider>
+        <ThemeControls />
+      </ThemeProvider>
+    </PresentationPrefsProvider>,
+  );
+  expect(document.head.querySelector(`meta[name="${THEME_COLOR}"]`)).toBeNull();
 });
 
 test("browser chrome follows the theme from first paint, light to dark and back, without duplicate metadata", async () => {
