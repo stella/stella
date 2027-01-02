@@ -50,6 +50,7 @@ import {
   caseLawDecisionAliases,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
+  caseLawDecisionSupplements,
   caseLawHeldDecisionAttachments,
   caseLawIndexJobs,
   caseLawRawSweeps,
@@ -90,6 +91,7 @@ import {
 } from "@/api/lib/legal-search/case-law-raw-layout";
 import {
   LEGACY_RAW_SWEEP_MODE,
+  legacyRawSweepRefusalLines,
   sweepCaseLawLegacyRawSource,
 } from "@/api/lib/legal-search/case-law-raw-legacy";
 import {
@@ -1918,6 +1920,339 @@ describe("the older layout's sweep", () => {
       census: { current: 1, unmovable: 1 },
     });
     expect(stored(fileKey)).toBe(true);
+  });
+
+  const storedKeys = () => [...fake.objects.keys()].toSorted();
+
+  test("refuses while a payload its row names is not stored, and names the row", async () => {
+    const { sourceId, decisionId, payloadKey, fileKey, ownKey } =
+      await sourceWithPayloadNamingLegacyFile();
+    fake.objects.delete(bucketId(ownKey));
+    const before = storedKeys();
+
+    expect(await sweepLegacy(sourceId)).toMatchObject({
+      type: "refused",
+      reason: "payload",
+      census: { current: 1, dangling: 1 },
+      reported: [
+        {
+          decisionId,
+          outcome: "dangling",
+          detail: expect.stringContaining(ownKey),
+        },
+      ],
+    });
+    expect(storedKeys()).toEqual(before);
+    // The source-wide copy of the same payload is what it can be restored from.
+    expect(stored(payloadKey) && stored(fileKey)).toBe(true);
+  });
+
+  test("refuses while a file a payload names as its own is not stored", async () => {
+    const sourceId = await createSource();
+    const { decisionId, fileKey } = await legacyDecision({
+      sourceId,
+      caseNumber: "IX. ÚS 5/2026",
+      listing: '{"id":5}',
+      file: "%PDF moved",
+    });
+    await migrateSource(sourceId);
+    const ownFile = (await namedBy(decisionId)).at(1) ?? panic("No file named");
+    fake.objects.delete(bucketId(ownFile));
+
+    expect(await sweepLegacy(sourceId)).toMatchObject({
+      type: "refused",
+      reason: "payload",
+      census: { dangling: 1 },
+      reported: [{ decisionId, detail: expect.stringContaining(ownFile) }],
+    });
+    expect(stored(fileKey)).toBe(true);
+  });
+
+  const withdrawText = async (decisionId: SafeId<"caseLawDecision">) => {
+    await db
+      .update(caseLawDecisions)
+      .set({
+        textWithdrawnAt: new Date("2026-10-01T00:00:00Z"),
+        fulltext: null,
+      })
+      .where(eq(caseLawDecisions.id, decisionId));
+  };
+
+  test("refuses while a withdrawn decision's payload names a source-wide file", async () => {
+    const { sourceId, decisionId, fileKey, ownKey } =
+      await sourceWithPayloadNamingLegacyFile();
+    await withdrawText(decisionId);
+    const before = storedKeys();
+
+    expect(await sweepLegacy(sourceId)).toMatchObject({
+      type: "refused",
+      reason: "payload",
+      census: { current: 1, unmovable: 1 },
+      reported: [{ decisionId, detail: expect.stringContaining(fileKey) }],
+    });
+    expect(storedKeys()).toEqual(before);
+
+    // The recurring pass leaves a withdrawn decision alone, reading nothing.
+    const requests = fake.requests.length;
+    expect((await migrateSource(sourceId)).counts).toMatchObject({
+      current: 2,
+      unmovable: 0,
+      migrated: 0,
+    });
+    expect(
+      fake.requests.slice(requests).filter(({ key }) => key === ownKey),
+    ).toEqual([]);
+  });
+
+  test.each([
+    { form: "not stored", change: () => null },
+    ...DAMAGED_PAYLOADS.map(({ form, damage }) => ({ form, change: damage })),
+  ])(
+    "refuses while a withdrawn decision's payload is $form",
+    async ({ change }) => {
+      const { sourceId, decisionId, envelope, fileKey, ownKey } =
+        await sourceWithPayloadNamingLegacyFile();
+      await withdrawText(decisionId);
+      const changed = change(envelope);
+      if (changed === null) {
+        fake.objects.delete(bucketId(ownKey));
+      } else {
+        fake.put(
+          envBase.S3_BUCKET,
+          ownKey,
+          changed,
+          SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+        );
+      }
+
+      expect(await sweepLegacy(sourceId)).toMatchObject({
+        type: "refused",
+        reason: "payload",
+        census: { current: 1, unmovable: 1 },
+        reported: [{ decisionId, detail: expect.stringContaining(ownKey) }],
+      });
+      expect(stored(fileKey)).toBe(true);
+    },
+  );
+
+  test("goes ahead over a withdrawn decision whose payload names only its own files", async () => {
+    const sourceId = await createSource();
+    const { decisionId, payloadKey, fileKey } = await legacyDecision({
+      sourceId,
+      caseNumber: "IX. ÚS 6/2026",
+      listing: '{"id":6}',
+      file: "%PDF withdrawn",
+    });
+    await migrateSource(sourceId);
+    await withdrawText(decisionId);
+
+    expect(await sweepLegacy(sourceId)).toMatchObject({
+      type: "swept",
+      census: { current: 1 },
+      legacyObjects: 2,
+    });
+    expect(stored(payloadKey) || stored(fileKey)).toBe(false);
+    expect((await namedBy(decisionId)).every(stored)).toBe(true);
+  });
+
+  test("names the rows whose pointer is source-wide, a withdrawn one apart", async () => {
+    const sourceId = await createSource();
+    const live = await legacyDecision({
+      sourceId,
+      caseNumber: "IX. ÚS 7/2026",
+      listing: '{"id":7}',
+      file: "%PDF live",
+    });
+    const withdrawn = await legacyDecision({
+      sourceId,
+      caseNumber: "IX. ÚS 8/2026",
+      listing: '{"id":8}',
+      file: "%PDF withdrawn",
+    });
+    await withdrawText(withdrawn.decisionId);
+    const before = storedKeys();
+
+    const both = await sweepLegacy(sourceId);
+    expect(both).toMatchObject({ type: "refused", reason: "pointer" });
+    expect(both).toHaveProperty(
+      "references",
+      expect.arrayContaining([
+        { holder: "decision", id: live.decisionId, key: live.payloadKey },
+        {
+          holder: "withdrawn-decision",
+          id: withdrawn.decisionId,
+          key: withdrawn.payloadKey,
+        },
+      ]),
+    );
+    expect(storedKeys()).toEqual(before);
+
+    await migrateSource(sourceId);
+    const refusal = await sweepLegacy(sourceId);
+    expect(refusal).toMatchObject({
+      type: "refused",
+      reason: "pointer",
+      references: [{ holder: "withdrawn-decision", id: withdrawn.decisionId }],
+    });
+    const linesOf = (result: typeof refusal) =>
+      result.type === "refused"
+        ? legacyRawSweepRefusalLines(result).join("\n")
+        : panic("The sweep was not refused");
+    expect(linesOf(both)).toContain("Run `rows --apply` first");
+    // That pass does not move a withdrawn decision, so it is not advised.
+    expect(linesOf(refusal)).not.toContain("rows --apply");
+    expect(linesOf(refusal)).toContain(
+      `withdrawn-decision\t${withdrawn.decisionId}\t${withdrawn.payloadKey}`,
+    );
+    expect(stored(withdrawn.payloadKey) && stored(withdrawn.fileKey)).toBe(
+      true,
+    );
+  });
+
+  test("refuses while a publisher identity names a source-wide payload", async () => {
+    const sourceId = await createSource();
+    const { decisionId, payloadKey } = await legacyDecision({
+      sourceId,
+      caseNumber: "IX. ÚS 9/2026",
+      listing: '{"id":9}',
+      file: "%PDF identity",
+    });
+    await db.insert(caseLawDecisionSourceIdentities).values({
+      sourceId,
+      sourceDocumentId: "identity-9",
+      decisionId,
+      sourceRawS3Key: payloadKey,
+    });
+    await migrateSource(sourceId);
+
+    expect(await sweepLegacy(sourceId)).toMatchObject({
+      type: "refused",
+      reason: "pointer",
+      references: [{ holder: "identity", id: "identity-9", key: payloadKey }],
+    });
+    expect(stored(payloadKey)).toBe(true);
+
+    await db
+      .update(caseLawDecisionSourceIdentities)
+      .set({ sourceRawS3Key: (await rowOf(decisionId))?.sourceRawS3Key })
+      .where(eq(caseLawDecisionSourceIdentities.sourceId, sourceId));
+    expect(await sweepLegacy(sourceId)).toMatchObject({ type: "swept" });
+  });
+
+  test("refuses while a supplement names a source-wide payload", async () => {
+    const sourceId = await createSource();
+    const reasons = bytesOf("Odôvodnenie.");
+    const key = `case-law/raw/${sourceId}/${sha256(reasons)}`;
+    fake.put(envBase.S3_BUCKET, key, reasons, "text/plain");
+    await db.insert(caseLawDecisionSupplements).values({
+      sourceId,
+      sourceDocumentId: "supplement-1",
+      kind: "reasons",
+      caseNumber: "IX. ÚS 10/2026",
+      court: "Ústavný súd Slovenskej republiky",
+      language: "sk",
+      judgmentDecisionTypes: [],
+      documentAst: EMPTY_AST,
+      sourceHash: sha256(reasons),
+      metadata: {},
+      sourceRawS3Key: key,
+      observedAt: new Date("2026-10-01T00:00:00Z"),
+    });
+
+    expect(await sweepLegacy(sourceId)).toMatchObject({
+      type: "refused",
+      reason: "pointer",
+      references: [{ holder: "supplement", id: "supplement-1", key }],
+    });
+    expect(stored(key)).toBe(true);
+  });
+
+  /** A move whose target address already holds something. */
+  const movedThenReset = async () => {
+    const sourceId = await createSource();
+    const row = await legacyDecision({
+      sourceId,
+      caseNumber: "IX. ÚS 11/2026",
+      listing: '{"id":11}',
+      file: "%PDF as served",
+    });
+    await migrateSource(sourceId);
+    const [ownPayload = panic("No payload"), ownFile = panic("No file")] =
+      await namedBy(row.decisionId);
+    await db
+      .update(caseLawDecisions)
+      .set({ sourceRawS3Key: row.payloadKey })
+      .where(eq(caseLawDecisions.id, row.decisionId));
+    return { sourceId, ...row, ownPayload, ownFile };
+  };
+
+  test.each([
+    { part: "file", length: "the same", other: "%PDF as serveX" },
+    { part: "file", length: "another", other: "%PDF" },
+    { part: "payload", length: "another", other: "{}" },
+  ] as const)(
+    "never points a row at a $part that already stands at its address with other bytes of $length length",
+    async ({ part, other }) => {
+      const { sourceId, decisionId, payloadKey, fileKey, ownPayload, ownFile } =
+        await movedThenReset();
+      const target = part === "file" ? ownFile : ownPayload;
+      if (part === "file") {
+        fake.objects.delete(bucketId(ownPayload));
+      }
+      fake.put(envBase.S3_BUCKET, target, other, "application/pdf");
+
+      const page = await migrateSource(sourceId);
+
+      expect(page.counts).toMatchObject({ unmovable: 1, migrated: 0 });
+      expect(page.reported).toMatchObject([
+        { decisionId, detail: expect.stringContaining(target) },
+      ]);
+      expect((await rowOf(decisionId))?.sourceRawS3Key).toBe(payloadKey);
+      expect(
+        new TextDecoder().decode(fake.objects.get(bucketId(target))?.bytes),
+      ).toBe(other);
+      expect(await sweepLegacy(sourceId)).toMatchObject({ type: "refused" });
+      expect(stored(payloadKey) && stored(fileKey)).toBe(true);
+    },
+  );
+
+  test("takes up a move whose objects already stand, reading each once", async () => {
+    const { sourceId, decisionId, ownPayload, ownFile } =
+      await movedThenReset();
+    const requests = fake.requests.length;
+
+    expect((await migrateSource(sourceId)).counts.migrated).toBe(1);
+
+    expect((await rowOf(decisionId))?.sourceRawS3Key).toBe(ownPayload);
+    const reads = fake.requests
+      .slice(requests)
+      .filter(({ method }) => method === "GET")
+      .map(({ key }) => key);
+    expect(reads.filter((key) => key === ownFile)).toHaveLength(1);
+    expect(reads.filter((key) => key === ownPayload)).toHaveLength(1);
+  });
+
+  test("the recurring pass asks the store for nothing more on healthy rows", async () => {
+    const sourceId = await createSource();
+    await legacyDecision({
+      sourceId,
+      caseNumber: "IX. ÚS 12/2026",
+      listing: '{"id":12}',
+      file: "%PDF counted",
+    });
+    const requestsOf = async () => {
+      const start = fake.requests.length;
+      await migrateSource(sourceId);
+      const counts = new Map<string, number>();
+      for (const { method } of fake.requests.slice(start)) {
+        counts.set(method, (counts.get(method) ?? 0) + 1);
+      }
+      return Object.fromEntries(counts);
+    };
+    expect({ move: await requestsOf(), check: await requestsOf() }).toEqual({
+      move: { GET: 2, HEAD: 3, PUT: 2 },
+      check: { GET: 1, HEAD: 2 },
+    });
   });
 });
 

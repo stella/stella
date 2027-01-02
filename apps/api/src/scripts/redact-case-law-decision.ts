@@ -121,7 +121,7 @@ await runScriptWithErrorOutput(async () => {
           exitCode: 0,
           message:
             outcome.legacyRaw === "pending"
-              ? `${corpus} Its source still holds raw objects of the earlier source-wide layout, which may include this decision's; they are deleted by the source's legacy sweep (case-law-raw-layout sweep-legacy), and the raw sweep entry stays open until then.`
+              ? `${corpus} Its source still holds raw objects of the earlier source-wide layout, which may include this decision's; they are deleted by the source's legacy sweep (case-law-raw-layout sweep-legacy), and the raw sweep entry stays open until then. That sweep refuses while any row of the source may still need an older object; run it without --apply to see the rows.`
               : corpus,
         };
       }

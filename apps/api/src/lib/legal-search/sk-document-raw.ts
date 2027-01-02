@@ -116,8 +116,8 @@ export const captureSkDocumentRaw = async ({
                 ),
             );
       if (Result.isError(read)) {
-        // Written again beside the new file, a damaged envelope would become
-        // one its key vouches for. Named, for the caller to settle.
+        // Only an envelope that matches its key is written again beside the
+        // new file. Named, for the caller to settle.
         if (isStoredPayloadMismatch(read.error)) {
           return Result.err(read.error);
         }

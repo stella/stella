@@ -19,10 +19,11 @@
  * and every pointer moves by compare-and-set, so a run repeated from any
  * point converges.
  *
- * `sweep-legacy` refuses unless no live decision of the source points outside
- * its own prefix and every live payload of the source, read back, names only
- * files in its own prefix. Run it only once no running writer still stores
- * the older layout. Erasures of the source's decisions stay pending until it
+ * `sweep-legacy` refuses unless no stored row of the source names a key of
+ * the older layout and every payload of a decision that is not erased, read
+ * back, is the one its key names and names only stored files in its own
+ * prefix. A refusal names the rows, with or without `--apply`. Run it only
+ * once no running writer still stores the older layout. Erasures of the source's decisions stay pending until it
  * has run.
  */
 import { panic } from "better-result";
@@ -39,6 +40,7 @@ import {
 import type { RawLayoutPageResult } from "@/api/lib/legal-search/case-law-raw-layout";
 import {
   LEGACY_RAW_SWEEP_MODE,
+  legacyRawSweepRefusalLines,
   sweepCaseLawLegacyRawSource,
 } from "@/api/lib/legal-search/case-law-raw-legacy";
 import { refreshS3 } from "@/api/lib/s3";
@@ -142,13 +144,8 @@ const result = await sweepCaseLawLegacyRawSource({
 const exitCode = ((): number => {
   switch (result.type) {
     case "refused":
-      console.error(
-        result.reason === "pointer"
-          ? "Refused: a live decision of this source still points outside its own raw prefix. Run `rows --apply` first."
-          : `Refused: a live payload of this source names, or may name, a file outside its own prefix (${JSON.stringify(result.census)}).`,
-      );
-      for (const row of result.reported) {
-        console.error(reportedRow(row));
+      for (const line of legacyRawSweepRefusalLines(result)) {
+        console.error(line);
       }
       return 1;
     case "swept":
@@ -157,7 +154,7 @@ const exitCode = ((): number => {
       );
       if (result.referencedAfter) {
         console.error(
-          "A live decision pointed into the older layout while this ran, so a writer of that layout is still running. Stop it, then run `rows --apply`.",
+          "A stored row named the older layout while this ran, so a writer of that layout is still running. Stop it, then run `sweep-legacy` without `--apply` to see the rows.",
         );
         return 1;
       }

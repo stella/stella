@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
-import { and, asc, eq, inArray, lte, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
+import type { SQLWrapper } from "drizzle-orm";
 
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
@@ -8,6 +9,7 @@ import {
   caseLawDecisionAliasMovedIdentities,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
+  caseLawDecisionSupplements,
   caseLawRawSweeps,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -173,8 +175,14 @@ export const readRawPrefixStates = async (
   return states;
 };
 
+type LegacyReferencesOptions = {
+  sourceId: SafeId<"caseLawSource">;
+  /** Rows of each kind to read at most. */
+  limit: number;
+};
+
 /**
- * Whether a live decision of the source still names a legacy key.
+ * The live decisions of the source that still name a legacy key.
  *
  * A legacy object is shared by content, so the only way to know nothing
  * live needs one is that nothing live names that layout at all: a row's
@@ -187,24 +195,18 @@ export const readRawPrefixStates = async (
  */
 export const liveLegacyReferenceQuery = (
   tx: Transaction,
-  {
-    sourceId,
-    exceptDecisionId,
-  }: {
-    sourceId: SafeId<"caseLawSource">;
-    /** A decision being erased, whose own row no longer counts. */
-    exceptDecisionId?: SafeId<"caseLawDecision">;
-  },
+  { sourceId, limit }: LegacyReferencesOptions,
 ) =>
   tx
-    .select({ id: caseLawDecisions.id })
+    .select({
+      id: caseLawDecisions.id,
+      key: caseLawDecisions.sourceRawS3Key,
+      textWithdrawnAt: caseLawDecisions.textWithdrawnAt,
+    })
     .from(caseLawDecisions)
     .where(
       and(
         eq(caseLawDecisions.sourceId, sourceId),
-        exceptDecisionId === undefined
-          ? undefined
-          : ne(caseLawDecisions.id, exceptDecisionId),
         liveCaseLawLegacyReferenceSql({
           decisionId: caseLawDecisions.id,
           redactedAt: caseLawDecisions.redactedAt,
@@ -213,14 +215,85 @@ export const liveLegacyReferenceQuery = (
         }),
       ),
     )
-    .limit(1);
+    .limit(limit);
 
-export const sourceHasLiveLegacyReferences = async (
+/** What kind of stored row still names an object of the older layout. */
+export const LEGACY_REFERENCE_HOLDER = {
+  DECISION: "decision",
+  /** Its text is withdrawn, and the layout pass does not move it. */
+  WITHDRAWN_DECISION: "withdrawn-decision",
+  /** A publisher identity, named by its publisher document id. */
+  IDENTITY: "identity",
+  /** A supplement, named by its publisher document id. */
+  SUPPLEMENT: "supplement",
+} as const;
+
+export type LegacyReference = {
+  holder: (typeof LEGACY_REFERENCE_HOLDER)[keyof typeof LEGACY_REFERENCE_HOLDER];
+  id: string;
+  key: string;
+};
+
+/**
+ * The stored rows of a source that name an object of the older layout, up to
+ * `limit` of each kind: live decisions, and the publisher identities and
+ * supplements that keep a raw key of their own.
+ */
+export const listLegacyReferences = async (
   tx: Transaction,
-  options: Parameters<typeof liveLegacyReferenceQuery>[1],
-): Promise<boolean> => {
-  const found = await liveLegacyReferenceQuery(tx, options);
-  return found.length > 0;
+  { sourceId, limit }: LegacyReferencesOptions,
+): Promise<LegacyReference[]> => {
+  const decisions = await liveLegacyReferenceQuery(tx, { sourceId, limit });
+  const sourceWide = (column: SQLWrapper) => {
+    const prefix = legacyCaseLawRawPrefix(sourceId);
+    return sql`starts_with(${column}, ${prefix}) AND NOT starts_with(${column}, ${`${prefix}documents/`})`;
+  };
+  const identities = await tx
+    .select({
+      id: caseLawDecisionSourceIdentities.sourceDocumentId,
+      key: caseLawDecisionSourceIdentities.sourceRawS3Key,
+    })
+    .from(caseLawDecisionSourceIdentities)
+    .where(
+      and(
+        eq(caseLawDecisionSourceIdentities.sourceId, sourceId),
+        sourceWide(caseLawDecisionSourceIdentities.sourceRawS3Key),
+      ),
+    )
+    .limit(limit);
+  const supplements = await tx
+    .select({
+      id: caseLawDecisionSupplements.sourceDocumentId,
+      key: caseLawDecisionSupplements.sourceRawS3Key,
+    })
+    .from(caseLawDecisionSupplements)
+    .where(
+      and(
+        eq(caseLawDecisionSupplements.sourceId, sourceId),
+        sourceWide(caseLawDecisionSupplements.sourceRawS3Key),
+      ),
+    )
+    .limit(limit);
+  const named = (
+    holder: LegacyReference["holder"],
+    { id, key }: { id: string; key: string | null },
+  ): LegacyReference => ({
+    holder,
+    id,
+    key: key ?? panic("A legacy reference names no key"),
+  });
+  return [
+    ...decisions.map((row) =>
+      named(
+        row.textWithdrawnAt === null
+          ? LEGACY_REFERENCE_HOLDER.DECISION
+          : LEGACY_REFERENCE_HOLDER.WITHDRAWN_DECISION,
+        row,
+      ),
+    ),
+    ...identities.map((row) => named(LEGACY_REFERENCE_HOLDER.IDENTITY, row)),
+    ...supplements.map((row) => named(LEGACY_REFERENCE_HOLDER.SUPPLEMENT, row)),
+  ];
 };
 
 export type CaseLawRawSweepOutcome =

@@ -555,18 +555,28 @@ export const homeRawPayloadObjects = ({
 class RawSourceObjectCopyError extends TaggedError("RawSourceObjectCopyError")<{
   message: string;
   fromKey: string;
+  /** Which object is not the bytes the envelope states. */
+  side: "source" | "target";
 }> {}
 
 /**
- * The copy's source is absent or is not the bytes the envelope states: no
- * later attempt copies it either, as opposed to a transport failure.
+ * The copy's source is absent, or it or an object already at the target is
+ * not the bytes the envelope states: no later attempt copies it either, as
+ * opposed to a transport failure.
  */
 export const isUnmovableRawObjectError = (error: unknown): boolean =>
   error instanceof RawSourceObjectCopyError ||
   error instanceof RawSourceObjectUnhomeableError;
 
 /**
- * Why a copy did not happen: its source cannot be copied (see
+ * Whether a copy was refused for what stands at its target. Its source is
+ * then intact, and a caller keeps naming it.
+ */
+export const isRawCopyTargetMismatch = (error: unknown): boolean =>
+  error instanceof RawSourceObjectCopyError && error.side === "target";
+
+/**
+ * Why a copy did not happen: it cannot be made (see
  * {@link isUnmovableRawObjectError}), the write window closed, or the
  * server-side copy or bounded read failed.
  */
@@ -583,6 +593,53 @@ export type RawSourceWriteFailure =
 /** Largest object a copy reads to check its bytes against its digest. */
 const RAW_COPY_VERIFY_MAX_BYTES = 64 * 1024 * 1024;
 
+type StandingRawObjectOptions = {
+  key: string;
+  owner: RawDocumentOwner;
+  window: RawSourceWriteWindow;
+  signal: AbortSignal;
+  s3Policy?: S3CredentialRefreshOptions | undefined;
+};
+
+/**
+ * Why an object that stands at an address is not the one its digest names,
+ * or null when it is. One read.
+ */
+export const standingRawObjectMismatch = async ({
+  key,
+  owner,
+  window,
+  signal,
+  s3Policy,
+}: StandingRawObjectOptions): Promise<
+  Result<string | null, StoredRawReadError>
+> => {
+  const standing = checkedPayloadReader(
+    async (asked) =>
+      await readAdmittedCaseLawStoredRaw(
+        caseLawPayloadOwnerFromSelection({
+          decisionId: owner.documentId,
+          generation: String(window.closesAtMs),
+        }),
+        asked,
+        RAW_COPY_VERIFY_MAX_BYTES,
+        signal,
+        s3Policy,
+      ),
+  );
+  const read = await standing.read(key);
+  const mismatch = standing.mismatch();
+  if (mismatch !== null) {
+    return Result.ok(mismatch);
+  }
+  if (Result.isError(read)) {
+    return Result.err(read.error);
+  }
+  return Result.ok(
+    read.value === null ? `${key} was removed while it was compared` : null,
+  );
+};
+
 /**
  * Copy one object into its document.
  *
@@ -591,8 +648,9 @@ const RAW_COPY_VERIFY_MAX_BYTES = 64 * 1024 * 1024;
  * states, or that is not stored at all cannot be copied, on this attempt or
  * any later one. The bytes are checked by reading them, up to a bound; a
  * larger object is copied server-side and trusted by its name. An object
- * already at the destination holds the same bytes, since that key is the
- * same digest, and is not copied again.
+ * already at the destination is not copied again and never overwritten: it is
+ * read once, under the same bound, and refused when it is not the bytes its
+ * name states.
  */
 export const copyRawObject = async ({
   copy: { fromKey, ref },
@@ -608,7 +666,13 @@ export const copyRawObject = async ({
   s3Policy?: S3CredentialRefreshOptions;
 }): Promise<Result<void, RawObjectCopyFailure>> => {
   const uncopyable = (message: string) =>
-    Result.err(new RawSourceObjectCopyError({ message, fromKey }));
+    Result.err(
+      new RawSourceObjectCopyError({ message, fromKey, side: "source" }),
+    );
+  const targetRefused = (message: string) =>
+    Result.err(
+      new RawSourceObjectCopyError({ message, fromKey, side: "target" }),
+    );
   if (digestNamedByKey(fromKey) !== ref.sha256) {
     return uncopyable(`A copy source is not named by its digest: ${fromKey}`);
   }
@@ -622,8 +686,29 @@ export const copyRawObject = async ({
   if (location.type !== "object") {
     return panic(`Unexpected raw object location ${ref.location}`);
   }
-  if ((await headS3ObjectWithSignal(location.key, signal, s3Policy)) !== null) {
-    return Result.ok(undefined);
+  const standing = await headS3ObjectWithSignal(location.key, signal, s3Policy);
+  if (standing !== null) {
+    if (standing.contentLength !== ref.byteLength) {
+      return targetRefused(
+        `${location.key} holds another length than its reference states`,
+      );
+    }
+    if (ref.byteLength > RAW_COPY_VERIFY_MAX_BYTES) {
+      return Result.ok(undefined);
+    }
+    const mismatch = await standingRawObjectMismatch({
+      key: location.key,
+      owner,
+      window,
+      signal,
+      s3Policy,
+    });
+    if (Result.isError(mismatch)) {
+      return mismatch;
+    }
+    return mismatch.value === null
+      ? Result.ok(undefined)
+      : targetRefused(mismatch.value);
   }
   const admit = async () => {
     await window.admission?.beforeUpload(location.key);

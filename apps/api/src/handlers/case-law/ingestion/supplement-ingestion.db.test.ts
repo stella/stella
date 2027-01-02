@@ -1627,6 +1627,45 @@ describe("the reasons' stored payload", () => {
     expect(fake.requests).toHaveLength(before);
   });
 
+  test("a supplement keeps its address while other bytes stand at the one it would move to", async () => {
+    const fixture = await newSource();
+    await ingestDecision(fixture, decisionOf(RULING));
+    await ingestSupplement(fixture, supplementOf(REASONS));
+    const ruling = await decisionBy(fixture.sourceId, "339002");
+    const sourceDocumentId = "339001";
+    const target =
+      (await supplementRow(fixture.sourceId, sourceDocumentId))
+        .sourceRawS3Key ?? panic("no pointer");
+    const { bytes } =
+      fake.objects.get(`${envBase.S3_BUCKET}/${target}`) ??
+      panic("no stored payload");
+    const sourceWide = `case-law/raw/${fixture.sourceId}/${target.slice(target.lastIndexOf("/") + 1)}`;
+    fake.put(envBase.S3_BUCKET, sourceWide, bytes);
+    fake.put(envBase.S3_BUCKET, target, bytes.slice(1));
+    await db
+      .update(caseLawDecisionSupplements)
+      .set({ sourceRawS3Key: sourceWide })
+      .where(
+        and(
+          eq(caseLawDecisionSupplements.sourceId, fixture.sourceId),
+          eq(caseLawDecisionSupplements.sourceDocumentId, sourceDocumentId),
+        ),
+      );
+
+    expect(
+      await rehomeSupplementRaw({
+        scopedDb,
+        sourceId: fixture.sourceId,
+        sourceDocumentId,
+        judgmentId: ruling.id,
+      }),
+    ).toMatchObject({ status: "error" });
+    expect(
+      (await supplementRow(fixture.sourceId, sourceDocumentId)).sourceRawS3Key,
+    ).toBe(sourceWide);
+    expect(fake.objects.has(`${envBase.S3_BUCKET}/${sourceWide}`)).toBe(true);
+  });
+
   test("stands under their own row while they stand alone", async () => {
     const fixture = await newSource();
     await ingestSupplement(fixture, supplementOf(REASONS));

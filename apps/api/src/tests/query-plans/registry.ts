@@ -409,6 +409,7 @@ export const QUERY_PLAN_REGISTRY = [
     build: (tx) =>
       liveLegacyReferenceQuery(tx, {
         sourceId: QUERY_PLAN_SAMPLE.caseLaw.sourceId,
+        limit: 1,
       }),
     seed: "case-law",
     contract: planContracts["case-law.live-legacy-raw-probe"],
