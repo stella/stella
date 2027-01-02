@@ -1,6 +1,5 @@
 ---
 import { OpenAILogoIcon, ClaudeLogoIcon, MicrosoftIcon } from "@stll/ui/brand-icons";
-import { flutedGlassImageUrl } from "@stll/ui/fluted-glass-artwork";
 import { cliMcp } from "../data/products/cli-mcp";
 import { productHref } from "../data/products/links";
 import { defaultLocale, isLocale } from "../i18n/config";
@@ -154,7 +153,7 @@ const groups = [
   }
   customElements.define("stella-apps", StellaApps);
 </script>
-<style define:vars={{glass: `url("${flutedGlassImageUrl()}")`}}>
+<style>
   section {max-width:1248px;margin:auto;padding:56px 24px 42px}
   header,stella-apps {display:grid;align-items:center;grid-template-columns:repeat(2,minmax(0,1fr));gap:36px}
   header {margin-bottom:42px}
@@ -194,7 +193,7 @@ const groups = [
   h4,.source,.account,footer,.controls {display:flex;align-items:center;gap:10px}
   h4 {font-size:1.31rem;letter-spacing:-.025em;font-weight:520;padding:18px 22px;gap:12px}
   .scene {position:relative;display:grid;align-items:center;min-height:265px;padding:20px;background:var(--tint)}
-  .scene::before {content:"";position:absolute;inset:0;background:var(--glass) center/cover;opacity:.22;mix-blend-mode:luminosity}
+  .scene::before {content:"";position:absolute;inset:0;background:url("/fluted-glass.svg") center/cover;opacity:.22;mix-blend-mode:luminosity}
   :global(.dark) img {filter:invert(1)}
   .panel {position:relative;min-width:0;overflow-wrap:anywhere;font-size:.86rem;line-height:1.55;border:1px solid var(--border);border-radius:14px;background:linear-gradient(var(--card),var(--card)),var(--background);padding:16px;box-shadow:var(--landing-changelog-card-shadow)}
   .panel strong {font-size:1rem;font-weight:500}
