@@ -60,7 +60,8 @@ import type { ReaderMark, ReaderMarkRange } from "./reader-search";
 import { readerHref, useSourceLinkPolicy } from "./source-link-policy";
 import type { SourceLinkPolicy } from "./source-link-policy";
 import { isAmount } from "./table-amount.logic";
-import { tableFullRowSpans } from "./table-full-row-spans.logic";
+import { heldColumnCount, tableAmountColumns } from "./table-columns.logic";
+import { tableLayout } from "./table-full-row-spans.logic";
 import { TableScroller, tableScrollerLabel } from "./table-scroller";
 import { TextGapSentence } from "./text-gap-sentence";
 import "./reader.css";
@@ -2263,7 +2264,10 @@ const renderTableBlock = ({
     noteHead &&
     tableNoteLabel !== null &&
     !footnoteTextCarriesLabel(tableNoteLabel, block.plainText);
-  const fullRowSpans = tableFullRowSpans(block.rows);
+  const layout = tableLayout(block.rows);
+  const { fullRowSpans } = layout;
+  const amountColumns = tableAmountColumns(block.rows, layout);
+  const heldColumns = heldColumnCount(block.rows, layout);
   return (
     <div
       className={cn(
@@ -2312,6 +2316,10 @@ const renderTableBlock = ({
                     columnIndex,
                   });
                   const Cell = cell.header ? "th" : "td";
+                  const column = layout.starts[rowIndex]?.[columnIndex];
+                  const isOwnColumn =
+                    fullRowSpans[rowIndex] === undefined &&
+                    (cell.colSpan ?? 1) === 1;
 
                   return (
                     <Cell
@@ -2330,6 +2338,20 @@ const renderTableBlock = ({
                       data-anchor={
                         ANCHOR_ATTRIBUTES[anchorPresentation].dataAnchor
                           ? pieceId
+                          : undefined
+                      }
+                      data-reader-amount={
+                        isOwnColumn &&
+                        column !== undefined &&
+                        amountColumns.has(column)
+                          ? ""
+                          : undefined
+                      }
+                      data-reader-held-column={
+                        isOwnColumn &&
+                        column !== undefined &&
+                        column < heldColumns
+                          ? column + 1
                           : undefined
                       }
                       key={pieceId}

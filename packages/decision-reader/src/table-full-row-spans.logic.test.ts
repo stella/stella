@@ -3,7 +3,12 @@ import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
-import { hasUnevenRows, tableFullRowSpans } from "./table-full-row-spans.logic";
+import { tableLayout } from "./table-full-row-spans.logic";
+
+const tableFullRowSpans = (rows: Parameters<typeof tableLayout>[0]) =>
+  tableLayout(rows).fullRowSpans;
+const hasUnevenRows = (rows: Parameters<typeof tableLayout>[0]) =>
+  tableLayout(rows).isUneven;
 
 type Cell = { colSpan?: number | undefined; rowSpan?: number | undefined };
 

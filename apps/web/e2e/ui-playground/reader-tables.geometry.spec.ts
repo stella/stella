@@ -37,6 +37,31 @@ const openTables = async (page: Page) => {
 const boxOf = (table: Locator) =>
   table.locator("xpath=ancestor::*[@data-reader-table][1]");
 
+/** The fade beside the column that stays, where others have gone under it. */
+const heldFadeOf = async (box: Locator) =>
+  await box.evaluate((node) => {
+    const edge = node.querySelector('[data-reader-held-column="1"]');
+    if (edge === null) {
+      throw new TypeError("No column of the table stays in view");
+    }
+    const { backgroundImage, content, width } = getComputedStyle(
+      edge,
+      "::after",
+    );
+    const { left, right } = edge.getBoundingClientRect();
+    const view = node.getBoundingClientRect();
+    return {
+      atStart:
+        getComputedStyle(node).direction === "rtl"
+          ? Math.abs(view.right - right) < 1
+          : Math.abs(left - view.left) < 1,
+      fade:
+        content === "none" || !backgroundImage.includes("gradient")
+          ? "none"
+          : width,
+    };
+  });
+
 /** The height the scroll bar of a box takes, which is none while it is hidden. */
 const barHeightOf = async (box: Locator) =>
   await box.evaluate((node) =>
@@ -384,6 +409,10 @@ test.describe("on a phone", () => {
       await expect(scroller).toHaveCSS("direction", direction);
       await expect(scroller).toHaveCSS(start, "0px");
       await expect(scroller).toHaveCSS(end, "64px");
+      expect(await heldFadeOf(scroller)).toEqual({
+        atStart: true,
+        fade: "none",
+      });
 
       // Over the table's start, which is in view: hovering a point outside the
       // box would scroll it there, and the wheel would have nothing to do.
@@ -394,14 +423,21 @@ test.describe("on a phone", () => {
       expect((await places()).left).toBe(0);
       await page.mouse.wheel(towardsEnd * 5000, 0);
       await expect.poll(async () => (await places()).rest).toBeLessThan(2);
+      // The first column stays, so the fade stands beside it and not over it.
+      await expect
+        .poll(async () => await heldFadeOf(scroller))
+        .toEqual({ atStart: true, fade: "32px" });
+      await expect(scroller).toHaveCSS(start, "0px");
       // Nothing more on that side: the edge is sharp there.
-      await expect(scroller).toHaveCSS(start, "64px");
       await expect(scroller).toHaveCSS(end, /^[01](?:\.\d+)?px$/u);
 
       await scroller.evaluate((node) => {
         node.scrollTo({ behavior: "instant", left: 0 });
       });
       await expect.poll(async () => (await places()).left).toBe(0);
+      await expect
+        .poll(async () => await heldFadeOf(scroller))
+        .toEqual({ atStart: true, fade: "none" });
       await scroller.focus();
       await page.keyboard.press(key);
       await expect.poll(async () => (await places()).left).toBeGreaterThan(0);
@@ -500,4 +536,84 @@ test.describe("in a low window", () => {
     await page.mouse.wheel(0, 120);
     await expect.poll(top).toBeLessThan(before);
   });
+});
+
+/** The first colour painted behind a node, its own left out. */
+const surfaceOf = async (box: Locator) =>
+  await box.evaluate((node) => {
+    const held = node.querySelector('[data-reader-held-column="1"]');
+    if (held === null) {
+      throw new TypeError("No column of the table stays in view");
+    }
+    const painted = (element: Element) =>
+      getComputedStyle(element).backgroundColor;
+    let around = held.parentElement;
+    while (around && painted(around) === "rgba(0, 0, 0, 0)") {
+      around = around.parentElement;
+    }
+    return { around: around && painted(around), held: painted(held) };
+  });
+
+for (const surface of ["its paper", "the page"] as const) {
+  test(`the column that stays has the colour of ${surface}`, async ({
+    page,
+  }) => {
+    const { wide } = await openTables(page);
+    const box = boxOf(wide);
+    await expect(box).toHaveAttribute("data-reader-held", "first");
+    if (surface === "the page") {
+      await page
+        .locator('[data-playground-section="reader-tables"]')
+        .evaluate((section) => section.classList.remove("reader-paper"));
+    }
+    const { around, held } = await surfaceOf(box);
+    expect(around).not.toBeNull();
+    expect(held).toBe(around ?? "");
+  });
+}
+
+test.describe("with a column that stays, on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  for (const { nth, section } of [
+    { nth: 2, section: "reader-tables" },
+    { nth: 0, section: "reader-tables-rtl" },
+  ]) {
+    test(`a cell brought into view stands clear of it in ${section}`, async ({
+      page,
+    }) => {
+      await openTables(page);
+      const box = boxOf(
+        page.locator(`[data-playground-section="${section}"] table`).nth(nth),
+      );
+      await expect(box).toHaveAttribute("data-reader-held", "first");
+      const clearance = await box.evaluate(async (node) => {
+        const held = node.querySelector('[data-reader-held-column="1"]');
+        const target = node.querySelectorAll("tr").item(1).children.item(3);
+        if (held === null || target === null) {
+          throw new TypeError("The table has no such cell");
+        }
+        const isRtl = getComputedStyle(node).direction === "rtl";
+        node.scrollTo({
+          behavior: "instant",
+          left: isRtl ? -node.scrollWidth : node.scrollWidth,
+        });
+        await new Promise((resolve) => {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(resolve);
+          });
+        });
+        target.scrollIntoView({
+          behavior: "instant",
+          block: "nearest",
+          inline: "nearest",
+        });
+        const edge = held.getBoundingClientRect();
+        const cell = target.getBoundingClientRect();
+        return isRtl ? edge.left - cell.right : cell.left - edge.right;
+      });
+      // The whole fade, give or take a rounded pixel.
+      expect(clearance).toBeGreaterThan(30);
+    });
+  }
 });

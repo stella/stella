@@ -34,8 +34,10 @@
 @source "../../../decision-reader/src/sanitize-href.ts";
 @source "../../../decision-reader/src/source-link-policy.tsx";
 @source "../../../decision-reader/src/table-amount.logic.ts";
+@source "../../../decision-reader/src/table-columns.logic.ts";
 @source "../../../decision-reader/src/table-full-row-spans.logic.ts";
 @source "../../../decision-reader/src/table-scroller.tsx";
+@source "../../../decision-reader/src/table-sideways.ts";
 @source "../../../decision-reader/src/text-gap-sentence.tsx";
 @source "../../../ui/src/components/accordion.tsx";
 @source "../../../ui/src/components/bidi-text.tsx";
