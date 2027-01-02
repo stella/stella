@@ -329,6 +329,18 @@ const watchLateLetter = async (page: Page) =>
     return seen;
   }, LATE_LETTER);
 
+/** Notes whether a document being left ever offers the switch of an open edit. */
+const watchModeSwitch = async (page: Page) =>
+  await page.evaluateHandle(() => {
+    const seen = { offered: false };
+    new MutationObserver(() => {
+      seen.offered ||=
+        window.location.pathname.startsWith("/law") &&
+        document.querySelector(".folio-tracking-mode") !== null;
+    }).observe(document, { attributes: true, childList: true, subtree: true });
+    return seen;
+  });
+
 const LAW_DATA = /\/v1\/(?:case|law)\//u;
 const SCRIPTS = /\.(?:js|tsx?)(?:\?|$)/u;
 
@@ -412,12 +424,14 @@ for (const surface of ["panel", "page"] as const) {
     await page.keyboard.type(TYPED);
     const { x, y } = await spotInFirstLine(page);
     const seen = await watchLateLetter(page);
+    const modeSwitch = await watchModeSwitch(page);
     const step = await startLeaving(page, LAW_DATA);
     await untilLawPage(page, async () => {
       await page.mouse.click(x, y);
       await page.keyboard.type(LATE_LETTER);
     });
     expect(await seen.jsonValue()).toEqual({ late: false });
+    expect(await modeSwitch.jsonValue()).toEqual({ offered: false });
     step.arrive();
     expect(await readStoredLease(request, matter)).toContain(TYPED);
   });

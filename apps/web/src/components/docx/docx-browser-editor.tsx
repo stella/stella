@@ -121,6 +121,11 @@ const noop = () => undefined;
 
 /** The switch as the editor first shows it; the loading bar takes no press. */
 const LOADING_TRACKING_MODE = { isSuggesting: false, onSuggestingChange: noop };
+/** The bar of a document that is being left: it has no switch of an edit. */
+const CLOSED_TOOLBAR = {
+  reason: "viewing-mode",
+  onEditAttempt: noop,
+} as const;
 
 type DocxBrowserEditorBaseProps = {
   zoomOverlay?: ReactNode;
@@ -554,6 +559,8 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
 
   const loadingFallback = (
     <DocxEditorLoadingFallback
+      fieldId={fieldId}
+      surface={surface}
       scaleOffset={scaleOffset}
       showActionBar={showActionBar}
       stylePickerLabel={retainedStyle.lastStyleLabel}
@@ -914,8 +921,10 @@ const defaultDocxBrowserEditorErrorFallback = ({
 
 const DocxBrowserEditorPendingFallback = ({
   actionBarControls,
+  fieldId,
   scaleOffset = 0,
   showActionBar = true,
+  surface,
 }: DocxBrowserEditorProps) => {
   const toolbarExtra =
     showActionBar || actionBarControls !== undefined
@@ -924,6 +933,8 @@ const DocxBrowserEditorPendingFallback = ({
 
   return (
     <DocxEditorLoadingFallback
+      fieldId={fieldId}
+      surface={surface}
       scaleOffset={scaleOffset}
       showActionBar={showActionBar}
       toolbarExtra={toolbarExtra}
@@ -932,21 +943,26 @@ const DocxBrowserEditorPendingFallback = ({
 };
 
 type DocxEditorLoadingFallbackProps = {
+  fieldId: string;
   scaleOffset: number;
   showActionBar: boolean;
   stylePickerLabel?: string | undefined;
   stylePickerLabelStyle?: CSSProperties | undefined;
+  surface: DocxEditorSurface;
   toolbarExtra?: ReactNode | undefined;
 };
 
 const DocxEditorLoadingFallback = ({
+  fieldId,
   scaleOffset,
   showActionBar,
   stylePickerLabel,
   stylePickerLabelStyle,
+  surface,
   toolbarExtra,
 }: DocxEditorLoadingFallbackProps) => {
   const t = useTranslations();
+  const isBeingLeft = useIsDocumentBeingLeft({ fieldId, surface });
 
   return (
     <div
@@ -955,6 +971,7 @@ const DocxEditorLoadingFallback = ({
       role="status"
     >
       <DocxLoadingToolbar
+        isClosed={isBeingLeft}
         showActionBar={showActionBar}
         stylePickerLabel={stylePickerLabel}
         stylePickerLabelStyle={stylePickerLabelStyle}
@@ -967,6 +984,7 @@ const DocxEditorLoadingFallback = ({
 };
 
 type DocxLoadingToolbarProps = {
+  isClosed: boolean;
   showActionBar: boolean;
   stylePickerLabel?: string | undefined;
   stylePickerLabelStyle?: CSSProperties | undefined;
@@ -974,6 +992,7 @@ type DocxLoadingToolbarProps = {
 };
 
 const DocxLoadingToolbar = ({
+  isClosed,
   showActionBar,
   stylePickerLabel,
   stylePickerLabelStyle,
@@ -998,7 +1017,8 @@ const DocxLoadingToolbar = ({
           onUndo={noop}
           stylePickerLabel={stylePickerLabel}
           stylePickerLabelStyle={stylePickerLabelStyle}
-          trackingMode={LOADING_TRACKING_MODE}
+          readOnly={isClosed ? CLOSED_TOOLBAR : null}
+          trackingMode={isClosed ? undefined : LOADING_TRACKING_MODE}
         >
           {toolbarExtra}
         </FormattingBar>
