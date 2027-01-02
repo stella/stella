@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
-import { entities, workspaces } from "@/api/db/schema";
+import { entities } from "@/api/db/schema";
 import { entityKindSchema } from "@/api/db/schema-validators";
 import { entityRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
@@ -25,6 +25,7 @@ import {
 } from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { checkEntityCreateCapacityForInsert } from "@/api/lib/uploads/entity-create";
+import { touchMatterActivity } from "@/api/lib/workspaces/matter-activity";
 
 const createEntityBodySchema = v.object({
   kind: v.optional(
@@ -127,10 +128,7 @@ export const createEntitiesHandler = async function* ({
         .set({ currentVersionId: entityVersionId })
         .where(eq(entities.id, entityId));
 
-      await tx
-        .update(workspaces)
-        .set({ lastActivityAt: new Date() })
-        .where(eq(workspaces.id, workspaceId));
+      await touchMatterActivity({ tx, workspaceId, at: new Date() });
 
       await recordAuditEvent(tx, {
         action: AUDIT_ACTION.CREATE,

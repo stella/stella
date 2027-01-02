@@ -57,6 +57,7 @@ import {
   moveSavedFolioCollabRooms,
 } from "@/api/lib/folio-collab-rooms";
 import type { SavedFolioCollabRoom } from "@/api/lib/folio-collab-rooms";
+import { touchMatterActivity } from "@/api/lib/workspaces/matter-activity";
 
 export type FileVersionWritePolicy =
   | {
@@ -489,10 +490,11 @@ const replayExistingComparisonVersion = async ({
 type LockFileVersionParentsOptions = Pick<
   WriteFileVersionInput,
   "tx" | "organizationId" | "workspaceId"
-> & { mode: "key share" | "update" };
+> & { mode: "no key update" | "update" };
 
 // Every mode reads the workspace status under its lock: archiving takes the
-// row FOR UPDATE, so the status cannot change before this write commits.
+// row FOR UPDATE, so the status cannot change before this write commits. Every
+// mode also covers the matter's activity, which the write records at its end.
 const lockFileVersionParents = async ({
   tx,
   organizationId,
@@ -663,7 +665,7 @@ export const findKeptVersion = async ({
   WriteFileVersionResult,
   { status: "replayed" }
 > | null> => {
-  await authorizeBufferWrite(authority, tx);
+  await authorizeBufferWrite(authority, tx, "share");
   const current = await tx
     .select({
       entityVersionId: entityVersions.id,
@@ -801,13 +803,16 @@ export const writeFileVersion = async ({
   authority,
   afterWrite,
 }: WriteFileVersionInput): Promise<WriteFileVersionResult> => {
-  await authorizeBufferWrite(authority, tx);
-  const locksFileProperty = FILE_PROPERTY_LOCK[writePolicy.type] === "update";
+  const matterMode =
+    FILE_PROPERTY_LOCK[writePolicy.type] === "update"
+      ? "update"
+      : "no key update";
+  await authorizeBufferWrite(authority, tx, matterMode);
   const lockedWorkspace = await lockFileVersionParents({
     tx,
     organizationId,
     workspaceId,
-    mode: locksFileProperty ? "update" : "key share",
+    mode: matterMode,
   });
 
   const rooms = await lockReplacedRooms({
@@ -1132,10 +1137,7 @@ export const writeFileVersion = async ({
   if (writePolicy.type === "automatic-docx-edit") {
     await writePolicy.linkedWrite.settle({ tx, workspaceId, entityVersionId });
   }
-  await tx
-    .update(workspaces)
-    .set({ lastActivityAt: new Date() })
-    .where(eq(workspaces.id, workspaceId));
+  await touchMatterActivity({ tx, workspaceId, at: new Date() });
 
   const createdVersionAuditEvent = {
     action: AUDIT_ACTION.CREATE,

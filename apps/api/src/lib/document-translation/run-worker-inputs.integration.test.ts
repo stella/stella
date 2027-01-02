@@ -159,7 +159,7 @@ beforeEach(async () => {
       renamed: false,
     };
     await input.scopedDb(async (tx) => {
-      await authorizeBufferWrite(input.authority, tx);
+      await authorizeBufferWrite(input.authority, tx, "update");
       await input.afterCreate?.(tx, created);
     });
     return Result.ok(created);

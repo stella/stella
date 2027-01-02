@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { eq } from "drizzle-orm";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
+import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
 import {
@@ -44,6 +45,7 @@ import {
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
 import { processExtraction } from "@/api/lib/search/process-extraction";
+import { touchMatterActivity } from "@/api/lib/workspaces/matter-activity";
 
 const paramsSchema = workspaceParams({
   entityId: resourceIdSchema("entity"),
@@ -78,8 +80,9 @@ type RestoreTarget = {
 
 /**
  * Locks what a restore changes, in the order of an uploaded version: the
- * matter's key, which keeps anyone from joining or publishing a room, then
- * the document's rooms, then the document.
+ * matter's row, which keeps anyone from joining or publishing a room and
+ * records the matter's activity at the end, then the document's rooms, then
+ * the document.
  */
 const lockRestoreTarget = async (
   tx: Transaction,
@@ -89,13 +92,14 @@ const lockRestoreTarget = async (
     tx,
     aggregate: "workspace",
     id: { id: workspaceId, organizationId },
-    mode: "key share",
+    mode: "no key update",
     select: (lockTx) =>
       lockTx
         .select({
           id: workspaces.id,
           organizationId: workspaces.organizationId,
           reference: workspaces.reference,
+          status: workspaces.status,
         })
         .from(workspaces),
   });
@@ -116,10 +120,20 @@ const lockRestoreTarget = async (
         .select({ id: entities.id, workspaceId: entities.workspaceId })
         .from(entities),
   });
-  return { reference: matters.at(0)?.reference ?? null, rooms };
+  const matter = matters.at(0);
+  return {
+    acceptsWrites: workspaceAcceptsWrites(matter?.status),
+    reference: matter?.reference ?? null,
+    rooms,
+  };
 };
 
 const RESTORE_REFUSALS = {
+  "workspace-not-active": {
+    status: 409,
+    code: "workspace_not_active",
+    message: "The document's matter is archived or unavailable",
+  },
   "not-found": {
     status: 404,
     code: "source_version_not_found",
@@ -179,11 +193,13 @@ export default createSafeHandler(
     // (copy-to-top) in one transaction under the entity row lock.
     const restoreOutcome = yield* Result.await(
       safeDb(async (tx) => {
-        const { reference, rooms } = await lockRestoreTarget(tx, {
-          organizationId,
-          workspaceId,
-          entityId: params.entityId,
-        });
+        const { acceptsWrites, reference, rooms } = await lockRestoreTarget(
+          tx,
+          { organizationId, workspaceId, entityId: params.entityId },
+        );
+        if (!acceptsWrites) {
+          return { status: "workspace-not-active" as const };
+        }
 
         const version = await tx.query.entityVersions.findFirst({
           where: {
@@ -291,10 +307,7 @@ export default createSafeHandler(
           })
           .where(eq(entities.id, params.entityId));
 
-        await tx
-          .update(workspaces)
-          .set({ lastActivityAt: new Date() })
-          .where(eq(workspaces.id, workspaceId));
+        await touchMatterActivity({ tx, workspaceId, at: new Date() });
 
         await recordAuditEvent(tx, [
           {

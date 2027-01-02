@@ -7,6 +7,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
+import { lockForWrite } from "@/api/lib/db/lock-for-write";
 import { nameDocumentFile } from "@/api/lib/entities/document-file-name";
 import { normalizeEntityName } from "@/api/lib/entities/entity-name";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -49,6 +50,12 @@ export const createRenameEntityHandler = ({
   }: RenameEntityHandlerProps) {
     const txResult = yield* Result.await(
       safeDb(async (tx) => {
+        // The matter before the document, as a deletion takes them: settling
+        // the automatic name below refers to both.
+        await lockForWrite(tx, {
+          organizationIds: [],
+          workspaceIds: [workspaceId],
+        });
         const entityLock = await withAggregateRowQuery({
           tx,
           aggregate: "entity",

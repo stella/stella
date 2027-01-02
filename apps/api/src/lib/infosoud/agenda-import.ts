@@ -9,7 +9,7 @@ import type { CaseEvent, CaseSearchResult, HearingEvent } from "@stll/infosoud";
 import { createSha256 } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
-import { entities, workspaces } from "@/api/db/schema";
+import { entities } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -29,6 +29,7 @@ import {
   SEARCH_PROJECTION_REPAIR_BATCH_SIZE,
 } from "@/api/lib/search/projection-repair-queue";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
+import { touchMatterActivity } from "@/api/lib/workspaces/matter-activity";
 
 type InfoSoudAgendaItem = {
   agendaKind: AgendaItemKind;
@@ -233,10 +234,7 @@ export const importInfoSoudAgendaItems = async ({
         ),
       );
 
-    await tx
-      .update(workspaces)
-      .set({ lastActivityAt: new Date() })
-      .where(eq(workspaces.id, workspaceId));
+    await touchMatterActivity({ tx, workspaceId, at: new Date() });
     await enqueueEntitySearchRepairs(
       tx,
       inserted.map(({ id }) => id),

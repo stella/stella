@@ -321,13 +321,18 @@ describe.skipIf(!runPostgresTests)(
             for (const [index, userId] of seeded.userIds.entries()) {
               const role = roleOf(world.roles[index] ?? panic("role"));
               const view = await readViewSet(db, seeded, userId, []);
+              // The timer check takes the matters' keys, which come before the
+              // rows the hold takes: each runs in a transaction of its own.
+              const hold = await db.transaction(
+                async (tx) =>
+                  await holdMemberAccessOnTx(tx, {
+                    organizationId: seeded.organizationId,
+                    userId,
+                    workspaceIds: seeded.matterIds,
+                  }),
+              );
               const facts = await db.transaction(async (tx) => ({
                 rows: await readLiveRows(tx, seeded, userId),
-                hold: await holdMemberAccessOnTx(tx, {
-                  organizationId: seeded.organizationId,
-                  userId,
-                  workspaceIds: seeded.matterIds,
-                }),
                 timer: await Promise.all(
                   seeded.matterIds.map(
                     async (workspaceId) =>
@@ -379,7 +384,7 @@ describe.skipIf(!runPostgresTests)(
               expect(facts.timer, String(role)).toEqual(
                 seeded.matterIds.map((id) => active.includes(id)),
               );
-              expect(facts.hold, String(role)).toEqual(
+              expect(hold, String(role)).toEqual(
                 role === null
                   ? { type: "not-member" }
                   : {

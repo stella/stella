@@ -64,6 +64,7 @@ import {
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
 import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
+import { lockForWrite } from "@/api/lib/db/lock-for-write";
 import {
   type TimestampCasToken,
   timestampCasToken,
@@ -326,6 +327,12 @@ const claimPush = async ({
   now,
 }: ClaimOptions): Promise<Result<Claim, SafeDbError>> =>
   await writer.safeDb(async (tx): Promise<Claim> => {
+    // The matter before the link, as a deletion takes them: the attempt
+    // refers to both.
+    await lockForWrite(tx, {
+      organizationIds: [],
+      workspaceIds: [writer.workspaceId],
+    });
     const started = await tx
       .select({
         id: sharepointPushAttempts.id,
@@ -554,6 +561,11 @@ const settlePushed = async ({
   start,
 }: SettleOptions): Promise<Result<PushOutcome, SafeDbError>> =>
   await writer.safeDb(async (tx): Promise<PushOutcome> => {
+    // The matter before the attempt and the link, as a deletion takes them.
+    await lockForWrite(tx, {
+      organizationIds: [],
+      workspaceIds: [writer.workspaceId],
+    });
     const committed = await settleUpdateAttempt({
       tx,
       attemptId,
@@ -756,6 +768,12 @@ const settleRefused = async ({
   refusal,
 }: RefuseOptions): Promise<Result<PushOutcome, SafeDbError>> =>
   await writer.safeDb(async (tx): Promise<PushOutcome> => {
+    // The matter before the attempt and the link, as a deletion takes them: a
+    // conflict recorded below refers to it.
+    await lockForWrite(tx, {
+      organizationIds: [],
+      workspaceIds: [writer.workspaceId],
+    });
     // audit: skip - a refused attempt records no confirmed write and leaves the document as it was; a link status change is audited below
     const settled = await settleUpdateAttempt({
       tx,

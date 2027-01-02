@@ -11,7 +11,7 @@ import {
   toSafeDbError,
 } from "@/api/db/safe-db";
 import type { ScopedDb } from "@/api/db/safe-db";
-import { entities, fields, pendingUploads, workspaces } from "@/api/db/schema";
+import { entities, fields, pendingUploads } from "@/api/db/schema";
 import type { PendingUploadFinalizedResult } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import {
@@ -88,6 +88,7 @@ import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-q
 import { findExactDuplicates } from "@/api/lib/uploads/exact-duplicates";
 import type { ExactDuplicate } from "@/api/lib/uploads/exact-duplicates";
 import { withTimeout } from "@/api/lib/with-timeout";
+import { touchMatterActivity } from "@/api/lib/workspaces/matter-activity";
 
 const cleanupSettlementFailure = failureSink({
   event: "entities.buffer_cleanup_settlement_failed",
@@ -580,10 +581,10 @@ const createDocument = async ({
     const creating = transactionResult(transact, async (tx) => {
       // Only a rolled back attempt is repeated, and its rows went with it.
       transactionState.durableReferencePrepared = false;
-      // Delayed actors must lock their current authority before the
-      // workspace cap/lifecycle row. This preserves the canonical member →
-      // assignment → workspace lock order used by role and access changes.
-      await authorizeBufferWrite(authority, tx);
+      // Delayed actors lock their current authority first. It takes the
+      // member, the matter and then the assignment, the order role and access
+      // changes use.
+      await authorizeBufferWrite(authority, tx, "update");
       // See `lockWorkspacesForEntityCap` for the canonical lock
       // order every entity-creating path follows (issue #1139).
       const workspaceStatus = await lockWorkspaceForEntityCreate(
@@ -698,10 +699,7 @@ const createDocument = async ({
         }),
       });
 
-      await tx
-        .update(workspaces)
-        .set({ lastActivityAt: new Date() })
-        .where(eq(workspaces.id, workspaceId));
+      await touchMatterActivity({ tx, workspaceId, at: new Date() });
 
       // Durable extraction request, committed with the file it reads. The
       // post-commit call below only accelerates the queue handoff.

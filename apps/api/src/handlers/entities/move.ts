@@ -4,7 +4,7 @@ import * as v from "valibot";
 
 import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db-types";
-import { entities, workspaces } from "@/api/db/schema";
+import { entities } from "@/api/db/schema";
 import type { EntityKind } from "@/api/db/schema-validators";
 import { entityRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
@@ -29,6 +29,7 @@ import {
 } from "@/api/lib/search/projection-repair-flush";
 import { enqueueWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { isRecord } from "@/api/lib/type-guards";
+import { touchMatterActivity } from "@/api/lib/workspaces/matter-activity";
 
 const moveEntityBodySchema = v.object({
   entityId: resourceIdSchema("entity"),
@@ -222,10 +223,7 @@ export const moveEntities = async ({
       ),
     );
 
-  await tx
-    .update(workspaces)
-    .set({ lastActivityAt: new Date() })
-    .where(eq(workspaces.id, workspaceId));
+  await touchMatterActivity({ tx, workspaceId, at: new Date() });
   await enqueueWorkspaceSearchRepairs(tx, [workspaceId]);
 
   await recordAuditEvent(

@@ -169,7 +169,7 @@ beforeEach(async () => {
     }
     const callback = await input.safeDb(async (tx) => {
       // The real writer runs this first, before its document and matter locks.
-      await authorizeBufferWrite(input.authority, tx);
+      await authorizeBufferWrite(input.authority, tx, "no key update");
       await input.afterWrite?.(tx, {
         status: "ok",
         entityVersionId: outputVersionId,

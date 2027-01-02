@@ -576,10 +576,11 @@ const publishWorkspaceExport = async ({
     encryption: serverBuiltFileEncryption(),
     authority: {
       type: "current-member",
-      authorize: async (tx) => {
-        await requireCurrentActiveWorkspaceMemberPermission(
-          requesterExportAuthority(actor, tx),
-        );
+      authorize: async (tx, matterMode) => {
+        await requireCurrentActiveWorkspaceMemberPermission({
+          ...requesterExportAuthority(actor, tx),
+          matterMode,
+        });
       },
     },
     // The document and the export's completion commit together, under the

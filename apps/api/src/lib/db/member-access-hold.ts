@@ -9,6 +9,7 @@ import {
   lockMatterAccessAssignments,
   lockMatterAccessWorkspaceRows,
   lockMemberAccessRow,
+  lockWorkspaceLifecycles,
 } from "@/api/lib/db/aggregate-lock";
 import { isMemberRole } from "@/api/lib/member-roles";
 import {
@@ -20,12 +21,25 @@ import { memberReachesMatterSql } from "@/api/lib/workspaces/authorized-workspac
 import { roleReachesMatterSql } from "@/api/lib/workspaces/matter-visibility";
 import { visibleWorkspaceSql } from "@/api/lib/workspaces/visible-workspace-sql";
 
+/**
+ * How the hold takes the matters' rows:
+ * - `share`: only those the member's role reaches, for work that writes
+ *   nothing that locks the matter's row more strongly;
+ * - `no key update`, `update`: every matter, in the strength the
+ *   transaction's own writes need, since a lock is not raised later;
+ * - `key and update`: the matters' keys too, before their rows.
+ */
+export type MatterHoldMode =
+  "share" | "no key update" | "update" | "key and update";
+
 type HoldMemberAccessOptions = {
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
   /** Matters the transaction's work depends on; empty for organization-only
    *  work. */
   workspaceIds: readonly SafeId<"workspace">[];
+  /** `share` when omitted. */
+  matterMode?: MatterHoldMode;
   /** When set, only matters where this operation is still authorized count. */
   permission?: { authority: AuthorizedMemberRole; required: PermissionInput };
 };
@@ -41,8 +55,10 @@ export type MemberAccessHold =
  *
  * Locks the organization member and requested matter assignments `FOR SHARE`.
  * An unassigned matter the member's role reaches through its visibility holds
- * its matter row. The final reach decision uses a later statement and only identities
- * covered by those locks, so it sees changes committed before acquisition.
+ * its matter row. Work that writes to a matter names the `matterMode` it needs,
+ * and the rows are then taken between the member and the assignments. The final
+ * reach decision uses a later statement and only identities covered by those
+ * locks, so it sees changes committed before acquisition.
  *
  * Reads the rows directly rather than through the RLS access view, so the
  * answer is the same on a membership-scoped handle and on a handle pinned to
@@ -50,7 +66,13 @@ export type MemberAccessHold =
  */
 export const holdMemberAccessOnTx = async (
   tx: Transaction,
-  { organizationId, userId, workspaceIds, permission }: HoldMemberAccessOptions,
+  {
+    organizationId,
+    userId,
+    workspaceIds,
+    matterMode = "share",
+    permission,
+  }: HoldMemberAccessOptions,
 ): Promise<MemberAccessHold> => {
   const scope = { tx, organizationId, userId, mode: "share" } as const;
   const organizationMember = await lockMemberAccessRow(scope);
@@ -74,6 +96,17 @@ export const holdMemberAccessOnTx = async (
   const requested = [...new Set(workspaceIds)];
   if (requested.length === 0) {
     return { type: "held", workspaceIds: [] };
+  }
+  if (matterMode !== "share") {
+    if (matterMode === "key and update") {
+      await lockWorkspaceLifecycles(tx, requested);
+    }
+    await lockMatterAccessWorkspaceRows({
+      tx,
+      organizationId,
+      workspaceIds: requested,
+      mode: matterMode === "key and update" ? "update" : matterMode,
+    });
   }
   const assigned = await lockMatterAccessAssignments({
     ...scope,

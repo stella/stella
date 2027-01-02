@@ -23,7 +23,10 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { SafeId } from "@/api/lib/branded-types";
-import { holdMemberAccessOnTx } from "@/api/lib/db/member-access-hold";
+import {
+  holdMemberAccessOnTx,
+  type MatterHoldMode,
+} from "@/api/lib/db/member-access-hold";
 import type { DocumentSource } from "@/api/lib/document-source";
 import { canWriteWorkspaceEntities } from "@/api/lib/entities/workspace-entity-write-access";
 import { createEntityVersionFromBuffer } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
@@ -83,11 +86,13 @@ type FinalizedSignature = {
 export const holdCurrentPdfSigningWriteAuthority = async (
   tx: Transaction,
   session: AuthorizedPdfSigningSession,
+  matterMode: MatterHoldMode,
 ): Promise<boolean> => {
   const access = await holdMemberAccessOnTx(tx, {
     organizationId: session.organizationId,
     userId: session.userId,
     workspaceIds: [session.workspaceId],
+    matterMode,
   });
   if (
     access.type !== "held" ||
@@ -291,8 +296,14 @@ const writeSignedVersion = async (
         // refuses the version, or waits until the signed version commits.
         authority: {
           type: "current-member",
-          authorize: async (tx) => {
-            if (!(await holdCurrentPdfSigningWriteAuthority(tx, session))) {
+          authorize: async (tx, matterMode) => {
+            if (
+              !(await holdCurrentPdfSigningWriteAuthority(
+                tx,
+                session,
+                matterMode,
+              ))
+            ) {
               tx.rollback();
             }
           },

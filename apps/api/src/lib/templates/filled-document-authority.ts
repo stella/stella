@@ -23,10 +23,11 @@ export const filledDocumentAuthority = ({
   ...member
 }: FilledDocumentAuthorityOptions): BufferWriteAuthority => ({
   type: "current-member",
-  authorize: async (tx) => {
+  authorize: async (tx, matterMode) => {
     await requireCurrentActiveWorkspaceMemberPermission({
       ...member,
       db: tx,
+      matterMode,
       permissions: { entity: [writes] },
     });
   },

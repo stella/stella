@@ -1,15 +1,10 @@
 import { Result } from "better-result";
-import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { sha256HexToBase64 } from "@stll/sha256";
 
 import { resultTx } from "@/api/db/safe-db";
-import {
-  type PendingUploadPurposeData,
-  pendingUploads,
-  workspaces,
-} from "@/api/db/schema";
+import { type PendingUploadPurposeData, pendingUploads } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { entityUploadRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
@@ -56,6 +51,7 @@ import {
   uploadTimeline,
 } from "@/api/lib/uploads/runtime";
 import { lockLegalHoldOrganization } from "@/api/lib/workspaces/legal-holds/holds";
+import { touchMatterActivity } from "@/api/lib/workspaces/matter-activity";
 
 const TREE_KEY_MAX_LENGTH = 512;
 
@@ -677,11 +673,7 @@ const entityCreateTree = createSafeHandler(
       }
 
       if (preparedTree.directories.length > 0) {
-        // audit: skip — activity timestamp mirrors the folder create audit rows.
-        await tx
-          .update(workspaces)
-          .set({ lastActivityAt: now })
-          .where(eq(workspaces.id, workspaceId));
+        await touchMatterActivity({ tx, workspaceId, at: now });
       }
 
       await enqueueEntitySearchRepairs(

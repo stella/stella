@@ -1,4 +1,5 @@
 import type { Transaction } from "@/api/db/types";
+import type { MatterHoldMode } from "@/api/lib/db/member-access-hold";
 
 /**
  * The caller authorized the writer before producing the bytes: a request
@@ -18,19 +19,20 @@ export type BufferWriteAuthority =
       /**
        * A delayed member action. Runs first in the publishing transaction,
        * before any matter or document lock, and locks and rechecks the
-       * member's current authority in the member → assignment → matter order
-       * that access changes take.
+       * member's current authority. It takes the matter in the strength the
+       * write needs (`matterMode`), which the write cannot raise later.
        */
       type: "current-member";
-      authorize: (tx: Transaction) => Promise<void>;
+      authorize: (tx: Transaction, matterMode: MatterHoldMode) => Promise<void>;
     };
 
 /** Recheck a delayed member's authority; the first statement of the write. */
 export const authorizeBufferWrite = async (
   authority: BufferWriteAuthority,
   tx: Transaction,
+  matterMode: MatterHoldMode,
 ): Promise<void> => {
   if (authority.type === "current-member") {
-    await authority.authorize(tx);
+    await authority.authorize(tx, matterMode);
   }
 };

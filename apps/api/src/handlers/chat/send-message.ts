@@ -3089,9 +3089,10 @@ const refreshAutomaticEditTarget = async ({
       safeDb,
       authority: {
         type: "current-member",
-        authorize: async (tx) => {
+        authorize: async (tx, matterMode) => {
           await requireCurrentActiveWorkspaceMemberPermission({
             db: tx,
+            matterMode,
             organizationId,
             userId,
             workspaceId,

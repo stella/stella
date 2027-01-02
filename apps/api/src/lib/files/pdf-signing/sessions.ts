@@ -38,6 +38,7 @@ import {
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { lockForWrite } from "@/api/lib/db/lock-for-write";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transition } from "@/api/lib/db/transitions";
 import {
@@ -126,6 +127,12 @@ export const openPdfSigningSession = async ({
   values: typeof pdfSigningSessions.$inferInsert;
 }): Promise<OpenedPdfSigningSession> => {
   requireSessionCredentialIssuer("pdfSigning", { userId: values.createdBy });
+  // The matter before the document, as a deletion takes them: the exchange
+  // refers to both.
+  await lockForWrite(tx, {
+    organizationIds: [],
+    workspaceIds: [values.workspaceId],
+  });
   // The exchange is opened on the version the stamp and certification were
   // checked against, and only while it is still current. The share lock
   // holds a concurrent version write off until this transaction ends.

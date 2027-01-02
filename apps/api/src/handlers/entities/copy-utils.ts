@@ -107,6 +107,7 @@ import {
   enqueueWorkspaceSearchRepairs,
 } from "@/api/lib/search/projection-repair-queue";
 import { findExtractionFileFieldRow } from "@/api/lib/search/types";
+import { touchMatterActivity } from "@/api/lib/workspaces/matter-activity";
 
 export type EntityFieldSnapshot = CarriedFieldColumns & {
   id: SafeId<"field">;
@@ -1898,10 +1899,11 @@ const writeCopyPlan = async ({
     await carryVerificationCodes(tx, plan.versionTransfers);
   }
 
-  await tx
-    .update(workspaces)
-    .set({ lastActivityAt: new Date() })
-    .where(eq(workspaces.id, targetWorkspaceId));
+  await touchMatterActivity({
+    tx,
+    workspaceId: targetWorkspaceId,
+    at: new Date(),
+  });
 
   await recordAuditEvent(
     tx,

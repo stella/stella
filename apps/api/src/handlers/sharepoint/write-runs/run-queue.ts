@@ -317,10 +317,11 @@ const carryOut = async ({
           ...writer,
           authority: {
             type: "current-member",
-            authorize: async (tx) => {
-              await requireCurrentActiveWorkspaceMemberPermission(
-                memberAuthority(actor, tx),
-              );
+            authorize: async (tx, matterMode) => {
+              await requireCurrentActiveWorkspaceMemberPermission({
+                ...memberAuthority(actor, tx),
+                matterMode,
+              });
             },
           },
         },

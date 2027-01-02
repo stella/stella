@@ -2,7 +2,7 @@ import { Result } from "better-result";
 import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import { entities, workspaces } from "@/api/db/schema";
+import { entities } from "@/api/db/schema";
 import type { LinkMetadata } from "@/api/db/schema";
 import { entityFileRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
@@ -21,6 +21,7 @@ import {
   flushSearchRepairsAfterCommit,
 } from "@/api/lib/search/projection-repair-flush";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import { touchMatterActivity } from "@/api/lib/workspaces/matter-activity";
 
 const clipBodySchema = v.object({
   title: defaultVarcharSchema,
@@ -126,10 +127,7 @@ export default createSafeHandler(
           .set({ currentVersionId: entityVersionId })
           .where(eq(entities.id, entityId));
 
-        await tx
-          .update(workspaces)
-          .set({ lastActivityAt: new Date() })
-          .where(eq(workspaces.id, workspaceId));
+        await touchMatterActivity({ tx, workspaceId, at: new Date() });
 
         await recordAuditEvent(tx, [
           {
