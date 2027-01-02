@@ -12,7 +12,11 @@ import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawDecisions } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { citationExtractionVersionOf } from "@/api/handlers/case-law/ingestion/citation-extraction-version";
-import { decisionIdentifiersFromMetadata } from "@/api/handlers/case-law/ingestion/citation-extractor";
+import {
+  type CitationSourceKey,
+  citingDecisionIdentityForSource,
+  decisionIdentifiersFromMetadata,
+} from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { withoutSelfCitations } from "@/api/handlers/case-law/ingestion/pipeline/citations";
 import { planDecisionDerivations } from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
 import {
@@ -89,6 +93,7 @@ type PlanStoredDerivationsOptions = {
    * identifiers a decision does not cite itself by. Never its document.
    */
   identity: IngestionResult;
+  sourceKey: CitationSourceKey;
   stored: StoredDerivationDocument;
   scopedDb: ScopedDb;
   polarityRules?: RuleCache | undefined;
@@ -106,6 +111,7 @@ export const planStoredDerivations = async ({
   decisionId,
   country,
   identity,
+  sourceKey,
   stored,
   scopedDb,
   polarityRules,
@@ -120,9 +126,16 @@ export const planStoredDerivations = async ({
       }),
     );
   }
+  const { decisionYear, decisionNumber } = citingDecisionIdentityForSource(
+    sourceKey,
+    identity,
+  );
   const extraction = readDocumentCitations({
     country,
     language: identity.language,
+    sourceKey,
+    decisionYear,
+    decisionNumber,
     sections: stored.sections,
     documentAst: stored.documentAst,
     citationScopes: scopes.value,

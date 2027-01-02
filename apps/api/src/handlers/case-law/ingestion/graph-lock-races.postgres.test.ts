@@ -409,7 +409,7 @@ if (!databaseUrl || !enabled) {
       const decisionId = existing?.id ?? proposedDecisionId;
       const plan = (
         await planDecisionWrite({
-          adapterKey: "test",
+          adapterKey: "none",
           languageIdentity: languageIdentityForAdapter("test"),
           result: observed.observed,
           existing,

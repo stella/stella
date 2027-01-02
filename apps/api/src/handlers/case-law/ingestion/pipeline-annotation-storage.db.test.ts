@@ -425,6 +425,7 @@ test.each([
     );
     const reparsed = extractDecisionCitations({
       country: "USA",
+      sourceKey: "us-courtlistener",
       sections: [],
       documentAst,
       citationScopes: verified.value,
@@ -852,6 +853,7 @@ test("a metadata refresh retries when a full document wins before the row lock",
   }
   const extracted = extractDecisionCitations({
     country: "USA",
+    sourceKey: "us-courtlistener",
     sections: [],
     documentAst: sanitized.documentAst,
     citationScopes: opinion,
@@ -947,6 +949,7 @@ test("a metadata refresh retries when a document wins before the scope read", as
   }
   const extracted = extractDecisionCitations({
     country: "USA",
+    sourceKey: "us-courtlistener",
     sections: [],
     documentAst: sanitized.documentAst,
     citationScopes: opinion,

@@ -4,7 +4,10 @@ import { asc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { resolveUsCourt } from "@stll/api-contract/us-courts";
-import { IMPORT_SOURCE_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import {
+  ADAPTER_KEYS,
+  IMPORT_SOURCE_KEYS,
+} from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
   DECISION_IDENTIFIER_STORED_MAX_COUNT,
   DECISION_IDENTIFIER_TYPES,
@@ -718,6 +721,7 @@ test.each(["USA", "CZE"] as const)(
     const extracted = extractDecisionCitations({
       country,
       language: "en",
+      sourceKey: country === "USA" ? "us-courtlistener" : "none",
       sections,
       documentAst: ast,
     });
@@ -1368,5 +1372,58 @@ test("a US pass already in a citation phase moves on without reading a citation"
     expect(phases).not.toContain(
       CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE.VERIFY_CITATIONS,
     );
+  });
+});
+
+test("the perpetual backfill types an Italian Constitutional Court citation to its ECLI using the joined source key", async () => {
+  await withOwnDatabase(async () => {
+    const italianSourceId = createSafeId<"caseLawSource">();
+    const italianDecisionId = createSafeId<"caseLawDecision">();
+    const citationId = createSafeId<"caseLawCitation">();
+    const text =
+      "Come affermato da questa Corte nella sentenza n. 10 del 2020.";
+
+    await db.insert(caseLawSources).values({
+      id: italianSourceId,
+      adapterKey: ADAPTER_KEYS.IT_CONSTITUTIONAL,
+      name: "Corte costituzionale",
+    });
+    await db.insert(caseLawDecisions).values({
+      id: italianDecisionId,
+      sourceId: italianSourceId,
+      caseNumber: "S 5/2021",
+      sourceDocumentId: "2021:5:S",
+      court: "Corte costituzionale",
+      country: "ITA",
+      language: "it",
+      fulltext: text,
+      sourceUrl: "https://www.cortecostituzionale.it/",
+    });
+    await db.insert(caseLawCitations).values({
+      id: citationId,
+      citingDecisionId: italianDecisionId,
+      citationText: "n. 10 del 2020",
+      citationKey: citationFixtureKeyOf("n. 10 del 2020"),
+      sectionIndex: 0,
+      resolutionStatus: CITATION_RESOLUTION_STATUS.UNMATCHED,
+      resolutionAttemptedAt: new Date("2026-12-01"),
+    });
+
+    await perpetualPassThroughCitations();
+
+    const [updated] = await db
+      .select({
+        identifierType: caseLawCitations.identifierType,
+        normalizedIdentifierValue: caseLawCitations.normalizedIdentifierValue,
+        citationKey: caseLawCitations.citationKey,
+      })
+      .from(caseLawCitations)
+      .where(eq(caseLawCitations.id, citationId));
+
+    expect(updated).toEqual({
+      identifierType: DECISION_IDENTIFIER_TYPES.ECLI,
+      normalizedIdentifierValue: "itcost202010",
+      citationKey: citationFixtureKeyOf("n. 10 del 2020", "ITA"),
+    });
   });
 });

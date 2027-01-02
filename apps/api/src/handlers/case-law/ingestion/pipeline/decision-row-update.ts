@@ -696,6 +696,16 @@ const pendingMirrorFence = (
         sql`${caseLawDecisions.sourceObservationHash} IS NOT DISTINCT FROM ${pendingMirrorPayload.sourceObservationHash}`,
       );
 
+// A concurrent delivery may have advanced either publisher clock between
+// the comparison and this write, even if the decision text did not change.
+const italianDeliveryFence = (
+  write: DecisionRowWrite,
+  existing: ExistingDecision,
+) =>
+  write.result.metadata?.["italianArchive"] !== undefined
+    ? sql`${caseLawDecisions.metadata} IS NOT DISTINCT FROM ${JSON.stringify(existing.metadata)}::text::jsonb`
+    : undefined;
+
 export const describeRowUpdateTx = async (
   tx: CitationGraphTransaction<Transaction>,
   write: DecisionRowWrite,
@@ -888,6 +898,7 @@ export const describeRowUpdateTx = async (
         )
       : undefined,
     storedObservationPrecedes({ order: observationOrder }),
+    italianDeliveryFence(write, existing),
     isNull(caseLawDecisions.redactedAt),
     loadableDecisionSql(),
     withdrawalGuard(write.inputProvenance, withdrawalEnd),

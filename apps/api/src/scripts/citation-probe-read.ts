@@ -1,11 +1,11 @@
 import { Result } from "better-result";
-import { and, inArray, isNotNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull } from "drizzle-orm";
 
 import { parseCaseLawDecisionAst } from "@stll/legal-ast/case-law-reader";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { EmptyAst } from "@stll/legal-ast/document-types";
 
-import { caseLawDecisions } from "@/api/db/schema";
+import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
 import {
   type DecisionTextAvailabilityColumns,
   decisionTextAvailabilitySelection,
@@ -68,12 +68,20 @@ export const readCitationProbeRows = async (
         .select({
           id: caseLawDecisions.id,
           country: caseLawDecisions.country,
+          sourceKey: caseLawSources.adapterKey,
+          caseNumber: caseLawDecisions.caseNumber,
+          sourceDocumentId: caseLawDecisions.sourceDocumentId,
+          language: caseLawDecisions.language,
           updateToken: timestampCasToken(caseLawDecisions.updatedAt),
           textS3Key: caseLawDecisions.textS3Key,
           astS3Key: caseLawDecisions.astS3Key,
           ...decisionTextAvailabilitySelection(caseLawDecisions),
         })
         .from(caseLawDecisions)
+        .innerJoin(
+          caseLawSources,
+          eq(caseLawSources.id, caseLawDecisions.sourceId),
+        )
         .where(
           and(
             inArray(caseLawDecisions.id, ids),

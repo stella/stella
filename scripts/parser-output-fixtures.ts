@@ -60,6 +60,7 @@ import { skCourtsAdapter } from "../apps/api/src/handlers/case-law/ingestion/ada
 import { skUsAdapter } from "../apps/api/src/handlers/case-law/ingestion/adapters/sk-us";
 import {
   decisionIdentifiersFromMetadata,
+  extractContextualCitationIdentities,
   extractDecisionCitations,
   isSelfCitation,
 } from "../apps/api/src/handlers/case-law/ingestion/citation-extractor";
@@ -140,12 +141,24 @@ const persistedResult = (adapter: string, raw: RawIngestionResult) => {
 };
 
 /** Values derived without consulting the mutable database or allocating row IDs. */
-const persistedOutput = (result: IngestionResult) => {
+const KNOWN_FIXTURE_SOURCES = [
+  ...Object.values(ADAPTER_KEYS),
+  ...Object.values(IMPORT_SOURCE_KEYS),
+] as const;
+
+const fixtureSourceKey = (adapter: string) =>
+  KNOWN_FIXTURE_SOURCES.find((key) => key === adapter) ??
+  panic(`Unknown fixture source key: ${adapter}`);
+
+const persistedOutput = (adapter: string, result: IngestionResult) => {
   const sections =
     result.sections ??
     (result.fulltext ? segmentDecision(result.fulltext) : []);
+  const sourceKey = fixtureSourceKey(adapter);
   const extraction = extractDecisionCitations({
     country: result.country,
+    language: result.language,
+    sourceKey,
     sections,
     documentAst: isDocumentAst(result.documentAst)
       ? result.documentAst
@@ -190,6 +203,11 @@ const persistedOutput = (result: IngestionResult) => {
             ),
           ],
     sections,
+    backfillCitations: extractContextualCitationIdentities(sections, {
+      country: result.country,
+      language: result.language,
+      sourceKey,
+    }),
     extractedCitations: {
       ...extraction,
       citations: extraction.citations.filter(
@@ -281,7 +299,7 @@ const createCollector = async ({
       adapter,
       fixture,
       output: {
-        ...persistedOutput(result),
+        ...persistedOutput(adapter, result),
         warnings: warnings.splice(0).map(stableDiagnostic),
       },
     });
@@ -301,7 +319,7 @@ const createCollector = async ({
       output: {
         kind: supplement.kind,
         target: supplement.target,
-        document: persistedOutput(result),
+        document: persistedOutput(adapter, result),
         warnings: warnings.splice(0).map(stableDiagnostic),
       },
     });

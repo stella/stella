@@ -19,7 +19,10 @@ import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisions,
 } from "@/api/db/schema";
-import type { DecisionCitationExtraction } from "@/api/handlers/case-law/ingestion/citation-extractor";
+import type {
+  CitationSourceKey,
+  DecisionCitationExtraction,
+} from "@/api/handlers/case-law/ingestion/citation-extractor";
 import {
   publisherCitationGap,
   publisherListRecall,
@@ -282,7 +285,7 @@ const verifyStoredCitationScopes = async ({
 };
 
 type ReportCitationRecallOptions = {
-  adapterKey: string;
+  adapterKey: CitationSourceKey;
   result: IngestionResult;
   citations: readonly DecisionCitationExtraction["citations"][number][];
   incomingCarriesDocument: boolean;
@@ -561,7 +564,7 @@ const planCorpusPayload = ({
 
 type PlanDecisionWriteOptions = {
   /** The source's registry key; names the source in the recall event. */
-  adapterKey: string;
+  adapterKey: CitationSourceKey;
   /** What the source declares groups its language versions. */
   languageIdentity: DecisionLanguageIdentity;
   signal?: AbortSignal;
@@ -681,6 +684,7 @@ export const planDecisionWrite = async ({
     metadataUrlSchema,
     result,
     sourceId,
+    sourceKey: adapterKey,
     onCitations: (citations) => {
       reportCitationRecall({
         adapterKey,

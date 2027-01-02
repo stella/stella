@@ -29,7 +29,11 @@ import { printError } from "@stll/errors";
 import { fetchWithTimeout } from "@stll/fetch";
 
 import { envBase } from "@/api/env-base";
-import { extractDecisionCitations } from "@/api/handlers/case-law/ingestion/citation-extractor";
+import {
+  citingDecisionIdentityForSource,
+  extractDecisionCitations,
+  parseCitationSourceKey,
+} from "@/api/handlers/case-law/ingestion/citation-extractor";
 import {
   countUnresolvedTargets,
   type UsCitationDiagnostics,
@@ -342,7 +346,9 @@ const abstentionLines = (
 
 const probeDecision = async (
   { jurisdiction, documentId }: RecheckTarget,
-  row: Parameters<typeof readCitationProbePayload>[0]["row"],
+  row: Awaited<ReturnType<typeof readCitationProbeRows>>[number] & {
+    textS3Key: string;
+  },
 ): Promise<ProbedDoc> => {
   const { text, ast: astRead } = await readCitationProbePayload({
     row,
@@ -368,8 +374,22 @@ const probeDecision = async (
       residuals: [`AST ${astRead.status}: citations not read`],
     };
   }
+  const sourceKey = parseCitationSourceKey(row.sourceKey);
+  if (sourceKey === null) {
+    return {
+      jurisdiction,
+      documentId,
+      empty: false,
+      unread: true,
+      extractedCount: 0,
+      residuals: [`Unknown citation source ${row.sourceKey}`],
+    };
+  }
   const extraction = extractDecisionCitations({
     country: jurisdiction,
+    sourceKey,
+    language: row.language,
+    ...citingDecisionIdentityForSource(sourceKey, row),
     sections: [{ index: 0, text }],
     documentAst: astRead?.ast,
   });

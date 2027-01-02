@@ -55,6 +55,7 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { buildCzNsSbirkaDecision } from "@/api/handlers/case-law/ingestion/adapters/cz-ns-sbirka";
 import { buildItalianDecision as uncheckedBuildItalianDecision } from "@/api/handlers/case-law/ingestion/adapters/it-constitutional";
+import { parseDatabaseCitationSourceKey } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import {
   processDecision,
   processRecoveredDecision,
@@ -1173,7 +1174,10 @@ describe("an observation reaching another source's decision", () => {
       identity.existing ?? panic("The owner's decision must be stored");
     const plan = (
       await planDecisionWrite({
-        adapterKey: foreign.adapterKey,
+        adapterKey: parseDatabaseCitationSourceKey(
+          foreign.adapterKey,
+          "decision-owner.db.test",
+        ),
         languageIdentity: languageIdentityForAdapter(foreign.adapterKey),
         result: observed.observed,
         existing,
@@ -3025,16 +3029,100 @@ test("a stored input whose row is gone reserves no identity for it", async () =>
   expect(await identityOwner(sourceId, sourceDocumentId)).toEqual([]);
 });
 
+test.each(["old first", "new first"])(
+  "Italian archive delivery order protects the later text and withdrawal (%s)",
+  async (order) => {
+    const { id: sourceId } = await createSource(
+      "Italian delivery",
+      sourceContractForAdapter(ADAPTER_KEYS.IT_CONSTITUTIONAL),
+    );
+    const xml = italianConstitutionalFixture().rawFieldValues?.["decisionXml"];
+    if (typeof xml !== "string") {
+      panic("Missing Italian recording");
+    }
+    const delivery = (pronunce: number, massime: number, visible: boolean) =>
+      buildItalianDecision({
+        period: "1956_1980",
+        asOf: "2026-12-19",
+        massimeXml: "",
+        decisionXml: xml.replace("</dispositivo>", () =>
+          visible
+            ? " Nominativo visibile.</dispositivo>"
+            : " [omesso]</dispositivo>",
+        ),
+        retrieval: {
+          retrievedAt: "2026-12-30T12:00:00.000Z",
+          pronunceSha256: (visible ? "a" : "b").repeat(64),
+          massimeSha256: "c".repeat(64),
+          modifiedAt: { pronunce, massime },
+        },
+      }).unwrap();
+    let sequence = 0;
+    const read = async ({
+      sourceRaw: _raw,
+      sourceRawContentType: _contentType,
+      ...input
+    }: IngestionResult) => {
+      sequence++;
+      (
+        await processDecision({
+          input,
+          sourceId,
+          scopedDb,
+          corpus,
+          observedAt: new Date(Date.UTC(2026, 11, 30, 12, 0, sequence)),
+          observationOrder: BigInt(sequence),
+        })
+      ).unwrap();
+      return await onlyRow(sourceId);
+    };
+    const old = delivery(1, 1, true);
+    const newer = delivery(2, 2, false);
+    if (order === "old first") {
+      expect((await read(old)).fulltext).toContain("Nominativo visibile");
+    }
+    const hidden = await read(newer);
+    expect(hidden.fulltext).toContain("[omesso]");
+    for (const candidate of [
+      old,
+      newer,
+      delivery(2, 2, true),
+      delivery(3, 1, true),
+      delivery(1, 3, true),
+    ]) {
+      const stored = await read(candidate);
+      expect(stored.fulltext).toBe(hidden.fulltext);
+      expect(stored.metadata).toMatchObject({
+        italianArchive: {
+          source: { retrieval: { modifiedAt: { pronunce: 2, massime: 2 } } },
+        },
+      });
+    }
+    // Updating the clock must not depend on a change to this decision's XML.
+    const advanced = await read(delivery(4, 4, false));
+    expect(advanced.metadata).toMatchObject({
+      italianArchive: {
+        source: { retrieval: { modifiedAt: { pronunce: 4, massime: 4 } } },
+      },
+    });
+    expect((await read(delivery(3, 3, true))).fulltext).toBe(hidden.fulltext);
+    await db
+      .update(caseLawDecisions)
+      .set({ textWithdrawnAt: new Date(Date.UTC(2026, 11, 30, 12, 1)) })
+      .where(eq(caseLawDecisions.id, hidden.id));
+    for (const candidate of [old, delivery(5, 5, true)]) {
+      const stored = await read(candidate);
+      expect(stored.textWithdrawnAt).not.toBeNull();
+      expect(stored.fulltext).not.toContain("Nominativo visibile");
+    }
+  },
+);
+
 test("the owning Italian decision replaces only its linked massime under the observation fence", async () => {
-  const [source] = await db
-    .insert(caseLawSources)
-    .values({
-      adapterKey: ADAPTER_KEYS.IT_CONSTITUTIONAL,
-      name: "Italian archive",
-      enabled: false,
-    })
-    .returning({ id: caseLawSources.id });
-  const sourceId = source?.id ?? panic("Expected the archive source");
+  const { id: sourceId } = await createSource(
+    "Italian archive",
+    sourceContractForAdapter(ADAPTER_KEYS.IT_CONSTITUTIONAL),
+  );
   const fixture = italianConstitutionalFixture();
   const decisionXml = fixture.rawFieldValues?.["decisionXml"];
   if (typeof decisionXml !== "string") {

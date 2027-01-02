@@ -94,6 +94,7 @@ const scopeOf = (text: Composed, phrase: string) => {
 const extract = (text: Composed) => {
   const result = extractDecisionCitations({
     country: "USA",
+    sourceKey: "us-courtlistener",
     sections: text.sections,
     citationScopes: text.citationScopes,
     documentAst: {

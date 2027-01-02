@@ -216,6 +216,7 @@ export async function prepareReread(
   const projection = planDecisionProjection({
     result: observed.value.observed,
     sourceId,
+    sourceKey: source,
     languageIdentity,
     metadataUrlSchema,
   });

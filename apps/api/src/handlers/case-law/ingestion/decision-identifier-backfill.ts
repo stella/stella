@@ -27,9 +27,11 @@ import {
 } from "@/api/handlers/case-law/citations/decision-references";
 import { reconcileHostIdentifierClaimsTx } from "@/api/handlers/case-law/decision-identifier-claims-persistence";
 import {
+  citingDecisionIdentityForSource,
   decisionIdentifiersFromStoredMetadata,
   extractContextualCitationIdentities,
   normalizeDecisionIdentifierIn,
+  parseDatabaseCitationSourceKey,
   retainedCitationIdentity,
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import {
@@ -75,6 +77,7 @@ import {
   primaryReferenceTypeFromStored,
 } from "@/api/lib/legal-search/decision-primary-reference";
 import { LIMITS } from "@/api/lib/limits";
+import { logger } from "@/api/lib/observability/logger";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -418,6 +421,9 @@ type CitationRow = {
   citationText: string;
   citingDecisionId: string;
   citingJurisdiction: string;
+  sourceKey: string;
+  caseNumber: string;
+  sourceDocumentId: string | null;
   language: string;
   sectionIndex: number | null;
   sections: ReturnType<typeof readCitationContext>;
@@ -427,39 +433,115 @@ type CitationRow = {
   normalizedIdentifierValue: string | null;
 };
 
-const readCitationRows = (result: unknown): CitationRow[] =>
-  executedRows(result).flatMap((row) =>
-    isRecord(row) &&
-    typeof row["id"] === "string" &&
-    typeof row["citationText"] === "string" &&
-    typeof row["citingDecisionId"] === "string" &&
-    typeof row["citingJurisdiction"] === "string" &&
-    typeof row["language"] === "string" &&
-    (row["sectionIndex"] === null || typeof row["sectionIndex"] === "number") &&
-    (row["citedCourtCountry"] === null ||
-      typeof row["citedCourtCountry"] === "string") &&
-    (row["citationKey"] === null || typeof row["citationKey"] === "string") &&
-    (row["identifierType"] === null ||
-      typeof row["identifierType"] === "string") &&
-    (row["normalizedIdentifierValue"] === null ||
-      typeof row["normalizedIdentifierValue"] === "string")
-      ? [
-          {
-            id: row["id"],
-            citationText: row["citationText"],
-            citingDecisionId: row["citingDecisionId"],
-            citingJurisdiction: row["citingJurisdiction"],
-            language: row["language"],
-            sectionIndex: row["sectionIndex"],
-            sections: readCitationContext(row["sections"], row["fulltext"]),
-            citedCourtCountry: row["citedCourtCountry"],
-            citationKey: row["citationKey"],
-            identifierType: row["identifierType"],
-            normalizedIdentifierValue: row["normalizedIdentifierValue"],
-          },
-        ]
-      : [],
-  );
+const citationRowRejectionReason = (row: unknown): string | null => {
+  if (!isRecord(row)) {
+    return "not-record";
+  }
+  if (typeof row["id"] !== "string") {
+    return "invalid-id";
+  }
+  if (typeof row["citationText"] !== "string") {
+    return "invalid-citation-text";
+  }
+  if (typeof row["citingDecisionId"] !== "string") {
+    return "invalid-citing-decision-id";
+  }
+  if (typeof row["citingJurisdiction"] !== "string") {
+    return "invalid-citing-jurisdiction";
+  }
+  if (typeof row["sourceKey"] !== "string") {
+    return "invalid-source-key";
+  }
+  if (typeof row["caseNumber"] !== "string") {
+    return "invalid-case-number";
+  }
+  if (
+    row["sourceDocumentId"] !== null &&
+    typeof row["sourceDocumentId"] !== "string"
+  ) {
+    return "invalid-source-document-id";
+  }
+  if (typeof row["language"] !== "string") {
+    return "invalid-language";
+  }
+  if (row["sectionIndex"] !== null && typeof row["sectionIndex"] !== "number") {
+    return "invalid-section-index";
+  }
+  if (
+    (row["citedCourtCountry"] !== null &&
+      typeof row["citedCourtCountry"] !== "string") ||
+    (row["citationKey"] !== null && typeof row["citationKey"] !== "string") ||
+    (row["identifierType"] !== null &&
+      typeof row["identifierType"] !== "string") ||
+    (row["normalizedIdentifierValue"] !== null &&
+      typeof row["normalizedIdentifierValue"] !== "string")
+  ) {
+    return "invalid-nullable-field";
+  }
+  return null;
+};
+
+export const readCitationRows = (result: unknown): CitationRow[] => {
+  const valid: CitationRow[] = [];
+  const rejectedByReason = new Map<string, number>();
+  let rejectedCount = 0;
+  for (const row of executedRows(result)) {
+    const reason = citationRowRejectionReason(row);
+    if (reason !== null) {
+      rejectedCount += 1;
+      rejectedByReason.set(reason, (rejectedByReason.get(reason) ?? 0) + 1);
+      continue;
+    }
+    if (
+      isRecord(row) &&
+      typeof row["id"] === "string" &&
+      typeof row["citationText"] === "string" &&
+      typeof row["citingDecisionId"] === "string" &&
+      typeof row["citingJurisdiction"] === "string" &&
+      typeof row["sourceKey"] === "string" &&
+      typeof row["caseNumber"] === "string" &&
+      (row["sourceDocumentId"] === null ||
+        typeof row["sourceDocumentId"] === "string") &&
+      typeof row["language"] === "string" &&
+      (row["sectionIndex"] === null ||
+        typeof row["sectionIndex"] === "number") &&
+      (row["citedCourtCountry"] === null ||
+        typeof row["citedCourtCountry"] === "string") &&
+      (row["citationKey"] === null || typeof row["citationKey"] === "string") &&
+      (row["identifierType"] === null ||
+        typeof row["identifierType"] === "string") &&
+      (row["normalizedIdentifierValue"] === null ||
+        typeof row["normalizedIdentifierValue"] === "string")
+    ) {
+      valid.push({
+        id: row["id"],
+        citationText: row["citationText"],
+        citingDecisionId: row["citingDecisionId"],
+        citingJurisdiction: row["citingJurisdiction"],
+        sourceKey: row["sourceKey"],
+        caseNumber: row["caseNumber"],
+        sourceDocumentId: row["sourceDocumentId"],
+        language: row["language"],
+        sectionIndex: row["sectionIndex"],
+        sections: readCitationContext(row["sections"], row["fulltext"]),
+        citedCourtCountry: row["citedCourtCountry"],
+        citationKey: row["citationKey"],
+        identifierType: row["identifierType"],
+        normalizedIdentifierValue: row["normalizedIdentifierValue"],
+      });
+    }
+  }
+  if (rejectedCount > 0) {
+    logger.warn(
+      "Skipped unexpected citation rows in decision identifier backfill",
+      {
+        rejectedCount,
+        rejectedByReason: JSON.stringify(Object.fromEntries(rejectedByReason)),
+      },
+    );
+  }
+  return valid;
+};
 
 type StoredIdentifierRow = {
   decisionId: string;
@@ -635,6 +717,8 @@ export const citationRowsSql = ({
     )
     SELECT citation.id::text AS id, citation.citation_text AS "citationText",
            decision.id::text AS "citingDecisionId", decision.country AS "citingJurisdiction",
+           source.adapter_key AS "sourceKey", decision.case_number AS "caseNumber",
+           decision.source_document_id AS "sourceDocumentId",
            decision.language, citation.section_index AS "sectionIndex",
            CASE WHEN packed.first_citation THEN decision.sections END AS sections,
            CASE WHEN packed.first_citation AND decision.sections IS NULL
@@ -646,6 +730,7 @@ export const citationRowsSql = ({
     FROM packed
     JOIN case_law_citations citation ON citation.id = packed.id
     JOIN case_law_decisions decision ON decision.id = packed.citing_decision_id
+    JOIN case_law_sources source ON source.id = decision.source_id
     WHERE packed.page_position = 1 OR packed.used_bytes <= ${capacity}
     ORDER BY packed.page_position
     ${lock ? sql`FOR UPDATE OF citation` : sql``}
@@ -1167,9 +1252,21 @@ const citationProjectionOfPage = () => {
     );
     let citations = contextualCitations.get(row.citingDecisionId);
     if (citations === undefined) {
+      const sourceKey = parseDatabaseCitationSourceKey(
+        row.sourceKey,
+        "decision-identifier-backfill",
+        row.citingDecisionId,
+      );
+      const { decisionYear, decisionNumber } = citingDecisionIdentityForSource(
+        sourceKey,
+        row,
+      );
       citations = extractContextualCitationIdentities(row.sections, {
         country: citingJurisdiction,
         language: row.language,
+        sourceKey,
+        decisionYear,
+        decisionNumber,
       });
       contextualCitations.set(row.citingDecisionId, citations);
     }

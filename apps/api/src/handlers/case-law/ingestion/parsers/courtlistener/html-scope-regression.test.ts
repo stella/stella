@@ -22,6 +22,7 @@ const compose = (html: string, id = "9109419") => {
 const citations = (text: ReturnType<typeof compose>) => {
   const result = extractDecisionCitations({
     country: "USA",
+    sourceKey: "us-courtlistener",
     sections: text.sections,
     citationScopes: text.citationScopes,
     documentAst: {

@@ -13,6 +13,10 @@
  */
 import { panic } from "better-result";
 
+import {
+  ADAPTER_KEYS,
+  IMPORT_SOURCE_KEYS,
+} from "@stll/case-law-ingestion-core/ingestion-constants";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 
 import type { ScopedDb } from "../apps/api/src/db/safe-db-types";
@@ -96,6 +100,15 @@ type DeriveOneOptions = Omit<DeriveFixtureOutputsOptions, "derivations"> & {
  * review plan writes no record, so the derivation's records belong to the
  * citation stream.
  */
+const KNOWN_DERIVED_SOURCES = [
+  ...Object.values(ADAPTER_KEYS),
+  ...Object.values(IMPORT_SOURCE_KEYS),
+] as const;
+
+const derivedSourceKey = (adapter: string) =>
+  KNOWN_DERIVED_SOURCES.find((key) => key === adapter) ??
+  panic(`Unknown derived fixture source key: ${adapter}`);
+
 const deriveOne = async ({
   input: { adapter, result },
   polarityRules,
@@ -107,6 +120,7 @@ const deriveOne = async ({
     metadataUrlSchema: metadataUrlSchemaForAdapter(adapter),
     result,
     sourceId: FIXTURE_SOURCE_ID,
+    sourceKey: derivedSourceKey(adapter),
   });
   const projection = drainWarnings().map(diagnostic);
   if (projected.isErr()) {

@@ -4,7 +4,6 @@ import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
-import { apiDateTimeSchema } from "@stll/api-contract/api-date";
 import {
   MASSIMA_XML_BYTE_LIMIT,
   MAX_MASSIMA_CITATIONS,
@@ -52,6 +51,7 @@ import {
   ITALIAN_DECISION_TYPES,
   ITALIAN_HEADNOTES_STATE,
   italianProvisionCitations,
+  type ItalianStructuredBlock,
   parseItalianDecisions,
   parseItalianMassime,
 } from "@stll/case-law-parsers/it-constitutional";
@@ -62,6 +62,10 @@ import { positionalBlockAnchor } from "@stll/legal-ast/stable-block-anchors";
 import { sha256Hex } from "@stll/sha256/bun";
 import { parsePlainDate, Temporal } from "@stll/time";
 
+import {
+  italianArchiveModifiedAt,
+  italianRetrievalSchema as retrievalSchema,
+} from "@/api/handlers/case-law/ingestion/italian-delivery";
 import { INGESTION_USER_AGENT } from "@/api/lib/case-law/ingestion-user-agent";
 import { isLocalTestRun } from "@/api/runtime-mode";
 
@@ -354,12 +358,6 @@ const periodFor = (year: number): Period => {
   return year <= PERIODS["1981_2000"].last ? "1981_2000" : "2001_oggi";
 };
 
-const digestSchema = v.pipe(v.string(), v.regex(/^[a-f0-9]{64}$/u));
-const retrievalSchema = v.object({
-  retrievedAt: apiDateTimeSchema,
-  pronunceSha256: digestSchema,
-  massimeSha256: digestSchema,
-});
 const storedProvenance = v.object({
   italianArchive: v.object({
     // The writer stores an unset key as null.
@@ -476,6 +474,280 @@ const withProvisionSpans = (row: IngestionResult) =>
     } satisfies IngestionResult);
   });
 
+const CORRECTION_VERB_RE = /\b(?:dispone|ordina)\b/iu;
+const CORRECTION_ACTION_RE =
+  /(?:\berror[ei]\s+material[ei]\b|\bomission[ei]\s+material[ei]\b|\bla\s+correzione\b|\bsian?o?\s+corrett[ioae]\b|\bin\s+sostituzione\s+delle\s+parole\b|\bsia\s+cos[ìi]\s+sostituit[oa]\b)/iu;
+const isGrantedCorrection = (holdingText: string): boolean => {
+  const clean = stripQuotedText(holdingText);
+  return (
+    !/\b(?:dispone|ordina)\s+(?:il rinvio|la sospensione)\b/iu.test(clean) &&
+    CORRECTION_VERB_RE.test(clean) &&
+    CORRECTION_ACTION_RE.test(clean)
+  );
+};
+const stripQuotedText = (text: string): string => {
+  let out = "";
+  let guillemet = 0;
+  let curly = 0;
+  let straight = false;
+  for (const char of text) {
+    if (char === "«") {
+      guillemet++;
+      continue;
+    }
+    if (char === "»") {
+      guillemet = Math.max(0, guillemet - 1);
+      continue;
+    }
+    if (char === "“") {
+      curly++;
+      continue;
+    }
+    if (char === "”") {
+      curly = Math.max(0, curly - 1);
+      continue;
+    }
+    if (char === '"') {
+      straight = !straight;
+      continue;
+    }
+    if (guillemet === 0 && curly === 0 && !straight) {
+      out += char;
+    }
+  }
+  return out;
+};
+
+const extractMainHoldingText = (
+  structuredBlocks: readonly ItalianStructuredBlock[],
+): string => {
+  const lines: string[] = [];
+  for (const block of structuredBlocks) {
+    if (
+      block.kind === "heading" &&
+      /^Allegato\s*[:.;]?$/iu.test(block.text.trim())
+    ) {
+      break;
+    }
+    if (
+      block.kind === "paragraph" &&
+      block.role === undefined &&
+      /^Allegato(?:\b|Ordinanza\b)/iu.test(block.text.trim())
+    ) {
+      break;
+    }
+    if (block.kind === "paragraph" && block.role === "holding") {
+      lines.push(block.text);
+    }
+  }
+  return lines.join("\n");
+};
+
+// Read the object of the operative verb. A later reference to another
+// judgment or the title of the law under review is not an additional result.
+const DECLARATIONS = [
+  [
+    "illegittimità costituzionale",
+    /^(?:l'|la )?illegittimit[àa]'? (?:costituzionale|del)/u,
+  ],
+  [
+    "manifestamente infondata",
+    /^(?:manifestamente (?:non fondat[ae]|infondat[ae])|(?:la )?manifesta (?:la )?infondatezza)\b/u,
+  ],
+  ["non fondata", /^(?:non fondat[ae]|infondat[ae])\b/u],
+  [
+    "manifestamente inammissibile",
+    /^(?:la )?manifesta(?:mente)? inammissibil/u,
+  ],
+  ["inammissibile", /^(?:l'|la )?inammissibil/u],
+  [
+    "cessata la materia del contendere",
+    /^(?:cessata la materia|(?:la )?cessazione della materia) del contendere/u,
+  ],
+  [
+    "estinzione",
+    /^(?:estint[oaie]|(?:l')?estinzione) (?:del|il|i |la |le |dei |lo )/u,
+  ],
+  ["improcedibile", /^(?:l')?improcedibil/u],
+  ["improponibile", /^(?:l')?improponibil/u],
+  [
+    "non spetta",
+    /^(?:che non spett(?:a|ano|ava|avano)|non spettare|l'incompetenza)\b/u,
+  ],
+  ["spetta", /^(?:che spett(?:a|ano|ava|avano)|spettare|la competenza)\b/u],
+  ["ammissibile", /^ammissibil[ei]\b/u],
+] as const;
+
+const operativeObject = (text: string) => {
+  const clean = text
+    .replace(/^:\s*/u, "")
+    .replace(
+      /^[,:]?\s*(?:altresì|inoltre|pertanto|in via consequenziale|d'ufficio)\s*,?\s*/u,
+      "",
+    )
+    .replace(
+      /^[-,]?\s*(?:in applicazione|ai sensi) dell'art\.? 27 [^;]{0,100}?87\s*[-,]?\s*/u,
+      "",
+    )
+    .replace(/^che, [^,;]{1,140}, (non )?spetta/u, "che $1spetta")
+    .trim();
+  if (
+    /^[^;]{0,60}\beccezion[ei]\b/u.test(clean) ||
+    /^(?:inammissibil[ei]|infondat[ae]) (?:gli interventi|l'intervento)/u.test(
+      clean,
+    )
+  ) {
+    return undefined;
+  }
+  if (
+    /^(?:il procedimento|il processo) (?:iscritto [^;]{1,100} )?estinto\b/u.test(
+      clean,
+    )
+  ) {
+    return "estinzione";
+  }
+  return DECLARATIONS.find(([, pattern]) => pattern.test(clean))?.[0];
+};
+
+const extractItalianOutcome = (holdingText: string): string | undefined => {
+  const clean = stripQuotedText(holdingText)
+    .toLowerCase()
+    .replaceAll("’", "'")
+    .replace(/\s+/gu, " ")
+    .trim();
+  const outcomes = new Set<string>();
+  const heads =
+    /\b(dichiara|ordina|dispone|annulla|restituisce|respinge|rigetta)\b/gu;
+  let sharedDeclaration = false;
+  for (const clause of clean.split(
+    /;\s*|(?:\. | e )(?=(?:\d+[).] |[a-z]\) )?(?:dichiara|ordina|dispone|annulla|restituisce|respinge|rigetta)\b)/u,
+  )) {
+    heads.lastIndex = 0;
+    const match = heads.exec(clause);
+    const prefix = clause.slice(0, match?.index).trim();
+    if (sharedDeclaration && /^(?:\d+|[a-z])\) /u.test(prefix)) {
+      const result = operativeObject(prefix.replace(/^[^)]*\) /u, ""));
+      if (result) {
+        outcomes.add(result);
+      }
+    }
+    if (!match) {
+      continue;
+    }
+    if (
+      /\b(?:cui|che|quando|se|quale|giudice|disposizione|legge) (?:non )?$/u.test(
+        clause.slice(0, match.index),
+      )
+    ) {
+      continue;
+    }
+    const verb = match[1];
+    let object = clause.slice(heads.lastIndex).trim();
+    sharedDeclaration =
+      verb === "dichiara" && /^:?\s*(?:\d+|[a-z])\) /u.test(object);
+    if (sharedDeclaration) {
+      object = object.replace(/^[^)]*\) /u, "");
+    }
+    if (verb === "dichiara") {
+      const result = operativeObject(object);
+      if (result) {
+        outcomes.add(result);
+      }
+      if (
+        (result === "spetta" || result === "non spetta") &&
+        /\be (?:per l'effetto |conseguentemente )?annulla\b/u.test(object)
+      ) {
+        outcomes.add("annullamento");
+      }
+    } else if (verb === "annulla") {
+      outcomes.add("annullamento");
+    } else if (verb === "respinge" || verb === "rigetta") {
+      if (
+        /^(?:, pertanto, in riferimento [^;]{1,100}, )?(?:il ricorso|i ricorsi|la domanda)\b/u.test(
+          object,
+        )
+      ) {
+        outcomes.add("rigetto");
+      }
+    } else if (
+      (verb === "restituisce" && /^gli atti\b/u.test(object)) ||
+      /^(?:la restituzione (?:degli atti|a[^;]{0,140} degli atti)|che gli atti siano restituiti)\b/u.test(
+        object,
+      )
+    ) {
+      outcomes.add("restituzione degli atti");
+    } else if (
+      !/^(?:il rinvio|la sospensione)\b/u.test(object) &&
+      isGrantedCorrection(clause)
+    ) {
+      outcomes.add("correzione di errore materiale");
+    }
+  }
+  return outcomes.size ? [...outcomes].join("; ") : undefined;
+};
+
+const buildItalianAstBlocks = (
+  structuredBlocks: readonly ItalianStructuredBlock[],
+) => {
+  const usedAnchors = new Set<string>();
+  const uniqueAnchor = (base: string) => {
+    let candidate = base;
+    let suffix = 2;
+    while (usedAnchors.has(candidate)) {
+      candidate = `${base}-${suffix}`;
+      suffix++;
+    }
+    usedAnchors.add(candidate);
+    return candidate;
+  };
+  const pointBaseFor = (block: ItalianStructuredBlock): string | null =>
+    block.kind === "paragraph" &&
+    block.pointNumber !== undefined &&
+    (block.role === "history" || block.role === "argumentation")
+      ? `${block.role === "history" ? "fatto" : "diritto"}-punto-${block.pointNumber}`
+      : null;
+
+  return structuredBlocks.map((block, index) => {
+    if (block.kind === "heading") {
+      return {
+        id: `b${index + 1}`,
+        anchorId: uniqueAnchor(
+          positionalBlockAnchor({
+            kind: "h",
+            ordinal: index + 1,
+          }),
+        ),
+        type: "heading" as const,
+        level: block.level,
+        role: block.role,
+        inlines: [{ type: "text" as const, text: block.text }],
+        plainText: block.text,
+      };
+    }
+    const pointBase = pointBaseFor(block);
+    let anchorBase: string;
+    if (pointBase === null) {
+      anchorBase = positionalBlockAnchor({
+        kind: "p",
+        ordinal: index + 1,
+      });
+    } else if (block.printedOccurrence !== undefined) {
+      anchorBase = `${pointBase}-dup-${block.printedOccurrence}`;
+    } else {
+      anchorBase = pointBase;
+    }
+    return {
+      id: `b${index + 1}`,
+      anchorId: uniqueAnchor(anchorBase),
+      type: "paragraph" as const,
+      ...(block.role === undefined ? {} : { role: block.role }),
+      ...(block.listDepth === undefined ? {} : { listDepth: block.listDepth }),
+      inlines: [{ type: "text" as const, text: block.text }],
+      plainText: block.text,
+    };
+  });
+};
+
 export const buildItalianDecision = (payload: ItalianPayload) =>
   Result.gen(function* () {
     const { period, asOf, archiveYear, decisionXml, massimeXml, retrieval } =
@@ -540,6 +812,9 @@ export const buildItalianDecision = (payload: ItalianPayload) =>
     if (!paragraphs.length) {
       return Result.err(invalid("Empty decision"));
     }
+    const outcome = extractItalianOutcome(
+      extractMainHoldingText(decision.structuredBlocks),
+    );
     const court = SOURCE.attribution;
     const source = {
       ...SOURCE,
@@ -566,6 +841,7 @@ export const buildItalianDecision = (payload: ItalianPayload) =>
         metadata: checkedDecisionMetadata(
           {
             sourceAttribution: CREDIT,
+            ...(outcome === undefined ? {} : { outcome }),
             italianArchive: {
               source,
               decision: {
@@ -641,13 +917,7 @@ export const buildItalianDecision = (payload: ItalianPayload) =>
             keywords: [],
             statutes: [],
           },
-          blocks: paragraphs.map((text, index) => ({
-            id: `b${index + 1}`,
-            anchorId: positionalBlockAnchor({ kind: "p", ordinal: index + 1 }),
-            type: "paragraph" as const,
-            inlines: [{ type: "text" as const, text }],
-            plainText: text,
-          })),
+          blocks: buildItalianAstBlocks(decision.structuredBlocks),
         },
       },
       SCHEMA,
@@ -713,7 +983,22 @@ const readArchiveBytes = async (url: string, signal?: AbortSignal) => {
         : Result.ok(bytes),
     isEmpty: () => false,
   });
-  return await settleCheckedPublisherPage(checked, context, signal);
+  const settled = await settleCheckedPublisherPage(checked, context, signal);
+  if (settled.isErr()) {
+    return Result.err(settled.error);
+  }
+  const modifiedAt = italianArchiveModifiedAt(
+    body.value.headers.get("last-modified"),
+  );
+  if (modifiedAt === undefined) {
+    return Result.err(
+      adapterCatch(
+        KEY,
+        null,
+      )(invalid("Missing or invalid archive Last-Modified")),
+    );
+  }
+  return Result.ok({ bytes: settled.value, modifiedAt });
 };
 
 const loadPeriod = async (period: Period, signal?: AbortSignal) =>
@@ -727,16 +1012,20 @@ const loadPeriod = async (period: Period, signal?: AbortSignal) =>
     const archive = yield* openItalianArchive({
       period,
       asOf: INVENTORY.asOf,
-      pronunce,
-      massime,
+      pronunce: pronunce.bytes,
+      massime: massime.bytes,
     });
     return Result.ok({
       period,
       archive,
       retrieval: {
         retrievedAt: Temporal.Now.instant().toString(),
-        pronunceSha256: sha256Hex(pronunce),
-        massimeSha256: sha256Hex(massime),
+        modifiedAt: {
+          pronunce: pronunce.modifiedAt,
+          massime: massime.modifiedAt,
+        },
+        pronunceSha256: sha256Hex(pronunce.bytes),
+        massimeSha256: sha256Hex(massime.bytes),
       },
     });
   });

@@ -218,6 +218,7 @@ const input = readCapturedDocument(withoutCitationMarkup(capture));
 
 const extracted = extractDecisionCitations({
   country: "USA",
+  sourceKey: "us-courtlistener",
   sections: [],
   documentAst: input.ast,
   citationScopes: input.scopes,

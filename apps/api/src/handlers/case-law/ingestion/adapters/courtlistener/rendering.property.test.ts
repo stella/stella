@@ -219,6 +219,7 @@ test("other editions retain outside blocks and local citations without changing 
   expect(decision.sections).toEqual(original.sections);
   const { citations, occurrences } = readDocumentCitations({
     ...decision,
+    sourceKey: "us-courtlistener",
     sections: decision.sections ?? panic("Missing sections"),
   }).unwrap();
   expect(citations).toHaveLength(2);

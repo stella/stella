@@ -11,6 +11,7 @@ import type {
   BulkQuarantineRecord,
 } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import { BULK_TRANSFORM_CONTRACT_VERSION } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
+import type { KnownCitationSourceKey } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import {
   observeDecision,
   persistedSourceDocumentIdOf,
@@ -64,7 +65,7 @@ export type PlannedBulkDecision =
 
 type PlanBulkDecisionOptions = {
   court: BulkCourt;
-  adapterKey: string;
+  adapterKey: KnownCitationSourceKey;
   /** The source's row in the store the load writes to. */
   sourceId: SafeId<"caseLawSource">;
   /** The adapter's mapping of one publisher record, as the online path maps it. */
@@ -182,6 +183,7 @@ export const planBulkDecision = async ({
     metadataUrlSchema: contract.metadataUrlSchema,
     result: composed,
     sourceId,
+    sourceKey: adapterKey,
   });
   if (projected.isErr()) {
     return quarantine("plan", projected.error);

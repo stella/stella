@@ -14,6 +14,8 @@ import {
   CITATION_ARRIVAL_DRAIN_OWNER,
   drainCitationArrivalsAfterWrite,
 } from "@/api/handlers/case-law/citation-arrivals";
+import { parseDatabaseCitationSourceKey } from "@/api/handlers/case-law/ingestion/citation-extractor";
+import { compareItalianDelivery } from "@/api/handlers/case-law/ingestion/italian-delivery";
 import {
   absorbComposedSupplementRows,
   SUPPLEMENT_ABSORB_FAILED,
@@ -919,6 +921,24 @@ const settleOnExistingDecision = async (
 ): Promise<AttemptStep | null> => {
   const { existing, inputProvenance } = rawOptions;
   if (
+    existing !== undefined &&
+    existing.textWithdrawnToken !== null &&
+    existing.metadata?.["italianArchive"] !== undefined
+  ) {
+    // An archive snapshot carries no explicit instruction to end withdrawal.
+    return COMPLETE_WITHOUT_DECISION_WRITE;
+  }
+  const delivery = compareItalianDelivery(
+    existing?.metadata?.["italianArchive"],
+    prepared.result.metadata?.["italianArchive"],
+  );
+  if (delivery === "refuse") {
+    logger.warn("case_law.ingestion.italian_archive_order_refused", {
+      decisionId: rawOptions.decisionId,
+    });
+    return COMPLETE_WITHOUT_DECISION_WRITE;
+  }
+  if (
     inputProvenance.type === "stored" &&
     inputProvenance.replacement !== undefined
   ) {
@@ -935,7 +955,10 @@ const settleOnExistingDecision = async (
       ...rawOptions,
       ...prepared.datePolicyWrite,
       shape: prepared.shape,
-      refresh: prepared.refreshPolicy,
+      refresh:
+        delivery === "advance"
+          ? DECISION_REFRESH.ALWAYS
+          : prepared.refreshPolicy,
       ...options,
     }));
   // A plan to derive citations from a retained document cannot turn into a body replacement.
@@ -1040,6 +1063,9 @@ const admitAttemptIdentity = async <
  * the caller reconciles by running the attempt again, or a decision another
  * source owns, which the caller settles by the input's provenance.
  */
+const dbSourceKey = (key: string, id: string) =>
+  parseDatabaseCitationSourceKey(key, "processDecision", id);
+
 const runDecisionAttempt = async <
   TConflict extends StoredIdentityConflictResult = never,
 >(
@@ -1097,6 +1123,7 @@ const runDecisionAttempt = async <
   }
   const { identity, prepared, rawOptions } = admitted.value;
   const { existing, decisionId, composition } = identity;
+
   const abandonRawWrite = async () => await recordAbandonedRawWrite(rawOptions);
   const protectedWrite =
     inputProvenance.type === "stored" &&
@@ -1134,7 +1161,7 @@ const runDecisionAttempt = async <
       const planned = await planDecisionWrite({
         ...(signal === undefined ? {} : { signal }),
         ...(s3Policy === undefined ? {} : { s3Policy }),
-        adapterKey,
+        adapterKey: dbSourceKey(adapterKey, decisionId),
         languageIdentity,
         metadataUrlSchema,
         result: prepared.result,
