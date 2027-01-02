@@ -612,7 +612,15 @@ const admitGuardedPipelineStep = async ({
   if (loadGovernor === undefined) {
     return { type: "continue" };
   }
-  const admission = await loadGovernor.admitStep(signal);
+  const admitted = await loadGovernor.admitStep(signal);
+  if (Result.isError(admitted)) {
+    return {
+      type: "halt",
+      reason: `Database load governor failed: ${admitted.error}`,
+      termination: failedCycleTermination(INGESTION_STOP_KIND.INTERNAL_ERROR),
+    };
+  }
+  const admission = admitted.value;
   if (admission.type === "aborted") {
     return {
       type: "halt",

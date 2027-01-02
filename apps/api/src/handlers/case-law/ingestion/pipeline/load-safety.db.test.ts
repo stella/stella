@@ -390,26 +390,41 @@ test("caches free-storage readings at most once a minute and never serves a valu
   });
   expect(calls).toBe(4);
 
-  // Concurrent reads share one in-flight request.
+  // Thrown errors are converted to fail-closed readings, cached within the
+  // one-minute window without throwing, and never fall back to earlier readings.
   now = 1_200_000;
-  let concurrentCalls = 0;
-  const gate = Promise.withResolvers<CaseLawFreeStorageReading>();
-  const sharedFloor = createCachedCaseLawFreeStorageFloor({
+  let throwCalls = 0;
+  const throwingFloor = createCachedCaseLawFreeStorageFloor({
     minFreeBytes: 90 * GIBIBYTE_BYTES,
     clock: () => now,
     readFreeStorage: async () => {
-      concurrentCalls += 1;
-      return await gate.promise;
+      throwCalls += 1;
+      if (throwCalls === 1) {
+        return await Promise.resolve({
+          type: "available",
+          freeBytes: 110 * GIBIBYTE_BYTES,
+        });
+      }
+      return await Promise.reject(new Error("metrics offline"));
     },
   });
-  const first = checkCaseLawFreeStorageFloor(sharedFloor);
-  const second = checkCaseLawFreeStorageFloor(sharedFloor);
-  gate.resolve({ type: "available", freeBytes: 110 * GIBIBYTE_BYTES });
-  expect(await Promise.all([first, second])).toEqual([
-    { type: "ok", freeBytes: 110 * GIBIBYTE_BYTES },
-    { type: "ok", freeBytes: 110 * GIBIBYTE_BYTES },
-  ]);
-  expect(concurrentCalls).toBe(1);
+  expect(await checkCaseLawFreeStorageFloor(throwingFloor)).toEqual({
+    type: "ok",
+    freeBytes: 110 * GIBIBYTE_BYTES,
+  });
+  now = 1_260_000;
+  expect(await checkCaseLawFreeStorageFloor(throwingFloor)).toEqual({
+    type: "unreadable",
+    reason: "threw",
+    detail: "metrics offline",
+  });
+  now = 1_290_000;
+  expect(await checkCaseLawFreeStorageFloor(throwingFloor)).toEqual({
+    type: "unreadable",
+    reason: "threw",
+    detail: "metrics offline",
+  });
+  expect(throwCalls).toBe(2);
 });
 
 test("stops before page 1, between pages, and between batches when free storage is below floor or unreadable, caching within a minute", async () => {
@@ -613,6 +628,19 @@ test("load governor brakes degraded manual loads and pauses on stop or unknown v
   expect(braked.result.inserted).toBe(3);
   expect(sleeps.length).toBeGreaterThanOrEqual(3);
   expect(sleeps.at(1)).toBeGreaterThan(sleeps.at(0) ?? 0);
+
+  // Unexpected sleep failure returns Result.err instead of throwing.
+  const failingSleepGovernor = createCaseLawLoadGovernor({
+    config,
+    clock: () => clock,
+    sleep: async () => await Promise.reject(new Error("sleep failed")),
+    readVerdict: async () => await Promise.resolve(degradedVerdict),
+  });
+  const failedSleep = await failingSleepGovernor.admitStep();
+  expect(failedSleep.isErr()).toBe(true);
+  if (failedSleep.isErr()) {
+    expect(failedSleep.error).toBe("sleep failed");
+  }
 });
 
 test("load governor holds cursor when verdict transitions from normal to stop mid-page", async () => {

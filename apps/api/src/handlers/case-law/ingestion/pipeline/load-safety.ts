@@ -205,7 +205,9 @@ export const verifyCaseLawLoadDatabaseLoginPosture = async (
   );
 
 export type CaseLawFreeStorageReading =
-  RdsFreeStorageReading | { type: "unavailable"; reason: "unconfigured" };
+  | RdsFreeStorageReading
+  | { type: "unavailable"; reason: "unconfigured" }
+  | { type: "unavailable"; reason: "threw"; detail?: string };
 
 export type CaseLawFreeStorageFloor = {
   /** Minimum free database storage in bytes required to continue. */
@@ -242,21 +244,10 @@ export const createCachedCaseLawFreeStorageFloor = ({
   readFreeStorage: () => Promise<CaseLawFreeStorageReading>;
   clock?: () => number;
 }): CaseLawFreeStorageFloor => {
-  type CachedOutcome =
-    | { type: "reading"; reading: CaseLawFreeStorageReading }
-    | { type: "threw"; error: unknown };
   let cachedAt: number | null = null;
-  let cached: CachedOutcome | undefined;
-  let inFlight: Promise<CachedOutcome> | undefined;
+  let cached: CaseLawFreeStorageReading | undefined;
 
   const readCached = async (): Promise<CaseLawFreeStorageReading> => {
-    if (inFlight !== undefined) {
-      const outcome = await inFlight;
-      if (outcome.type === "threw") {
-        throw outcome.error;
-      }
-      return outcome.reading;
-    }
     const now = clock();
     if (
       cached !== undefined &&
@@ -264,35 +255,28 @@ export const createCachedCaseLawFreeStorageFloor = ({
       now >= cachedAt &&
       now - cachedAt < FREE_STORAGE_CACHE_MAX_AGE_MS
     ) {
-      if (cached.type === "threw") {
-        throw cached.error;
-      }
-      return cached.reading;
+      return cached;
     }
     // Anchor the cache window at read start so two reads are always spaced at
     // least one minute apart and no served reading is ever older than a minute.
     const startedAt = now;
-    inFlight = (async (): Promise<CachedOutcome> => {
-      const attempt = await Result.tryPromise({
-        try: async () => await readFreeStorage(),
-        catch: (error) => error,
-      });
-      const outcome: CachedOutcome = Result.isError(attempt)
-        ? { type: "threw", error: attempt.error }
-        : { type: "reading", reading: attempt.value };
-      cachedAt = startedAt;
-      cached = outcome;
-      return outcome;
-    })();
-    try {
-      const outcome = await inFlight;
-      if (outcome.type === "threw") {
-        throw outcome.error;
-      }
-      return outcome.reading;
-    } finally {
-      inFlight = undefined;
-    }
+    const attempt = await Result.tryPromise({
+      try: async () => await readFreeStorage(),
+      catch: (error) => error,
+    });
+    const reading: CaseLawFreeStorageReading = Result.isError(attempt)
+      ? {
+          type: "unavailable",
+          reason: "threw",
+          detail:
+            attempt.error instanceof Error
+              ? attempt.error.message
+              : String(attempt.error),
+        }
+      : attempt.value;
+    cachedAt = startedAt;
+    cached = reading;
+    return reading;
   };
 
   return {
@@ -340,7 +324,13 @@ export const checkCaseLawFreeStorageFloor = async (
   const reading = attempt.value;
   switch (reading.type) {
     case "unavailable":
-      return { type: "unreadable", reason: reading.reason };
+      return {
+        type: "unreadable",
+        reason: reading.reason,
+        ...("detail" in reading && reading.detail !== undefined
+          ? { detail: reading.detail }
+          : {}),
+      };
     case "available":
       if (!Number.isFinite(reading.freeBytes) || reading.freeBytes < 0) {
         return { type: "unreadable", reason: "invalid-sample" };
@@ -423,7 +413,7 @@ export type CaseLawLoadGovernorStep =
 export type CaseLawLoadGovernor = {
   readonly admitStep: (
     signal?: AbortSignal,
-  ) => Promise<CaseLawLoadGovernorStep>;
+  ) => Promise<Result<CaseLawLoadGovernorStep, string>>;
   readonly recordBatchDuration: (durationMs: number) => void;
 };
 
@@ -462,13 +452,27 @@ export const createCaseLawLoadGovernor = ({
   return {
     admitStep: async (
       signal?: AbortSignal,
-    ): Promise<CaseLawLoadGovernorStep> => {
+    ): Promise<Result<CaseLawLoadGovernorStep, string>> => {
       if (signal?.aborted) {
-        return { type: "aborted" };
+        return Result.ok({ type: "aborted" });
       }
-      const verdict = await readVerdict();
+      const verdictAttempt = await Result.tryPromise({
+        try: async () => await readVerdict(),
+        catch: (error) => error,
+      });
+      if (Result.isError(verdictAttempt)) {
+        if (signal?.aborted) {
+          return Result.ok({ type: "aborted" });
+        }
+        return Result.err(
+          verdictAttempt.error instanceof Error
+            ? verdictAttempt.error.message
+            : String(verdictAttempt.error),
+        );
+      }
+      const verdict = verdictAttempt.value;
       if (signal?.aborted) {
-        return { type: "aborted" };
+        return Result.ok({ type: "aborted" });
       }
       const decision = nextBatch({
         state,
@@ -479,7 +483,7 @@ export const createCaseLawLoadGovernor = ({
       });
       state = decision.state;
       if (decision.action === "hold") {
-        return { type: "hold", verdict };
+        return Result.ok({ type: "hold", verdict });
       }
       const sleepMs =
         verdict.kind === "degraded" || stepsAdmitted > 0 ? decision.sleepMs : 0;
@@ -491,17 +495,21 @@ export const createCaseLawLoadGovernor = ({
         });
         if (Result.isError(waited)) {
           if (signal?.aborted) {
-            return { type: "aborted" };
+            return Result.ok({ type: "aborted" });
           }
-          throw waited.error;
+          return Result.err(
+            waited.error instanceof Error
+              ? waited.error.message
+              : String(waited.error),
+          );
         }
       }
-      return {
+      return Result.ok({
         type: "run",
         batchSize: decision.size,
         sleepMs,
         verdict,
-      };
+      });
     },
     recordBatchDuration: (durationMs: number) => {
       if (Number.isFinite(durationMs) && durationMs > 0) {
