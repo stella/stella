@@ -5,16 +5,15 @@ import { MinusIcon, PlusIcon } from "@stll/ui/icons";
 import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
 
 import { ReaderTextSizeGlyph } from "@/components/legal-reader/reader-text-size.pending";
-import { useFormatter } from "@/i18n/formatting-context";
-
 import {
   largestStep,
   readingFaces,
   readingSize,
   readingThemes,
   smallestStep,
-} from "./reading-style";
-import type { ReadingStyle } from "./reading-style";
+} from "@/components/pdf/reading-style";
+import type { ReadingStyle } from "@/components/pdf/reading-style";
+import { useFormatter } from "@/i18n/formatting-context";
 
 export type ReadingSettingsProps = {
   value: ReadingStyle;

@@ -25,7 +25,7 @@ export type ReadingStyle = {
   step: number;
 };
 
-export const decodeReadingStyle = (raw: string | null): ReadingStyle => {
+const decodeReadingStyle = (raw: string | null): ReadingStyle => {
   const [face, theme, size] = (raw ?? "").split("/");
 
   return {

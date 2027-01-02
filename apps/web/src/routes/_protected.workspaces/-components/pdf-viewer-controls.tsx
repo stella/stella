@@ -27,10 +27,6 @@ import type {
   PdfSignTarget,
 } from "@/components/inspector/pdf-sign-action";
 import { PdfPageField } from "@/components/pdf/pdf-viewer.pending";
-import {
-  ReadingSettings,
-  type ReadingSettingsProps,
-} from "@/components/pdf/reading-settings";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -38,6 +34,10 @@ import { hasPDFColorControl } from "@/lib/pdf/pdf-color-mode";
 import type { PDFColorMode } from "@/lib/pdf/pdf-color-mode";
 import { useWorkspaceStore } from "@/lib/workspaces/store";
 import { DocumentZoomControls } from "@/routes/_protected.workspaces/-components/document-zoom-controls";
+import {
+  ReadingSettings,
+  type ReadingSettingsProps,
+} from "@/routes/_protected.workspaces/-components/pdf-reading-settings";
 import { usePrintFile } from "@/routes/_protected.workspaces/-components/use-print-file";
 
 const routeApi = getRouteApi(
