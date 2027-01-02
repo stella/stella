@@ -77,7 +77,7 @@ export const RECORDER = `(() => {
   addEventListener("error", (event) => tell({ error: String(event.message).slice(0, 300) }));
   addEventListener("unhandledrejection", (event) => tell({ refused: String(event.reason).slice(0, 300) }));
   for (const after of [1000, 3000, 8000, 15000]) {
-    setTimeout(() => tell({ due: after, state: document.readyState, text: document.body ? document.body.innerText.length : 0, form: (document.body ? document.body.innerText : "").includes("SSO"), tint: document.querySelector("meta[data-active-theme-color]")?.content ?? "none", transitionsOff: [...document.querySelectorAll("style")].filter((style) => style.textContent.includes("transition: none !important")).length }), after);
+    setTimeout(() => tell({ due: after, state: document.readyState, text: document.body ? document.body.innerText.length : 0, form: (document.body ? document.body.innerText : "").includes("SSO"), tint: document.querySelector("meta[data-active-theme-color]")?.content ?? "none", named: [...document.querySelectorAll("meta[name=theme-color]")].map((meta) => meta.content + (meta.media ? " if " + meta.media : "")), body: document.body ? getComputedStyle(document.body).backgroundColor : "none", dark: matchMedia("(prefers-color-scheme: dark)").matches, transitionsOff: [...document.querySelectorAll("style")].filter((style) => style.textContent.includes("transition: none !important")).length }), after);
   }
 })();`;
 

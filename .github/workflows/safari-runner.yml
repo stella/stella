@@ -163,6 +163,14 @@ jobs:
           echo "languages $(defaults read -g AppleLanguages | tr -d '\n') zone $(readlink /etc/localtime)"
           bun scripts/safari-runner/busy.mjs
 
+      - name: Look at the colour of the bar
+        if: env.PART == 'colour'
+        timeout-minutes: 7
+        env:
+          OUT_DIR: ${{ runner.temp }}/out
+          OPEN_PAGE: ${{ runner.temp }}/open.html
+        run: bun scripts/safari-runner/colour.mjs
+
       - name: Sign in
         if: env.PART == 'sign-in'
         timeout-minutes: 5
