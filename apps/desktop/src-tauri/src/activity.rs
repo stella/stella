@@ -10182,9 +10182,138 @@ mod tests {
     ActivityStore::remove(&root).unwrap();
   }
 
-  /// A merge that failed at start leaves a sidecar beside a readable day. The
-  /// day waits for the next start: until then its main file is never taken
-  /// for deleted, nor written over.
+  /// The sidecar of a day, sealed with `key`.
+  fn write_sidecar(
+    root: &std::path::Path,
+    date: NaiveDate,
+    key: [u8; 32],
+    day: &serde_json::Value,
+  ) {
+    crate::local_store::EncryptedJsonFile::new(
+      key,
+      root
+        .join("days")
+        .join(format!("{}.compat.json.enc", format_date(date))),
+      "activity",
+    )
+    .with_associated_data(format!("activity:day-compat:{}", format_date(date)))
+    .persist(day)
+    .unwrap();
+  }
+
+  #[test]
+  fn an_expired_day_drops_a_sidecar_that_never_opens_and_shows_its_batch() {
+    let (today, _) = deletion_days();
+    let old = NaiveDate::from_ymd_opt(2025, 12, 1).unwrap();
+    let now = local_day_span(today).0 + chrono::Duration::hours(10);
+    for closed in [false, true] {
+      let (mut manager, store, root) = recording_mail("damaged-sidecar");
+      let batch = review_batch();
+      store.save_pending(old, &batch).unwrap();
+      if closed {
+        store.close_batch(old, &batch.idempotency_key).unwrap();
+      }
+      // Sealed with another key: its bytes can be read and never open.
+      write_sidecar(&root, old, [8; 32], &serde_json::json!({ "segments": [] }));
+      manager.install(
+        ActivityPersistence::Encrypted(store.clone()),
+        recording_settings(),
+        now,
+      );
+      assert!(manager.is_recording());
+      let snapshot = manager.day_snapshot(
+        old,
+        now,
+        &ActivityCaller::for_account_test(1, "fixture"),
+        0,
+        ActivityDetailsAccess::Ready,
+      );
+      if closed {
+        assert!(!store.day_dates().unwrap().contains(&old));
+        assert_eq!(snapshot.deletion_status, ActivityDeletionStatus::Available);
+      } else {
+        assert_eq!(snapshot.deletion_status, ActivityDeletionStatus::Pending);
+        assert_eq!(snapshot.earliest_date, format_date(old));
+        assert_eq!(snapshot.pending_batch, Some(batch.clone()));
+        assert!(!snapshot.unreadable);
+        // Once the batch is settled, the day expires.
+        store.cancel_pending(old, &batch.idempotency_key).unwrap();
+        manager.prune_expired(now).unwrap();
+        assert!(!store.day_dates().unwrap().contains(&old));
+      }
+      ActivityStore::remove(&root).unwrap();
+    }
+  }
+
+  #[test]
+  fn an_expired_day_with_a_batch_keeps_a_sidecar_an_update_can_open() {
+    let (today, _) = deletion_days();
+    let old = NaiveDate::from_ymd_opt(2025, 12, 1).unwrap();
+    let now = local_day_span(today).0 + chrono::Duration::hours(10);
+    for closed in [false, true] {
+      let (mut manager, store, root) = recording_mail("newer-sidecar");
+      let batch = review_batch();
+      store.save_pending(old, &batch).unwrap();
+      if closed {
+        store.close_batch(old, &batch.idempotency_key).unwrap();
+      }
+      let newer = serde_json::json!({ "segments": "future-shape" });
+      write_sidecar(&root, old, [9; 32], &newer);
+      let history = || {
+        ["json.enc", "compat.json.enc"].map(|suffix| {
+          std::fs::read(
+            root
+              .join("days")
+              .join(format!("{}.{suffix}", format_date(old))),
+          )
+          .unwrap()
+        })
+      };
+      let before = history();
+      manager.install(
+        ActivityPersistence::Encrypted(store),
+        recording_settings(),
+        now,
+      );
+      assert_eq!(history(), before);
+      assert!(matches!(
+        manager.persistence,
+        ActivityPersistence::Incompatible(_)
+      ));
+      ActivityStore::remove(&root).unwrap();
+    }
+  }
+
+  #[test]
+  fn recording_goes_on_beside_a_damaged_day_with_an_empty_sidecar() {
+    let (today, _) = deletion_days();
+    let now = local_day_span(today).0 + chrono::Duration::hours(10);
+    let (mut manager, store, root) = recording_mail("empty-sidecar");
+    let main_path = root
+      .join("days")
+      .join(format!("{}.json.enc", format_date(today)));
+    std::fs::write(&main_path, b"damaged").unwrap();
+    write_sidecar(
+      &root,
+      today,
+      [9; 32],
+      &serde_json::json!({ "segments": [] }),
+    );
+    manager.install(
+      ActivityPersistence::Encrypted(store.clone()),
+      recording_settings(),
+      now,
+    );
+    assert!(manager.is_recording());
+    for seconds in [0, 10] {
+      manager.observe(now + chrono::Duration::seconds(seconds), active("word"));
+    }
+    manager.stop(now + chrono::Duration::seconds(10)).unwrap();
+    assert_eq!(store.load_day(today).unwrap().len(), 1);
+    assert_eq!(std::fs::read(&main_path).unwrap(), b"damaged");
+    ActivityStore::remove(&root).unwrap();
+  }
+
   #[test]
   fn a_day_that_only_waits_for_the_merge_asks_for_a_restart() {
     let (today, _) = deletion_days();
@@ -10246,6 +10375,9 @@ mod tests {
     ActivityStore::remove(&f.root).unwrap();
   }
 
+  /// A merge that failed at start leaves a sidecar beside a readable day. The
+  /// day waits for the next start: until then its main file is never taken
+  /// for deleted, nor written over.
   #[test]
   fn app_deletion_beside_a_readable_day_waits_for_the_next_merge() {
     let (today, _) = deletion_days();

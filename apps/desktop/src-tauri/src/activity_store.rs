@@ -752,12 +752,16 @@ impl ActivityStore {
     let Some(mut compat) = compat_file.load_checked::<ActivityDayFile>()? else {
       return Ok(false);
     };
-    // Nothing to add: the primary file is not written again.
-    if compat.is_empty() {
+    let primary = self.day_file(date).load_checked::<ActivityDayFile>();
+    // Nothing to add: the primary file is not written again. Beside one that
+    // did not open, the sidecar stays: recording goes on in it.
+    if compat.is_empty()
+      && matches!(primary, Ok(_) | Err(EncryptedReadError::Incompatible(_)))
+    {
       remove_compat(compat_file.path())?;
       return Ok(true);
     }
-    let mut primary = match self.day_file(date).load_checked::<ActivityDayFile>() {
+    let mut primary = match primary {
       Ok(Some(day)) => day,
       Ok(None) => ActivityDayFile::empty(),
       Err(EncryptedReadError::Incompatible(_)) => return Ok(false),
@@ -1382,6 +1386,18 @@ impl ActivityStore {
     Ok(rewritten)
   }
 
+  /// Whether a merge can still take the day's sidecar in. A damaged one never
+  /// opens, so nothing waits for it. One in a newer format waits for the
+  /// update that can read it.
+  fn sidecar_awaits_merge(&self, date: NaiveDate) -> Result<bool, EncryptedReadError> {
+    match self.day_compat_file(date).load_checked::<ActivityDayFile>() {
+      Ok(sidecar) => Ok(sidecar.is_some()),
+      Err(EncryptedReadError::Incompatible(_)) => Ok(true),
+      Err(EncryptedReadError::Unreadable(_)) => Ok(false),
+      Err(error) => Err(error),
+    }
+  }
+
   /// Whether a batch in the primary file keeps an expired day. An open batch
   /// always does. A closed one does only while a sidecar waits for the merge,
   /// so both files stay or go together.
@@ -1397,16 +1413,14 @@ impl ActivityStore {
       return Ok(false);
     };
     let (open, closed) = batches.split();
-    Ok(
-      open.is_some()
-        || (!closed.is_empty() && self.day_compat_file(date).path().exists()),
-    )
+    Ok(open.is_some() || (!closed.is_empty() && self.sidecar_awaits_merge(date)?))
   }
 
   /// Retention preserves unresolved batches and incompatible day files; only
-  /// settled days expire. A sidecar stays as long as a readable primary file
-  /// does, however often the merge fails: until it succeeds, nothing shows
-  /// that the day holds what the sidecar recorded. Outage time before
+  /// settled days expire. A sidecar that a merge can still take in stays as
+  /// long as a readable primary file does, however often the merge fails:
+  /// until it succeeds, nothing shows that the day holds what the sidecar
+  /// recorded. Outage time before
   /// `earliest` expires with the days.
   pub fn delete_days_before(&self, earliest: NaiveDate) -> Result<usize, String> {
     match self.erase_outages(
@@ -1437,24 +1451,30 @@ impl ActivityStore {
           }
         }
         DayEntryKind::Compat(date) if date < earliest => {
-          match self.batch_keeps_expired_day(date) {
+          let kept = self
+            .batch_keeps_expired_day(date)
+            .and_then(|kept| Ok((kept, kept && self.sidecar_awaits_merge(date)?)));
+          match kept {
             // The whole day expires. The primary file goes first, so it never
             // stays behind without what the sidecar recorded.
-            Ok(false) => {
+            Ok((false, _)) => {
               remove_file_if_present(self.day_file(date).path())?;
               remove_file_if_present(self.day_compat_file(date).path())?;
               deleted += 1;
             }
             // A newer release's file expires its sidecar. So does a damaged
             // one: its bytes were read and will never open, so no merge can
-            // come, and the sidecar would outlive the retention for good.
-            Err(
+            // come, and the sidecar would outlive the retention for good. A
+            // damaged sidecar goes for the same reason, and the batch beside
+            // it can be found again.
+            Ok((true, false))
+            | Err(
               EncryptedReadError::Unreadable(_) | EncryptedReadError::Incompatible(_),
             ) => {
               remove_file_if_present(self.day_compat_file(date).path())?;
               deleted += 1;
             }
-            Ok(true) => {}
+            Ok((true, true)) => {}
             // A read that failed for now decides nothing.
             Err(EncryptedReadError::Unavailable(message)) => return Err(message),
           }
@@ -3748,7 +3768,8 @@ mod tests {
         let started = ActivityStore::new(store.key, root.clone());
         assert!(started.merge_compat_day(day).is_err());
         started.merge_readable_compat_days();
-        assert_eq!(started.delete_days_before(date(earliest)).unwrap(), 0);
+        // A read that failed for now decides nothing.
+        assert!(started.delete_days_before(date(earliest)).is_err());
         assert!(sidecar.path().exists(), "earliest {earliest}");
       }
 
@@ -4084,6 +4105,35 @@ mod tests {
       assert_eq!(outcome, Ok(ActivityDeletionOutcome::Deleted));
       assert!(!main_path.exists() && !sidecar.path().exists());
     }
+
+    // The merge removes it only once the main file was read: beside a newer
+    // release's file, but not beside one that is damaged or fails for now.
+    fs::create_dir_all(store.days_dir()).unwrap();
+    let empty_sidecar = || {
+      sidecar
+        .persist(&serde_json::json!({ "segments": [] }))
+        .unwrap();
+    };
+    empty_sidecar();
+    fs::write(&main_path, br#"{"version":999}"#).unwrap();
+    assert!(store.merge_compat_day(day).unwrap());
+    assert!(!sidecar.path().exists());
+    empty_sidecar();
+    fs::write(&main_path, b"damaged").unwrap();
+    assert!(matches!(
+      store.merge_compat_day(day),
+      Err(EncryptedReadError::Unreadable(_))
+    ));
+    fs::remove_file(&main_path).unwrap();
+    fs::create_dir(&main_path).unwrap();
+    assert!(matches!(
+      store.merge_compat_day(day),
+      Err(EncryptedReadError::Unavailable(_))
+    ));
+    assert!(sidecar.path().exists());
+    fs::remove_dir(&main_path).unwrap();
+    assert!(store.merge_compat_day(day).unwrap());
+    assert!(!sidecar.path().exists() && !main_path.exists());
 
     // Beside no main file, or one from a newer release, it goes.
     sidecar_with_gap();
