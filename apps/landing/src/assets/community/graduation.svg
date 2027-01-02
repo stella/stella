@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <filter id="soft"><feGaussianBlur stdDeviation="1.06"/></filter>
+  <path filter="url(#soft)" fill="white" d="M-10 190C30 152 35 125 39 94C45 42 61 24 93 17C145 20 154 76 161 133Q162 151 210 166V210H0Z"/>
+</svg>

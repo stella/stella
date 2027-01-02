@@ -54,6 +54,18 @@
     "getCli": "Atsisiųskite CLI",
     "startFree": "Pradėkite nemokamai"
   },
+  "community": {
+    "decisions": "Prieinami teismų sprendimai",
+    "downloads": "npm paketų atsisiuntimai",
+    "languages": "Palaikomos kalbos",
+    "millions": "Milijonai",
+    "more": "… ir daugelis kitų",
+    "ofDownloads": "atsisiuntimų iš npm",
+    "pause": "Pristabdyti",
+    "people": "Bendruomenė",
+    "play": "Leisti",
+    "title": "Programą stella kuria ir naudoja teisininkai ir inžinieriai iš viso pasaulio."
+  },
   "footer": {
     "agent": "Pokalbis su DI",
     "anonymization": "Anonimizavimas",

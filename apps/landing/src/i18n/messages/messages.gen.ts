@@ -57,6 +57,18 @@ type Messages = {
     "getCli": "Get the CLI";
     "startFree": "Start free";
   };
+  "community": {
+    "decisions": "Court decisions available";
+    "downloads": "npm package downloads";
+    "languages": "Languages supported";
+    "millions": "Millions";
+    "more": "… and many more";
+    "ofDownloads": "of npm downloads";
+    "pause": "Pause";
+    "people": "Community";
+    "play": "Play";
+    "title": "Built and used by lawyers and engineers around the world.";
+  };
   "footer": {
     "agent": "AI chat";
     "anonymization": "Anonymization";

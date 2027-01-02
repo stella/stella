@@ -54,6 +54,18 @@
     "getCli": "Pobierz CLI",
     "startFree": "Zacznij za darmo"
   },
+  "community": {
+    "decisions": "Dostępne orzeczenia sądowe",
+    "downloads": "Pobrania pakietów npm",
+    "languages": "Obsługiwane języki",
+    "millions": "Miliony",
+    "more": "… i wielu innych",
+    "ofDownloads": "pobrań z npm",
+    "pause": "Wstrzymaj",
+    "people": "Społeczność",
+    "play": "Odtwórz",
+    "title": "Prawnicy i inżynierowie z całego świata tworzą aplikację stella i z niej korzystają."
+  },
   "footer": {
     "agent": "Czat z AI",
     "anonymization": "Anonimizacja",

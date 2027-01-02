@@ -54,6 +54,18 @@
     "getCli": "Ottieni la CLI",
     "startFree": "Inizia gratis"
   },
+  "community": {
+    "decisions": "Decisioni giudiziarie disponibili",
+    "downloads": "Download dei pacchetti npm",
+    "languages": "Lingue supportate",
+    "millions": "Milioni",
+    "more": "… e molti altri",
+    "ofDownloads": "di download da npm",
+    "pause": "Pausa",
+    "people": "Comunità",
+    "play": "Riproduci",
+    "title": "Giuristi e ingegneri di tutto il mondo sviluppano e usano stella."
+  },
   "footer": {
     "agent": "Chat con l’AI",
     "anonymization": "Anonimizzazione",

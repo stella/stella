@@ -54,6 +54,18 @@
     "getCli": "Získat CLI",
     "startFree": "Začít zdarma"
   },
+  "community": {
+    "decisions": "Dostupná soudní rozhodnutí",
+    "downloads": "Stažení balíčků z npm",
+    "languages": "Podporované jazyky",
+    "millions": "Miliony",
+    "more": "… a mnoho dalších",
+    "ofDownloads": "stažení z npm",
+    "pause": "Pozastavit",
+    "people": "Komunita",
+    "play": "Přehrát",
+    "title": "Aplikaci stella vyvíjejí a používají právníci a vývojáři z celého světa."
+  },
   "footer": {
     "agent": "AI chat",
     "anonymization": "Anonymizace",

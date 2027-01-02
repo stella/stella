@@ -33,6 +33,8 @@ export const MAIN_CACHES: Record<string, number> = {
   // One entry of 57 a day; an unread entry goes after seven days.
   ".github/workflows/dependency-audit.yml#cargo-advisories#Save advisory database": 399,
   ".github/workflows/dependency-audit.yml#cargo-advisories#Save dependency crates": 125,
+  // One small JSON file per day, under 1 MiB across the retention window.
+  ".github/workflows/deploy-landing.yml#build#Cache the complete community snapshot": 1,
   // The entry of the desktop build action, counted there.
   ".github/workflows/publish-npm.yml#cli-native-sign#Install desktop Windows signing CLI": 0,
 };

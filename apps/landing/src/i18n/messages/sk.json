@@ -54,6 +54,18 @@
     "getCli": "Získať CLI",
     "startFree": "Začať zadarmo"
   },
+  "community": {
+    "decisions": "Dostupné súdne rozhodnutia",
+    "downloads": "Stiahnutia balíkov z npm",
+    "languages": "Podporované jazyky",
+    "millions": "Milióny",
+    "more": "… a mnohí ďalší",
+    "ofDownloads": "stiahnutí z npm",
+    "pause": "Pozastaviť",
+    "people": "Komunita",
+    "play": "Prehrať",
+    "title": "Aplikáciu stella vyvíjajú a používajú právnici a vývojári z celého sveta."
+  },
   "footer": {
     "agent": "Chat s AI",
     "anonymization": "Anonymizácia",
