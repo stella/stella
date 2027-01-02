@@ -13859,12 +13859,12 @@
       },
       "google/gemini-3.6-flash": {
         "cost": {
-          "cache_read": 0.075,
-          "cache_write": 0.041667,
-          "input": 0.75,
-          "input_audio": 0.75,
-          "output": 3.75,
-          "reasoning": 3.75
+          "cache_read": 0.15,
+          "cache_write": 0.083333,
+          "input": 1.5,
+          "input_audio": 1.5,
+          "output": 7.5,
+          "reasoning": 7.5
         },
         "limit": {
           "output": 65536
@@ -13896,12 +13896,12 @@
       },
       "google/gemini-3.7-flash": {
         "cost": {
-          "cache_read": 0.075,
-          "cache_write": 0.041667,
-          "input": 0.75,
-          "input_audio": 0.75,
-          "output": 3.75,
-          "reasoning": 3.75
+          "cache_read": 0.15,
+          "cache_write": 0.083333,
+          "input": 1.5,
+          "input_audio": 1.5,
+          "output": 7.5,
+          "reasoning": 7.5
         },
         "limit": {
           "output": 65536
@@ -13932,12 +13932,12 @@
       },
       "google/gemini-3.8-flash": {
         "cost": {
-          "cache_read": 0.075,
-          "cache_write": 0.041667,
-          "input": 0.75,
-          "input_audio": 0.75,
-          "output": 3.75,
-          "reasoning": 3.75
+          "cache_read": 0.15,
+          "cache_write": 0.083333,
+          "input": 1.5,
+          "input_audio": 1.5,
+          "output": 7.5,
+          "reasoning": 7.5
         },
         "limit": {
           "output": 65536
@@ -14340,9 +14340,9 @@
       },
       "google/gemma-4-26b-a4b-it": {
         "cost": {
-          "cache_read": 0.02275,
-          "input": 0.0455,
-          "output": 0.221
+          "cache_read": 0.012,
+          "input": 0.024,
+          "output": 0.086
         },
         "limit": {
           "output": 32768
@@ -15500,6 +15500,36 @@
       },
       "mistralai/mistral-5-flash": {
         "cost": {
+          "cache_read": 0.02,
+          "input": 0.168,
+          "output": 0.48
+        },
+        "limit": {
+          "output": 262144
+        },
+        "modalities": {
+          "input": [
+            "text",
+            "image"
+          ]
+        },
+        "reasoning": true,
+        "reasoning_options": [
+          {
+            "type": "effort",
+            "values": [
+              "low",
+              "high",
+              "max"
+            ]
+          }
+        ],
+        "release_date": "2026-12-17",
+        "temperature": false,
+        "tool_call": true
+      },
+      "mistralai/mistral-5-nano": {
+        "cost": {
           "cache_read": 0.01,
           "input": 0.084,
           "output": 0.24
@@ -15528,38 +15558,9 @@
         "temperature": false,
         "tool_call": true
       },
-      "mistralai/mistral-5-nano": {
-        "cost": {
-          "cache_read": 0.005,
-          "input": 0.042,
-          "output": 0.12
-        },
-        "limit": {
-          "output": 262144
-        },
-        "modalities": {
-          "input": [
-            "text",
-            "image"
-          ]
-        },
-        "reasoning": true,
-        "reasoning_options": [
-          {
-            "type": "effort",
-            "values": [
-              "low",
-              "high",
-              "max"
-            ]
-          }
-        ],
-        "release_date": "2026-12-17",
-        "temperature": false,
-        "tool_call": true
-      },
       "mistralai/mistral-large-2512": {
         "cost": {
+          "cache_read": 0.05,
           "input": 0.5,
           "output": 1.5
         },
@@ -15610,6 +15611,7 @@
       },
       "mistralai/mistral-medium-3-5": {
         "cost": {
+          "cache_read": 0.15,
           "input": 1.5,
           "output": 7.5
         },
@@ -18379,12 +18381,11 @@
       },
       "openai/gpt-oss-safeguard-20b": {
         "cost": {
-          "cache_read": 0.09,
-          "input": 0.17,
-          "output": 0.36
+          "input": 0.07,
+          "output": 0.2
         },
         "limit": {
-          "output": 65536
+          "output": 131072
         },
         "modalities": {
           "input": [
@@ -19049,8 +19050,8 @@
       },
       "qwen/qwen3-coder-30b-a3b-instruct": {
         "cost": {
-          "input": 0.07,
-          "output": 0.28
+          "input": 0.15,
+          "output": 0.6
         },
         "limit": {
           "output": 65536
@@ -19269,11 +19270,11 @@
       },
       "qwen/qwen3.5-27b": {
         "cost": {
-          "input": 0.26,
-          "output": 2.6
+          "input": 0.195,
+          "output": 1.56
         },
         "limit": {
-          "output": 81920
+          "output": 65536
         },
         "modalities": {
           "input": [
@@ -20286,6 +20287,25 @@
           }
         ],
         "release_date": "2026-11-04",
+        "temperature": true,
+        "tool_call": false
+      },
+      "river/river-1-base": {
+        "cost": {
+          "cache_read": 0.05,
+          "input": 0.5,
+          "output": 2.5
+        },
+        "limit": {
+          "output": 131072
+        },
+        "modalities": {
+          "input": [
+            "text"
+          ]
+        },
+        "reasoning": false,
+        "release_date": "2027-01-01",
         "temperature": true,
         "tool_call": false
       },
@@ -21695,12 +21715,12 @@
       },
       "z-ai/glm-5.1": {
         "cost": {
-          "cache_read": 0.312,
-          "input": 1.95,
-          "output": 6.2
+          "cache_read": 0.6,
+          "input": 1.19,
+          "output": 3.74
         },
         "limit": {
-          "output": 65535
+          "output": 131072
         },
         "modalities": {
           "input": [
