@@ -5,16 +5,13 @@ import { panic, Result } from "better-result";
 
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
 
+import {
+  leavesDocumentPage,
+  staysOnDocument,
+} from "@/components/docx/document-leave";
+import type { DocumentAddress } from "@/components/docx/document-leave";
 import { useIsDocxFinishingOnPage } from "@/components/docx/docx-document-status-store";
-import {
-  DOCX_EDITOR_SLOT,
-  docxEditorSlotForPane,
-} from "@/components/docx/docx-editor-host.logic";
 import type { DocxBrowserEditorActions } from "@/components/docx/use-docx-browser-editor-actions";
-import {
-  DOCUMENT_PANE,
-  DOCUMENT_PANE_SEARCH_VALUES,
-} from "@/components/inspector/document-pane";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { useUnsavedWork } from "@/hooks/use-unsaved-work";
 import { getAnalytics } from "@/lib/analytics/provider";
@@ -33,40 +30,6 @@ type UseDocumentPageEditorOptions = {
 
 /** How an edit ended, as far as the page's address is concerned. */
 type EndedEdit = { type: "closed" } | { type: "saved"; fieldId: string };
-
-type DocumentAddress = { pathname: string; search: object };
-
-type DocumentMove = { current: DocumentAddress; next: DocumentAddress };
-
-const documentOf = ({ pathname, search }: DocumentAddress) => [
-  pathname,
-  "entity" in search ? search.entity : undefined,
-  "field" in search ? search.field : undefined,
-];
-
-const staysOnDocument = ({ current, next }: DocumentMove): boolean => {
-  const nextDocument = documentOf(next);
-  return documentOf(current).every(
-    (part, index) => part === nextDocument[index],
-  );
-};
-
-const hasEditorOnPage = ({ search }: DocumentAddress): boolean => {
-  const asked = "pane" in search ? search.pane : undefined;
-  const pane =
-    DOCUMENT_PANE_SEARCH_VALUES.find((value) => value === asked) ??
-    DOCUMENT_PANE.document;
-  return docxEditorSlotForPane(pane) === DOCX_EDITOR_SLOT.main;
-};
-
-/**
- * Whether a navigation takes the editor off the page: it goes on from the
- * document, or to a pane that reads it elsewhere. Any other change of the
- * address leaves the editor where it is.
- */
-const leavesEditor = (move: DocumentMove): boolean =>
-  !staysOnDocument(move) ||
-  (hasEditorOnPage(move.current) && !hasEditorOnPage(move.next));
 
 /** The hosted editor as the document page has it: open or not, and settled
  *  before a navigation takes it off the page. */
@@ -92,7 +55,7 @@ export const useDocumentPageEditor = ({
     return (
       isSettlingRef.current ||
       (resolvedLocation !== undefined &&
-        leavesEditor({
+        leavesDocumentPage({
           current: resolvedLocation,
           next: router.latestLocation,
         }))
@@ -140,7 +103,7 @@ export const useDocumentPageEditor = ({
     surface: "document-docx-editor",
     guard: "decide-navigation",
     isDirty: isHeldOpen,
-    leavesWork: leavesEditor,
+    leavesWork: leavesDocumentPage,
     // The side panel goes with the session too, so the editor is not handed
     // over to it. The page itself stays until the session has changed.
     onSessionChange: {
