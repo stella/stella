@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import snapshot from "../src/data/community-stats.json";
+import snapshot from "../src/data/community-stats.json" with { type: "json" };
 import { localeCodes } from "../src/i18n/config";
 
 test("community counts are in the page before any script runs", async ({

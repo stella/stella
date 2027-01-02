@@ -84,7 +84,7 @@ jobs:
     if: needs.scope.outputs.affected == 'true'
     name: Build landing
     runs-on: ubuntu-24.04
-    timeout-minutes: 23
+    timeout-minutes: 24
     permissions:
       contents: read
     outputs:
@@ -133,7 +133,7 @@ jobs:
       - name: Refresh community statistics
         if: steps.snapshot.outputs.cache-hit != 'true'
         id: refresh
-        timeout-minutes: 4
+        timeout-minutes: 5
         env:
           RETRY_FAILURE_LEVEL: warning
           RETRY_ATTEMPT_TIMEOUT_SECONDS: "65"
