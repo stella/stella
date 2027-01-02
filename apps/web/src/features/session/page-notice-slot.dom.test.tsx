@@ -81,6 +81,27 @@ test("a sheet that opens under a notice starts on its main action, not on the wa
   ).toEqual(["Switch back", "Continue elsewhere", "Edit"]);
 });
 
+test("a slow step leaves the page and its current banner in place", () => {
+  render(
+    <PageNoticeSlot>
+      <div>{SHEET.content}</div>
+    </PageNoticeSlot>,
+  );
+  const banner = screen.getByText(SHEET.content);
+  act(() =>
+    pageNotices.setState({
+      step: { title: "Loading", description: undefined },
+    }),
+  );
+  expect(screen.getByText(SHEET.content)).toBe(banner);
+  expect(screen.queryByRole("alert")).toBeNull();
+  const status = screen.getByRole("status", { name: "Loading" });
+  expect(status.closest(".fixed")).not.toBeNull();
+  act(() => pageNotices.setState({ step: null }));
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(screen.getByText(SHEET.content)).toBe(banner);
+});
+
 test("a long name is cut inside its button, and the button still says all of it", () => {
   const name = "Harbrook, Lindqvist & Partners International";
   const label = `Continue in ${name}`;

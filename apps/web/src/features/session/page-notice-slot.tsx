@@ -9,6 +9,7 @@ import {
   useDialogNoticeTarget,
 } from "@stll/ui/dialog-context";
 import { useMountEffect } from "@stll/ui/effects";
+import { Loader } from "@stll/ui/loader";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
 import {
@@ -28,9 +29,18 @@ export const PageNoticeSlot = ({
   useMountEffect(offerNoticePlace);
   const { expired, held, sso, step, twoFactor, heldBusy } =
     useStore(pageNotices);
-  const notice = expired ?? held ?? sso ?? step ?? twoFactor;
+  // A slow check keeps the previous page interactive. Only a step that
+  // needs an answer takes the banner slot and moves the page content.
+  const waiting =
+    step && !step.action && step.description === undefined ? step : null;
+  const notice = expired ?? held ?? sso ?? (waiting ? null : step) ?? twoFactor;
   if (!notice) {
-    return children ?? null;
+    return (
+      <>
+        {children}
+        {waiting && <StepProgress title={waiting.title} />}
+      </>
+    );
   }
   return (
     <ActiveNotice
@@ -38,6 +48,17 @@ export const PageNoticeSlot = ({
       held={held === notice}
       busy={notice === held && heldBusy}
     />
+  );
+};
+
+const StepProgress = ({ title }: { title: string }) => {
+  const target = useDialogNoticeTarget();
+  return createPortal(
+    <div className="bg-popover text-popover-foreground pointer-events-none fixed inset-x-0 top-2 z-50 mx-auto flex w-fit items-center gap-2 rounded-full border px-3 py-1.5 text-sm shadow-sm">
+      <Loader label={title} size="sm" />
+      <span aria-hidden="true">{title}</span>
+    </div>,
+    target ?? document.body,
   );
 };
 
