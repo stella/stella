@@ -30,6 +30,7 @@ import {
   type InvoiceTemplateData,
   type MetaField,
   type Party,
+  type PaymentDetail,
   type PaymentQr,
   type TemplateLine,
   TYPST_IMAGE_FORMAT,
@@ -404,6 +405,9 @@ const draftMissingBankNoticeField = (
       }
     : {};
 
+const paymentDetail = (kind: PaymentDetail["kind"], row: Field | null) =>
+  row === null ? null : { ...row, kind };
+
 /** What the document says about payment, and how to make it. */
 const templatePayment = ({
   options: { invoice, seller, settlement },
@@ -440,7 +444,11 @@ const templatePayment = ({
           dueDate,
           accountNumber: null,
           details: [
-            { label: l.paymentMethod, value: l[invoice.paymentInstruction] },
+            {
+              kind: "prose",
+              label: l.paymentMethod,
+              value: l[invoice.paymentInstruction],
+            },
           ],
           qr: null,
         };
@@ -468,13 +476,19 @@ const templatePayment = ({
         reference: invoice.reference,
         transferScheme,
       });
-      const paymentReference =
+      const paymentReference = paymentDetail(
+        "identifier",
         resolvedRef.kind === "rf_reference"
           ? field(l.paymentReference, formatRfReference(resolvedRef.value))
-          : field(l.variableSymbol, variableSymbol);
-      const bankName = field(l.bankName, seller.settlementBankName ?? null);
+          : field(l.variableSymbol, variableSymbol),
+      );
+      const bankName = paymentDetail(
+        "prose",
+        field(l.bankName, seller.settlementBankName ?? null),
+      );
       const accountNumber = field(l.accountNumber, seller.accountNumber);
-      const bic = field(l.bic, seller.bic);
+      const account = paymentDetail("identifier", accountNumber);
+      const bic = paymentDetail("identifier", field(l.bic, seller.bic));
       if (seller.settlementScheme === "uk_domestic") {
         const sortCode = field(
           l.sortCode,
@@ -490,8 +504,8 @@ const templatePayment = ({
           accountNumber,
           details: [
             bankName,
-            sortCode,
-            accountNumber,
+            paymentDetail("identifier", sortCode),
+            account,
             bic,
             paymentReference,
           ].filter((detail) => detail !== null),
@@ -518,9 +532,9 @@ const templatePayment = ({
           accountNumber,
           details: [
             bankName,
-            routingNumber,
-            accountNumber,
-            accountType,
+            paymentDetail("identifier", routingNumber),
+            account,
+            paymentDetail("prose", accountType),
             bic,
             paymentReference,
           ].filter((detail) => detail !== null),
@@ -531,9 +545,9 @@ const templatePayment = ({
           qr: null,
         };
       }
-      const iban = field(
-        "IBAN",
-        seller.iban === null ? null : printedIban(seller.iban),
+      const iban = paymentDetail(
+        "identifier",
+        field("IBAN", seller.iban === null ? null : printedIban(seller.iban)),
       );
       return {
         status: "due",
@@ -541,8 +555,8 @@ const templatePayment = ({
         dueDate,
         accountNumber,
         details: (DOMESTIC_ACCOUNT_FIRST.has(invoice.language)
-          ? [bankName, accountNumber, iban, bic, paymentReference]
-          : [bankName, iban, bic, accountNumber, paymentReference]
+          ? [bankName, account, iban, bic, paymentReference]
+          : [bankName, iban, bic, account, paymentReference]
         ).filter((detail) => detail !== null),
         ...draftMissingBankNoticeField(
           invoice,
