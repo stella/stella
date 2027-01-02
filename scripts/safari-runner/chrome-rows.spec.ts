@@ -95,6 +95,7 @@ test("row1 pdf: edit, save, version 2, search, text", async ({
   await expect
     .poll(async () => await pdfState(request, matter.id, f.entityId), ready)
     .toEqual({ versions: 2, text: ["Payment schedule", "Rent 210"] });
+  await expect(page).not.toHaveURL(new RegExp(f.fieldId, "u"), ready);
   await page.reload({ waitUntil: "domcontentloaded" });
   await expect(
     page.locator("[data-text-layer] span", { hasText: "Rent 210" }).first(),
@@ -310,11 +311,17 @@ test("row6 a matter copied with its content", async ({ page, request }) => {
   );
   const copy = new URL(page.url()).pathname.split("/")[2] ?? panic("no copy");
   await expect(
-    page.getByRole("main").getByText("Lease.docx").first(),
+    page
+      .getByRole("navigation")
+      .getByText(/^rc3-copy-\w+ \(1\)$/u)
+      .first(),
   ).toBeVisible(ready);
-  await expect(
-    page.getByRole("main").getByText("Plan.pdf").first(),
-  ).toBeVisible(ready);
+  await openSavedView(page, "Table", ready);
+  for (const words of ["Lease.docx", "Plan.pdf", "Will", "Seventh plot"]) {
+    await expect(page.getByRole("grid").getByText(words).first()).toBeVisible(
+      ready,
+    );
+  }
   await page.screenshot({ path: `${SHOTS}/row6.png` });
   const after = await facts(copy);
   const short = (held: unknown) =>
@@ -381,7 +388,9 @@ test("row7 the choice Ask stays", async ({ page }) => {
   const reloaded = await chosen();
   say(`7: after a reload Ask ${reloaded.ask}`);
   await page.goto("/workspaces", { waitUntil: "domcontentloaded" });
-  await expect(page.getByRole("heading").first()).toBeVisible(ready);
+  await expect(
+    page.getByRole("button", { name: "New matter", exact: true }),
+  ).toBeVisible(ready);
   await page.goto(at, { waitUntil: "domcontentloaded" });
   await expect(chip).toBeVisible(ready);
   await expect.poll(async () => (await chosen()).ask, ready).toBe("true");
