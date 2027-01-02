@@ -288,6 +288,9 @@ export const seedRequestWorkCorpus = async (
 ) => {
   const languageAlternates = options?.languageAlternates === true;
   const broadTopic = options?.broadTopic === true;
+  // The measured corpus holds its own sources only, not the empty ones
+  // migrations seed.
+  await database.delete(caseLawSources);
   await drainPopulation(
     database,
     sql`SELECT done FROM public.seed_case_law_population_counts(2048)`,

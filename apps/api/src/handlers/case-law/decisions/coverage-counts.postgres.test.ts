@@ -326,6 +326,11 @@ describe.skipIf(!enabled)("incremental coverage counts (postgres)", () => {
           db.transaction(async (tx) => {
             const sourceId = createSafeId<"caseLawSource">();
             const sourceIds = [sourceId];
+            // The walk starts at the first source, so the empty ones migrations
+            // seed would take the first batch.
+            await tx.execute(
+              sql`DELETE FROM public.case_law_sources source WHERE NOT EXISTS (SELECT 1 FROM public.case_law_decisions decision WHERE decision.source_id = source.id)`,
+            );
             await tx.insert(caseLawSources).values({
               id: sourceId,
               adapterKey: `legacy-coverage-${sourceId}`,
