@@ -103,6 +103,8 @@ export type ReaderPresentationAdapters = {
     | ((props: {
         className: string;
         contentOf: (button: HTMLElement) => TableCopyContent | null;
+        /** The table's own first words, where it has any. */
+        name: string | undefined;
       }) => ReactElement)
     | undefined;
 };

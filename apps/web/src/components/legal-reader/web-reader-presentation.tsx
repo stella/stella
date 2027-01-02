@@ -40,11 +40,12 @@ type TableCopyProps = Parameters<
   NonNullable<ReaderPresentationAdapters["renderTableCopy"]>
 >[0];
 
-const TableCopy = ({ className, contentOf }: TableCopyProps) => (
+const TableCopy = ({ className, contentOf, name }: TableCopyProps) => (
   <RepeatedCopyControl
     className={className}
     contentOf={contentOf}
     label={useTranslations()("chat.answerTable.copy")}
+    name={name}
   />
 );
 

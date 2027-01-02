@@ -1,26 +1,49 @@
-import { isAmount } from "./table-amount.logic";
+import { flattenInlineText } from "@stll/legal-ast/inline";
+import { GAP_ELLIPSIS } from "@stll/legal-ast/text-gap";
+
+import { drawnInlines } from "./drawn-inlines";
+import { isSpreadsheetNumber } from "./table-amount.logic";
 import { tableLayout } from "./table-full-row-spans.logic";
 
 export type TableCopyContent = { html: string; plain: string };
 
 /** What the reader adds to a table: none of it is the document's own. */
-const CHROME_SELECTOR = "[data-reader-chrome], .reader-note-ref, .sr-only";
+const CHROME_SELECTOR = "[data-reader-chrome], .sr-only";
+/** Kept in the page for offsets, and not drawn. */
+const ELIDED_SELECTOR = "[data-reader-elided]";
 const TEXT_GAP_SELECTOR = "[data-reader-gap]";
-const GAP_ELLIPSIS = "[…]";
+/** A picture of the source, which the reader names instead of showing. */
+const PICTURE_SELECTOR = '[role="img"][aria-label]';
+const NOTE_REF_SELECTOR = ".reader-note-ref";
+const NOTE_MARK_SELECTOR = `${NOTE_REF_SELECTOR}, sup[data-script-role="note-mark"]`;
+const CHANGE_LABEL_SELECTOR = "[data-reader-change-label]";
 
 /** What a cell keeps of its own markup; highlights and links are unwrapped. */
-const KEPT_TAGS = new Set(["B", "BR", "EM", "I", "STRONG", "SUB", "SUP", "U"]);
+const KEPT_TAGS = new Set([
+  "B",
+  "BR",
+  "DEL",
+  "EM",
+  "I",
+  "INS",
+  "STRONG",
+  "SUB",
+  "SUP",
+  "U",
+]);
 
 const CELL_STYLE =
   "border:1px solid;padding:2pt 5pt;vertical-align:top;text-align:";
 
 /**
- * A spreadsheet takes words that begin so for a formula. The words stay as
- * they are; the cell says that it holds text, in the one way Excel reads from
- * HTML. Tab-separated text has no such way and carries the words alone.
+ * A spreadsheet reads what it can as a number, a date or a formula. The words
+ * stay as they are; the cell says that it holds text, in the one way Excel
+ * reads from HTML. Tab-separated text has no such way and carries the words
+ * alone.
  */
-const FORMULA_START = /^\s*[=+\-@]/u;
 const AS_TEXT_STYLE = ";mso-number-format:'\\@'";
+/** Digits that differ in height or standing are not one number. */
+const MIXED_DIGITS_SELECTOR = "del, ins, sub, sup";
 
 /** Leaves an element's words where it stood. */
 const unwrap = (element: Element) => {
@@ -30,12 +53,51 @@ const unwrap = (element: Element) => {
   element.remove();
 };
 
-const cleanCell = (cell: HTMLTableCellElement) => {
+/**
+ * Plain text strikes nothing out, so each changed run stands in brackets
+ * behind the reader's own word for the change. One change can be drawn in
+ * several pieces, of which only the first has that word.
+ */
+const nameChanges = (cell: HTMLElement) => {
+  let close: Text | null = null;
+  for (const change of cell.querySelectorAll("del, ins")) {
+    const label = change.querySelector(CHANGE_LABEL_SELECTOR);
+    if (label !== null || close === null) {
+      change.before(" ");
+      change.prepend(`[${label?.textContent ?? ""}`);
+      close = document.createTextNode("] ");
+      label?.remove();
+    }
+    change.append(close);
+  }
+};
+
+/** Takes out what the page adds, and writes out what it only shows. */
+const cleanCell = (cell: HTMLElement) => {
+  for (const elided of cell.querySelectorAll(ELIDED_SELECTOR)) {
+    elided.remove();
+  }
   for (const gap of cell.querySelectorAll(TEXT_GAP_SELECTOR)) {
     gap.replaceWith(GAP_ELLIPSIS);
   }
+  for (const picture of cell.querySelectorAll(PICTURE_SELECTOR)) {
+    picture.replaceWith(picture.getAttribute("aria-label") ?? "");
+  }
   for (const chrome of cell.querySelectorAll(CHROME_SELECTOR)) {
     chrome.remove();
+  }
+};
+
+const cleanMarkup = (cell: HTMLElement) => {
+  for (const note of cell.querySelectorAll(NOTE_REF_SELECTOR)) {
+    // The page raises it by its style, which does not come along.
+    if (note.closest("sup") === null && note.querySelector("sup") === null) {
+      const raised = document.createElement("sup");
+      for (const child of [...note.childNodes]) {
+        raised.append(child);
+      }
+      note.append(raised);
+    }
   }
   for (const element of cell.querySelectorAll("*")) {
     if (KEPT_TAGS.has(element.tagName)) {
@@ -46,18 +108,36 @@ const cleanCell = (cell: HTMLTableCellElement) => {
       unwrap(element);
     }
   }
+  // Two wordings side by side would read as one where the marks are lost.
+  for (const inserted of cell.querySelectorAll("del + ins")) {
+    if (inserted.previousSibling instanceof Element) {
+      inserted.before(" ");
+    }
+  }
 };
 
 /** One line, whose tabs and breaks would start a new cell. */
-const cellText = (cell: HTMLTableCellElement): string => {
-  const copy = cell.cloneNode(true);
-  if (!(copy instanceof HTMLElement)) {
-    return "";
+const cellText = (drawn: HTMLTableCellElement): string => {
+  const cell = document.createElement("div");
+  for (const node of drawn.childNodes) {
+    cell.append(node.cloneNode(true));
   }
-  for (const lineBreak of copy.querySelectorAll("br")) {
-    lineBreak.replaceWith(" ");
+  nameChanges(cell);
+  cleanCell(cell);
+  for (const note of cell.querySelectorAll(NOTE_REF_SELECTOR)) {
+    const raised = note.closest("sup");
+    if (raised !== null) {
+      raised.dataset["scriptRole"] = "note-mark";
+    }
   }
-  return copy.textContent.replaceAll(/[\t\n\r ]+/gu, " ").trim();
+  for (const mark of cell.querySelectorAll(NOTE_MARK_SELECTOR)) {
+    if (!mark.parentElement?.closest(NOTE_MARK_SELECTOR)) {
+      mark.before(" ");
+    }
+  }
+  return flattenInlineText(drawnInlines(cell), "law")
+    .replaceAll(/[\t\n\r ]+/gu, " ")
+    .trim();
 };
 
 /** The columns a merged cell covers stay empty, so the rest keep theirs. */
@@ -97,6 +177,7 @@ export const tableCopyContent = (drawn: HTMLTableElement): TableCopyContent => {
     delete row.dataset["readerFullRow"];
     for (const cell of row.cells) {
       cleanCell(cell);
+      cleanMarkup(cell);
       const align =
         isAmountCell(cell) || direction === "rtl" ? "right" : "left";
       for (const name of cell.getAttributeNames()) {
@@ -104,13 +185,16 @@ export const tableCopyContent = (drawn: HTMLTableElement): TableCopyContent => {
           cell.removeAttribute(name);
         }
       }
+      const words = cell.textContent.trim();
       const isText =
-        FORMULA_START.test(cell.textContent) && !isAmount(cell.textContent);
+        words !== "" &&
+        (cell.querySelector(MIXED_DIGITS_SELECTOR) !== null ||
+          !isSpreadsheetNumber(words));
       cell.setAttribute(
         "style",
         `${CELL_STYLE}${align}${isText ? AS_TEXT_STYLE : ""}`,
       );
     }
   }
-  return { html: table.outerHTML, plain: tabSeparated(table) };
+  return { html: table.outerHTML, plain: tabSeparated(drawn) };
 };

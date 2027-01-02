@@ -1,6 +1,6 @@
 import type { TableCell } from "@stll/legal-ast/document-ast";
 
-import { isAmount } from "./table-amount.logic";
+import { isAmount, isCode, isReference } from "./table-amount.logic";
 import type { TableLayout } from "./table-full-row-spans.logic";
 
 type Rows = readonly (readonly Pick<
@@ -8,8 +8,6 @@ type Rows = readonly (readonly Pick<
   "colSpan" | "header" | "plainText" | "rowSpan"
 >[])[];
 
-/** `0101` names a thing; its digits are not read as a quantity. */
-const CODE = /^0\p{Nd}/u;
 /** What a table prints where there is no figure. */
 const NO_FIGURE = /^[-\u2010-\u2015\u2212]?$/u;
 
@@ -76,7 +74,8 @@ export const tableAmountColumns = (
       column > 0 &&
       body.length >= MIN_AMOUNTS &&
       body.every(
-        ({ plainText }) => isAmount(plainText) && !CODE.test(plainText.trim()),
+        ({ plainText }) =>
+          isAmount(plainText) && !isCode(plainText) && !isReference(plainText),
       )
     ) {
       amounts.add(column);

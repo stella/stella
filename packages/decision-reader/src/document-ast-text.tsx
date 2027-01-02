@@ -305,9 +305,14 @@ const DiffMarkLabel = ({ type }: { type: DiffMarkType }) => {
   const messages = useReaderMessages();
 
   // Chrome, not wording: a copied passage must not carry the label. The
-  // space keeps it from running into the first changed word when read.
+  // space keeps it from running into the first changed word when read. A
+  // copied table has no other way to say it in plain text, and finds it here.
   return (
-    <span className="sr-only select-none" data-reader-chrome="">
+    <span
+      className="sr-only select-none"
+      data-reader-chrome=""
+      data-reader-change-label=""
+    >
       {messages[DIFF_MARK_LABEL_KEYS[type]]}{" "}
     </span>
   );
@@ -2269,6 +2274,7 @@ const renderTableBlock = ({
   const { fullRowSpans } = layout;
   const amountColumns = tableAmountColumns(block.rows, layout);
   const heldColumns = heldColumnCount(block.rows, layout);
+  const name = tableScrollerLabel(block.rows);
   return (
     <div
       className={cn(
@@ -2297,13 +2303,16 @@ const renderTableBlock = ({
           </Button>
         </span>
       )}
-      <TableCopyButton className={READER_BLOCK_CHROME_REVEAL_CLASS} />
-      <TableScroller label={tableScrollerLabel(block.rows)}>
+      <TableCopyButton
+        className={READER_BLOCK_CHROME_REVEAL_CLASS}
+        name={name}
+      />
+      <TableScroller label={name}>
         <table
           className={cn(
             // A column is never narrower than its longest word: the box around it
             // scrolls instead. Paper cannot scroll, so there a word may break.
-            "reader-chrome my-4 w-full border-collapse scroll-mt-[var(--reader-anchor-offset)] text-[calc(0.88rem*var(--reader-text-scale))] wrap-normal print:wrap-anywhere",
+            "reader-chrome border-border-subtle my-4 w-full border-separate border-spacing-0 scroll-mt-[var(--reader-anchor-offset)] border-b text-[calc(0.88rem*var(--reader-text-scale))] wrap-normal print:wrap-anywhere",
             block.note?.type === "footnote" &&
               "my-2 text-[calc(0.86rem*var(--reader-text-scale))]",
           )}
@@ -2328,7 +2337,7 @@ const renderTableBlock = ({
                   return (
                     <Cell
                       className={cn(
-                        "border-border-subtle border-b px-3 py-1 align-top",
+                        "border-border-subtle border-t px-3 py-1 align-top in-[tr:first-child]:border-t-0",
                         cell.header && "text-start font-semibold",
                         isAmount(cell.plainText) &&
                           "whitespace-nowrap print:whitespace-normal",

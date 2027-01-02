@@ -62,6 +62,35 @@ test("in a table with uneven rows no column is lined up", () => {
   ).toEqual([]);
 });
 
+test("the name of a provision is no amount, and a currency is", () => {
+  const isLinedUp = (first: string, second: string) =>
+    amountsOf(table(["Item", "Value"], ["a", first], ["b", second])).length > 0;
+  for (const [first, second] of [
+    ["čl. 5", "čl. 6"],
+    ["art. 5", "art. 12"],
+    ["č. 5", "č. 6"],
+    ["4a", "4b"],
+    ["4bis", "5ter"],
+  ] as const) {
+    expect([first, isLinedUp(first, second)]).toEqual([first, false]);
+  }
+  for (const [first, second] of [
+    ["5 Kč", "120 000 Kč"],
+    ["5Kč", "6Kč"],
+    ["Kč 5", "Kč 6"],
+    ["EUR 5", "EUR 6"],
+    ["5 zł", "6 zł"],
+    ["5 Ft", "6 Ft"],
+    ["Fr. 5", "Fr. 6.50"],
+    ["5 лв.", "6 лв."],
+    ["US$5", "US$6"],
+    ["5 m", "6 m"],
+    ["€ 5", "5 %"],
+  ] as const) {
+    expect([first, isLinedUp(first, second)]).toEqual([first, true]);
+  }
+});
+
 test("the first column can stay unless a cell of it covers others", () => {
   const canHold = (rows: ReturnType<typeof table>) =>
     heldColumnCount(rows, tableLayout(rows)) > 0;

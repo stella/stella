@@ -10,12 +10,14 @@ const contentOf = (button: HTMLElement): TableCopyContent | null => {
   return table ? tableCopyContent(table) : null;
 };
 
+type TableCopyButtonProps = { className: string; name: string | undefined };
+
 /**
  * Copies the table of its block for Word and Excel. It stands in the gap above
  * the table's upper end corner, where it covers no heading, and outside the
  * box that scrolls but above it, since that box begins in the same gap.
  */
-export const TableCopyButton = ({ className }: { className: string }) => {
+export const TableCopyButton = ({ className, name }: TableCopyButtonProps) => {
   const { renderTableCopy } = useReaderPresentation();
   if (renderTableCopy === undefined) {
     return null;
@@ -26,7 +28,7 @@ export const TableCopyButton = ({ className }: { className: string }) => {
       data-reader-chrome=""
     >
       <div className="absolute end-0 -bottom-3.5 z-1">
-        {renderTableCopy({ className, contentOf })}
+        {renderTableCopy({ className, contentOf, name })}
       </div>
     </div>
   );
