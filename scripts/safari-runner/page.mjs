@@ -95,18 +95,20 @@ export const openPage = async () => {
 /** Returns statuses only: the code never leaves the page. */
 export const SIGN_IN = `
   const [email, professionalUse] = args;
-  const post = (path, body) => fetch("/api/auth/" + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const ask = (path, options) => fetch("${API}" + path, { credentials: "include", ...options });
+  const post = (path, body) => ask("/api/auth/" + path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const sent = await post("email-otp/send-verification-otp", { email, type: "sign-in" });
-  const { otp } = await (await fetch("/dev-public/last-otp?email=" + encodeURIComponent(email))).json();
+  if (!sent.ok) return [sent.status];
+  const { otp } = await (await ask("/dev-public/last-otp?email=" + encodeURIComponent(email))).json();
   const entered = await post("sign-in/email-otp", { email, otp, ...professionalUse });
-  const [organization] = await (await fetch("/api/auth/organization/list")).json();
+  const [organization] = await (await ask("/api/auth/organization/list")).json();
   const active = await post("organization/set-active", { organizationId: organization.id });
   return [sent.status, entered.status, active.status];
 `;
 
 /** Signs a made-up person in; only the two statuses leave the page. */
 export const signIn = async ({ safari }, email, professionalUse) => {
-  await safari.go(`${API}/safari-runner/open`);
+  await safari.go(`${WEB}/safari-runner/open`);
   await until(
     "the empty page",
     async () =>

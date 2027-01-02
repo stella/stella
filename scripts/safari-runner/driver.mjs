@@ -58,6 +58,17 @@ export const textsOfPrintWindow = async () =>
     ),
   );
 
+/** Whether a text stands in the page of the window in front, as read aloud. */
+export const pageHolds = async (text) => {
+  const answer = await script(
+    `with timeout of 50 seconds\n${events(
+      `repeat with e in entire contents of window 1\ntry\nif (value of e as text) contains "${text}" then return "found"\nend try\ntry\nif (name of e as text) contains "${text}" then return "found"\nend try\nend repeat\nreturn "missing"`,
+    )}\nend timeout`,
+  );
+  say(`page holds "${text}": ${JSON.stringify(answer)}`);
+  return answer.ok && answer.text === "found";
+};
+
 /** A key of the system, pressed in the window in front. */
 export const pressKey = async (key, modifiers = "") =>
   await script(events(`set frontmost to true\nkeystroke "${key}"${modifiers}`));

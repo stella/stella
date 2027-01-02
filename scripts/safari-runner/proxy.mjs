@@ -48,8 +48,8 @@ const unanswered = new Set();
 let cut = false;
 
 const forward = (door, ownPort) => (request, response) => {
-  // The API's own answers forbid every request from a page that shows them.
-  if (door === "api" && request.url === "/safari-runner/open") {
+  // A page at the web app's address, the only one the API signs people in from.
+  if (door === "web" && request.url === "/safari-runner/open") {
     response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
     response.end(
       existsSync(process.env.OPEN_PAGE)

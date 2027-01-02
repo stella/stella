@@ -16,6 +16,7 @@ import { openApi } from "./api.mjs";
 import {
   clickAt,
   openPlainSafari,
+  pageHolds,
   pressEscape,
   pressKey,
   quitPlainSafari,
@@ -25,7 +26,7 @@ import {
   wait,
   windowsOfSafari,
 } from "./driver.mjs";
-import { API, SIGN_IN, WEB } from "./page.mjs";
+import { SIGN_IN, WEB } from "./page.mjs";
 
 const run = promisify(execFile);
 const PERSON = "test@stella.dev";
@@ -94,12 +95,21 @@ await writeFile(
 );
 
 const tell = (what, answer) => say(`${what} ${JSON.stringify(answer)}`);
-await openPlainSafari(`${API}/safari-runner/open`);
+await openPlainSafari(`${WEB}/safari-runner/open`);
 await wait(5000);
 tell("resized", await resizeWindow(900, 640));
-await wait(25_000);
+let open = false;
+for (let attempt = 0; attempt < 3 && !open; attempt += 1) {
+  await wait(15_000);
+  open = await pageHolds("Article 1 (test document");
+}
 await screen("row-5-opened");
 tell("windows", await windowsOfSafari());
+if (!open) {
+  await quitPlainSafari();
+  say("row 5 not started: the document's text was not found");
+  process.exit(1);
+}
 tell("click into the text", await clickAt(560, 480));
 await wait(3000);
 tell("Cmd+P", await pressKey("p", " using command down"));

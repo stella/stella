@@ -142,14 +142,27 @@ jobs:
           OUT_DIR: ${{ runner.temp }}/out
         run: bun scripts/safari-runner/sign-in.mjs
 
+      - name: Look at the sign-in page with and without the driver
+        if: always()
+        timeout-minutes: 5
+        env:
+          OUT_DIR: ${{ runner.temp }}/out
+        run: bun scripts/safari-runner/signed-out.mjs
+
+      - name: Choose what runs
+        run: |
+          . scripts/safari-runner/target.env
+          echo "PART=$PART" >> "$GITHUB_ENV"
+
       - name: Run the rows
+        if: env.PART == 'rows'
         timeout-minutes: 32
         env:
           OUT_DIR: ${{ runner.temp }}/out
         run: bun scripts/safari-runner/rows.mjs
 
       - name: Print the long document
-        if: always()
+        if: always() && env.PART == 'rows'
         timeout-minutes: 5
         env:
           OUT_DIR: ${{ runner.temp }}/out
