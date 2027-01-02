@@ -37,11 +37,11 @@ let isDefaultValue = matchesAny(secret, [
 || (isPassword && matchesAny(secret, [`^SMTP password or API key`, `^replace-with-[a-z-]+$`]))
 // Default passwords, only where a local service is configured.
 || (isPassword && isLocalSetup && isDefaultValue)
-|| (isUri && isDefaultValue && matchesAny(host, [`^(?:localhost|127\.0\.0\.1|\[::1\]|postgres|smoke-[a-z-]+(?:\.railway\.internal)?)$`]))
+|| (isUri && (isDefaultValue || secret in ["dev", "admin", "unused"]) && matchesAny(host, [`^(?:localhost|127\.0\.0\.1|\[::1\]|db|postgres|redis|valkey|smoke-[a-z-]+(?:\.railway\.internal)?)$`]))
 // The word itself, in tests.
-|| (isUri && isTest && secret in ["password", "secret", "reader-secret"])
+|| (isUri && isTest && secret == "reader-secret")
 // Words that stand for a password still to be set.
-|| (isUri && matchesAny(secret, [`(?i)^(?:changeme|redacted|your[_-]password)$`]))
+|| (isUri && matchesAny(secret, [`(?i)^(?:p|pw|pass|password|secret|user|changeme|redacted|your[_-]password)$`]))
 // Reserved hosts, and placeholder user and password pairs in tests.
 || (isUri && matchesAny(host, [`(?i)^(?:[a-z0-9-]+\.)*(?:test|example|invalid|example\.(?:com|org|net|internal|gov))\.?$`]))
 || (isUri && (isTest || matchesAny(path, [`^apps/desktop/src-tauri/src/detail_scrub\.rs$`])) && user in ["u", "user", "appuser"] && secret in ["p", "pw", "pass", "private", "secret", "s3cr3t"])
@@ -54,7 +54,7 @@ let isDefaultValue = matchesAny(secret, [
 || (isPassword && path == "packages/transactional/i18n/langs/messages.gen.ts")
 || (isPassword && path == "apps/api/src/tests/security/credential-column-classifications.json")
 // Passwords made of URL delimiters, for encoding tests.
-|| (isPassword && isTest && secret in ["p@ss:w/rd?#", "p@ss/1", "fixture%40:@/+#", "theirs"])
+|| (isPassword && isTest && secret in ["p@ss:w/rd?#", "p@ss/1", "fixture@:@/+#", "theirs"])
 // AWS's published example key.
 || (rule == "generic-api-key" && matchesAny(secret, [`EXAMPLEKEY$`]))
 '''

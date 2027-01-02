@@ -252,6 +252,8 @@ describe.skipIf(pinned.isErr())("what the configuration reports", () => {
     ["postgres", `owner:{${PASSWORD}`, REMOTE_HOST],
     // A default password is only harmless on a local service.
     ["postgres", "postgres:postgres", REMOTE_HOST],
+    ["postgres", "dev:dev", REMOTE_HOST],
+    ["postgres", `owner:${PASSWORD}`, "db:5432/app"],
     ["postgres", `owner:${PASSWORD}`, "localhost:5432/app"],
     // Only the host decides, not text later in the URL.
     ["postgres", `owner:${PASSWORD}`, `${REMOTE_HOST}?from=a@localhost`],
@@ -264,6 +266,11 @@ describe.skipIf(pinned.isErr())("what the configuration reports", () => {
 
   test.each([
     ["postgres", "stella:stella", "127.0.0.1:5432/stella"],
+    ["postgres", "stella:stella", "db:5432/app"],
+    ["postgres", "admin:admin", "localhost:5432/app"],
+    ["postgres", "user:password", "localhost:5432/app"],
+    ["postgres", "user:pass", "host:5432/db"],
+    ["redis", ":test", "redis:6379"],
     ["postgres", "postgres:postgres", "postgres:5432/stella"],
     ["postgres", "owner:$DB_PASSWORD", REMOTE_HOST],
     ["postgres", "owner:<password>", REMOTE_HOST],
