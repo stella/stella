@@ -926,7 +926,7 @@ const ClipboardCard = ({
         onFocus={() => onSelect(index)}
         variant="plain"
       >
-        <div className="relative min-h-0 flex-1 self-stretch overflow-hidden p-5">
+        <div className="relative flex min-h-0 flex-1 flex-col self-stretch overflow-hidden p-5">
           {renderFormat === "plainText" ? (
             <span
               className="text-muted-foreground text-3xs mb-2 flex items-center gap-1 leading-4 font-medium"

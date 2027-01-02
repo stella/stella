@@ -57,7 +57,7 @@ const SNAPSHOT = {
 } satisfies ClipboardSnapshot;
 
 /** The Clips window over a history whose newest picture has no words yet. */
-const openClips = async (page: Page) => {
+const openClips = async (page: Page, history = SNAPSHOT) => {
   await page.setViewportSize(IMAGE);
   await page.setContent(CONTRACT_HTML);
   const png = (await page.screenshot({ scale: "css" })).toString("base64");
@@ -65,7 +65,7 @@ const openClips = async (page: Page) => {
   await installTauriIpc(page, {
     windowLabel: "clipboard",
     unhandled: "resolveUndefined",
-    arg: { png, snapshot: SNAPSHOT },
+    arg: { png, snapshot: history },
     handlers: ({ png: base64, snapshot }) => ({
       clipboard_get_snapshot: () => ({
         ...snapshot,
@@ -205,4 +205,88 @@ test("a picture turning up as the results are drawn leaves the selection on the 
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("Enter");
   await expect.poll(async () => await copiedIds(page)).toEqual(["read"]);
+});
+
+test("the lens follows the pointer over the picture and click still copies", async ({
+  page,
+}) => {
+  const cards = await openClips(page);
+  const image = cards.first().locator("img").first();
+  const lens = cards.first().locator("[data-clipboard-lens]");
+  await image.hover();
+  await expect(lens).toBeVisible();
+  await expect(lens).toHaveCSS("background-size", /px [0-9.]+px/u);
+  const position = async () =>
+    await lens.evaluate((node) => node.style.backgroundPosition);
+  const initial = await position();
+  await page.mouse.move(
+    ...(await image.evaluate((node) => {
+      const rect = node.getBoundingClientRect();
+      return [
+        rect.left + rect.width * 0.6,
+        rect.top + rect.height / 2,
+      ] as const;
+    })),
+  );
+  await expect.poll(position).not.toBe(initial);
+  await image.hover({ position: { x: 1, y: 1 } });
+  await expect(lens).toBeHidden();
+  await image.click();
+  await expect.poll(async () => await copiedIds(page)).toEqual(["unread"]);
+});
+
+test("scroll a long clip past the preview limit without moving the rail", async ({
+  page,
+}) => {
+  const cards = await openClips(page, {
+    ...SNAPSHOT,
+    items: SNAPSHOT.items.map((item) =>
+      item.type === "text"
+        ? { ...item, plainText: `${"Smlouva o dílo\n".repeat(120)}Konec` }
+        : item,
+    ),
+  });
+  await page.setViewportSize({ width: 600, height: 420 });
+  const text = cards.nth(1).locator('[data-slot="scroll-area-viewport"]');
+  await text.hover();
+  await expect(text).toContainText("Konec");
+  const rail = page.getByRole("list");
+  const offset = await rail.evaluate((node) => node.scrollLeft);
+  const thumb = cards.nth(1).locator('[data-slot="scroll-area-thumb"]');
+  await expect(thumb).toBeVisible();
+  await thumb.hover();
+  await thumb.click();
+  await thumb.hover();
+  await page.mouse.down();
+  const bounds = await thumb.evaluate((node) => {
+    const { x, y } = node.getBoundingClientRect();
+    return { x, y };
+  });
+  await page.mouse.move(bounds.x + 2, bounds.y + 60, { steps: 4 });
+  await page.mouse.up();
+  await expect
+    .poll(async () => await text.evaluate((node) => node.scrollTop))
+    .toBeGreaterThan(0);
+  expect(await copiedIds(page)).toEqual([]);
+  await text.hover();
+  const dragged = await text.evaluate((node) => node.scrollTop);
+  await page.mouse.wheel(0, 4000);
+  await expect
+    .poll(async () => await text.evaluate((node) => node.scrollTop))
+    .toBeGreaterThan(dragged);
+  expect(await rail.evaluate((node) => node.scrollLeft)).toBe(offset);
+  await page.mouse.move(0, 0);
+  await expect
+    .poll(async () => await text.evaluate((node) => node.scrollTop))
+    .toBe(0);
+
+  await page.getByRole("searchbox").fill("Konec");
+  const result = cards.first().locator('[data-slot="scroll-area-viewport"]');
+  await result.hover();
+  await expect(result).toContainText("Smlouva");
+  await expect(result.locator("mark")).toBeInViewport();
+  await page.mouse.wheel(0, -4000);
+  await expect
+    .poll(async () => await result.evaluate((node) => node.scrollTop))
+    .toBe(0);
 });
