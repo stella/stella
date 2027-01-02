@@ -39,6 +39,7 @@ const createFrameSettler = (view: Window) => {
   let last = 0;
   let largest = 0;
   let fell = false;
+  let frameBeforeFall = 0;
   const isFrameAt = (height: number) =>
     Math.abs(view.innerHeight - height) <= 1;
   const follow = (height: number, isDown: boolean) => {
@@ -46,6 +47,7 @@ const createFrameSettler = (view: Window) => {
     last = height;
     largest = height;
     fell = isDown;
+    frameBeforeFall = view.innerHeight;
     return height;
   };
   return (height: number) => {
@@ -68,12 +70,16 @@ const createFrameSettler = (view: Window) => {
       return stop.asked === height ? stop.at : follow(height, height < stop.at);
     }
     largest = Math.max(largest, height);
-    if (height > last && fell) {
+    // A frame its page keeps taller has not gone down: the content changed.
+    if (height > last && fell && view.innerHeight < frameBeforeFall) {
       stops += 1;
       stop = { at: largest, asked: undefined, width: view.innerWidth };
       return stop.at;
     }
-    fell ||= height < last;
+    if (!fell && height < last) {
+      fell = true;
+      frameBeforeFall = view.innerHeight;
+    }
     last = height;
     return height;
   };
@@ -95,10 +101,12 @@ const createFrameSettler = (view: Window) => {
 export const createVisualHeightMeter = (view: Window & typeof globalThis) => {
   const { document } = view;
   const positionedBody = createPositionedBody(view);
-  const contentHeight = (body: HTMLElement) => {
+  const contentHeight = (body: HTMLElement, position: "own" | "measured") => {
     const root = document.documentElement.getBoundingClientRect();
-    // From the page's top edge, so a body's own margin above is in it.
-    const bodyTop = body.getBoundingClientRect().top - root.top;
+    // From the page's top edge, so a body's own margin above is in it. A
+    // margin that moves the body up does not move what the page positions.
+    const top = body.getBoundingClientRect().top - root.top;
+    const bodyTop = position === "own" ? top : Math.max(0, top);
     return Math.max(
       VISUAL_FRAME_START_HEIGHT,
       Math.round(root.height),
@@ -112,12 +120,12 @@ export const createVisualHeightMeter = (view: Window & typeof globalThis) => {
       return Math.max(1, Math.ceil(document.documentElement.scrollHeight));
     }
     if (view.getComputedStyle(body).position !== "static") {
-      return contentHeight(body);
+      return contentHeight(body, "own");
     }
     const sheets = [...document.adoptedStyleSheets];
     document.adoptedStyleSheets = [...sheets, positionedBody];
     try {
-      return contentHeight(body);
+      return contentHeight(body, "measured");
     } finally {
       document.adoptedStyleSheets = sheets;
     }

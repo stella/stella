@@ -203,6 +203,7 @@ import type {
 import {
   getAwaitedAssistantMessageId,
   getPausedChatTurn,
+  hasApprovalResponseAwaitingModelStep,
   hasUserAnswerablePart,
   isApprovalPart,
   isOpaquePersistedChatToolCallPart,
@@ -217,6 +218,10 @@ import {
   isChatMessageEditRefusal,
   settledChatErrorKey,
 } from "@/components/chat/chat-user-actions";
+import {
+  type ChatViewHeight,
+  ChatViewHeightContext,
+} from "@/components/chat/chat-view-height-context";
 import { ConnectConnectorCard } from "@/components/chat/connect-connector-card";
 import {
   AnsweredFromVersionNotice,
@@ -956,6 +961,29 @@ const openingConsult = (
     : undefined;
 };
 
+type ChatViewHeightScopeProps = {
+  children: ReactNode;
+  messages: ChatUIMessage[];
+  running: boolean;
+};
+
+const ChatViewHeightScope = ({
+  children,
+  messages,
+  running,
+}: ChatViewHeightScopeProps) => {
+  // An answered approval has no request of its own until the turn goes on.
+  const viewHeight: ChatViewHeight =
+    running ||
+    getAwaitedAssistantMessageId(messages) !== null ||
+    hasApprovalResponseAwaitingModelStep({ messages })
+      ? "kept"
+      : "follows";
+  return (
+    <ChatViewHeightContext value={viewHeight}>{children}</ChatViewHeightContext>
+  );
+};
+
 export const ChatThreadMessages = ({
   activeSkill,
   activitySession,
@@ -1026,7 +1054,6 @@ export const ChatThreadMessages = ({
   const { lastAnswerId, retryableAssistantMessageId } =
     useAnswerTargets(messages);
   const continuePaused = generationActive ? undefined : onContinuePausedTurn;
-  const shouldShowToolCalls = showToolCallDetails ?? showToolCalls ?? false;
   const turns = buildMessageTurns(messages);
   const startedVersions = versionStarts(messages);
   const activeTurnMessageIds = activeTurnMessageIdsOf(turns, generationActive);
@@ -1113,7 +1140,7 @@ export const ChatThreadMessages = ({
         }
         revisionThreadId={turnAction(threadRef?.threadId)}
         rewriteNote={isTextMessage ? rewrites.noteOf(message) : null}
-        shouldShowToolCalls={shouldShowToolCalls}
+        shouldShowToolCalls={showToolCallDetails ?? showToolCalls ?? false}
         streamdownComponents={streamdownComponents}
         threadAnonymization={threadAnonymization}
         threadRef={threadRef}
@@ -1128,145 +1155,147 @@ export const ChatThreadMessages = ({
     // Sent messages persist a same-matter mention without its matter; the
     // scope gives every reference chip below the thread's matter.
     <ChatActivitySessionContext value={activitySession}>
-      <ReferenceRenderScope workspaceId={workspaceId}>
-        {scrollRef !== null && <ChatTranscriptCopy rootRef={scrollRef} />}
-        {branchSource !== undefined && scrollRef !== null && (
-          <ChatSelectionToolbar
-            key={branchSource.threadRef.threadId}
-            rootRef={scrollRef}
-            source={branchSource}
-            messages={messages}
-            isGenerating={generationActive}
-            onAnswerEdited={ownChatOnly(viewer, onAnswerEdited)}
-            answerRewriteAvailability={answerRewriteAvailability}
-          />
-        )}
-        {canLoadOlder && (
-          <LoadOlderSentinel
-            isLoadingOlder={isLoadingOlder}
-            onLoadOlder={triggerLoadOlder}
-            ref={sentinelRef}
-          />
-        )}
-        {turns.map((turn, turnIndex) => {
-          const live = placeLiveTurnStatus({
-            turnBody: turn.body,
-            isActive:
-              generationActive &&
-              turnIndex === turns.length - 1 &&
-              computerWait === null,
-            latestAssistantId: retryableAssistantMessageId,
-            sentAt: turnSentAt,
-          });
-          const first = turn.body.at(0)?.message;
-          const turnConsult = openingConsult(first);
-          const body = live.body(
-            <TurnSkills
-              activeSkillId={activeSkill?.skillId}
-              header={turn.type === "user" ? turn.header : undefined}
-              body={turn.body}
-            >
-              {turn.type === "user" && (
-                <EarlierVersionComments afterMessageId={turn.header.id} />
-              )}
-              {turnConsult && first && (
-                <ChatRenderErrorBoundary
-                  fallback={<MessageRenderFallback message={first} />}
-                  resetOn={turnConsult}
-                  surface="chat-message"
-                >
-                  <Message from="activity" data-chat-message-id={first.id}>
-                    <MessageContent className="w-full">
-                      <ChatActivityPart part={turnConsult} />
-                    </MessageContent>
-                  </Message>
-                </ChatRenderErrorBoundary>
-              )}
-              {turn.body.map(({ message, index }) => {
-                const shownAsConsult =
-                  turnConsult !== undefined &&
-                  message === first &&
-                  message.role === "activity";
-                return (
-                  <Fragment
-                    key={chatMessageRowKey(activitySession, message.id)}
-                  >
-                    {!shownAsConsult &&
-                      renderMessageNode(
-                        message,
-                        index,
-                        message === first ? turnConsult : undefined,
-                      )}
-                    <EarlierVersionComments afterMessageId={message.id} />
-                  </Fragment>
-                );
-              })}
-            </TurnSkills>,
-          );
-          if (turn.type === "orphan") {
-            return (
-              <ConsultDisclosureScope
-                key={first && chatMessageRowKey(activitySession, first.id)}
+      <ChatViewHeightScope messages={messages} running={generationActive}>
+        <ReferenceRenderScope workspaceId={workspaceId}>
+          {scrollRef !== null && <ChatTranscriptCopy rootRef={scrollRef} />}
+          {branchSource !== undefined && scrollRef !== null && (
+            <ChatSelectionToolbar
+              key={branchSource.threadRef.threadId}
+              rootRef={scrollRef}
+              source={branchSource}
+              messages={messages}
+              isGenerating={generationActive}
+              onAnswerEdited={ownChatOnly(viewer, onAnswerEdited)}
+              answerRewriteAvailability={answerRewriteAvailability}
+            />
+          )}
+          {canLoadOlder && (
+            <LoadOlderSentinel
+              isLoadingOlder={isLoadingOlder}
+              onLoadOlder={triggerLoadOlder}
+              ref={sentinelRef}
+            />
+          )}
+          {turns.map((turn, turnIndex) => {
+            const live = placeLiveTurnStatus({
+              turnBody: turn.body,
+              isActive:
+                generationActive &&
+                turnIndex === turns.length - 1 &&
+                computerWait === null,
+              latestAssistantId: retryableAssistantMessageId,
+              sentAt: turnSentAt,
+            });
+            const first = turn.body.at(0)?.message;
+            const turnConsult = openingConsult(first);
+            const body = live.body(
+              <TurnSkills
+                activeSkillId={activeSkill?.skillId}
+                header={turn.type === "user" ? turn.header : undefined}
+                body={turn.body}
               >
-                {body}
-                {live.afterTurn}
+                {turn.type === "user" && (
+                  <EarlierVersionComments afterMessageId={turn.header.id} />
+                )}
+                {turnConsult && first && (
+                  <ChatRenderErrorBoundary
+                    fallback={<MessageRenderFallback message={first} />}
+                    resetOn={turnConsult}
+                    surface="chat-message"
+                  >
+                    <Message from="activity" data-chat-message-id={first.id}>
+                      <MessageContent className="w-full">
+                        <ChatActivityPart part={turnConsult} />
+                      </MessageContent>
+                    </Message>
+                  </ChatRenderErrorBoundary>
+                )}
+                {turn.body.map(({ message, index }) => {
+                  const shownAsConsult =
+                    turnConsult !== undefined &&
+                    message === first &&
+                    message.role === "activity";
+                  return (
+                    <Fragment
+                      key={chatMessageRowKey(activitySession, message.id)}
+                    >
+                      {!shownAsConsult &&
+                        renderMessageNode(
+                          message,
+                          index,
+                          message === first ? turnConsult : undefined,
+                        )}
+                      <EarlierVersionComments afterMessageId={message.id} />
+                    </Fragment>
+                  );
+                })}
+              </TurnSkills>,
+            );
+            if (turn.type === "orphan") {
+              return (
+                <ConsultDisclosureScope
+                  key={first && chatMessageRowKey(activitySession, first.id)}
+                >
+                  {body}
+                  {live.afterTurn}
+                </ConsultDisclosureScope>
+              );
+            }
+            const headerAuthor = authorOf(turn.header);
+            return (
+              <ConsultDisclosureScope key={turn.header.id}>
+                <VersionStartLine
+                  openFileFieldId={activeFileFieldId}
+                  version={startedVersions.get(turn.header.id)}
+                  workspaceId={workspaceId}
+                />
+                {stickyUserMessages ? (
+                  <StickyUserTurn
+                    textDensity={textDensity}
+                    authorName={rewrites.othersName(headerAuthor)}
+                    headerMessage={turn.header}
+                    isGenerating={generationActive}
+                    restorationPairs={getFollowingAssistantRestorations(
+                      messages,
+                      turn.index,
+                    )}
+                    rewriteNote={rewrites.noteOf(turn.header)}
+                    scrollRef={scrollRef}
+                    sender={headerAuthor}
+                    threadRef={threadRef}
+                    userMessageEdit={rewriteAction(userMessageEdit)}
+                  >
+                    {body}
+                    {live.afterTurn}
+                  </StickyUserTurn>
+                ) : (
+                  <>
+                    {renderMessageNode(turn.header, turn.index)}
+                    {body}
+                    {live.afterTurn}
+                  </>
+                )}
               </ConsultDisclosureScope>
             );
-          }
-          const headerAuthor = authorOf(turn.header);
-          return (
-            <ConsultDisclosureScope key={turn.header.id}>
-              <VersionStartLine
-                openFileFieldId={activeFileFieldId}
-                version={startedVersions.get(turn.header.id)}
-                workspaceId={workspaceId}
-              />
-              {stickyUserMessages ? (
-                <StickyUserTurn
-                  textDensity={textDensity}
-                  authorName={rewrites.othersName(headerAuthor)}
-                  headerMessage={turn.header}
-                  isGenerating={generationActive}
-                  restorationPairs={getFollowingAssistantRestorations(
-                    messages,
-                    turn.index,
-                  )}
-                  rewriteNote={rewrites.noteOf(turn.header)}
-                  scrollRef={scrollRef}
-                  sender={headerAuthor}
-                  threadRef={threadRef}
-                  userMessageEdit={rewriteAction(userMessageEdit)}
-                >
-                  {body}
-                  {live.afterTurn}
-                </StickyUserTurn>
-              ) : (
-                <>
-                  {renderMessageNode(turn.header, turn.index)}
-                  {body}
-                  {live.afterTurn}
-                </>
-              )}
-            </ConsultDisclosureScope>
-          );
-        })}
-        {showThreadError(error) && (
-          <ChatErrorMessage
-            answer={messages.at(-1)}
-            error={error}
-            isGenerating={generationActive}
-            onResend={onResend}
-            onSendWithoutAnonymization={onSendWithoutAnonymization}
-            threadRef={threadRef}
-          />
-        )}
-        {generationActive && computerWait !== null && (
-          <ComputerWaitIndicator wait={computerWait} />
-        )}
-        {queue !== undefined && queue.items.length > 0 && (
-          <QueuedUserMessages queue={queue} viewer={viewer} />
-        )}
-      </ReferenceRenderScope>
+          })}
+          {showThreadError(error) && (
+            <ChatErrorMessage
+              answer={messages.at(-1)}
+              error={error}
+              isGenerating={generationActive}
+              onResend={onResend}
+              onSendWithoutAnonymization={onSendWithoutAnonymization}
+              threadRef={threadRef}
+            />
+          )}
+          {generationActive && computerWait !== null && (
+            <ComputerWaitIndicator wait={computerWait} />
+          )}
+          {queue !== undefined && queue.items.length > 0 && (
+            <QueuedUserMessages queue={queue} viewer={viewer} />
+          )}
+        </ReferenceRenderScope>
+      </ChatViewHeightScope>
     </ChatActivitySessionContext>
   );
 };

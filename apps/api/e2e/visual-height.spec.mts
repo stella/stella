@@ -67,6 +67,10 @@ const VIEWS: Record<string, View> & { "tall content": View } = {
     html: `${css("body{position:relative}")}${tallPinned}`,
     height: 420,
   },
+  "a body moved up by its margin": {
+    html: `${css("body{margin:-100px 0 0}i{position:absolute;top:400px;height:100px}")}<i>x</i>`,
+    height: 500,
+  },
   "a fixed body with more in it": {
     html: `${css("body{height:100px;overflow:auto}")}${box(420)}`,
     height: 420,
@@ -154,7 +158,10 @@ const showView = async (page: Page, html: string) => {
       ) {
         return;
       }
-      frame.style.height = `${sized.height}px`;
+      frame.dataset["asked"] = String(sized.height);
+      if (frame.dataset["held"] === undefined) {
+        frame.style.height = `${sized.height}px`;
+      }
       frame.dataset["messages"] = String(Number(frame.dataset["messages"]) + 1);
     });
     // safe-html: the API-owned shell composes the bundled runtime and its guest policy.
@@ -247,4 +254,28 @@ test("a new width lets a held frame follow again", async ({ page }) => {
   await expect.poll(height).toBe(600);
   await page.setViewportSize({ width: 500, height: 720 });
   await expect.poll(height).toBe(400);
+});
+
+test("a view that changes twice in a frame that is held asks for its last height", async ({
+  page,
+}) => {
+  const { frame, guest } = await showView(
+    page,
+    '<div id="m" style="height:900px"></div>',
+  );
+  await expect(frame).toHaveAttribute("data-asked", "900");
+  await settle(guest);
+  await frame.evaluate((element) => {
+    if (element instanceof HTMLIFrameElement) {
+      element.dataset["held"] = "";
+    }
+  });
+  for (const height of [400, 450]) {
+    await guest.locator("#m").evaluate((element, next) => {
+      element.style.height = `${next}px`;
+    }, height);
+    await settle(guest);
+    await expect(frame).toHaveAttribute("data-asked", String(height));
+  }
+  expect((await frame.boundingBox())?.height).toBe(900);
 });

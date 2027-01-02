@@ -29,6 +29,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { useChatEditorManager } from "@/components/chat-editor-provider";
 import type { ChatPart } from "@/components/chat/chat-ui-tools-types";
+import { useChatViewHeight } from "@/components/chat/chat-view-height-context";
 import { useTheme } from "@/components/theme-provider";
 import { useOpenDecisionTab } from "@/features/case-law/open-decision-tab";
 import { decisionOptions } from "@/features/case-law/queries/decisions";
@@ -64,7 +65,7 @@ const GeneratedVisualFrame = ({
   const t = useTranslations();
   const { resolvedTheme } = useTheme();
   const frame = useRef<HTMLIFrameElement>(null);
-  const [height, setHeight] = useState<number>(VISUAL_FRAME_START_HEIGHT);
+  const [height, askHeight] = useChatViewHeight(VISUAL_FRAME_START_HEIGHT);
   const [confirmUrl, setConfirmUrl] = useState<string | null>(null);
   const { insertPastedTextIntoThread } = useChatEditorManager();
   const { open: openDecision } = useOpenDecisionTab();
@@ -201,10 +202,10 @@ const GeneratedVisualFrame = ({
     }
     switch (message.kind) {
       case "resize":
-        setHeight(message.height);
+        askHeight(message.height);
         return;
       case "ready":
-        setHeight(message.size.height);
+        askHeight(message.size.height);
         return;
       case "open-link":
         setConfirmUrl(message.url);
