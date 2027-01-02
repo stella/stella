@@ -632,6 +632,7 @@
     "overdue": "Vėluojama",
     "overdueDueDate": "<status>Terminas praleistas</status> · {date}",
     "owner": "Vykdo",
+    "parentTask": "Pagrindinė užduotis",
     "peopleLoadFailed": "Žmonių sąrašas neįkeltas.",
     "priority": "Prioritetas",
     "priorityValues": {

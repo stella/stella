@@ -632,6 +632,7 @@
     "overdue": "Überfällig",
     "overdueDueDate": "<status>Überfällig</status> · {date}",
     "owner": "Bearbeitet von",
+    "parentTask": "Übergeordnete Aufgabe",
     "peopleLoadFailed": "Die Personenliste wurde nicht geladen.",
     "priority": "Priorität",
     "priorityValues": {

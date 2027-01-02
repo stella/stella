@@ -632,6 +632,7 @@
     "overdue": "Tähtaeg ületatud",
     "overdueDueDate": "<status>Tähtaeg ületatud</status> · {date}",
     "owner": "Tegeleb",
+    "parentTask": "Ülemülesanne",
     "peopleLoadFailed": "Inimeste loendit ei laaditud.",
     "priority": "Prioriteet",
     "priorityValues": {

@@ -13,7 +13,6 @@ import {
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { isClosedTaskStatus } from "@stll/api-contract/entity-options";
 import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
 import { KanbanIcon } from "@stll/ui/icons";
 import type { KanbanGroup } from "@stll/ui/kanban";
@@ -29,18 +28,18 @@ import {
 } from "@stll/ui/kanban";
 import { stellaToast } from "@stll/ui/toast";
 
-import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import {
   QueryViewFeedback,
   SettledQueryViewFeedback,
 } from "@/components/query-view-feedback";
 import { getInternalPropertyId } from "@/components/workspaces/entity-utils";
+import type { TypedTaskInput } from "@/components/workspaces/tasks/task-quick-add";
 import { useFormatter } from "@/i18n/formatting-context";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import type { PropertyOptionColor } from "@/lib/api-contract";
 import { detached } from "@/lib/detached";
-import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
+import { unwrapApiResponse } from "@/lib/errors/api";
 import { ClientOperationError } from "@/lib/errors/client";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import {
@@ -52,7 +51,6 @@ import {
   resolveExactDuplicates,
 } from "@/lib/files/exact-duplicate-queries";
 import { useExactDuplicateUploadStore } from "@/lib/files/exact-duplicate-upload-store";
-import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import type { WorkspaceEntity, WorkspaceView } from "@/lib/types";
@@ -77,6 +75,7 @@ import { useUpdateProperty } from "@/lib/workspaces/mutations/properties";
 import {
   invalidateTaskQueries,
   moveTaskAssigneeRequest,
+  useCreateNamedTask,
 } from "@/lib/workspaces/mutations/tasks";
 import {
   uploadFileEntitiesBatched,
@@ -105,6 +104,7 @@ import { KanbanSubgroupBoard } from "@/routes/_protected.workspaces/$workspaceId
 import {
   buildKanbanAssigneeMatrix,
   canMoveCardToSubgroupLane,
+  groupTakesNewTask,
   isKanbanSubgroupProperty,
   resolveAssigneeLaneDropIntent,
   resolveWorkspaceKanbanDynamicSubgroup,
@@ -134,7 +134,6 @@ type SettleCardMovesOptions = {
 };
 
 export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
-  const idempotentSubmit = useIdempotentSubmit();
   const t = useTranslations();
   const format = useFormatter();
   const labels = useBatchUploadLabels();
@@ -151,95 +150,7 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
   const queryClient = useQueryClient();
   const [hiddenGroups, setHiddenGroups] = useState(new Set());
   const [localColumnOrder, setLocalColumnOrder] = useState<string[]>([]);
-  const [isTaskCreationPending, setIsTaskCreationPending] = useState(false);
-  const taskCreationPendingRef = useRef(false);
-
-  const handleCreate = async (
-    taskStatus: string | undefined,
-  ): Promise<string | null> => {
-    if (taskCreationPendingRef.current) {
-      return null;
-    }
-    const inspector = useInspectorTabsStore.getState();
-    const pendingTaskId = inspector.openPendingTask({
-      workspaceId,
-      label: t("tasks.newTask"),
-    });
-    taskCreationPendingRef.current = true;
-    setIsTaskCreationPending(true);
-    const body = taskStatus
-      ? {
-          name: "",
-          status: taskStatus,
-        }
-      : {
-          name: "",
-        };
-
-    const createResult = await Result.tryPromise(async () =>
-      idempotentSubmit.run({
-        operation: JSON.stringify([
-          'api.tasks({workspaceId:toSafeId<"workspace">(workspaceId)})',
-          { workspaceId: toSafeId<"workspace">(workspaceId) },
-        ]),
-        body,
-        send: async (creationPayload, request) =>
-          api
-            .tasks({ workspaceId: toSafeId<"workspace">(workspaceId) })
-            .put(creationPayload, request),
-      }),
-    );
-
-    taskCreationPendingRef.current = false;
-    setIsTaskCreationPending(false);
-
-    if (Result.isError(createResult)) {
-      inspector.closeTab(pendingTaskId);
-      analytics.captureError(createResult.error, {
-        fingerprintKey: "KanbanView.handleCreate:failure",
-        scope: {
-          type: "handler",
-          handlerId: "KanbanView.handleCreate:failure",
-        },
-      });
-      notifyUserError(createResult.error, t("errors.actionFailed"));
-      return null;
-    }
-
-    const { data: taskData, error: taskError } = createResult.value;
-
-    const entityId = taskData?.entityId;
-    if (taskError || !entityId) {
-      analytics.captureError(
-        taskError
-          ? toAPIError(taskError)
-          : new ClientOperationError({
-              action: "create-task",
-              message: "Task creation returned no entity ID",
-            }),
-        {
-          fingerprintKey: "KanbanView.handleCreate:failure-2",
-          scope: {
-            type: "handler",
-            handlerId: "KanbanView.handleCreate:failure-2",
-          },
-        },
-      );
-      inspector.closeTab(pendingTaskId);
-      notifyUserError(
-        taskError ? toAPIError(taskError) : undefined,
-        t("errors.actionFailed"),
-      );
-      return null;
-    }
-
-    stellaToast.add({
-      title: t("success.taskCreated"),
-      type: "success",
-    });
-    inspector.resolvePendingTask({ pendingTaskId, taskId: entityId });
-    return entityId;
-  };
+  const createTask = useCreateNamedTask();
 
   const { hiddenProperties } = view.layout;
   const configuredGroupBy =
@@ -740,19 +651,8 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
     renameEntity.mutate({ workspaceId, entityId, name: newName });
   };
 
-  const canCreateTaskInLane = (laneValue: string | null) => {
-    if (!isStatusGrouping) {
-      return false;
-    }
-    if (subgroup.type === "property") {
-      return true;
-    }
-    return (
-      subgroup.type === "built-in" &&
-      subgroup.group.id === getInternalPropertyId("kind") &&
-      laneValue === "task"
-    );
-  };
+  const canCreateTaskInLane = (laneValue: string | null) =>
+    isStatusGrouping && groupTakesNewTask(subgroup, laneValue);
 
   const subgroupFieldContent = (laneValue: string | null) => {
     if (subgroup.type !== "property") {
@@ -793,32 +693,76 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
     return panic("Kanban subgroup property is not writable");
   };
 
-  const handleCreateTaskInCell = async (
-    status: string,
-    laneValue: string | null,
-  ) => {
-    const entityId = await handleCreate(status);
-    if (!entityId || subgroup.type !== "property" || laneValue === null) {
-      return;
-    }
-
-    const content = subgroupFieldContent(laneValue);
-    if (content === null) {
-      return;
-    }
-
-    await upsertField.mutateAsync({
-      expectedFieldId: "empty",
-      workspaceId,
-      propertyId: subgroup.property.id,
-      entityId,
+  // The task is saved by now: a refused field write tells the person by
+  // itself, and the board then shows the task where it really is.
+  const placeCreatedTask = async (
+    entityId: string,
+    {
+      propertyId,
       content,
-    });
+    }: Pick<Parameters<typeof upsertFieldRequest>[0], "propertyId" | "content">,
+  ) => {
+    await Result.tryPromise(
+      async () =>
+        await upsertField.mutateAsync({
+          expectedFieldId: "empty",
+          workspaceId,
+          propertyId,
+          entityId,
+          content,
+        }),
+    );
     await invalidateChangedEntities({
       queryClient,
       workspaceId,
       entityIds: [entityId],
     });
+  };
+
+  const handleCreateInColumn = async (
+    columnValue: string | null,
+    task: TypedTaskInput,
+  ) => {
+    const { entityId } = await createTask.mutateAsync({
+      ...task,
+      workspaceId,
+      status: isStatusGrouping ? (columnValue ?? undefined) : undefined,
+    });
+    if (groupByProperty !== null && columnValue !== null) {
+      await placeCreatedTask(entityId, {
+        propertyId: groupByPropertyId,
+        content: { version: 1, type: "single-select", value: columnValue },
+      });
+    }
+  };
+
+  const handleCreateTaskInCell = async (
+    {
+      columnValue,
+      laneValue,
+    }: { columnValue: string; laneValue: string | null },
+    task: TypedTaskInput,
+  ) => {
+    // Resolved first: once the task is saved nothing may fail the typed line,
+    // or trying again would create the task twice.
+    const placement =
+      subgroup.type === "property" && laneValue !== null
+        ? {
+            propertyId: subgroup.property.id,
+            content: subgroupFieldContent(laneValue),
+          }
+        : null;
+    const { entityId } = await createTask.mutateAsync({
+      ...task,
+      workspaceId,
+      status: columnValue,
+    });
+    if (placement !== null && placement.content !== null) {
+      await placeCreatedTask(entityId, {
+        propertyId: placement.propertyId,
+        content: placement.content,
+      });
+    }
   };
 
   // The dragged card supplies its own source lane (the subgroup cell it was
@@ -1113,7 +1057,6 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
             cardFields={cardFields}
             hasMore={subgroupQuery.hasNextPage}
             isLoadingMore={subgroupQuery.isFetchingNextPage}
-            isTaskCreationPending={isTaskCreationPending}
             loadedEntityCount={subgroupEntities.length}
             matrix={visibleSubgroupMatrix}
             canMoveCards={
@@ -1125,12 +1068,7 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
                 ? (columnValue, color) => handleChangeColor(columnValue, color)
                 : undefined
             }
-            onCreateTask={(status, laneValue) => {
-              detached(
-                handleCreateTaskInCell(status, laneValue),
-                "kanban-view.create-task-in-cell",
-              );
-            }}
+            onCreateTask={handleCreateTaskInCell}
             onDropCard={(cards, columnValue, laneValue) => {
               detached(
                 handleDropCardInCell(cards, columnValue, laneValue),
@@ -1187,18 +1125,9 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
                   : undefined
               }
               onCreate={
-                isStatusGrouping && isClosedTaskStatus(value)
-                  ? undefined
-                  : () => {
-                      detached(
-                        handleCreate(
-                          isStatusGrouping && value !== null
-                            ? value
-                            : undefined,
-                        ),
-                        "kanban-view.create",
-                      );
-                    }
+                groupTakesNewTask(grouping, value)
+                  ? async (task) => await handleCreateInColumn(value, task)
+                  : undefined
               }
               onDrop={(cards) => {
                 detached(handleDrop(value, cards), "kanban-view.drop-card");

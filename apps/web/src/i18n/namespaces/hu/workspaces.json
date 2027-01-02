@@ -632,6 +632,7 @@
     "overdue": "Lejárt",
     "overdueDueDate": "<status>Lejárt</status> · {date}",
     "owner": "Kezeli",
+    "parentTask": "Szülőfeladat",
     "peopleLoadFailed": "A személyek listája nem töltődött be.",
     "priority": "Prioritás",
     "priorityValues": {

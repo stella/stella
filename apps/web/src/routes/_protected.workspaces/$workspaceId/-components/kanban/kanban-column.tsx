@@ -45,6 +45,11 @@ import {
   ColumnCalculation,
 } from "@stll/workspace-ui/calculations";
 
+import {
+  TaskQuickAdd,
+  useTaskQuickAdd,
+} from "@/components/workspaces/tasks/task-quick-add";
+import type { CreateTypedTask } from "@/components/workspaces/tasks/task-quick-add";
 import { useColorPickerText } from "@/hooks/use-color-picker-text";
 import { useExternalFileDrop } from "@/hooks/use-external-file-drop";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -95,7 +100,7 @@ type KanbanColumnProps = {
   onRenameColumn?: ((newName: string) => void) | undefined;
   onRenameEntity?: ((entityId: string, newName: string) => void) | undefined;
   onHideColumn?: (() => void) | undefined;
-  onCreate?: (() => void) | undefined;
+  onCreate?: CreateTypedTask | undefined;
   onDeleteAll?: (() => void) | undefined;
   hasMore?: boolean | undefined;
   isLoadingMore?: boolean | undefined;
@@ -146,6 +151,7 @@ export const KanbanColumn = ({
   const scrollRef = useRef<HTMLDivElement>(null);
   const dragHandleRef = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState(false);
+  const quickAdd = useTaskQuickAdd(async (task) => await onCreate?.(task));
 
   const cardVirtualizer = useVirtualizer({
     count: entities.length,
@@ -227,9 +233,23 @@ export const KanbanColumn = ({
 
   // Its place depends on whether the column holds cards, so it waits for them
   // rather than jump from the foot to the head of an empty column.
-  const taskFooterPlacement = entities.length === 0 ? "start" : "end";
+  const restingFooterPlacement = entities.length === 0 ? "start" : "end";
+  // A field being typed into stays put while the saved cards arrive.
+  const [openFooterPlacement, setOpenFooterPlacement] = useState(
+    restingFooterPlacement,
+  );
+  const taskFooterPlacement = quickAdd.isShown
+    ? openFooterPlacement
+    : restingFooterPlacement;
+  const openQuickAdd = () => {
+    if (!quickAdd.isShown) {
+      setOpenFooterPlacement(restingFooterPlacement);
+    }
+    quickAdd.open();
+  };
+  const showsAddButton = taskOnly && onCreate && !entitiesPending;
   const taskFooter =
-    taskOnly && onCreate && !entitiesPending ? (
+    showsAddButton || quickAdd.isShown ? (
       <div
         className={cn(
           "pb-2",
@@ -238,9 +258,17 @@ export const KanbanColumn = ({
           taskFooterPlacement === "start" ? "-mt-2" : "px-2",
         )}
       >
-        <KanbanCellAction onClick={onCreate}>
-          {t("tasks.newTask")}
-        </KanbanCellAction>
+        <TaskQuickAdd
+          className={cn(taskFooterPlacement === "start" && "pt-2")}
+          label={t("tasks.newTask")}
+          layout="card"
+          quickAdd={quickAdd}
+        />
+        {showsAddButton && (
+          <KanbanCellAction id={quickAdd.triggerId} onClick={openQuickAdd}>
+            {t("tasks.newTask")}
+          </KanbanCellAction>
+        )}
       </div>
     ) : null;
 
@@ -340,7 +368,7 @@ export const KanbanColumn = ({
                 {
                   label: t("tasks.newTask"),
                   icon: <SquareCheckIcon />,
-                  onClick: onCreate,
+                  onClick: openQuickAdd,
                 },
               ]
             : []
