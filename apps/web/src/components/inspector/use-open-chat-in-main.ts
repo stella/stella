@@ -54,7 +54,12 @@ export const useOpenChatInMain = () => {
     const shown =
       previewFieldId === undefined ? undefined : findFileTab(previewFieldId);
     const leave = async () => await router.navigate(route);
-    const tab = shown ? await leaveFollowingFile(shown, leave) : await leave();
+    let tab: FileTab | undefined;
+    if (shown) {
+      tab = await leaveFollowingFile(shown, leave);
+    } else {
+      await leave();
+    }
     if (router.state.location.pathname !== path) {
       return false;
     }
