@@ -715,7 +715,10 @@ const namedCategory = ({
   ) {
     return "e2e-surface";
   }
-  if (/(?:Bun\.spawn|spawnSync|execFile|execa)\s*\(/u.test(text)) {
+  if (
+    /(?:Bun\.spawn|spawnSync|execFile|execa)\s*\(/u.test(text) ||
+    /\bnew Worker\s*\(\s*new URL\s*\(/u.test(text)
+  ) {
     return "spawned-entry";
   }
   if (/\bBun\.build\s*\(/u.test(text)) {
