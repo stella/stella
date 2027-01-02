@@ -624,16 +624,22 @@ a.reader-note-ref:hover {
   [data-reader-scrolled] [data-reader-full-row] > :is(td, th) {
     mask-image: linear-gradient(
       to right,
-      transparent var(--reader-scrolled),
-      black calc(var(--reader-scrolled) + min(var(--reader-scrolled), 1.5rem))
+      transparent var(--reader-row-scrolled),
+      black
+        calc(
+          var(--reader-row-scrolled) + min(var(--reader-row-scrolled), 1.5rem)
+        )
     );
   }
 
   [data-reader-scrolled] [data-reader-full-row] > :is(td, th):dir(rtl) {
     mask-image: linear-gradient(
       to left,
-      transparent var(--reader-scrolled),
-      black calc(var(--reader-scrolled) + min(var(--reader-scrolled), 1.5rem))
+      transparent var(--reader-row-scrolled),
+      black
+        calc(
+          var(--reader-row-scrolled) + min(var(--reader-row-scrolled), 1.5rem)
+        )
     );
   }
 

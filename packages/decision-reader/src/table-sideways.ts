@@ -36,7 +36,7 @@ export const heldColumnsOf = (box: HTMLElement): HeldColumns => {
 };
 
 /** The fade beside the columns that stay, as wide as `2rem` in reader.css. */
-const HELD_FADE_PX = 32;
+export const HELD_FADE_PX = 32;
 
 type RevealInTableOptions = {
   /** What the words to show stand in. */

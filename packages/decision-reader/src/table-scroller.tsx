@@ -10,7 +10,7 @@ import {
 import type { ScrollEdgeFade } from "@stll/ui/scroll-edge-fade";
 import { cn } from "@stll/ui/utils";
 
-import { heldColumnsOf, NONE_HELD } from "./table-sideways";
+import { HELD_FADE_PX, heldColumnsOf, NONE_HELD } from "./table-sideways";
 import type { HeldColumns } from "./table-sideways";
 
 /**
@@ -38,7 +38,11 @@ const ROUNDING_PX = 1;
 
 type WideTable = HeldColumns &
   ScrollEdgeFade & {
-    /** How far other columns have gone under the held ones. */
+    /**
+     * How far other columns have gone under the held ones, up to the width of
+     * the fade. Every cell inherits it, so a value that went on changing would
+     * restyle the whole table on each frame of a scroll.
+     */
     scrolled: number;
   };
 
@@ -64,8 +68,29 @@ const wideTableOf = (box: HTMLElement, columns: HeldColumns): WideTable => {
     // The box's own fade would cover the held columns; theirs is beside them.
     [startFade]: "0px",
     ...columns,
-    scrolled: Math.abs(box.scrollLeft),
+    scrolled: Math.min(Math.abs(box.scrollLeft), HELD_FADE_PX),
   };
+};
+
+const isSameTable = (first: WideTable, second: WideTable): boolean =>
+  first.held === second.held &&
+  first.heldWidth === second.heldWidth &&
+  first.scrolled === second.scrolled &&
+  first.secondStart === second.secondStart &&
+  first["--scroll-fade-left"] === second["--scroll-fade-left"] &&
+  first["--scroll-fade-right"] === second["--scroll-fade-right"];
+
+const FULL_ROW_CELL_SELECTOR = "[data-reader-full-row] > *";
+
+/** A row of one cell fades where the box begins, and alone needs to know how
+ *  far that is. */
+const placeFullRowFades = (box: HTMLElement) => {
+  const distance = `${Math.abs(box.scrollLeft)}px`;
+  for (const cell of box.querySelectorAll<HTMLElement>(
+    FULL_ROW_CELL_SELECTOR,
+  )) {
+    cell.style.setProperty("--reader-row-scrolled", distance);
+  }
 };
 
 const styleOf = ({
@@ -108,9 +133,18 @@ export const TableScroller = ({ children, label }: TableScrollerProps) => {
     (node, emit) => {
       let isShown = false;
       let columns = NONE_HELD;
+      let shown: WideTable | null = null;
       const show = () => {
-        if (isShown) {
-          emit(wideTableOf(node, columns));
+        if (!isShown) {
+          return;
+        }
+        if (columns.held !== "none") {
+          placeFullRowFades(node);
+        }
+        const next = wideTableOf(node, columns);
+        if (shown === null || !isSameTable(shown, next)) {
+          shown = next;
+          emit(next);
         }
       };
       // Only reads, so that hundreds of tables are laid out once, not one by
@@ -122,6 +156,7 @@ export const TableScroller = ({ children, label }: TableScrollerProps) => {
         show();
         // Most tables fit from the start and have nothing to say.
         if (wasShown && !isShown) {
+          shown = null;
           emit(null);
         }
       };
