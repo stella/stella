@@ -15,6 +15,8 @@
  */
 
 import type { Block } from "@stll/legal-ast/document-ast";
+import { gapsAround } from "@stll/legal-ast/provision-preview";
+import type { StatuteAnchorScheme } from "@stll/legal-ast/statute-anchor-scheme";
 import { blockGaps } from "@stll/legal-ast/text-gap";
 
 // Anchored plain text (`[anchor] text`) is what the decision section already
@@ -22,6 +24,7 @@ import { blockGaps } from "@stll/legal-ast/text-gap";
 // passage back by. Corpus-neutral despite the name.
 import { formatDecisionForPrompt } from "@/api/lib/case-law/analysis-prompt";
 import { servedBlockText } from "@/api/lib/legal-search/statute-text-gaps";
+import type { StatuteTextGapCounts } from "@/api/lib/legal-search/statute-text-gaps";
 
 type SelectedStatuteProvision = {
   /** The provision's own anchor, from the heading that opens it. */
@@ -46,7 +49,7 @@ export type StatuteProvisionSelection = {
   partial: boolean;
   omittedProvisionCount: number;
   /** Places where the source's words are missing: in `text`, or outside it. */
-  textGaps: { here: number; elsewhere: number };
+  textGaps: StatuteTextGapCounts;
   /** Each provision named here, whole: one cut short is judged by all of it. */
   shownBlocks: readonly (readonly Block[])[];
 };
@@ -57,11 +60,14 @@ type StatuteProvisionSelectionOptions = {
   /** The act's blocks, in document order. */
   blocks: readonly Block[];
   maxChars: number;
+  /** The grammar of the act's anchors. */
+  scheme: StatuteAnchorScheme;
 };
 
 const PROVISION_SEPARATOR = "\n\n";
 
 type RenderedPassage = {
+  block: Block;
   text: string;
   gaps: number;
 };
@@ -131,7 +137,11 @@ const groupByHeading = (
       { ...block, plainText: servedBlockText(block) },
     ]);
     if (passage.length > 0) {
-      group?.passages.push({ text: passage, gaps: blockGaps(block).length });
+      group?.passages.push({
+        block,
+        text: passage,
+        gaps: blockGaps(block).length,
+      });
     }
   }
   return groups;
@@ -233,6 +243,7 @@ export const selectStatuteProvisions = ({
   annotatedAnchorIds,
   blocks,
   maxChars,
+  scheme,
 }: StatuteProvisionSelectionOptions): StatuteProvisionSelection => {
   const groups = groupByHeading(blocks);
   const budget = Math.max(0, maxChars);
@@ -260,7 +271,10 @@ export const selectStatuteProvisions = ({
 
   const selected = new Map<
     number,
-    { provision: SelectedStatuteProvision; gaps: number }
+    {
+      provision: SelectedStatuteProvision;
+      passages: readonly RenderedPassage[];
+    }
   >();
   for (const { group, index, kept } of budgeted) {
     selected.set(index, {
@@ -270,7 +284,7 @@ export const selectStatuteProvisions = ({
         annotated: true,
         clipped: kept.length < group.passages.length,
       },
-      gaps: passageGapCount(kept),
+      passages: kept,
     });
   }
 
@@ -293,7 +307,7 @@ export const selectStatuteProvisions = ({
         annotated: false,
         clipped: false,
       },
-      gaps: passageGapCount(group.passages),
+      passages: group.passages,
     });
     remaining -= costOf(text);
   }
@@ -309,7 +323,12 @@ export const selectStatuteProvisions = ({
   const text = provisions
     .map((provision) => provision.text)
     .join(PROVISION_SEPARATOR);
-  const gapsHere = chosen.reduce((sum, { gaps }) => sum + gaps, 0);
+  const printed = chosen.flatMap(({ passages }) => passages);
+  const gapsHere = passageGapCount(printed);
+  const around = gapsAround(
+    { blocks, scheme },
+    printed.map(({ block }) => block),
+  );
 
   return {
     provisions,
@@ -318,6 +337,7 @@ export const selectStatuteProvisions = ({
     textGaps: {
       here: gapsHere,
       elsewhere: blocks.flatMap(blockGaps).length - gapsHere,
+      ...(around.length === 0 ? {} : { around }),
     },
     shownBlocks: groups.flatMap(({ blocks: whole }, index) =>
       selected.has(index) ? [whole] : [],

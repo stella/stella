@@ -175,11 +175,13 @@ const plainText = (blocks: readonly Block[]): string =>
     .join("\n");
 
 const consolidation = ({
+  country = "CZE",
   eli,
   validFrom,
   lastDay,
   blocks,
 }: {
+  country?: "AUT" | "CZE";
   eli: string;
   validFrom: string;
   lastDay: string | null;
@@ -188,8 +190,8 @@ const consolidation = ({
   sourceId,
   eli,
   title: "Zákon o nájmu",
-  country: "CZE",
-  language: "cs",
+  country,
+  language: country === "CZE" ? "cs" : "de",
   documentType: "zákon",
   effectiveDate: validFrom,
   version: {
@@ -271,6 +273,7 @@ const work = (eli: string) => [
 const IN_ORDER = "/eli/cz/sb/2019/1";
 const OUT_OF_ORDER = "/eli/cz/sb/2019/2";
 const MARKED = "/eli/cz/sb/2019/5";
+const TITLE_PAGE = "/eli/cz/sb/2019/6";
 const BACKFILLED = ["/eli/cz/sb/2019/3", "/eli/cz/sb/2019/4"];
 
 const walk = async (apply: boolean, pageSize: number) => {
@@ -365,6 +368,7 @@ describe("ingestion", () => {
       versions.map(({ before, ...window }) =>
         consolidation({
           ...window,
+          country: "AUT",
           eli: MARKED,
           blocks: [heading("§ 1"), rate(before)],
         }),
@@ -380,6 +384,45 @@ describe("ingestion", () => {
       }),
       expect.objectContaining({ type: "compared", counts: ONE_WORD }),
     ]);
+  });
+
+  test("a version with most of its act missing counts no provision as removed", async () => {
+    const blocks = [heading("§ 1"), heading("§ 2")];
+    const mark: Block = {
+      type: "paragraph",
+      id: "mark",
+      anchorId: "mark",
+      inlines: [textGapInline({ kind: "title-page-only" })],
+      plainText: OBJECT_SIGN,
+    };
+    await storeAll(
+      [
+        consolidation({
+          country: "AUT",
+          eli: TITLE_PAGE,
+          validFrom: "2020-01-01",
+          lastDay: "2020-12-31",
+          blocks,
+        }),
+        consolidation({
+          country: "AUT",
+          eli: TITLE_PAGE,
+          validFrom: "2021-01-01",
+          lastDay: null,
+          blocks: [mark],
+        }),
+      ],
+      { textGaps: "served" },
+    );
+    expect((await summaries(TITLE_PAGE)).map(({ summary }) => summary)).toEqual(
+      [
+        expect.objectContaining({ type: "first" }),
+        expect.objectContaining({
+          type: "not-compared",
+          reason: "missing-text",
+        }),
+      ],
+    );
   });
 
   test("the versions list serves the counts of the wording each row holds", async () => {

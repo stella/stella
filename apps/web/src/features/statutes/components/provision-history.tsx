@@ -4,6 +4,8 @@ import { useTranslations } from "use-intl";
 
 import { legislationWindowEnd } from "@stll/api-contract/legislation-expression";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
+import { GapsAroundLines } from "@stll/decision-reader/document-ast-text";
+import { SourceLinkPolicyProvider } from "@stll/decision-reader/source-link-policy";
 import {
   parseDocumentAst,
   resolveDocumentHeadingAnchor,
@@ -152,6 +154,9 @@ export const ProvisionHistory = ({
                       {t("statutes.provisionTextUnavailable")}
                     </span>
                   </span>
+                  <SourceLinkPolicyProvider urls={[group.item.sourceUrl]}>
+                    <GapsAroundLines gaps={group.item.otherGaps} />
+                  </SourceLinkPolicyProvider>
                 </li>
               );
             }

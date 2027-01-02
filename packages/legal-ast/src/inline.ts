@@ -1,3 +1,5 @@
+// parser-output-unchanged: no parser writes the added kinds of missing text, so every parsed document keeps its output.
+// parser-output-unchanged: [case-law-citations] no parser writes the added kinds of missing text, so every parsed document keeps its output.
 // parser-output-unchanged: signed indices leave recorded decision fixtures unchanged and the law projection is opt-in.
 // parser-output-unchanged: [case-law-citations] fixture citation text and offsets retain their rendered axis.
 // parser-output-unchanged: [case-law-citations] list traversal preserves citation order and numeric bounds.
@@ -97,6 +99,12 @@ export const TEXT_GAP_KINDS = [
   "nothing-printed",
   /** The source holds only the title page of the whole act. */
   "title-page-only",
+  /** Words the official text itself lacks, in the language it is read in. */
+  "missing-in-source",
+  /** The same, somewhere in the part the mark stands at: where is not known. */
+  "missing-in-source-part",
+  /** Words the official text itself lacks, more than half of the act; stands once, before its title. */
+  "most-of-act",
   "other",
 ] as const;
 

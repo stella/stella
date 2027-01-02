@@ -56,14 +56,14 @@ const MARKED = {
   plainText: `${BEFORE}${OBJECT_SIGN}${AFTER}`,
 } as const satisfies Block;
 
-const Reader = () => {
+const Reader = ({ block }: { block: Block }) => {
   const webMessages = useWebReaderMessages();
   return (
     <ReaderPresentationProvider adapters={{ messages: webMessages }}>
       <SourceLinkPolicyProvider urls={[ACT]}>
         <BlockRenderer
           activeMatchIndex={-1}
-          block={MARKED}
+          block={block}
           rangesByPieceId={{}}
           statuteAnchors={E_SBIRKA_ANCHORS}
           variant="statute"
@@ -73,13 +73,13 @@ const Reader = () => {
   );
 };
 
-const renderAct = () => {
+const renderAct = (block: Block = MARKED) => {
   const root = document.createElement("article");
   // safe-html: React renderToStaticMarkup escapes the fixture text.
   root.innerHTML = renderToStaticMarkup(
     <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <FormattingProvider locale="en" timeZone="UTC">
-        <Reader />
+        <Reader block={block} />
       </FormattingProvider>
     </IntlProvider>,
   );
@@ -114,6 +114,20 @@ test("the page says in the text's own line that a picture is missing, and links 
   expect(root.textContent).toContain(messages.statutes.textGap.picture);
   const link = root.querySelector(`a[href="${ACT}"]`);
   expect(link?.textContent).toBe(messages.statutes.textGap.openOfficialText);
+});
+
+test.each([
+  ["missing-in-source", messages.statutes.textGap.missingInSource],
+  ["missing-in-source-part", messages.statutes.textGap.missingInSourcePart],
+  ["most-of-act", messages.statutes.textGap.mostOfAct],
+] as const)("the page says %s before the words behind it", (kind, sentence) => {
+  const text = renderAct({
+    ...MARKED,
+    inlines: [textGapInline({ kind }), { type: "text", text: AFTER }],
+    plainText: `${OBJECT_SIGN}${AFTER}`,
+  }).textContent;
+  expect(text.indexOf(sentence)).toBeGreaterThan(-1);
+  expect(text.indexOf(AFTER)).toBeGreaterThan(text.indexOf(sentence));
 });
 
 test("a selection across the gap is the act's own words at the act's own offsets", () => {

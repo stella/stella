@@ -14,6 +14,7 @@ import { compareCodeUnit } from "@stll/collation";
 import { hasDocumentBlocks } from "@stll/legal-ast/document-types";
 import {
   blocksHoldTextGap,
+  holdsLanguageVersionGap,
   holdsTextGap,
   textSignsMatchBlocks,
 } from "@stll/legal-ast/text-gap";
@@ -429,6 +430,14 @@ export class LegislationRevision {
   get marksMissingText() {
     const ast = this.#input.ast ?? null;
     return ast !== null && hasDocumentBlocks(ast) && holdsTextGap(ast);
+  }
+
+  /** Whether it marks words that one language version of the act lacks. */
+  get marksLanguageVersionGap() {
+    const ast = this.#input.ast ?? null;
+    return (
+      ast !== null && hasDocumentBlocks(ast) && holdsLanguageVersionGap(ast)
+    );
   }
 
   /** Whether a supplied fulltext disagrees with the signs of the act's blocks. */

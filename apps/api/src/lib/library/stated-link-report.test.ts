@@ -23,7 +23,11 @@ const readActProvisions: ActProvisionsReader = async ({ eli, citedOn }) => {
   return Result.ok(
     citedOn < "2090-01-01"
       ? { type: "no_text_on_date" }
-      : { type: "provisions", anchors: new Set(["par_1"]) },
+      : {
+          type: "provisions",
+          anchors: new Set(["par_1"]),
+          absenceOf: () => "absent",
+        },
   );
 };
 

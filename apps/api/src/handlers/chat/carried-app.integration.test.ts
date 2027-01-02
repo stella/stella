@@ -24,7 +24,7 @@ import * as provisionHistory from "@/api/handlers/legislation/provision-history"
 import { status } from "@/api/http/status";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { documentMiss } from "@/api/lib/legal-search/legal-answer-basis";
+import { provisionMiss } from "@/api/lib/legal-search/legal-answer-basis";
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
 import {
   APPROVAL_TOOL_NAME,
@@ -106,7 +106,10 @@ const answerHistoryReads = (
       return await Promise.resolve(
         canOpen(reads.length)
           ? { items: [], limit, nextCursor: null }
-          : status(404, documentMiss(documentId, anchor)),
+          : status(
+              404,
+              provisionMiss(documentId, anchor, { type: "absent", gaps: [] }),
+            ),
       );
     },
   );

@@ -10,6 +10,7 @@ import { legislationWindowEnd } from "@stll/api-contract/legislation-expression"
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
 import {
   documentTargets,
+  GapsAroundLines,
   ReaderDocumentTargets,
 } from "@stll/decision-reader/document-ast-text";
 import { documentLanguageProps } from "@stll/decision-reader/document-language";
@@ -19,6 +20,7 @@ import {
   resolveDocumentHeadingAnchor,
 } from "@stll/legal-ast/document-ast";
 import type { Block } from "@stll/legal-ast/document-ast";
+import type { ProvisionAbsence } from "@stll/legal-ast/provision-preview";
 import { anchorsRead } from "@stll/legal-ast/provision-wording";
 import type { StatuteAnchorScheme } from "@stll/legal-ast/statute-anchor-scheme";
 import {
@@ -33,6 +35,7 @@ import type {
 import { compareText, markSide } from "@stll/legal-ast/statute-diff-marks";
 import type { StatuteCompareSide } from "@stll/legal-ast/statute-diff-marks";
 import { lawBlockText, textWithGapEllipsis } from "@stll/legal-ast/text-gap";
+import type { GapElsewhere } from "@stll/legal-ast/text-gap";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import { useLayoutMeasurement } from "@stll/ui/effects-dom";
@@ -74,6 +77,7 @@ import {
   actCompareSide,
   comparisonAfterPick,
   locateCompareRows,
+  mayLackText,
   noChangesMessageKey,
   pairCompareSides,
   provisionCompareSide,
@@ -82,10 +86,10 @@ import {
   visibleCompareGroups,
 } from "@/features/statutes/statute-compare";
 import type {
+  CompareGapsAround,
   CompareRowLocation,
   CompareSideState,
   PairedCompareSides,
-  ProvisionWording,
 } from "@/features/statutes/statute-compare";
 import { STATUTE_COMPARE_SHOW } from "@/features/statutes/statute-compare-search";
 import type {
@@ -98,6 +102,7 @@ import type { StatuteMasthead as StatuteMastheadData } from "@/features/statutes
 import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { provisionInVersionOptions } from "@/lib/statutes/provision-preview";
+import type { ProvisionInVersion } from "@/lib/statutes/provision-preview";
 import { formatValidityDate } from "@/lib/statutes/statute-format";
 import { useStatuteWindowFormat } from "@/lib/statutes/use-statute-window-format";
 
@@ -465,8 +470,9 @@ const ProvisionComparison = ({
         }))
       : [];
   const otherDates =
-    data?.wordingOnDay.status === "undetermined"
-      ? data.wordingOnDay.printed
+    data?.type === "wording" &&
+    data.wording.wordingOnDay.status === "undetermined"
+      ? data.wording.wordingOnDay.printed
       : [];
   const [olderDates, newerDates] =
     frame.newer.id === onScreen.id
@@ -538,18 +544,19 @@ const CompareWordingDates = ({ dates, version }: CompareWordingDatesProps) => {
   );
 };
 
-/** The provision read's answer: still loading, not in that version, or its wording. */
+/** The provision read's answer: still loading, its wording, or why there is none. */
 const otherProvisionSide = (
-  data: ProvisionWording | null | undefined,
+  data: ProvisionInVersion | undefined,
 ): CompareSideState => {
   if (data === undefined) {
     return { type: "loading" };
   }
-  if (data === null) {
-    return { type: "absent" };
+  if (data.type !== "wording") {
+    return data;
   }
-
-  return provisionWordingSide(data);
+  // The contract leaves the marks out where nothing around is missing.
+  const { otherGaps: gapsAround = [] } = data.wording;
+  return provisionWordingSide({ ...data.wording, gapsAround });
 };
 
 type CompareFrameLayoutProps = {
@@ -726,26 +733,74 @@ const CompareBody = ({
         <CompareMessage>{t("statutes.compareUnstructured")}</CompareMessage>
       );
     case "neither":
-      return (
+      return sides.older === "absent" && sides.newer === "absent" ? (
         <CompareMessage>{t("statutes.compareProvisionNeither")}</CompareMessage>
+      ) : (
+        <>
+          <CompareGapLines frame={frame} gapsAround={sides.gapsAround} />
+          <UnpairedComparison frame={frame} sides={sides} />
+        </>
       );
     case "olderOnly":
     case "newerOnly":
-      return <OneSidedComparison frame={frame} sides={sides} />;
+      return (
+        <>
+          <CompareGapLines frame={frame} gapsAround={sides.gapsAround} />
+          <UnpairedComparison frame={frame} sides={sides} />
+        </>
+      );
     case "both":
       return (
-        <TwoSidedComparison
-          frame={frame}
-          masthead={masthead}
-          show={show}
-          sides={sides}
-        />
+        <>
+          <CompareGapLines frame={frame} gapsAround={sides.gapsAround} />
+          <TwoSidedComparison
+            frame={frame}
+            masthead={masthead}
+            show={show}
+            sides={sides}
+          />
+        </>
       );
     default:
       sides satisfies never;
       return panic("Unhandled comparison sides");
   }
 };
+
+const SideGapLines = ({
+  gaps,
+  version,
+}: {
+  gaps: readonly GapElsewhere[];
+  version: CompareFrame["older"];
+}) => (
+  <div className="min-w-0">
+    {gaps.length > 0 && (
+      <>
+        <VersionName version={version} />
+        <GapsAroundLines gaps={gaps} />
+      </>
+    )}
+  </div>
+);
+
+/**
+ * What is missing in each version, above its column. It stands outside the
+ * rows, which scroll and may leave out every block that did not change.
+ */
+const CompareGapLines = ({
+  frame,
+  gapsAround: { newer, older },
+}: {
+  frame: CompareFrame;
+  gapsAround: CompareGapsAround;
+}) =>
+  older.length + newer.length === 0 ? null : (
+    <div className="grid grid-cols-1 gap-x-8 gap-y-1 px-4 py-1.5 md:grid-cols-2 md:px-8">
+      <SideGapLines gaps={older} version={frame.older} />
+      <SideGapLines gaps={newer} version={frame.newer} />
+    </div>
+  );
 
 type TwoSidedComparisonProps = {
   frame: CompareFrame;
@@ -780,6 +835,16 @@ const TwoSidedComparison = ({
     <VirtualCompareGroups
       frame={{
         ...frame,
+        mayLack: {
+          older: mayLackText({
+            blocks: sides.older,
+            gapsAround: sides.gapsAround.older,
+          }),
+          newer: mayLackText({
+            blocks: sides.newer,
+            gapsAround: sides.gapsAround.newer,
+          }),
+        },
         targets: {
           older: documentTargets(sides.older),
           newer: documentTargets(sides.newer),
@@ -798,6 +863,8 @@ type FlashedRow = {
 };
 
 type ComparisonFrame = CompareFrame & {
+  /** Whether what only the other side prints may be in this one's missing text. */
+  mayLack: Record<"older" | "newer", boolean>;
   targets: Record<"older" | "newer", ReturnType<typeof documentTargets>>;
 };
 
@@ -1100,6 +1167,13 @@ const CompareCell = ({
   const wording = side === "older" ? row.before : row.after;
 
   if (wording !== null) {
+    const [counterpart, otherSide] =
+      side === "older"
+        ? ([row.after, "newer"] as const)
+        : ([row.before, "older"] as const);
+    // Words the other version may have lost are not marked as added or struck.
+    const settled =
+      counterpart !== null || row.move !== null || !frame.mayLack[otherSide];
     return (
       <div className="min-w-0">
         <VersionName version={version} />
@@ -1112,7 +1186,7 @@ const CompareCell = ({
           <ReaderDocumentTargets value={frame.targets[side]}>
             <ReaderBlocks
               language={frame.language}
-              side={wording}
+              side={settled ? wording : unmarkedSide(wording.blocks)}
               statuteAnchors={frame.statuteAnchors}
             />
           </ReaderDocumentTargets>
@@ -1146,7 +1220,13 @@ const CompareCell = ({
   return (
     <div className="bg-muted-subtle min-h-6 rounded-md">
       <VersionName version={version} />
-      <span className="sr-only">{t("statutes.compareAbsent")}</span>
+      <span className="sr-only">
+        {t(
+          frame.mayLack[side]
+            ? "statutes.compareProvisionUnknown"
+            : "statutes.compareAbsent",
+        )}
+      </span>
     </div>
   );
 };
@@ -1240,60 +1320,94 @@ const VersionName = ({ version }: { version: PublicStatuteVersion }) => {
   );
 };
 
-type OneSidedComparisonProps = {
+/** Blocks set as they are printed, without a mark of what changed. */
+const unmarkedSide = (blocks: readonly Block[]): StatuteCompareSide => ({
+  blocks,
+  segments: [{ type: "equal", text: compareText(blocks) }],
+});
+
+const ABSENCE_MESSAGE_KEYS = {
+  olderOnly: "statutes.compareNoLongerPresent",
+  newerOnly: "statutes.compareAddedLater",
+  neither: "statutes.compareAbsent",
+} as const satisfies Record<UnpairedSides["type"], TranslationKey>;
+
+type UnpairedSides = Extract<
+  PairedCompareSides,
+  { type: "olderOnly" | "newerOnly" | "neither" }
+>;
+
+type UnpairedCellProps = {
   frame: CompareFrame;
-  sides: Extract<PairedCompareSides, { type: "olderOnly" | "newerOnly" }>;
+  /** What the side prints, or why it prints nothing. */
+  side: readonly Block[] | ProvisionAbsence["type"];
+  type: UnpairedSides["type"];
+  version: PublicStatuteVersion;
+};
+
+const UnpairedCell = ({ frame, side, type, version }: UnpairedCellProps) => {
+  const t = useTranslations();
+  return (
+    <div className="min-w-0">
+      <VersionName version={version} />
+      {typeof side === "string" ? (
+        <p className="text-muted-foreground bg-muted-subtle rounded-md p-3 text-sm">
+          {t(
+            side === "absent"
+              ? ABSENCE_MESSAGE_KEYS[type]
+              : "statutes.compareProvisionUnknown",
+          )}
+        </p>
+      ) : (
+        <ReaderDocumentTargets value={documentTargets(side)}>
+          <ReaderBlocks
+            language={frame.language}
+            side={unmarkedSide(side)}
+            statuteAnchors={frame.statuteAnchors}
+          />
+        </ReaderDocumentTargets>
+      )}
+    </div>
+  );
 };
 
 /**
- * A provision only one consolidation carries: its wording on that side, and
- * on the other a plain statement that it was not there, rather than a diff
- * that would mark every word as inserted or deleted.
+ * A provision the two consolidations do not both print: its wording where it
+ * is printed, and on the other side a plain statement, rather than a diff
+ * that would mark every word as inserted or deleted. The statement says it
+ * was not there only where the version cannot have it in missing text.
  */
-const OneSidedComparison = ({ frame, sides }: OneSidedComparisonProps) => {
-  const t = useTranslations();
-  const notice = (
-    <p className="text-muted-foreground bg-muted-subtle rounded-md p-3 text-sm">
-      {sides.type === "newerOnly"
-        ? t("statutes.compareAddedLater")
-        : t("statutes.compareNoLongerPresent")}
-    </p>
-  );
-  const wording = (
-    <ReaderDocumentTargets value={documentTargets(sides.blocks)}>
-      <ReaderBlocks
-        language={frame.language}
-        statuteAnchors={frame.statuteAnchors}
-        side={{
-          blocks: sides.blocks,
-          segments: [{ type: "equal", text: compareText(sides.blocks) }],
-        }}
+const UnpairedComparison = ({
+  frame,
+  sides,
+}: {
+  frame: CompareFrame;
+  sides: UnpairedSides;
+}) => (
+  <ScrollArea axis="vertical" className="min-h-0 flex-1">
+    <article
+      className={cn(
+        LEGAL_TEXT_CLASS_NAME,
+        "reader-statute text-card-foreground mx-auto grid w-full grid-cols-1 gap-x-8 gap-y-3 px-4 pb-16 text-start md:grid-cols-2 md:px-8",
+        VIEWER_OVERLAY_BAR_TOP_CLEARANCE,
+      )}
+      style={READER_STYLE}
+    >
+      <UnpairedCell
+        frame={frame}
+        side={sides.older}
+        type={sides.type}
+        version={frame.older}
       />
-    </ReaderDocumentTargets>
-  );
-
-  return (
-    <ScrollArea axis="vertical" className="min-h-0 flex-1">
-      <article
-        className={cn(
-          LEGAL_TEXT_CLASS_NAME,
-          "reader-statute text-card-foreground mx-auto grid w-full grid-cols-1 gap-x-8 gap-y-3 px-4 pb-16 text-start md:grid-cols-2 md:px-8",
-          VIEWER_OVERLAY_BAR_TOP_CLEARANCE,
-        )}
-        style={READER_STYLE}
-      >
-        <div className="min-w-0">
-          <VersionName version={frame.older} />
-          {sides.type === "newerOnly" ? notice : wording}
-        </div>
-        <div className="min-w-0">
-          <VersionName version={frame.newer} />
-          {sides.type === "newerOnly" ? wording : notice}
-        </div>
-      </article>
-    </ScrollArea>
-  );
-};
+      <UnpairedCell
+        frame={frame}
+        side={sides.newer}
+        type={sides.type}
+        version={frame.newer}
+      />
+    </article>
+  </ScrollArea>
+);
 
 const CompareMessage = ({ children }: { children: ReactNode }) => (
   <p className="text-muted-foreground py-16 text-center text-sm">{children}</p>

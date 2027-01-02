@@ -185,6 +185,8 @@ export type ProvisionCardPassage =
       cited: ReadonlySet<string>;
       dates: ReadonlyMap<string, PrintedWordingDate>;
       language: string | null;
+      /** Words missing in the act or the part around the quoted blocks. */
+      gapsAround: NonNullable<ProvisionPreviewData["otherGaps"]>;
       /** Distinct labels of quoted citations with no wording or no text blocks. */
       unavailable: string[];
     };
@@ -334,6 +336,10 @@ export const provisionCardPassage = (
   const blocks: ProvisionWordingBlock[] = [];
   const seen = new Set<string>();
   const dates = new Map<string, PrintedWordingDate>();
+  const gapsAround = new Map<
+    string,
+    NonNullable<ProvisionPreviewData["otherGaps"]>[number]
+  >();
   let language: string | null = null;
   const first = quoted.at(0);
   const displayed =
@@ -350,6 +356,9 @@ export const provisionCardPassage = (
       target.windowEnd,
     )) {
       dates.set(blockId, date);
+    }
+    for (const gap of wording.otherGaps ?? []) {
+      gapsAround.set(`${gap.kind}:${gap.anchorId ?? ""}`, gap);
     }
     for (const block of wording.blocks) {
       if (seen.has(block.id)) {
@@ -371,5 +380,16 @@ export const provisionCardPassage = (
       cited.add(block.id);
     }
   }
-  return { type: "passage", blocks, cited, dates, language, unavailable };
+  return {
+    type: "passage",
+    blocks,
+    cited,
+    dates,
+    language,
+    // Another citation may quote the block that carries the mark.
+    gapsAround: [...gapsAround.values()].filter(
+      ({ anchorId }) => !blocks.some((block) => block.anchorId === anchorId),
+    ),
+    unavailable,
+  };
 };

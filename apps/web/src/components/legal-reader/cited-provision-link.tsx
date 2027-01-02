@@ -102,7 +102,10 @@ const useFullProvision = ({ enabled, first }: FullProvisionArgs) => {
   return {
     full: {
       isPending: read.isFetching || view.type === "pending",
-      whole: view.type === "items" ? view.items : null,
+      whole:
+        view.type === "items" && view.items.type === "wording"
+          ? view.items.wording
+          : null,
     } satisfies FullProvisionRead,
     refetch: read.refetch,
   };

@@ -11,10 +11,19 @@
  * The marker is made from the gap's kind alone. The sentences a person reads
  * are the reader's own, translated, and are not repeated here.
  */
+import { panic } from "better-result";
+
 import type { Block } from "@stll/legal-ast/document-ast";
 import { OBJECT_SIGN } from "@stll/legal-ast/inline";
 import type { TextGap } from "@stll/legal-ast/inline";
-import { lawBlockText, textWithGapMarkers } from "@stll/legal-ast/text-gap";
+import {
+  concernsPart,
+  concernsWholeAct,
+  lawBlockText,
+  officialTextLacks,
+  textWithGapMarkers,
+  wideGapsFirst,
+} from "@stll/legal-ast/text-gap";
 import type {
   GapInText,
   PlacedGap,
@@ -24,22 +33,52 @@ import type {
 import type { StatuteTextGaps } from "@/api/lib/chat/legislation-result-projections";
 import { LIMITS } from "@/api/lib/limits";
 
-const MARKER_OPENING = "[stella: text missing here";
+/** Opens every marker, and nothing else. */
+const MARKER_OPENING = "[stella: text missing";
 
-export const gapMarker = ({ kind }: Pick<TextGap, "kind">): string =>
-  kind === "other"
-    ? `${MARKER_OPENING}, see source_url]`
-    : `${MARKER_OPENING} (${kind.replaceAll("-", " ")}), see source_url]`;
+/** The official text has nothing more to read, so its mark names no source. */
+const MISSING_IN_SOURCE_MARKER = `${MARKER_OPENING} here, and in the official text in this language]`;
+const MOST_OF_ACT_MARKER = `${MARKER_OPENING} from most of this act, and in the official text in this language]`;
+const MISSING_IN_SOURCE_PART_MARKER = `${MARKER_OPENING} somewhere in this part, and in the official text in this language]`;
 
-/** The gaps a text kept with its markers states. */
-export const gapMarkerCount = (served: string): number =>
-  served.split(MARKER_OPENING).length - 1;
+export const gapMarker = ({ kind }: Pick<TextGap, "kind">): string => {
+  switch (kind) {
+    case "missing-in-source":
+      return MISSING_IN_SOURCE_MARKER;
+    case "missing-in-source-part":
+      return MISSING_IN_SOURCE_PART_MARKER;
+    case "most-of-act":
+      return MOST_OF_ACT_MARKER;
+    case "other":
+      return `${MARKER_OPENING} here, see source_url]`;
+    case "amends-other-act":
+    case "characters":
+    case "formula":
+    case "left-out":
+    case "note-only":
+    case "nothing-printed":
+    case "picture":
+    case "printed-elsewhere":
+    case "separate-file":
+    case "table":
+    case "title-page-only":
+    case "unclear-boundary":
+      return `${MARKER_OPENING} here (${kind.replaceAll("-", " ")}), see source_url]`;
+    default:
+      kind satisfies never;
+      return panic("Unhandled kind of missing text");
+  }
+};
 
 export const servedText = (part: TextWithGaps): string =>
   textWithGapMarkers(part, gapMarker);
 
 const MARKER_RE =
-  /\[stella: text missing here(?: \([a-z ]+\))?, see source_url\]/gu;
+  /\[stella: text missing (?:here(?: \([a-z ]+\))?, see source_url|(?:here|somewhere in this part|from most of this act), and in the official text in this language)\]/gu;
+
+/** The markers a text kept with them states, in reading order. */
+export const gapMarkersIn = (served: string): readonly string[] =>
+  Array.from(served.matchAll(MARKER_RE), ([marker]) => marker);
 
 /** The stored form of words a model quotes from a served text. */
 export const storedExcerpt = (quoted: string): string =>
@@ -49,6 +88,40 @@ export const storedExcerpt = (quoted: string): string =>
 export const servedBlockText = (block: Block): string =>
   servedText(lawBlockText(block));
 
+/** What marks outside a text say of it. */
+const describeAround = (
+  around: NonNullable<StatuteTextGapCounts["around"]>,
+): string => {
+  const parts = around.filter(concernsPart);
+  const ofAct = around.filter(concernsWholeAct);
+  return [
+    ...(ofAct.some((gap) => !officialTextLacks(gap))
+      ? [
+          "Only the title page of this act is given here, and the official source has the rest: say so, and never say what the act does not contain.",
+        ]
+      : []),
+    ...(ofAct.some(officialTextLacks)
+      ? [
+          "The official text in this language lacks most of this act: say so, never say that the official source has the full wording, and never say what the act does not contain.",
+        ]
+      : []),
+    ...(parts.length === 0
+      ? []
+      : [
+          `The official text in this language also lacks words somewhere in the part that opens at ${parts.map(({ anchorId }) => `[${anchorId ?? ""}]`).join(", ")}, which passages below belong to: say so when you use one, and never call it complete.`,
+        ]),
+  ]
+    .map((sentence) => ` ${sentence}`)
+    .join("");
+};
+
+export type StatuteTextGapCounts = {
+  here: number;
+  elsewhere: number;
+  /** The marks elsewhere that speak for the text all the same. */
+  around?: readonly Omit<PlacedGap, "at">[] | undefined;
+};
+
 /**
  * The same two counts `statuteTextGapFields` states, for a prompt that prints
  * a statute in prose. Empty where nothing is known to be missing.
@@ -56,13 +129,11 @@ export const servedBlockText = (block: Block): string =>
 export const describeTextGaps = ({
   elsewhere,
   here,
-}: {
-  here: number;
-  elsewhere: number;
-}): string =>
+  around = [],
+}: StatuteTextGapCounts): string =>
   here + elsewhere === 0
     ? ""
-    : `stella's copy of this act lacks words of the source. Places in the text below, each marked "${MARKER_OPENING} ...]": ${String(here)}. Places in the rest of the act: ${String(elsewhere)}. Never call the wording complete there, never join the words on either side of a mark, and say that the official source has the full wording.`;
+    : `Words are missing from this act as it is given here. Places in the text below, each marked "${MARKER_OPENING} ...]": ${String(here)}. Places in the rest of the act: ${String(elsewhere)}. Never call the wording complete there, never join the words on either side of a mark, and say that the official source has the full wording, except at a mark that says the official text lacks the words too: there say exactly that, and never supply them.${describeAround(around)}`;
 
 /**
  * The size of a window over the stored text that opens at `start` and is at
@@ -108,10 +179,10 @@ export const statuteTextGapFields = ({
   elsewhere,
   here,
 }: StatuteTextGapsOptions): StatuteTextGaps => {
-  const found = [
-    ...here.map((gap) => ({ gap, where: "here" as const })),
-    ...elsewhere.map((gap) => ({ gap, where: "elsewhere" as const })),
-  ];
+  const found = wideGapsFirst([
+    ...here.map((gap) => ({ ...gap, where: "here" as const })),
+    ...elsewhere.map((gap) => ({ ...gap, where: "elsewhere" as const })),
+  ]);
   if (found.length === 0) {
     return {};
   }
@@ -121,8 +192,8 @@ export const statuteTextGapFields = ({
     textGaps: {
       here: here.length,
       elsewhere: elsewhere.length,
-      places: found.slice(0, max).map(({ gap, where }) => ({
-        where,
+      places: found.slice(0, max).map((gap) => ({
+        where: gap.where,
         kind: gap.kind,
         ...(gap.anchorId === null ? {} : { anchor: gap.anchorId }),
         ...(gap.file === undefined ? {} : { fileUrl: gap.file }),

@@ -5,6 +5,10 @@ import * as v from "valibot";
 import { agentInputNormalization, normalizeCountry } from "@stll/agent-input";
 import { apiDateSchema } from "@stll/api-contract/api-date";
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
+import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
+import type { Block } from "@stll/legal-ast/document-ast";
+import { provisionAbsence } from "@stll/legal-ast/provision-preview";
+import type { ProvisionAbsence } from "@stll/legal-ast/provision-preview";
 
 import { anyOf } from "@/api/db/predicates";
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
@@ -60,7 +64,10 @@ type MatterLinkProvisionResolution =
         | "not_found"
         | "out_of_jurisdiction"
         | "ambiguous_version"
-        /** The version is held, but gave no structure to look in. */
+        /**
+         * The version is held, but gave no structure to look in, or lacks text
+         * the provision may be in.
+         */
         | "structure_unavailable";
     };
 
@@ -74,6 +81,25 @@ const versionKey = (
 type ResolveMatterLinkProvisionsOptions = {
   items: readonly MatterLinkProvisionRequest[];
   legislationDb: LegislationReadDb;
+};
+
+/** What a version answers about an anchor asked for. */
+type AnchorAnswer = ProvisionAbsence["type"] | "printed";
+
+const anchorAnswers = (
+  blocks: readonly Block[],
+  { anchors, country }: { anchors: readonly string[]; country: string },
+): ReadonlyMap<string, AnchorAnswer> => {
+  const scheme = statuteAnchorSchemeFor(country);
+  const printed = new Set(blocks.map(({ anchorId }) => anchorId));
+  return new Map(
+    anchors.map((anchor) => [
+      anchor,
+      printed.has(anchor)
+        ? "printed"
+        : provisionAbsence({ blocks, scheme }, anchor).type,
+    ]),
+  );
 };
 
 /** Resolve corpus references before opening the tenant mutation transaction. */
@@ -188,9 +214,9 @@ export const resolveMatterLinkProvisions = async ({
   );
   const anchorsByDocument = new Map<
     SafeId<"legislationDocument">,
-    ReadonlySet<string> | null
+    ReadonlyMap<string, AnchorAnswer> | null
   >();
-  const requestedAnchorSet = new Set(requestedAnchors);
+  const countryOf = new Map(documents.map(({ country, id }) => [id, country]));
   if (uniqueDocuments.length > 0) {
     const read = await legislationDb(
       async (tx) =>
@@ -233,13 +259,13 @@ export const resolveMatterLinkProvisions = async ({
       legislationDb,
       step: "matterLinkProvision.corpusAst",
       surface: "search",
-      select: (structure) =>
+      select: (structure, { id }) =>
         structure.type === "blocks"
-          ? new Set(
-              structure.blocks.flatMap(({ anchorId }) =>
-                requestedAnchorSet.has(anchorId) ? [anchorId] : [],
-              ),
-            )
+          ? anchorAnswers(structure.blocks, {
+              anchors: requestedAnchors,
+              country:
+                countryOf.get(id) ?? panic("A read version lost its country"),
+            })
           : null,
     });
     for (const { id, value } of versionsWithBlocks) {
@@ -267,8 +293,19 @@ export const resolveMatterLinkProvisions = async ({
     if (availableAnchors === null) {
       return { status: "rejected", item, reason: "structure_unavailable" };
     }
-    return availableAnchors.has(item.provisionId)
-      ? { status: "available", item, documentId: document.id }
-      : { status: "rejected", item, reason: "not_found" };
+    const answer =
+      availableAnchors.get(item.provisionId) ??
+      panic("A requested provision was not looked up");
+    switch (answer) {
+      case "printed":
+        return { status: "available", item, documentId: document.id };
+      case "absent":
+        return { status: "rejected", item, reason: "not_found" };
+      case "unknown":
+        return { status: "rejected", item, reason: "structure_unavailable" };
+      default:
+        answer satisfies never;
+        return panic("Unhandled provision answer");
+    }
   });
 };

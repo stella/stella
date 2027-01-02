@@ -268,7 +268,7 @@
   {
     "access": "read",
     "command": ["legislation", "search"],
-    "description": "Search legislation in one country: ELI, title, language, document type, publication status, effective date and a matched snippet. Filters: document type, status, language, and an effective-date range (ISO YYYY-MM-DD). `as_of` selects stored wording by date. Undated hits carry date_unchecked. No facets are returned; `total` is not counted, so page with nextCursor. A hit is metadata only: pass its `eli` to read_statute for the text, the outline of anchors and the consolidated versions. `versionValidTo`, `windowEnd.on` are exclusive: first day not covered. Use `url` for the stella reader when served, otherwise the publisher; `source_url` is the publisher source.",
+    "description": "Search legislation in one country: ELI, title, language, document type, publication status, effective date and a matched snippet. Filters: document type, status, language, and an effective-date range (ISO YYYY-MM-DD). `as_of` selects stored wording by date. Undated hits carry date_unchecked. No facets are returned; `total` is not counted, so page with nextCursor. Snippets are excerpts: before quoting or using one, read the provision (`eli` to read_statute: text, anchors, versions). `versionValidTo`, `windowEnd.on` are exclusive: first day not covered. Use `url` for the stella reader when served, otherwise the publisher; `source_url` is the publisher source.",
     "name": "search_legislation",
     "title": "Search legislation"
   },

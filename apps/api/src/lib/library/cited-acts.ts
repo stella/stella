@@ -1,11 +1,17 @@
 import { panic, Result } from "better-result";
 
 import { mapWithConcurrency } from "@stll/concurrency";
+import type { ProvisionAbsence } from "@stll/legal-ast/provision-preview";
 import type { AdmittedProvisionJurisdiction } from "@stll/legal-atlas/provision-citation-profile";
 
 /** What the public corpus can say of the provisions an act has. */
 export type ActProvisions =
-  | { type: "provisions"; anchors: ReadonlySet<string> }
+  | {
+      type: "provisions";
+      anchors: ReadonlySet<string>;
+      /** What the act says of an anchor it does not print. */
+      absenceOf: (anchor: string) => ProvisionAbsence["type"];
+    }
   /** The corpus has no text of the act, so nothing can be confirmed. */
   | { type: "not_held" }
   /** The corpus has the act, but no wording that applied on the day. */

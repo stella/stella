@@ -271,7 +271,15 @@ const FACTS: readonly ReferenceSection[] = [
       "provision, and `places` names each kind and anchor. Say that words " +
       "are missing, never join the wording on either side of a mark into " +
       "one quotation, and follow `source_url` (or the place's `fileUrl`) " +
-      "for the full wording. An answer without `textComplete` states only " +
+      "for the full wording. Kind `missing-in-source` means that the " +
+      "official text in this language lacks the words too: say so, and do " +
+      "not supply them. Kind `missing-in-source-part` says it of the whole " +
+      "part its `anchor` opens: the words may be missing anywhere in it, " +
+      "also in the provision you read, so do not call any of it complete. " +
+      "Kind `most-of-act`: the official text in this language lacks most of " +
+      "the act. Say so, never send the reader to the official source for the " +
+      "rest, and say nothing of what the act does not contain. " +
+      "An answer without `textComplete` states only " +
       "that no gap is known, not that the text is complete.",
   },
   {

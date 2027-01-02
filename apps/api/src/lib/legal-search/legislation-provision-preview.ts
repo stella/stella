@@ -9,6 +9,7 @@ import {
 } from "@stll/legal-ast/document-ast";
 import type { Block } from "@stll/legal-ast/document-ast";
 import {
+  gapsAround,
   provisionHeadingChain,
   provisionPreviewBlocks,
 } from "@stll/legal-ast/provision-preview";
@@ -159,6 +160,10 @@ export const buildProvisionPreview = ({
             ...previewText(own),
           },
     blocks: shown.flatMap((wording) => wording.blocks.map(previewBlock)),
+    otherGaps: gapsAround(
+      statute,
+      shown.flatMap((wording) => wording.blocks),
+    ),
   };
 };
 

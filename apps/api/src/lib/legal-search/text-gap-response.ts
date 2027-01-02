@@ -2,7 +2,7 @@ import * as v from "valibot";
 
 import { OBJECT_SIGN, TEXT_GAP_KINDS } from "@stll/legal-ast/inline";
 import type { TextGap } from "@stll/legal-ast/inline";
-import { gapFields } from "@stll/legal-ast/text-gap";
+import { gapFields, wideGapsFirst } from "@stll/legal-ast/text-gap";
 import type { GapInText, PlacedGap } from "@stll/legal-ast/text-gap";
 
 import {
@@ -108,8 +108,10 @@ export const projectOtherGaps = (
   gaps === undefined || gaps.length === 0
     ? {}
     : {
-        otherGaps: gaps.slice(0, max).map((gap) => ({
-          ...responseGap(gap),
-          anchorId: responseAnchor(gap),
-        })),
+        otherGaps: wideGapsFirst(gaps)
+          .slice(0, max)
+          .map((gap) => ({
+            ...responseGap(gap),
+            anchorId: responseAnchor(gap),
+          })),
       };

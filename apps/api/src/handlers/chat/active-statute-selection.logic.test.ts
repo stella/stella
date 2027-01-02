@@ -1,12 +1,19 @@
 import { describe, expect, test } from "bun:test";
 
-import type { Block } from "@stll/legal-ast/document-ast";
+import type {
+  Block,
+  HeadingBlock,
+  ParagraphBlock,
+} from "@stll/legal-ast/document-ast";
 import { OBJECT_SIGN } from "@stll/legal-ast/inline";
+import type { Inline, TextGapKind } from "@stll/legal-ast/inline";
+import { E_SBIRKA_ANCHORS } from "@stll/legal-ast/statute-anchor-scheme";
 import { textGapInline } from "@stll/legal-ast/text-gap";
 
 import { selectStatuteProvisions } from "@/api/handlers/chat/active-statute-selection.logic";
+import { describeTextGaps } from "@/api/lib/legal-search/statute-text-gaps";
 
-const heading = (anchorId: string, text: string): Block => ({
+const heading = (anchorId: string, text: string): HeadingBlock => ({
   anchorId,
   id: `h-${anchorId}`,
   inlines: [{ text, type: "text" }],
@@ -15,7 +22,7 @@ const heading = (anchorId: string, text: string): Block => ({
   type: "heading",
 });
 
-const paragraph = (anchorId: string, text: string): Block => ({
+const paragraph = (anchorId: string, text: string): ParagraphBlock => ({
   anchorId,
   id: `p-${anchorId}`,
   inlines: [{ text, type: "text" }],
@@ -39,6 +46,7 @@ const designationCost = (anchorId: string): number =>
 describe("statute provision selection", () => {
   test("files a subdivision under the provision that owns it", () => {
     const selection = selectStatuteProvisions({
+      scheme: E_SBIRKA_ANCHORS,
       annotatedAnchorIds: [],
       blocks: [
         heading("par_1", "Section 1"),
@@ -60,6 +68,7 @@ describe("statute provision selection", () => {
     // `sec-1` and `sec-2` are two sections, not one: a split on the anchor
     // path would merge them and hand the model one oversized provision.
     const selection = selectStatuteProvisions({
+      scheme: E_SBIRKA_ANCHORS,
       annotatedAnchorIds: [],
       blocks: [
         heading("sec-1", "Section 1"),
@@ -78,6 +87,7 @@ describe("statute provision selection", () => {
 
   test("selects a marked provision by the block its mark sits on", () => {
     const selection = selectStatuteProvisions({
+      scheme: E_SBIRKA_ANCHORS,
       annotatedAnchorIds: ["sec-2-1"],
       blocks: [
         heading("sec-1", "Section 1"),
@@ -95,6 +105,7 @@ describe("statute provision selection", () => {
 
   test("ignores a mark whose block is gone from this consolidation", () => {
     const selection = selectStatuteProvisions({
+      scheme: E_SBIRKA_ANCHORS,
       annotatedAnchorIds: ["par_404-odst_1"],
       blocks: act(2, 20),
       maxChars: 10_000,
@@ -108,6 +119,7 @@ describe("statute provision selection", () => {
   test("reads the act whole when it fits, and says so", () => {
     const blocks = act(4, 100);
     const selection = selectStatuteProvisions({
+      scheme: E_SBIRKA_ANCHORS,
       annotatedAnchorIds: [],
       blocks,
       maxChars: 10_000,
@@ -138,7 +150,12 @@ describe("statute provision selection", () => {
       marked("par_9-odst_1"),
     ];
     const select = (maxChars: number) =>
-      selectStatuteProvisions({ annotatedAnchorIds: [], blocks, maxChars });
+      selectStatuteProvisions({
+        scheme: E_SBIRKA_ANCHORS,
+        annotatedAnchorIds: [],
+        blocks,
+        maxChars,
+      });
 
     const whole = select(10_000);
     expect(whole.textGaps).toEqual({ here: 2, elsewhere: 0 });
@@ -152,6 +169,7 @@ describe("statute provision selection", () => {
   test("takes a prefix of the act when it does not, and flags the cut", () => {
     const blocks = act(40, 400);
     const selection = selectStatuteProvisions({
+      scheme: E_SBIRKA_ANCHORS,
       annotatedAnchorIds: [],
       blocks,
       maxChars: 2000,
@@ -171,6 +189,7 @@ describe("statute provision selection", () => {
   test("keeps a marked provision the prefix would never have reached", () => {
     const blocks = act(40, 400);
     const selection = selectStatuteProvisions({
+      scheme: E_SBIRKA_ANCHORS,
       annotatedAnchorIds: ["par_37-odst_1"],
       blocks,
       maxChars: 2000,
@@ -186,6 +205,7 @@ describe("statute provision selection", () => {
   test("a marked provision too large for the budget is clipped, not dropped", () => {
     const blocks = act(3, 5000);
     const selection = selectStatuteProvisions({
+      scheme: E_SBIRKA_ANCHORS,
       annotatedAnchorIds: ["par_2"],
       blocks,
       maxChars: 500,
@@ -201,6 +221,7 @@ describe("statute provision selection", () => {
 
   test("clips between blocks so no passage carries a half-written anchor", () => {
     const selection = selectStatuteProvisions({
+      scheme: E_SBIRKA_ANCHORS,
       annotatedAnchorIds: ["par_90"],
       blocks: [
         heading("par_90", "S"),
@@ -219,6 +240,7 @@ describe("statute provision selection", () => {
 
   test("a marked provision with no room for wording keeps its designation", () => {
     const selection = selectStatuteProvisions({
+      scheme: E_SBIRKA_ANCHORS,
       annotatedAnchorIds: ["par_2-odst_1"],
       blocks: act(3, 400),
       maxChars: designationCost("par_2"),
@@ -238,6 +260,7 @@ describe("statute provision selection", () => {
       ),
     ];
     const selection = selectStatuteProvisions({
+      scheme: E_SBIRKA_ANCHORS,
       annotatedAnchorIds: ["par_1", "par_2"],
       blocks,
       maxChars: 400,
@@ -265,6 +288,7 @@ describe("statute provision selection", () => {
       ),
     ];
     const selection = selectStatuteProvisions({
+      scheme: E_SBIRKA_ANCHORS,
       annotatedAnchorIds: [],
       blocks,
       maxChars: 1000,
@@ -309,6 +333,7 @@ describe("statute provision selection invariants", () => {
       paragraph(`par_${String(index + 1)}-odst_1`, "  "),
     ]);
     const selection = selectStatuteProvisions({
+      scheme: E_SBIRKA_ANCHORS,
       annotatedAnchorIds: [],
       blocks,
       maxChars: 1000,
@@ -323,12 +348,14 @@ describe("statute provision selection invariants", () => {
       test(`${String(provisions)} provisions of ${String(bodyChars)} chars, ${String(marks.length)} marked, budget ${String(maxChars)}`, () => {
         const blocks = act(provisions, bodyChars);
         const selection = selectStatuteProvisions({
+          scheme: E_SBIRKA_ANCHORS,
           annotatedAnchorIds: marks,
           blocks,
           maxChars,
         });
         const kept = selection.provisions.map(({ anchorId }) => anchorId);
         const whole = selectStatuteProvisions({
+          scheme: E_SBIRKA_ANCHORS,
           annotatedAnchorIds: marks,
           blocks,
           maxChars: Number.MAX_SAFE_INTEGER,
@@ -382,4 +409,60 @@ describe("statute provision selection invariants", () => {
       });
     }
   }
+});
+
+describe("a mark outside the printed text that speaks for it", () => {
+  const markOf = (
+    kind: TextGapKind,
+  ): { inlines: Inline[]; plainText: string } => ({
+    inlines: [textGapInline({ kind })],
+    plainText: OBJECT_SIGN,
+  });
+  const provision = [
+    heading("par_1", "Section 1"),
+    paragraph("par_1-odst_1", "First subsection"),
+  ];
+  const marks: readonly { head: Block; told: string; kind: TextGapKind }[] = [
+    {
+      head: {
+        ...heading("prilohy", ""),
+        ...markOf("missing-in-source-part"),
+        level: 1,
+      },
+      kind: "missing-in-source-part",
+      told: "somewhere in the part that opens at [prilohy]",
+    },
+    {
+      head: {
+        ...paragraph("act-gap", ""),
+        ...markOf("most-of-act"),
+      },
+      kind: "most-of-act",
+      told: "The official text in this language lacks most of this act",
+    },
+  ];
+
+  test.each(marks)(
+    "$kind is told where it has no room",
+    ({ head, kind, told }) => {
+      const select = (blocks: Block[], maxChars: number) =>
+        selectStatuteProvisions({
+          scheme: E_SBIRKA_ANCHORS,
+          annotatedAnchorIds: ["par_1-odst_1"],
+          blocks,
+          maxChars,
+        });
+      const alone = select(provision, 10_000);
+      const { text, textGaps } = select(
+        [head, ...provision],
+        alone.text.length + "\n\n".length,
+      );
+      expect(text).toBe(alone.text);
+      expect(textGaps.around).toEqual([{ kind, anchorId: head.anchorId }]);
+      expect(describeTextGaps(textGaps)).toContain(told);
+      expect(
+        describeTextGaps(select([head, ...provision], 10_000).textGaps),
+      ).not.toContain(told);
+    },
+  );
 });

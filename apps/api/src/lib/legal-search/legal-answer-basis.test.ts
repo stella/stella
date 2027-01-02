@@ -115,6 +115,14 @@ const missingBasis = (path: string, source: string) => {
       ? `[${textOf(property.key)}]`
       : textOf(property.key);
   };
+  const buildsBasis = (node: Node) =>
+    node.type === "CallExpression" &&
+    [
+      "statuteRefusal",
+      "documentMiss",
+      "provisionMiss",
+      "structureMiss",
+    ].includes(textOf(node.callee));
   const violations: string[] = [];
   const report = (node: Node) =>
     violations.push(`${path}:${String(locate(node.start).line)}`);
@@ -131,15 +139,14 @@ const missingBasis = (path: string, source: string) => {
           argument?.type === "ChainExpression" ? argument.expression : argument;
         if (
           !body ||
-          (!(
-            body.type === "CallExpression" &&
-            ["statuteRefusal", "documentMiss", "structureMiss"].includes(
-              textOf(body.callee),
-            )
-          ) &&
+          (!buildsBasis(body) &&
             !(
               body.type === "ObjectExpression" &&
-              body.properties.some((p) => keyText(p) === "basis")
+              body.properties.some((p) =>
+                p.type === "SpreadElement"
+                  ? buildsBasis(p.argument)
+                  : keyText(p) === "basis",
+              )
             ))
         ) {
           report(node);
@@ -214,6 +221,7 @@ test("legal handlers cannot emit bare transport or chat misses", async () => {
 test("a fresh legal handler must state its evidence", () => {
   for (const body of [
     'status(404, { message: "Missing" })',
+    'status(404, { ...missing(), message: "Missing" })',
     'structuredErrorResult({ code: "not_found", message: "Missing" })',
     'notFoundResult("Missing")',
     '{ status: "not_found", reason: "unknown_document" }',

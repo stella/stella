@@ -5,11 +5,13 @@ import type { Block } from "@stll/legal-ast/document-ast";
 import { OBJECT_SIGN, TEXT_GAP_KINDS } from "@stll/legal-ast/inline";
 import { placeGaps, textGapInline } from "@stll/legal-ast/text-gap";
 import type { PlacedGap, TextWithGaps } from "@stll/legal-ast/text-gap";
+import { corpusTokens } from "@stll/legal-morphology/corpus-tokens";
 import { assertProperty } from "@stll/property-testing";
 
 import {
+  describeTextGaps,
   gapMarker,
-  gapMarkerCount,
+  gapMarkersIn,
   servedText,
   servedWindowSize,
   statuteTextGapFields,
@@ -68,7 +70,7 @@ describe("a statute text served to a model", () => {
             expect(text.length).toBeLessThanOrEqual(
               Math.max(maxChars, LONGEST_MARKER),
             );
-            expect(gapMarkerCount(text)).toBe(here.length);
+            expect(gapMarkersIn(text)).toHaveLength(here.length);
             expect(here.length + elsewhere.length).toBe(part.gaps.length);
           }
           expect(windows.flatMap(({ here }) => here)).toEqual([...part.gaps]);
@@ -137,7 +139,7 @@ describe("a statute text served to a model", () => {
             expect(text.length).toBeLessThanOrEqual(
               Math.max(maxChars, LONGEST_MARKER + 1),
             );
-            expect(gapMarkerCount(text)).toBe(here.length);
+            expect(gapMarkersIn(text)).toHaveLength(here.length);
             expect(here.length + elsewhere.length).toBe(part.gaps.length);
           }
           expect(windows.flatMap(({ here }) => here)).toEqual([...part.gaps]);
@@ -172,7 +174,7 @@ describe("a statute text served to a model", () => {
     for (const { elsewhere, here, text } of windows) {
       expect(text).not.toContain(OBJECT_SIGN);
       expect(text.length).toBeLessThanOrEqual(maxChars);
-      expect(gapMarkerCount(text)).toBe(here.length);
+      expect(gapMarkersIn(text)).toHaveLength(here.length);
       expect(here.length + elsewhere.length).toBe(part.gaps.length);
     }
     expect(windows.flatMap(({ here }) => here)).toEqual([...part.gaps]);
@@ -214,8 +216,66 @@ describe("what is stated beside a statute text", () => {
         textGaps: { here: max, elsewhere: 1, placesOmitted: true },
       },
     );
+    const wide = [
+      { kind: "missing-in-source-part" as const, anchorId: "part" },
+      { kind: "most-of-act" as const, anchorId: "act" },
+    ];
+    for (const sides of [
+      { here, elsewhere: wide },
+      { here: [...here, ...wide], elsewhere: [] },
+    ]) {
+      expect(
+        statuteTextGapFields(sides).textGaps?.places.slice(0, 3),
+      ).toMatchObject([
+        { kind: "most-of-act" },
+        { kind: "missing-in-source-part" },
+        { kind: "table", where: "here" },
+      ]);
+    }
     const { textGaps } = statuteTextGapFields({ here, elsewhere: [] });
     expect(textGaps?.places).toHaveLength(max);
     expect(textGaps).not.toHaveProperty("placesOmitted");
   });
+});
+
+test.each([
+  "missing-in-source",
+  "missing-in-source-part",
+  "most-of-act",
+] as const)(
+  "words the official text lacks are never promised from the official source: %s",
+  (kind) => {
+    const mark = gapMarker({ kind });
+
+    expect(mark).toContain("and in the official text in this language");
+    expect(mark).not.toContain("see source_url");
+    expect(storedExcerpt(`Obec ${mark} vede`)).toBe("Obec \uFFFC vede");
+    expect(gapMarkersIn(mark)).toEqual([mark]);
+    expect(describeTextGaps({ here: 1, elsewhere: 0 })).toContain(
+      "the official text lacks the words too",
+    );
+    expect(
+      describeTextGaps({
+        here: 0,
+        elsewhere: 1,
+        around: [{ kind: "most-of-act", anchorId: "act" }],
+      }),
+    ).toContain("The official text in this language lacks most of this act");
+  },
+);
+
+test("an act held as its title page is not said to lack its text at the publisher", () => {
+  const said = describeTextGaps({
+    here: 0,
+    elsewhere: 1,
+    around: [{ kind: "title-page-only", anchorId: "act" }],
+  });
+  expect(said).not.toContain("lacks most of this act");
+  expect(said).toContain("the official source has the rest");
+});
+
+test("a mark is no word of the act", () => {
+  expect(corpusTokens(`Obec ${OBJECT_SIGN}vede`)).toEqual(
+    corpusTokens("Obec vede"),
+  );
 });

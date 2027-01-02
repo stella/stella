@@ -11,7 +11,7 @@ import type { DocumentAst } from "@stll/legal-ast/document-ast";
 
 import { status } from "@/api/http/status";
 import {
-  documentMiss,
+  provisionMiss,
   structureMiss,
 } from "@/api/lib/legal-search/legal-answer-basis";
 import {
@@ -813,7 +813,13 @@ describe("decision reader tool contracts", () => {
       },
       context: contextWith({
         readProvisionPreviewHandler: async (read) =>
-          status(404, documentMiss(read.documentId, read.anchor)),
+          status(
+            404,
+            provisionMiss(read.documentId, read.anchor, {
+              type: "absent",
+              gaps: [],
+            }),
+          ),
       }),
     });
     expect(absent.status).toBe("error");

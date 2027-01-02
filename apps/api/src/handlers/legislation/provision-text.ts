@@ -8,6 +8,7 @@ import type {
 import { resolveDocumentAnchor } from "@stll/legal-ast/document-ast";
 import {
   enclosingHeadingAnchor,
+  gapsAround,
   governingWording,
   provisionBlocks,
   provisionPreviewBlocks,
@@ -25,12 +26,17 @@ import { unfiledAnchor } from "@stll/legal-ast/statute-anchor-scheme";
 import type { StatuteBlocks } from "@stll/legal-ast/statute-anchor-scheme";
 import {
   blockGaps,
-  concernsWholeAct,
+  isWideGap,
   joinTextsWithGaps,
   lawBlockText,
   trimTextWithGaps,
+  wideGapsFirst,
 } from "@stll/legal-ast/text-gap";
-import type { PlacedGap, TextWithGaps } from "@stll/legal-ast/text-gap";
+import type {
+  GapElsewhere,
+  PlacedGap,
+  TextWithGaps,
+} from "@stll/legal-ast/text-gap";
 
 import { LIMITS } from "@/api/lib/limits";
 
@@ -94,18 +100,19 @@ type ProvisionGoverningText = {
   body: TextWithGaps<PlacedGap>;
 };
 
-/** A place with missing words, by the block that marks it. */
-type ProvisionTextGap = Omit<PlacedGap, "at">;
+/** Words missing outside the texts of a reading. */
+type OtherGaps = {
+  /** Marks that speak for the text read: of the act, or of a part it lies in. */
+  around: GapElsewhere[];
+  /** The rest of the provision the read sits under: they leave the text whole. */
+  beside: GapElsewhere[];
+};
 
 export type ProvisionReading = {
   /** The text with its gaps: no caller hands on a bare sign unexplained. */
   body: TextWithGaps<PlacedGap>;
-  /**
-   * Words missing from the rest of the provision the read sits under, and
-   * from the act as a whole: outside `body` and `governing`, and still part of
-   * what a reader of a subdivision has to know.
-   */
-  otherGaps: ProvisionTextGap[];
+  /** What a reader has to know beside the gaps of `body` and `governing`. */
+  otherGaps: OtherGaps;
   /**
    * The anchor whose text was read: the wording that applies on the day, by
    * the anchor it is printed under. A link to the read opens here.
@@ -139,27 +146,49 @@ const joinedText = (blocks: readonly Block[]): TextWithGaps<PlacedGap> =>
     "\n",
   );
 
-const gapsIn = (blocks: readonly Block[]): ProvisionTextGap[] =>
+/**
+ * Every gap that touches the text of a reading: the marks in it, and those
+ * outside that speak for it. A text is whole only where there is none.
+ */
+export const gapsTouching = ({
+  body,
+  governing,
+  otherGaps,
+}: Pick<ProvisionReading, "body" | "governing" | "otherGaps">): (
+  PlacedGap | GapElsewhere
+)[] => [
+  ...otherGaps.around,
+  ...body.gaps,
+  ...governing.flatMap((unit) => unit.body.gaps),
+];
+
+/** The gaps outside the texts of a reading, as an answer lists them. */
+export const otherGapList = ({ around, beside }: OtherGaps): GapElsewhere[] =>
+  wideGapsFirst([...around, ...beside]);
+
+const gapsIn = (blocks: readonly Block[]): GapElsewhere[] =>
   blocks.flatMap((block) =>
     blockGaps(block).map((gap) => ({ ...gap, anchorId: block.anchorId })),
   );
+
+const gapKey = ({ anchorId, kind }: GapElsewhere): string =>
+  JSON.stringify([anchorId, kind]);
 
 /** The gaps a read of `served` out of `section` leaves unstated. */
 const gapsBeside = (
   statute: StatuteBlocks<Block>,
   section: readonly Block[],
   served: readonly Block[],
-): ProvisionTextGap[] => {
+): OtherGaps => {
   const stated = new Set(served);
-  const inSection = new Set(section);
-  return [
-    ...gapsIn(section.filter((block) => !stated.has(block))),
-    ...gapsIn(
-      statute.blocks.filter(
-        (block) => !stated.has(block) && !inSection.has(block),
-      ),
-    ).filter(concernsWholeAct),
-  ];
+  const around = gapsAround(statute, served);
+  const known = new Set(around.map(gapKey));
+  return {
+    around,
+    beside: gapsIn(section.filter((block) => !stated.has(block))).filter(
+      (gap) => !known.has(gapKey(gap)),
+    ),
+  };
 };
 
 /**
@@ -355,37 +384,45 @@ export const everyPrintedReading = (
           ),
         ].filter((anchorId): anchorId is string => anchorId !== null),
       );
-      // Each reading emits an unprinted block's gaps in reading order, so
-      // `(anchorId, ordinal within that block)` identifies one gap without
+      // Each reading emits an unprinted block's gaps of one kind in reading
+      // order, so `(anchorId, kind, ordinal)` identifies one gap without
       // collapsing two distinct gaps that carry the same fields.
       const seen = new Set<string>();
-      const otherGaps: ProvisionTextGap[] = [];
-      const addUnstated = (gaps: readonly ProvisionTextGap[]) => {
-        const ordinalByAnchor = new Map<string, number>();
-        for (const gap of gaps) {
+      const unstated = (gaps: readonly GapElsewhere[]): GapElsewhere[] => {
+        const ordinals = new Map<string, number>();
+        return gaps.filter((gap) => {
           if (gap.anchorId === null) {
-            otherGaps.push(gap);
-            continue;
+            return true;
           }
           if (statedAnchors.has(gap.anchorId)) {
-            continue;
+            return false;
           }
-          const ordinal = ordinalByAnchor.get(gap.anchorId) ?? 0;
-          ordinalByAnchor.set(gap.anchorId, ordinal + 1);
-          const key = `${gap.anchorId}\u0000${String(ordinal)}`;
+          const block = gapKey(gap);
+          const ordinal = ordinals.get(block) ?? 0;
+          ordinals.set(block, ordinal + 1);
+          const key = `${block}${String(ordinal)}`;
           if (seen.has(key)) {
-            continue;
+            return false;
           }
           seen.add(key);
-          otherGaps.push(gap);
-        }
+          return true;
+        });
       };
-      for (const reading of readings) {
-        addUnstated(reading.otherGaps);
-      }
-      for (const { body: part } of cutGoverning) {
-        addUnstated(part.gaps.map(({ at: _at, ...gap }) => gap));
-      }
+      const cut = cutGoverning.flatMap(({ body: part }) =>
+        unstated(part.gaps.map(({ at: _at, ...gap }) => gap)),
+      );
+      // A mark that speaks for one of the wordings speaks for what is read.
+      const around = [
+        ...readings.flatMap((reading) => unstated(reading.otherGaps.around)),
+        ...cut.filter(isWideGap),
+      ];
+      const otherGaps: OtherGaps = {
+        around,
+        beside: [
+          ...readings.flatMap((reading) => unstated(reading.otherGaps.beside)),
+          ...cut.filter((gap) => !isWideGap(gap)),
+        ],
+      };
       return {
         ...read.printed[0].reading,
         body,

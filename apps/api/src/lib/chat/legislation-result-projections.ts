@@ -114,6 +114,9 @@ const TEXT_GAP_KIND_NAMES = {
   "note-only": "note-only",
   "nothing-printed": "nothing-printed",
   "title-page-only": "title-page-only",
+  "missing-in-source": "missing-in-source",
+  "missing-in-source-part": "missing-in-source-part",
+  "most-of-act": "most-of-act",
   other: "other",
 } as const satisfies { readonly [Kind in TextGapKind]: Kind };
 
@@ -149,7 +152,7 @@ export const statuteTextGapsProjection = {
         placesOmitted: v.optional(v.literal(true)),
       }),
       v.description(
-        "Places with missing words: here, in the text of this answer, each marked [stella: text missing here ...]; elsewhere, in the rest of the section (read_statute: of the act). fileUrl: the missing part's own file.",
+        "Places with missing words: here, in the text of this answer, each marked [stella: text missing ...]; elsewhere, in the rest of the section (read_statute: of the act). missing-in-source-part: anywhere in the part `anchor` opens, so never call any text of that part complete. most-of-act: most of the act is missing here. fileUrl: the missing part's own file.",
       ),
     ),
   ),
@@ -276,6 +279,7 @@ export const READ_STATUTE_PROVISIONS_PROJECTION = v.strictObject({
               }),
             );
           case PROVISION_STATUS.provisionNotFound:
+          case PROVISION_STATUS.unavailable:
             return projectionBranch(
               v.strictObject({
                 ...absence,
@@ -284,7 +288,6 @@ export const READ_STATUTE_PROVISIONS_PROJECTION = v.strictObject({
               }),
             );
           case PROVISION_STATUS.textWithheld:
-          case PROVISION_STATUS.unavailable:
             return projectionBranch(
               v.strictObject({ ...absence, status: v.literal(status) }),
             );
@@ -361,6 +364,7 @@ export const READ_PROVISION_HISTORY_PROJECTION = v.strictObject({
       projectionBranch(
         v.strictObject({
           ...statuteProvisionVersion,
+          ...statuteTextGapsProjection,
           message: v.string(),
           status: v.literal(PROVISION_STATUS.unavailable),
         }),

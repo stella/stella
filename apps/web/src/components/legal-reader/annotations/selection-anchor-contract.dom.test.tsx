@@ -79,6 +79,10 @@ const messages = {
   "statutes.textGap.noteOnly": "Only a note",
   "statutes.textGap.nothingPrinted": "Nothing printed",
   "statutes.textGap.titlePageOnly": "Title page only",
+  "statutes.textGap.missingInSource": "Missing in the official text",
+  "statutes.textGap.missingInSourcePart":
+    "Missing in this part of the official text",
+  "statutes.textGap.mostOfAct": "Most of this act is missing",
   "statutes.textGap.other": "Text missing",
   "statutes.textGap.openOfficialText": "Open the official text",
   "statutes.textGap.openFile": "Open the official file",

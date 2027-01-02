@@ -3,7 +3,13 @@ import { panic } from "better-result";
 import { provisionHeadingLine } from "@stll/decision-reader/reader-outline";
 import { resolveDocumentHeadingAnchor } from "@stll/legal-ast/document-ast";
 import type { Block } from "@stll/legal-ast/document-ast";
-import { provisionPreviewBlocks } from "@stll/legal-ast/provision-preview";
+import {
+  gapsAround,
+  provisionAbsence,
+  provisionPreviewBlocks,
+  wideGapsOf,
+} from "@stll/legal-ast/provision-preview";
+import type { ProvisionAbsence } from "@stll/legal-ast/provision-preview";
 import { anchorsRead } from "@stll/legal-ast/provision-wording";
 import type { AnchorOnDay } from "@stll/legal-ast/provision-wording";
 import type { StatuteAnchorScheme } from "@stll/legal-ast/statute-anchor-scheme";
@@ -14,7 +20,12 @@ import type {
 import type { StatuteCompareSide } from "@stll/legal-ast/statute-diff-marks";
 import { paragraphFromPreview } from "@stll/legal-ast/statute-list";
 import type { PreviewBlock } from "@stll/legal-ast/statute-list";
-import { blocksHoldTextGap, lawBlockText } from "@stll/legal-ast/text-gap";
+import {
+  blocksHoldTextGap,
+  isWideGap,
+  lawBlockText,
+} from "@stll/legal-ast/text-gap";
+import type { GapElsewhere } from "@stll/legal-ast/text-gap";
 
 import { STATUTE_COMPARE_SHOW } from "@/features/statutes/statute-compare-search";
 import type { StatuteCompareShow } from "@/features/statutes/statute-compare-search";
@@ -91,6 +102,12 @@ export const visibleCompareGroups = (
     ? groups
     : groups.filter((group) => group.status === "changed");
 
+/** What one side prints, and the marks outside it that speak for it. */
+type ComparedWording = {
+  blocks: readonly Block[];
+  gapsAround: readonly GapElsewhere[];
+};
+
 /**
  * One consolidation's wording of the compared text, as far as it is known.
  * `unstructured` is a consolidation without a usable document AST: the reader
@@ -98,19 +115,25 @@ export const visibleCompareGroups = (
  */
 export type CompareSideState =
   | { type: "loading" }
-  | { type: "absent" }
+  | ProvisionAbsence
   | { type: "unstructured" }
-  | { type: "ready"; blocks: readonly Block[] };
+  | ({ type: "ready" } & ComparedWording);
 
 /**
- * What an empty comparison may say: "the same wording" only where neither
- * side lacks words of its source.
+ * What an empty comparison may say: "the same wording" only where no words
+ * are missing from either side, or from the act or the part around it.
  */
 export const noChangesMessageKey = ({
+  gapsAround: marksAround,
   newer,
   older,
-}: Record<"newer" | "older", readonly Block[]>) =>
-  blocksHoldTextGap(older) || blocksHoldTextGap(newer)
+}: Pick<
+  Extract<PairedCompareSides, { type: "both" }>,
+  "gapsAround" | "newer" | "older"
+>) =>
+  marksAround.older.length + marksAround.newer.length > 0 ||
+  blocksHoldTextGap(older) ||
+  blocksHoldTextGap(newer)
     ? "statutes.compareNoChangesTextMissing"
     : "statutes.compareNoChanges";
 
@@ -138,7 +161,9 @@ export const actCompareSide = ({
 
   return prepared.length === 0
     ? { type: "unstructured" }
-    : { type: "ready", blocks: prepared };
+    : // Said above the rows too: a list of changes leaves out the block that
+      // holds the mark where it did not change.
+      { type: "ready", blocks: prepared, gapsAround: wideGapsOf(blocks) };
 };
 
 type ProvisionCompareSideOptions = {
@@ -154,6 +179,7 @@ type ProvisionCompareSideOptions = {
 export type ProvisionWording = {
   heading: PreviewHeading | null;
   blocks: readonly PreviewBlock[];
+  gapsAround: readonly GapElsewhere[];
 };
 
 /**
@@ -163,9 +189,11 @@ export type ProvisionWording = {
  */
 export const provisionWordingSide = ({
   blocks,
+  gapsAround: marksAround,
   heading,
 }: ProvisionWording): CompareSideState => ({
   type: "ready",
+  gapsAround: marksAround,
   blocks: [
     ...(heading === null ? [] : [headingFromPreview(heading)]),
     ...blocks.map(paragraphFromPreview),
@@ -188,11 +216,11 @@ export const provisionCompareSide = ({
     return { type: "unstructured" };
   }
   const statute = { blocks, scheme };
-  const [first] = anchorsRead(provision);
-  const heading =
-    first === undefined ? null : resolveDocumentHeadingAnchor(statute, first);
+  const first =
+    anchorsRead(provision).at(0) ?? panic("A provision read without an anchor");
+  const heading = resolveDocumentHeadingAnchor(statute, first);
   if (heading === null) {
-    return { type: "absent" };
+    return provisionAbsence(statute, first);
   }
   const owned = anchorsRead(provision).flatMap((provisionAnchorId) => {
     const blocksOwned = provisionPreviewBlocks(statute, {
@@ -214,20 +242,55 @@ export const provisionCompareSide = ({
       id: block.id,
       ...lawBlockText(block),
     })),
+    gapsAround: gapsAround(statute, [heading, ...owned]),
   });
 };
+
+/** What is missing in the act or the part around each side's text. */
+export type CompareGapsAround = Record<
+  "older" | "newer",
+  readonly GapElsewhere[]
+>;
+
+/** Why a side prints nothing: it lacks the provision, or may have lost it. */
+type Absence = ProvisionAbsence["type"];
 
 export type PairedCompareSides =
   | { type: "loading" }
   | { type: "unstructured" }
-  | {
-      type: "both";
-      older: readonly Block[];
-      newer: readonly Block[];
-    }
-  | { type: "olderOnly"; blocks: readonly Block[] }
-  | { type: "newerOnly"; blocks: readonly Block[] }
-  | { type: "neither" };
+  | ({ gapsAround: CompareGapsAround } & (
+      | { type: "both"; older: readonly Block[]; newer: readonly Block[] }
+      | { type: "olderOnly"; older: readonly Block[]; newer: Absence }
+      | { type: "newerOnly"; older: Absence; newer: readonly Block[] }
+      | { type: "neither"; older: Absence; newer: Absence }
+    ));
+
+/** What a side's column says above its text. */
+const sideGaps = (
+  side: Exclude<CompareSideState, { type: "loading" | "unstructured" }>,
+): readonly GapElsewhere[] => {
+  switch (side.type) {
+    case "ready":
+      return side.gapsAround;
+    case "unknown":
+      return side.gaps.filter(isWideGap);
+    case "absent":
+      return [];
+    default:
+      side satisfies never;
+      return panic("Unhandled comparison side");
+  }
+};
+
+/**
+ * Whether text missing from a side may hold what only the other one prints.
+ * The printed words alone then never read as added or deleted.
+ */
+export const mayLackText = ({
+  blocks,
+  gapsAround: marksAround,
+}: ComparedWording): boolean =>
+  marksAround.length + wideGapsOf(blocks).length > 0;
 
 /**
  * What a comparison can show once both sides answered. A provision only one
@@ -249,17 +312,35 @@ export const pairCompareSides = ({
   if (older.type === "loading" || newer.type === "loading") {
     return { type: "loading" };
   }
-  if (older.type === "ready" && newer.type === "ready") {
-    return { type: "both", older: older.blocks, newer: newer.blocks };
-  }
+  const around = { older: sideGaps(older), newer: sideGaps(newer) };
   if (older.type === "ready") {
-    return { type: "olderOnly", blocks: older.blocks };
+    return newer.type === "ready"
+      ? {
+          type: "both",
+          older: older.blocks,
+          newer: newer.blocks,
+          gapsAround: around,
+        }
+      : {
+          type: "olderOnly",
+          older: older.blocks,
+          newer: newer.type,
+          gapsAround: around,
+        };
   }
-  if (newer.type === "ready") {
-    return { type: "newerOnly", blocks: newer.blocks };
-  }
-
-  return { type: "neither" };
+  return newer.type === "ready"
+    ? {
+        type: "newerOnly",
+        older: older.type,
+        newer: newer.blocks,
+        gapsAround: around,
+      }
+    : {
+        type: "neither",
+        older: older.type,
+        newer: newer.type,
+        gapsAround: around,
+      };
 };
 
 type ComparableVersion = {

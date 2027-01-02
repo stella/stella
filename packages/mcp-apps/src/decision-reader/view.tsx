@@ -10,6 +10,7 @@ import { DecisionIdentity } from "@stll/decision-reader/decision-identity";
 import {
   BlockRenderer,
   documentTargets,
+  GapsAroundLines,
   ReaderDocumentTargets,
 } from "@stll/decision-reader/document-ast-text";
 import type { TextAnchor } from "@stll/decision-reader/document-ast-text";
@@ -245,6 +246,14 @@ const McpProvisionPreview = ({
           {provisionPartTextUnavailable(citedPart)}
         </p>
       )}
+      <SourceLinkPolicyProvider urls={[]}>
+        <GapsAroundLines
+          gaps={preview.otherGaps?.map((gap) => ({
+            ...gap,
+            kind: readableTextGapKind(gap.kind),
+          }))}
+        />
+      </SourceLinkPolicyProvider>
       <ReaderDocumentTargets value={documentTargets(preview.blocks)}>
         {preview.blocks.map((block) => (
           <Fragment key={block.id}>

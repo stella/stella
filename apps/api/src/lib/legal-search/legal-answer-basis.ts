@@ -9,6 +9,7 @@ import type {
 import { WORDING_MISS } from "@stll/api-contract/legal-resolve";
 import type { LegislationExpressionEligibility } from "@stll/api-contract/legislation-expression";
 import type { ProvisionWording } from "@stll/legal-ast/document-ast";
+import type { ProvisionAbsence } from "@stll/legal-ast/provision-preview";
 import type { WordingUndeterminedReason } from "@stll/legal-ast/provision-wording";
 
 import {
@@ -228,19 +229,63 @@ export const structureMiss = (
   }
 };
 
-export const documentMiss = (documentId: string, anchor?: string) =>
+export const documentMiss = (documentId: string) =>
   ({
-    message:
-      anchor === undefined
-        ? "Legislation document not found"
-        : "Provision not found",
-    reason: anchor === undefined ? "document_unavailable" : "unknown_section",
+    message: "Legislation document not found",
+    reason: "document_unavailable",
     basis: {
-      read: anchor === undefined ? "document" : "provision",
-      scope: anchor ?? documentId,
+      read: "document",
+      scope: documentId,
       sourceDocument: documentId,
       asOf: null,
-      // A provision is missed only after the structure was read.
-      completeness: anchor === undefined ? "unchecked" : "complete",
+      completeness: "unchecked",
     },
   }) as const satisfies LegalMiss & { message: string };
+
+/** Why no answer about a provision can be given from a text with such gaps. */
+export const PROVISION_NOT_SETTLED =
+  "Text of this act is missing, so it cannot be said whether the act has this provision.";
+
+/**
+ * How a provision the structure does not print is answered, for every road.
+ * "Unknown section" only where the act cannot have it in what is missing, and
+ * "complete" only where nothing is known to be missing.
+ */
+export const provisionAbsenceAnswer = (absence: ProvisionAbsence) => {
+  switch (absence.type) {
+    case "absent":
+      return {
+        reason: "unknown_section",
+        completeness: absence.gaps.length === 0 ? "complete" : "partial",
+      } as const;
+    case "unknown":
+      return {
+        reason: "document_unavailable",
+        completeness: "partial",
+      } as const;
+    default:
+      absence.type satisfies never;
+      return panic("Unhandled provision absence");
+  }
+};
+
+/** A provision missed after the structure was read. */
+export const provisionMiss = (
+  documentId: string,
+  anchor: string,
+  absence: ProvisionAbsence,
+) => {
+  const { completeness, reason } = provisionAbsenceAnswer(absence);
+  return {
+    message:
+      absence.type === "absent" ? "Provision not found" : PROVISION_NOT_SETTLED,
+    reason,
+    basis: {
+      read: "provision",
+      scope: anchor,
+      sourceDocument: documentId,
+      asOf: null,
+      completeness,
+    },
+  } as const satisfies LegalMiss & { message: string };
+};

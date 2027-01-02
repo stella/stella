@@ -32,11 +32,14 @@ import {
 } from "@stll/api-contract/statute-query-capability";
 import { readStatuteQueryReferences } from "@stll/api-contract/statute-query-intent";
 import { hasReadableAst } from "@stll/legal-ast/document-ast";
+import { provisionAbsence } from "@stll/legal-ast/provision-preview";
+import type { ProvisionAbsence } from "@stll/legal-ast/provision-preview";
 import {
   anchorEndsWithPath,
   statuteAnchorKindPrefix,
   type StatuteAnchorScheme,
 } from "@stll/legal-ast/statute-anchor-scheme";
+import { gapFields } from "@stll/legal-ast/text-gap";
 import { actIssuedFrom, pickNamedAct } from "@stll/legal-atlas/act-titles";
 import {
   locateGazetteCitations,
@@ -82,6 +85,8 @@ import {
   readProvisionPreviewHandler,
 } from "@/api/handlers/legislation/provision-preview";
 import {
+  PROVISION_NOT_SETTLED,
+  provisionAbsenceAnswer,
   undeterminedWordingMessage,
   undeterminedWordingMiss,
   wordingBasis,
@@ -597,8 +602,8 @@ type CitedProvisionRead =
       type: "undetermined";
       read: Extract<ProvisionWordingOnDay, { status: "undetermined" }>;
     }
-  /** Every candidate was looked up in the wording's structure. */
-  | { type: "absent" }
+  /** Every candidate was looked up, and the structure prints none of them. */
+  | { type: "not-printed" }
   /** The wording gave no structure to look in. */
   | { type: "unchecked"; basis: LegalAnswerBasis };
 
@@ -640,7 +645,7 @@ const readCitedProvision = async (
   options: ReadCitedProvisionOptions,
 ): Promise<CitedProvisionRead> => {
   if (provision === undefined) {
-    return { type: "absent" };
+    return { type: "not-printed" };
   }
   const preview = await options.readAt(provision);
   // A preview falls back to the whole provision when the cited unit is
@@ -649,8 +654,8 @@ const readCitedProvision = async (
   // sit under a container the citation does not name (the Charter's
   // `prilohy-cl_38-odst_2` for `čl. 38 odst. 2`), as the preview reads it.
   if (!("blocks" in preview)) {
-    const { reason, basis } = preview.response;
-    return reason === "unknown_section"
+    const { basis } = preview.response;
+    return basis.read === "provision"
       ? await readCitedProvision(rest, options)
       : { type: "unchecked", basis };
   }
@@ -820,6 +825,80 @@ const undeterminedWording = ({
     hint: undeterminedWordingMessage({ day: asOf, reason, printed }),
   }) as const satisfies WorkResolveResponse;
 
+/**
+ * What the act says of the cited provisions it does not print. Each is asked
+ * at the unit cited, and one that may be in what is missing settles it.
+ */
+const citedAbsence = (
+  { documentAst }: { documentAst: unknown },
+  provisions: readonly CitedProvision[],
+  country: LawGrammar["country"],
+): ProvisionAbsence => {
+  if (!hasReadableAst(documentAst)) {
+    return { type: "unknown", gaps: [] };
+  }
+  const statute = {
+    blocks: documentAst.blocks,
+    scheme: STATUTE_ANCHOR_SCHEMES[country],
+  };
+  const answers = provisions.map(({ anchor, citedAnchor }) =>
+    provisionAbsence(statute, citedAnchor ?? anchor),
+  );
+  return (
+    answers.find(({ type }) => type === "unknown") ??
+    answers.at(0) ??
+    panic("A provision was missed without being cited")
+  );
+};
+
+type UnprintedProvisionOptions = {
+  absence: ProvisionAbsence;
+  asOf: string;
+  documentId: string;
+  eli: string;
+  /**
+   * The document's title where the document is the section itself: a whole
+   * section it holds no text for (`[Reserved]`) is on file all the same, never
+   * unknown.
+   */
+  heldWithoutText: string | null;
+};
+
+/** The answer about a cited provision the wording does not print. */
+const unprintedProvision = ({
+  absence,
+  asOf,
+  documentId,
+  eli,
+  heldWithoutText,
+}: UnprintedProvisionOptions) => {
+  const { completeness, reason } = provisionAbsenceAnswer(absence);
+  const status = "not_found" as const;
+  const basis = {
+    read: "provision",
+    scope: eli,
+    sourceDocument: documentId,
+    asOf,
+    completeness,
+  } as const;
+  if (reason === "document_unavailable") {
+    return {
+      status,
+      reason,
+      basis,
+      hint: `${PROVISION_NOT_SETTLED} Read what is printed with read_statute.`,
+    };
+  }
+  return heldWithoutText === null
+    ? { status, reason, basis }
+    : {
+        status,
+        reason: "document_unavailable" as const,
+        basis,
+        hint: `The section is on file as "${heldWithoutText}", with no text under its number. Read it with read_statute.`,
+      };
+};
+
 type CitedFigureNoteOptions = {
   country: string;
   document: InlineScriptReading & {
@@ -847,6 +926,31 @@ const citedFigureNote = ({
         : blocks.map(({ text }) => text),
     }),
   });
+
+/**
+ * Clients of an earlier release draw this text as it is, so it states its
+ * gaps itself. What is missing in the act or the part around the provision, or
+ * in its heading, has no place in the text: it stands before the first words.
+ */
+const servedPreviewBlocks = ({
+  blocks,
+  heading,
+  otherGaps = [],
+}: Pick<
+  Extract<ProvisionPreviewRead, { blocks: unknown }>,
+  "blocks" | "heading" | "otherGaps"
+>) => {
+  const outside =
+    heading?.gaps !== undefined ? [...otherGaps, ...heading.gaps] : otherGaps;
+  const around = outside.map((gap) => ({ ...gapFields(gap), at: 0 }));
+  return blocks.map(({ gaps = [], text, ...block }, index) => ({
+    ...block,
+    text: servedText({ gaps: index === 0 ? [...around, ...gaps] : gaps, text }),
+    ...(gaps.length + around.length === 0
+      ? {}
+      : { textComplete: false as const }),
+  }));
+};
 
 const createLawResolver =
   (grammar: LawGrammar) =>
@@ -965,7 +1069,7 @@ const createLawResolver =
       }
       const { provisionFiledUnder } = grammar;
       const found =
-        cited.type === "absent" &&
+        cited.type === "not-printed" &&
         provisionFiledUnder !== undefined &&
         document.eli !== eli
           ? await readCited(
@@ -991,26 +1095,18 @@ const createLawResolver =
             eli,
             read: found.read,
           });
-        case "absent": {
-          const basis = {
-            read: "provision",
-            scope: eli,
-            sourceDocument: expression.id,
+        case "not-printed":
+          return unprintedProvision({
+            absence: citedAbsence(document, provisions, grammar.country),
             asOf,
-            completeness: "complete",
-          } as const;
-          // The document is the section, so a whole section it holds no text
-          // for (`[Reserved]`) is on file all the same, never unknown.
-          return provisionFiledUnder !== undefined &&
-            provisions.every(({ citedAnchor }) => citedAnchor === undefined)
-            ? {
-                status: "not_found",
-                reason: "document_unavailable",
-                basis,
-                hint: `The section is on file as "${document.title}", with no text under its number. Read it with read_statute.`,
-              }
-            : { status: "not_found", reason: "unknown_section", basis };
-        }
+            documentId: expression.id,
+            eli,
+            heldWithoutText:
+              provisionFiledUnder !== undefined &&
+              provisions.every(({ citedAnchor }) => citedAnchor === undefined)
+                ? document.title
+                : null,
+          });
         case "found":
           break;
         default:
@@ -1032,13 +1128,7 @@ const createLawResolver =
             panic("Resolved public-law provision has no reader URL"),
           ...recordedWindow(document, legalDay),
           ...citedFigureNote({ country: grammar.country, document, preview }),
-          // Clients of an earlier release draw this text as it is, so it
-          // states its gaps itself.
-          blocks: preview.blocks.map(({ gaps = [], text, ...block }) => ({
-            ...block,
-            text: servedText({ gaps, text }),
-            ...(gaps.length === 0 ? {} : { textComplete: false as const }),
-          })),
+          blocks: servedPreviewBlocks(preview),
         },
       };
     };

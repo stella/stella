@@ -457,10 +457,13 @@ test("everyPrintedReading counts each gap once, keeps identical distinct gaps, a
   expect(
     combined?.body.gaps.map(({ anchorId, kind }) => ({ anchorId, kind })),
   ).toEqual([{ anchorId: "arti_65~2-para_1", kind: "picture" }]);
-  expect(combined?.otherGaps).toEqual([
-    { anchorId: "title", kind: "title-page-only" },
-    { anchorId: "title", kind: "title-page-only" },
-  ]);
+  expect(combined?.otherGaps).toEqual({
+    around: [
+      { anchorId: "title", kind: "title-page-only" },
+      { anchorId: "title", kind: "title-page-only" },
+    ],
+    beside: [],
+  });
 
   // A gap printed in one wording's body must not also remain in otherGaps
   // when another wording in the same section listed it as beside its own body.
@@ -478,19 +481,16 @@ test("everyPrintedReading counts each gap once, keeps identical distinct gaps, a
         ...first,
         reading: {
           ...first.reading,
-          otherGaps: [
-            { anchorId: "arti_65~2-para_1", kind: "picture" },
-            ...first.reading.otherGaps,
-          ],
+          otherGaps: {
+            around: first.reading.otherGaps.around,
+            beside: [{ anchorId: "arti_65~2-para_1", kind: "picture" }],
+          },
         },
       },
       second,
     ],
   });
-  expect(withSiblingOverlap?.otherGaps).toEqual([
-    { anchorId: "title", kind: "title-page-only" },
-    { anchorId: "title", kind: "title-page-only" },
-  ]);
+  expect(withSiblingOverlap?.otherGaps).toEqual(combined?.otherGaps);
 });
 
 test("gaps in governing text cut off by the slice move to otherGaps in readProvision and everyPrintedReading", () => {
@@ -531,11 +531,12 @@ test("gaps in governing text cut off by the slice move to otherGaps in readProvi
   const reading = readProvision(statute, leafAnchor);
   expect(reading?.governingTruncated).toBe(true);
   expect(reading?.governing).toHaveLength(limit);
-  expect(reading?.otherGaps).toEqual(
-    governingBlocks
+  expect(reading?.otherGaps).toEqual({
+    around: [],
+    beside: governingBlocks
       .slice(limit)
       .map(({ anchorId }) => ({ anchorId, kind: "table" })),
-  );
+  });
 
   // In everyPrintedReading, governing text from a second wording cut off by
   // the combined slice must also move its gaps into otherGaps.
@@ -565,7 +566,7 @@ test("gaps in governing text cut off by the slice move to otherGaps in readProvi
         wording: null,
         reading: {
           ...reading,
-          otherGaps: [],
+          otherGaps: { around: [], beside: [] },
           governing: [secondGoverning],
           governingTruncated: false,
         },
@@ -574,7 +575,7 @@ test("gaps in governing text cut off by the slice move to otherGaps in readProvi
   });
   expect(combined?.governingTruncated).toBe(true);
   expect(combined?.governing).toHaveLength(limit);
-  expect(combined?.otherGaps).toContainEqual({
+  expect(combined?.otherGaps.beside).toContainEqual({
     anchorId: "par_1~2-odst_1",
     kind: "picture",
   });

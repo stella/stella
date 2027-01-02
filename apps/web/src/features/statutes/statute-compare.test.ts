@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
 
 import type { Block, HeadingBlock } from "@stll/legal-ast/document-ast";
+import type { TextGapKind } from "@stll/legal-ast/inline";
 import { OBJECT_SIGN } from "@stll/legal-ast/inline";
 import { appliedAnchorsOn } from "@stll/legal-ast/provision-wording";
 import { E_SBIRKA_ANCHORS } from "@stll/legal-ast/statute-anchor-scheme";
@@ -78,6 +79,11 @@ const rowsOf = (
 
   return result.value;
 };
+
+const WIDE_GAPS: readonly TextGapKind[] = [
+  "most-of-act",
+  "missing-in-source-part",
+];
 
 describe("compared sides", () => {
   const cases: Record<string, [string, string]> = {
@@ -337,13 +343,16 @@ describe("moved paragraphs", () => {
   }
 });
 
+const ABSENT = { type: "absent", gaps: [] } as const;
+const NO_GAPS_AROUND = { older: [], newer: [] };
+
 describe("pairCompareSides", () => {
   const blocks = [text("(1) Wording.")];
 
   test("waits for both sides", () => {
     expect(
       pairCompareSides({
-        newer: { type: "ready", blocks },
+        newer: { type: "ready", blocks, gapsAround: [] },
         older: { type: "loading" },
       }).type,
     ).toBe("loading");
@@ -352,20 +361,50 @@ describe("pairCompareSides", () => {
   test("shows a provision one consolidation lacks one-sided", () => {
     expect(
       pairCompareSides({
-        newer: { type: "ready", blocks },
-        older: { type: "absent" },
+        newer: { type: "ready", blocks, gapsAround: [] },
+        older: ABSENT,
       }),
-    ).toEqual({ type: "newerOnly", blocks });
+    ).toEqual({
+      type: "newerOnly",
+      older: "absent",
+      newer: blocks,
+      gapsAround: NO_GAPS_AROUND,
+    });
     expect(
       pairCompareSides({
-        newer: { type: "absent" },
-        older: { type: "ready", blocks },
+        newer: ABSENT,
+        older: { type: "ready", blocks, gapsAround: [] },
       }),
-    ).toEqual({ type: "olderOnly", blocks });
+    ).toEqual({
+      type: "olderOnly",
+      older: blocks,
+      newer: "absent",
+      gapsAround: NO_GAPS_AROUND,
+    });
+    expect(pairCompareSides({ newer: ABSENT, older: ABSENT })).toEqual({
+      type: "neither",
+      older: "absent",
+      newer: "absent",
+      gapsAround: NO_GAPS_AROUND,
+    });
+  });
+
+  test("keeps apart a side that may have lost the provision, with what is missing", () => {
+    const wide = { kind: "most-of-act", anchorId: "act" } as const;
     expect(
-      pairCompareSides({ newer: { type: "absent" }, older: { type: "absent" } })
-        .type,
-    ).toBe("neither");
+      pairCompareSides({
+        newer: {
+          type: "unknown",
+          gaps: [wide, { kind: "picture", anchorId: "par_1" }],
+        },
+        older: { type: "ready", blocks, gapsAround: [] },
+      }),
+    ).toEqual({
+      type: "olderOnly",
+      older: blocks,
+      newer: "unknown",
+      gapsAround: { older: [], newer: [wide] },
+    });
   });
 });
 
@@ -395,8 +434,8 @@ describe("a consolidation without a usable AST", () => {
   test("settles the comparison whatever the other side answers", () => {
     for (const other of [
       { type: "loading" },
-      { type: "absent" },
-      { type: "ready", blocks },
+      ABSENT,
+      { type: "ready", blocks, gapsAround: [] },
       unstructured,
     ] as const) {
       expect(pairCompareSides({ newer: unstructured, older: other })).toEqual(
@@ -424,19 +463,67 @@ describe("a wording with missing words compared", () => {
   test("is not called the same where nothing printed differs", () => {
     const whole = [text("(1) The rate is 5.")];
     const lacking = [marked("(1) The rate is ")];
-    expect(noChangesMessageKey({ newer: whole, older: whole })).toBe(
-      "statutes.compareNoChanges",
-    );
+    expect(
+      noChangesMessageKey({
+        newer: whole,
+        older: whole,
+        gapsAround: NO_GAPS_AROUND,
+      }),
+    ).toBe("statutes.compareNoChanges");
     for (const sides of [
       { newer: lacking, older: lacking },
       { newer: whole, older: lacking },
       { newer: lacking, older: whole },
     ]) {
-      expect(noChangesMessageKey(sides)).toBe(
-        "statutes.compareNoChangesTextMissing",
-      );
+      expect(
+        noChangesMessageKey({ ...sides, gapsAround: NO_GAPS_AROUND }),
+      ).toBe("statutes.compareNoChangesTextMissing");
     }
   });
+
+  test.each(WIDE_GAPS)(
+    "is not called the same under a mark of the kind %s",
+    (kind) => {
+      const headingAt = (anchorId: string, level: 2 | 4): Block => ({
+        type: "heading",
+        id: anchorId,
+        anchorId,
+        level,
+        inlines: [{ type: "text", text: anchorId }],
+        plainText: anchorId,
+      });
+      const provision = [headingAt("par_5", 4), text("(1) The rate is 5.")];
+      const sideOf = (blocks: readonly Block[]) =>
+        provisionCompareSide({
+          blocks,
+          provision: undated("par_5"),
+          scheme: E_SBIRKA_ANCHORS,
+        });
+      const mark: Block = {
+        type: "paragraph",
+        id: "mark",
+        anchorId: "mark",
+        inlines: [textGapInline({ kind })],
+        plainText: OBJECT_SIGN,
+      };
+      const under = sideOf([headingAt("cast_1", 2), mark, ...provision]);
+      const bare = sideOf([headingAt("cast_1", 2), ...provision]);
+      const messageOf = (older: CompareSideState, newer: CompareSideState) => {
+        const paired = pairCompareSides({ older, newer });
+        return paired.type === "both" ? noChangesMessageKey(paired) : null;
+      };
+      expect(messageOf(bare, bare)).toBe("statutes.compareNoChanges");
+      for (const [older, newer] of [
+        [under, under],
+        [under, bare],
+        [bare, under],
+      ] as const) {
+        expect(messageOf(older, newer)).toBe(
+          "statutes.compareNoChangesTextMissing",
+        );
+      }
+    },
+  );
 
   test("keeps its marks in a provision's side, so the page can say what is missing", () => {
     const side = provisionCompareSide({
@@ -492,6 +579,7 @@ describe("one provision compared", () => {
         text: `§ 5\n${caption}`,
       },
       blocks: [{ anchorId: body.anchorId, id: body.id, text: body.plainText }],
+      gapsAround: [],
     });
   const rowsBetween = (older: CompareSideState, newer: CompareSideState) => {
     const paired = pairCompareSides({ newer, older });

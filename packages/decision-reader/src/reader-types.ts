@@ -12,6 +12,7 @@ import type { ProvisionWordingOnDay } from "@stll/api-contract/provision-wording
 import type { SourceAttribution } from "@stll/api-contract/source-attribution";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
 import type { HeadingLevel } from "@stll/legal-ast/document-ast";
+import type { TextGap } from "@stll/legal-ast/inline";
 import type { ProvisionWordingChoice } from "@stll/legal-ast/provision-wording";
 import type { PreviewBlock } from "@stll/legal-ast/statute-list";
 
@@ -114,6 +115,8 @@ export type ProvisionPreviewData = {
     gaps?: PreviewBlock["gaps"];
   } | null;
   blocks: readonly PreviewBlock[];
+  /** Words missing in the act or the part around the blocks. */
+  otherGaps?: readonly (TextGap & { anchorId: string | null })[] | undefined;
 };
 export type CitedStatuteTarget = {
   document: {

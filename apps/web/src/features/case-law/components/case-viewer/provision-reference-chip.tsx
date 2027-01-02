@@ -6,6 +6,7 @@ import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { legislationWindowEnd } from "@stll/api-contract/legislation-expression";
+import { GapsAroundLines } from "@stll/decision-reader/document-ast-text";
 import { PrintedWordingDateLine } from "@stll/decision-reader/printed-wording-date";
 import {
   lacksCitedPart,
@@ -17,6 +18,7 @@ import {
 } from "@stll/decision-reader/reader-adapters";
 import type { ProvisionPreviewData } from "@stll/decision-reader/reader-types";
 import { ReferencePeek } from "@stll/decision-reader/reference-peek";
+import { SourceLinkPolicyProvider } from "@stll/decision-reader/source-link-policy";
 import { provisionHeadingAnchor } from "@stll/legal-ast/provision-preview";
 import type { StatuteAnchorNesting } from "@stll/legal-ast/statute-anchor-scheme";
 import { textWithGapEllipsis } from "@stll/legal-ast/text-gap";
@@ -72,6 +74,9 @@ type ProvisionReferenceBodyProps = {
   label: string;
   provision: ProvisionGroup;
 };
+
+/** A preview names no address of its act's own publisher. */
+const NO_STATUTE_URLS: readonly string[] = [];
 
 const referencePreviewKey = ({
   anchorNesting,
@@ -151,14 +156,20 @@ const ProvisionReferenceBody = ({
         </div>
       )}
       {document !== null && wording !== undefined && wording !== null && (
-        <TruncatedText
-          className="text-xs leading-relaxed"
-          lang={wording.language}
-          lines={6}
-          render={<BidiText as="span" />}
-        >
-          {previewText(wording, document)}
-        </TruncatedText>
+        <>
+          {/* The page's publisher is the decision's, not the statute's. */}
+          <SourceLinkPolicyProvider urls={NO_STATUTE_URLS}>
+            <GapsAroundLines gaps={wording.otherGaps} />
+          </SourceLinkPolicyProvider>
+          <TruncatedText
+            className="text-xs leading-relaxed"
+            lang={wording.language}
+            lines={6}
+            render={<BidiText as="span" />}
+          >
+            {previewText(wording, document)}
+          </TruncatedText>
+        </>
       )}
       {wording !== undefined && wording !== null && lacksCitedPart(wording) && (
         <span className="text-muted-foreground text-xs">

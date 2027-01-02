@@ -198,6 +198,35 @@ describe("decision text and cited provisions", () => {
     Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT");
     await GlobalRegistrator.unregister();
   });
+  test("says what is missing around a quoted provision before its wording", async () => {
+    const reader = await mount(
+      <CitedProvisionExpansion
+        citations={[citation]}
+        full={{ isPending: false, whole: null }}
+        onToggleFull={() => undefined}
+        placement="inline"
+        showsFull={false}
+        wordings={[
+          {
+            target: citation,
+            wording: {
+              ...wording,
+              otherGaps: [{ kind: "most-of-act", anchorId: "act" }],
+            },
+          },
+        ]}
+      />,
+    );
+    const card = await openCard(reader);
+    const said = [...card.querySelectorAll('[data-slot="gap-around"]')];
+    expect(said).toHaveLength(1);
+    const drawn = [
+      ...card.querySelectorAll<HTMLElement>(
+        '[data-slot="gap-around"], [data-slot="provision-card-quote"]',
+      ),
+    ].map((part) => part.dataset["slot"]);
+    expect(drawn).toEqual(["gap-around", "provision-card-quote"]);
+  });
   test("a column note previews, opens and returns to its call", async () => {
     const body =
       "The carrier delivered the timber to the wharf on the third day, and the consignee signed for it without protest.";

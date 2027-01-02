@@ -49,6 +49,11 @@ export const useWebReaderMessages = (): ReaderMessages => {
     "statutes.textGap.noteOnly": t("statutes.textGap.noteOnly"),
     "statutes.textGap.nothingPrinted": t("statutes.textGap.nothingPrinted"),
     "statutes.textGap.titlePageOnly": t("statutes.textGap.titlePageOnly"),
+    "statutes.textGap.missingInSource": t("statutes.textGap.missingInSource"),
+    "statutes.textGap.missingInSourcePart": t(
+      "statutes.textGap.missingInSourcePart",
+    ),
+    "statutes.textGap.mostOfAct": t("statutes.textGap.mostOfAct"),
     "statutes.textGap.other": t("statutes.textGap.other"),
     "statutes.textGap.openOfficialText": t("statutes.textGap.openOfficialText"),
     "statutes.textGap.openFile": t("statutes.textGap.openFile"),
