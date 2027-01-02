@@ -30,10 +30,12 @@
 
 import type { Context, ESTree, Plugin } from "@oxlint/plugins";
 
+import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import {
   type AstNode,
   canonicalModuleId,
   directValueImport,
+  filenameForContext,
   getPropertyName,
   isAstNode,
   isIdentifier,
@@ -42,6 +44,7 @@ import {
   staticStringValue,
 } from "./utils.ts";
 
+const RULE = "checked-stored-payload-read";
 const OWNER_MODULE = "apps/api/src/lib/case-law/checked-payload-reader";
 const OWNER_CALL = "checkedPayloadReader";
 
@@ -188,8 +191,26 @@ const isKeyString = (node: AstNode): boolean => {
   );
 };
 
+/**
+ * Changed lines during the dated rollout. A line under this rule's own
+ * directive is judged at any time, or its directive would count as unused
+ * as soon as the line is no longer part of a change.
+ */
+const isEnforced = (context: Context, node: ESTree.Node): boolean => {
+  const { line } = context.sourceCode.getLocFromIndex(node.range[0]);
+  return (
+    context.sourceCode.lines.at(line - 2)?.includes(`${RULE}/${RULE}`) ===
+      true ||
+    guardEnforcesLine({
+      guard: "checked-stored-payload-read",
+      file: filenameForContext(context),
+      line,
+    })
+  );
+};
+
 export default {
-  meta: { name: "checked-stored-payload-read" },
+  meta: { name: RULE },
   rules: {
     "checked-stored-payload-read": {
       meta: {
@@ -206,7 +227,8 @@ export default {
             name === null ||
             !isTransportName(name) ||
             isNoUse(node) ||
-            isAdmitted(context, node)
+            isAdmitted(context, node) ||
+            !isEnforced(context, node)
           ) {
             return;
           }
