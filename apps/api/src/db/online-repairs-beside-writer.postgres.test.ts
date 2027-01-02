@@ -337,6 +337,11 @@ type NoRowOptions = {
 
 type SeedInsert = string | ((writer: SQL) => Promise<unknown>);
 
+/** Removes the source rows migrations seed, so a seed counts its own alone. */
+const withoutMigratedSources = async (client: SQL) => {
+  await client.unsafe("DELETE FROM case_law_sources");
+};
+
 const noRowSeed = (
   table: string,
   constraint: string,
@@ -915,7 +920,9 @@ const EARLIER_NOT_VALID_ROWS = {
       { ingestion: true },
     ),
   case_law_sources: (constraint) =>
-    noRowSeed("case_law_sources", constraint, FIXTURE_CASE_LAW_SOURCE),
+    noRowSeed("case_law_sources", constraint, FIXTURE_CASE_LAW_SOURCE, {
+      parents: withoutMigratedSources,
+    }),
   // Forced row security admits the owner; the application role writes none.
   chat_local_run_step_contents: (constraint) =>
     typedNoRowSeed(
@@ -2250,6 +2257,7 @@ const SEEDS = {
     "case_law_sources",
     "case_law_sources_stored_total_last_outcome_pair",
     `INSERT INTO case_law_sources (id, adapter_key, name, stored_total_last_outcome, stored_total_last_outcome_since) VALUES ('${ID}', 'cz-regional', 'Source', 'held_gate', now())`,
+    { parents: withoutMigratedSources },
   ),
   case_law_ingestion_events_pause_reason_valid: noRowSeed(
     "case_law_ingestion_events",
@@ -2265,6 +2273,7 @@ const SEEDS = {
     "case_law_sources",
     "case_law_sources_stored_total_last_outcome_allowed",
     `INSERT INTO case_law_sources (id, adapter_key, name, stored_total_last_outcome, stored_total_last_outcome_since) VALUES ('${ID}', 'cz-regional', 'Source', 'refreshed', now())`,
+    { parents: withoutMigratedSources },
   ),
   organization_settings_ai_billing_drafts_mode_check: noRowSeed(
     "organization_settings",
@@ -2765,6 +2774,7 @@ const SEEDS = {
     "case_law_sources",
     "case_law_sources_reported_total_unreadable_pair",
     `INSERT INTO case_law_sources (id, adapter_key, name, reported_total_read_at, reported_total_unreadable_since, reported_total_error_tag) VALUES ('${ID}', 'cz-regional', 'Source', now(), now(), 'SourceTotalReadError')`,
+    { parents: withoutMigratedSources },
   ),
   correspondence_drop_logs_reason_check: typedNoRowSeed(
     correspondenceDropLogs,

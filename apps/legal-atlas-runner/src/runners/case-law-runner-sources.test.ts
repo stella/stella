@@ -200,15 +200,18 @@ test("the load command refuses a source without a stored-raw reader by name", as
     minFreeStorageGibRaw: "90",
     expectedLoginRaw: "stella_load_worker",
   };
-  const code = await runCaseLawIngest([ADAPTER_KEYS.AT_FINDOK], {
-    ...streams,
-    activation: readAdapterActivation({}),
-    loadGuardEnv: findokLoadGuardEnv,
-    start: async () => {
-      starts++;
-      return await Promise.resolve(0);
+  const code = await runCaseLawIngest(
+    [ADAPTER_KEYS.AT_FINDOK, "--max-decisions", "10"],
+    {
+      ...streams,
+      activation: readAdapterActivation({}),
+      loadGuardEnv: findokLoadGuardEnv,
+      start: async () => {
+        starts++;
+        return await Promise.resolve(0);
+      },
     },
-  });
+  );
   expect(code).toBe(1);
   expect(starts).toBe(0);
   expect(streams.errors).toEqual([
@@ -263,6 +266,8 @@ test("the load command refuses a source without a stored-raw reader by name", as
       "run",
       "case-law-ingest",
       ADAPTER_KEYS.AT_FINDOK,
+      "--max-decisions",
+      "10",
     ],
     env: {
       PATH: process.env["PATH"] ?? "",
@@ -349,11 +354,19 @@ test("the worker refuses every selection holding a source without a stored-raw r
   );
 }, 30_000);
 
-test("forwards complete load mode in the single options argument and refuses partial load settings", async () => {
+test("forwards complete load mode in the single options argument and refuses missing --max-decisions or partial load settings", async () => {
   const streams = captureOutput();
   let receivedLoadMode: unknown;
+  let receivedMaxDecisions: unknown;
   const code = await runCaseLawIngest(
-    [czech, "--run-id", "run-2027-01-02-a", "--min-free-storage-gib", "90"],
+    [
+      czech,
+      "--run-id",
+      "run-2027-01-02-a",
+      "--min-free-storage-gib",
+      "90",
+      "--max-decisions=200",
+    ],
     {
       ...streams,
       activation: readAdapterActivation({}),
@@ -363,21 +376,64 @@ test("forwards complete load mode in the single options argument and refuses par
       },
       start: async (_selection, options) => {
         receivedLoadMode = options.loadMode;
+        receivedMaxDecisions = options.maxDecisions;
         return await Promise.resolve(0);
       },
     },
   );
   expect(code).toBe(0);
+  expect(receivedMaxDecisions).toBe(200);
   expect(receivedLoadMode).toEqual({
     allowedSources: new Set([czech]),
     runId: "run-2027-01-02-a",
     minFreeStorageGib: 90,
     expectedLogin: "stella_load_worker",
+    maxDecisions: 200,
   });
+
+  // Load mode without --max-decisions is refused by name before starting worker.
+  const noCapStreams = captureOutput();
+  let starts = 0;
+  const noCapCode = await runCaseLawIngest(
+    [czech, "--run-id", "run-2027-01-02-a", "--min-free-storage-gib", "90"],
+    {
+      ...noCapStreams,
+      activation: readAdapterActivation({}),
+      loadGuardEnv: {
+        onlySourcesRaw: czech,
+        expectedLoginRaw: "stella_load_worker",
+      },
+      start: async () => {
+        starts += 1;
+        return await Promise.resolve(0);
+      },
+    },
+  );
+  expect(noCapCode).toBe(64);
+  expect(starts).toBe(0);
+  expect(noCapStreams.errors.at(0)).toContain("--max-decisions");
+
+  // Sample run without load settings stays unchanged with or without --max-decisions.
+  const sampleStreams = captureOutput();
+  let sampleStarts = 0;
+  let sampleMaxDecisions: unknown;
+  const sampleCode = await runCaseLawIngest([czech, "--max-decisions=5"], {
+    ...sampleStreams,
+    activation: readAdapterActivation({}),
+    loadGuardEnv: {},
+    start: async (_selection, options) => {
+      sampleStarts += 1;
+      sampleMaxDecisions = options.maxDecisions;
+      expect(options.loadMode).toBeUndefined();
+      return await Promise.resolve(0);
+    },
+  });
+  expect(sampleCode).toBe(0);
+  expect(sampleStarts).toBe(1);
+  expect(sampleMaxDecisions).toBe(5);
 
   // Partial load configuration refuses before starting worker.
   const partialStreams = captureOutput();
-  let starts = 0;
   const partialCode = await runCaseLawIngest([czech, "--run-id", "run-1"], {
     ...partialStreams,
     activation: readAdapterActivation({}),
@@ -405,6 +461,7 @@ test("manual runner enforces list, stored reader, login, then work order and ret
     runId: "run-order-1",
     minFreeStorageGib: 90,
     expectedLogin: "stella_load_worker",
+    maxDecisions: 200,
   };
 
   // 1. Order check: list -> stored reader -> login -> work.
@@ -575,6 +632,106 @@ test("manual runner enforces list, stored reader, login, then work order and ret
   expect(atWorkerErrors).toEqual([
     manualLoadSettingsRequiredRefusal(ADAPTER_KEYS.AT_COURTS),
   ]);
+
+  // Defense-in-depth: invalid maxDecisions in loadMode stops before stored-reader/login/work.
+  const badCapErrors: string[] = [];
+  const badCapSteps: string[] = [];
+  const badCapExit = await runManualSelectionWithGuards({
+    adapterKey: czech,
+    loadMode: { ...validLoadMode, maxDecisions: 0 },
+    hasStoredRawReader: () => {
+      badCapSteps.push("stored-reader");
+      return true;
+    },
+    checkLogin: async () => {
+      badCapSteps.push("login");
+      return await Promise.resolve({ ok: true });
+    },
+    runWork: async () => {
+      badCapSteps.push("work");
+      return await Promise.resolve({ type: "ran", outcome: "completed" });
+    },
+    writeErr: async (msg) => await Promise.resolve(badCapErrors.push(msg)),
+  });
+  expect(badCapExit).toBe(64);
+  expect(badCapSteps).toEqual([]);
+  expect(badCapErrors.at(0)).toContain("--max-decisions");
+
+  // Missing source row in load mode is refused by name without calling createSource.
+  const {
+    CASE_LAW_LOAD_MISSING_SOURCE_EXIT_CODE,
+    missingCaseLawSourceRefusal,
+  } = await import("../load-guards");
+  const { resolveCaseLawSourceForCycle } =
+    await import("./case-law-ingest-guards");
+
+  let loadCreateCalls = 0;
+  const loadMissing = await resolveCaseLawSourceForCycle(
+    ADAPTER_KEYS.AT_COURTS,
+    { ...validLoadMode, allowedSources: new Set([ADAPTER_KEYS.AT_COURTS]) },
+    async () => await Promise.resolve(undefined),
+    async () => {
+      loadCreateCalls += 1;
+      return await Promise.resolve({ id: "should-not-create" });
+    },
+  );
+  expect(loadCreateCalls).toBe(0);
+  expect(loadMissing.isErr()).toBe(true);
+  if (loadMissing.isErr()) {
+    expect(loadMissing.error).toBe(
+      missingCaseLawSourceRefusal(ADAPTER_KEYS.AT_COURTS),
+    );
+    expect(loadMissing.error).toContain(ADAPTER_KEYS.AT_COURTS);
+    expect(loadMissing.error).toContain("case_law_sources");
+  }
+
+  let existingCreateCalls = 0;
+  const loadFound = await resolveCaseLawSourceForCycle(
+    ADAPTER_KEYS.AT_COURTS,
+    { ...validLoadMode, allowedSources: new Set([ADAPTER_KEYS.AT_COURTS]) },
+    async () => await Promise.resolve({ id: "existing-at-courts" }),
+    async () => {
+      existingCreateCalls += 1;
+      return await Promise.resolve({ id: "should-not-create" });
+    },
+  );
+  expect(existingCreateCalls).toBe(0);
+  expect(loadFound.isOk()).toBe(true);
+  expect(loadFound.unwrap()).toEqual({ id: "existing-at-courts" });
+
+  let dailyCreateCalls = 0;
+  const dailyCreated = await resolveCaseLawSourceForCycle(
+    czech,
+    undefined,
+    async () => await Promise.resolve(undefined),
+    async () => {
+      dailyCreateCalls += 1;
+      return await Promise.resolve({ id: "created-daily" });
+    },
+  );
+  expect(dailyCreateCalls).toBe(1);
+  expect(dailyCreated.isOk()).toBe(true);
+  expect(dailyCreated.unwrap()).toEqual({ id: "created-daily" });
+
+  const missingSourceErrors: string[] = [];
+  const missingSourceExit = await runManualSelectionWithGuards({
+    adapterKey: ADAPTER_KEYS.AT_COURTS,
+    loadMode: {
+      ...validLoadMode,
+      allowedSources: new Set([ADAPTER_KEYS.AT_COURTS]),
+    },
+    hasStoredRawReader: () => true,
+    checkLogin: async () => await Promise.resolve({ ok: true }),
+    runWork: async () => await Promise.resolve({ type: "missing_source" }),
+    writeErr: async (msg) =>
+      await Promise.resolve(missingSourceErrors.push(msg)),
+  });
+  expect(missingSourceExit).toBe(CASE_LAW_LOAD_MISSING_SOURCE_EXIT_CODE);
+  expect(missingSourceExit).not.toBe(0);
+  expect(missingSourceExit).not.toBe(1);
+  expect(missingSourceErrors).toEqual([
+    missingCaseLawSourceRefusal(ADAPTER_KEYS.AT_COURTS),
+  ]);
 });
 
 // timeout: loads the worker in a child process with an unreachable DB address.
@@ -595,6 +752,7 @@ test("runSelectedCaseLawSources enforces list before stored-raw reader before an
            runId: "run-1",
            minFreeStorageGib: 90,
            expectedLogin: "stella_load_worker",
+           maxDecisions: 200,
          },
          writeErr,
        });
@@ -604,6 +762,7 @@ test("runSelectedCaseLawSources enforces list before stored-raw reader before an
            runId: "run-1",
            minFreeStorageGib: 90,
            expectedLogin: "stella_load_worker",
+           maxDecisions: 200,
          },
          writeErr,
        }).then(() => "no-throw", ({ message }) => message);
@@ -615,6 +774,7 @@ test("runSelectedCaseLawSources enforces list before stored-raw reader before an
              runId: "run-1",
              minFreeStorageGib: 90,
              expectedLogin: "stella_load_worker",
+             maxDecisions: 200,
            },
            writeErr,
          },

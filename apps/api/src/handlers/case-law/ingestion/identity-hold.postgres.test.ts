@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, spyOn, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import { AT_BVWG_SOURCE, atBvwgAdapter } from "@stll/case-law-adapters/at-bvwg";
 import {
@@ -26,6 +26,7 @@ import {
   caseLawDecisions,
   caseLawIngestionEvents,
   caseLawIngestionFailures,
+  caseLawReconciliationItems,
   caseLawSources,
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -131,19 +132,50 @@ if (!url || !enabled) {
         hold,
       }: { config?: Record<string, unknown>; hold?: string } = {}) => {
         const requests: string[] = [];
-        const sourceId = createSafeId<"caseLawSource">();
         const adapterKey = adapter.key;
         const controls = controlledSourceRowFields(adapterKey);
-        await db.insert(caseLawSources).values({
-          id: sourceId,
-          adapterKey,
-          name: adapterKey,
-          ...controls,
-          config: {
-            ...controls.config,
-            ...config,
-          },
-        });
+        const prior = (
+          await db
+            .select()
+            .from(caseLawSources)
+            .where(eq(caseLawSources.adapterKey, adapterKey))
+            .limit(1)
+        ).at(0);
+        const sourceId = prior?.id ?? createSafeId<"caseLawSource">();
+        if (prior === undefined) {
+          await db.insert(caseLawSources).values({
+            id: sourceId,
+            adapterKey,
+            name: adapterKey,
+            ...controls,
+            config: {
+              ...controls.config,
+              ...config,
+            },
+          });
+        } else {
+          await db
+            .update(caseLawSources)
+            .set({
+              name: adapterKey,
+              enabled: true,
+              syncCursor: null,
+              lastSyncAt: null,
+              lastCompleteListingAt: null,
+              observationOrder: sql`${caseLawSources.observationOrder} + 1`,
+              checkpointObservationOrder: sql`${caseLawSources.observationOrder} + 1`,
+              ingestionLeaseToken: null,
+              ingestionLeaseExpiresAt: null,
+              ingestionLeaseReconciliation: null,
+              ingestionLeasePurpose: "ingestion",
+              ...controls,
+              config: {
+                ...controls.config,
+                ...config,
+              },
+            })
+            .where(eq(caseLawSources.id, sourceId));
+        }
         const run = async (
           pattern: string | IngestionResult[],
           nextCursor = "next",
@@ -257,8 +289,45 @@ if (!url || !enabled) {
               .from(caseLawIngestionFailures)
               .where(eq(caseLawIngestionFailures.sourceId, sourceId)),
           async [Symbol.asyncDispose]() {
+            if (prior === undefined) {
+              await db
+                .delete(caseLawSources)
+                .where(eq(caseLawSources.id, sourceId));
+              return;
+            }
             await db
-              .delete(caseLawSources)
+              .delete(caseLawCoverageSlices)
+              .where(eq(caseLawCoverageSlices.sourceId, sourceId));
+            await db
+              .delete(caseLawReconciliationItems)
+              .where(eq(caseLawReconciliationItems.sourceId, sourceId));
+            await db
+              .delete(caseLawIngestionFailures)
+              .where(eq(caseLawIngestionFailures.sourceId, sourceId));
+            await db
+              .delete(caseLawIngestionEvents)
+              .where(eq(caseLawIngestionEvents.sourceId, sourceId));
+            await db
+              .delete(caseLawDecisions)
+              .where(eq(caseLawDecisions.sourceId, sourceId));
+            await db
+              .update(caseLawSources)
+              .set({
+                name: prior.name,
+                enabled: prior.enabled,
+                syncCursor: prior.syncCursor,
+                lastSyncAt: prior.lastSyncAt,
+                lastCompleteListingAt: prior.lastCompleteListingAt,
+                observationOrder: sql`${caseLawSources.observationOrder} + 1`,
+                checkpointObservationOrder: sql`${caseLawSources.observationOrder} + 1`,
+                ingestionLeaseToken: prior.ingestionLeaseToken,
+                ingestionLeaseExpiresAt: prior.ingestionLeaseExpiresAt,
+                ingestionLeaseReconciliation:
+                  prior.ingestionLeaseReconciliation,
+                ingestionLeasePurpose: prior.ingestionLeasePurpose,
+                config: prior.config,
+                descriptor: prior.descriptor,
+              })
               .where(eq(caseLawSources.id, sourceId));
           },
         };

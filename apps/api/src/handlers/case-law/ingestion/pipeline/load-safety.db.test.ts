@@ -249,6 +249,8 @@ test("refuses unset expected login, elevated attributes, policy table ownership,
     ownedPolicyTables: 0,
     hasRdsSuperuser: false,
     hasElevatedRoleAttribute: false,
+    hasExtraRoleMembership: false,
+    hasDirectObjectGrant: false,
     runtimePrivilegesOk: true,
   };
 
@@ -297,6 +299,22 @@ test("refuses unset expected login, elevated attributes, policy table ownership,
       "worker_login",
     ).isErr(),
   ).toBe(true);
+  const extraRoleVerdict = assertCaseLawLoadLoginPosture(
+    { ...cleanPosture, hasExtraRoleMembership: true },
+    "worker_login",
+  );
+  expect(extraRoleVerdict.isErr()).toBe(true);
+  if (extraRoleVerdict.isErr()) {
+    expect(extraRoleVerdict.error.message).toMatch(/stella_ingestion/u);
+  }
+  const directGrantVerdict = assertCaseLawLoadLoginPosture(
+    { ...cleanPosture, hasDirectObjectGrant: true },
+    "worker_login",
+  );
+  expect(directGrantVerdict.isErr()).toBe(true);
+  if (directGrantVerdict.isErr()) {
+    expect(directGrantVerdict.error.message).toMatch(/direct.*grant/iu);
+  }
   expect(
     assertCaseLawLoadLoginPosture(
       { ...cleanPosture, runtimePrivilegesOk: false },

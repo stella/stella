@@ -1,6 +1,9 @@
 import { Result } from "better-result";
 
-import { parseDecimalToken } from "@stll/agent-input/numeric-token";
+import {
+  parseDecimalToken,
+  parseIntegerToken,
+} from "@stll/agent-input/numeric-token";
 import {
   ADAPTER_KEYS,
   type AdapterKey,
@@ -11,6 +14,7 @@ export const CASE_LAW_LOAD_NOT_RUN_EXIT_CODE = 75;
 
 /** Non-zero exit code when a guarded load refuses the database login posture. */
 export const CASE_LAW_LOAD_LOGIN_REFUSED_EXIT_CODE = 77;
+export const CASE_LAW_LOAD_MISSING_SOURCE_EXIT_CODE = 78;
 
 const KNOWN_ADAPTER_KEYS = new Set<string>(Object.values(ADAPTER_KEYS));
 const CASE_LAW_LOAD_RUN_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/u;
@@ -18,7 +22,7 @@ const EXPECTED_LOGIN_PATTERN = /^[^\s]{1,128}$/u;
 
 /**
  * Sources that must not run by hand without the four load-mode settings:
- * the eleven Austrian RIS sources and Findok.
+ * the eleven Austrian RIS sources, Findok and the Italian Constitutional Court.
  */
 export const MANUAL_LOAD_SETTINGS_REQUIRED_SOURCES: ReadonlySet<AdapterKey> =
   new Set<AdapterKey>([
@@ -34,12 +38,16 @@ export const MANUAL_LOAD_SETTINGS_REQUIRED_SOURCES: ReadonlySet<AdapterKey> =
     ADAPTER_KEYS.AT_VERG,
     ADAPTER_KEYS.AT_VFGH,
     ADAPTER_KEYS.AT_VWGH,
+    ADAPTER_KEYS.IT_CONSTITUTIONAL,
   ]);
+
+export const missingCaseLawSourceRefusal = (adapterKey: AdapterKey): string =>
+  `Refused to start load for ${adapterKey}: source row is missing from case_law_sources`;
 
 export const manualLoadSettingsRequiredRefusal = (
   adapterKey: AdapterKey,
 ): string =>
-  `Refused to run ${adapterKey} by hand without load settings; set CASE_LAW_ONLY_SOURCES, CASE_LAW_INGEST_RUN_ID (--run-id), CASE_LAW_MIN_FREE_STORAGE_GIB (--min-free-storage-gib), and CASE_LAW_LOAD_LOGIN`;
+  `Refused to run ${adapterKey} by hand without load settings; set CASE_LAW_ONLY_SOURCES, CASE_LAW_INGEST_RUN_ID (--run-id), CASE_LAW_MIN_FREE_STORAGE_GIB (--min-free-storage-gib), CASE_LAW_LOAD_LOGIN, and --max-decisions`;
 
 const isKnownAdapterKey = (value: string): value is AdapterKey =>
   KNOWN_ADAPTER_KEYS.has(value);
@@ -115,6 +123,13 @@ const parseExpectedLogin = (raw: string): Result<string, string> => {
   return Result.ok(trimmed);
 };
 
+export const parseMaxDecisions = (raw: string): Result<number, string> =>
+  parseIntegerToken(raw, { sign: "unsigned", min: 1 }).mapError(() =>
+    raw.trim() === ""
+      ? "--max-decisions must not be empty"
+      : `Invalid --max-decisions: ${raw} (must be a whole number of 1 or more)`,
+  );
+
 export type CaseLawLoadGuardEnv = {
   onlySourcesRaw?: string | undefined;
   ingestRunIdRaw?: string | undefined;
@@ -127,6 +142,7 @@ export type CaseLawLoadModeConfig = {
   readonly runId: string;
   readonly minFreeStorageGib: number;
   readonly expectedLogin: string;
+  readonly maxDecisions: number;
 };
 
 export type CaseLawLoadModeResolution =
@@ -134,7 +150,7 @@ export type CaseLawLoadModeResolution =
   | { type: "load"; config: CaseLawLoadModeConfig }
   | { type: "refused"; reason: string };
 
-const INGEST_OPTIONS_WITH_VALUE = new Set(["--max-pages", "--max-decisions"]);
+const INGEST_OPTIONS_WITH_VALUE = new Set(["--max-pages"]);
 
 type InspectedIngestFlags = {
   sourceKey: string | undefined;
@@ -144,6 +160,7 @@ type InspectedIngestFlags = {
   hasMinFreeStorageFlag: boolean;
   cliMinFreeStorageGib: string | undefined;
   missingMinFreeStorageValue: boolean;
+  maxDecisionsTokens: readonly string[];
 };
 
 const inspectIngestArgs = (argv: readonly string[]): InspectedIngestFlags => {
@@ -154,6 +171,7 @@ const inspectIngestArgs = (argv: readonly string[]): InspectedIngestFlags => {
   let hasMinFreeStorageFlag = false;
   let cliMinFreeStorageGib: string | undefined;
   let missingMinFreeStorageValue = false;
+  const maxDecisionsTokens: string[] = [];
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -192,6 +210,14 @@ const inspectIngestArgs = (argv: readonly string[]): InspectedIngestFlags => {
       cliMinFreeStorageGib = arg.slice("--min-free-storage-gib=".length);
       continue;
     }
+    if (arg === "--max-decisions" || arg.startsWith("--max-decisions=")) {
+      maxDecisionsTokens.push(
+        arg === "--max-decisions"
+          ? (argv[++i] ?? "")
+          : arg.slice("--max-decisions=".length),
+      );
+      continue;
+    }
     if (INGEST_OPTIONS_WITH_VALUE.has(arg)) {
       i += 1;
       continue;
@@ -208,6 +234,7 @@ const inspectIngestArgs = (argv: readonly string[]): InspectedIngestFlags => {
     hasMinFreeStorageFlag,
     cliMinFreeStorageGib,
     missingMinFreeStorageValue,
+    maxDecisionsTokens,
   };
 };
 
@@ -255,6 +282,7 @@ type RawLoadSettings = {
   runIdRaw: string;
   floorRaw: string;
   expectedLoginRaw: string;
+  maxDecisionsTokens: readonly string[];
 };
 
 const requireAllLoadSettings = (
@@ -280,6 +308,9 @@ const requireAllLoadSettings = (
   if (env.expectedLoginRaw === undefined) {
     missing.push("CASE_LAW_LOAD_LOGIN");
   }
+  if (flags.maxDecisionsTokens.length === 0) {
+    missing.push("--max-decisions");
+  }
   if (
     missing.length > 0 ||
     env.onlySourcesRaw === undefined ||
@@ -288,7 +319,7 @@ const requireAllLoadSettings = (
     env.expectedLoginRaw === undefined
   ) {
     return Result.err(
-      `Load mode requires all four settings; missing: ${missing.join(", ")}`,
+      `Load mode requires all load settings; missing: ${missing.join(", ")}`,
     );
   }
   return Result.ok({
@@ -296,6 +327,7 @@ const requireAllLoadSettings = (
     runIdRaw: effectiveRunIdRaw,
     floorRaw: effectiveFloorRaw,
     expectedLoginRaw: env.expectedLoginRaw,
+    maxDecisionsTokens: flags.maxDecisionsTokens,
   });
 };
 
@@ -319,6 +351,14 @@ const parseCompleteLoadSettings = (
   if (parsedLogin.isErr()) {
     return { type: "refused", reason: parsedLogin.error };
   }
+  let maxDecisions = 0;
+  for (const token of raw.maxDecisionsTokens) {
+    const parsedMax = parseMaxDecisions(token);
+    if (parsedMax.isErr()) {
+      return { type: "refused", reason: parsedMax.error };
+    }
+    maxDecisions = parsedMax.value;
+  }
   if (sourceKey === undefined) {
     return {
       type: "refused",
@@ -339,6 +379,7 @@ const parseCompleteLoadSettings = (
       runId: parsedRunId.value,
       minFreeStorageGib: parsedFloor.value,
       expectedLogin: parsedLogin.value,
+      maxDecisions,
     },
   };
 };
