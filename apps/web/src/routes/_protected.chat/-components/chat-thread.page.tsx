@@ -23,6 +23,7 @@ import {
   type ChatThreadSeat,
   threadAuthorshipOf,
 } from "@stll/api-contract/chat-thread-seat";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { Button, buttonVariants } from "@stll/ui/button";
 import {
   useExternalSyncEffect,
@@ -32,6 +33,7 @@ import {
 } from "@stll/ui/effects";
 import { NewChatIcon } from "@stll/ui/icons";
 import { stellaToast } from "@stll/ui/toast";
+import { useIsMobile } from "@stll/ui/use-mobile";
 import { cn } from "@stll/ui/utils";
 
 import {
@@ -72,6 +74,7 @@ import { useUserMessageEditActions } from "@/components/chat/user-message-edit";
 import { INSPECTOR_FOCUS_INTENT } from "@/components/inspector/inspector-store-types";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { MoveToSideButton } from "@/components/inspector/move-to-side-button";
+import { useFileFullViewNavigation } from "@/components/inspector/use-file-full-view-navigation";
 import { RenderStormRegion } from "@/components/render-storm-canary";
 import { UsageFallbackNotice } from "@/components/usage/usage-fallback-notice";
 import { useHasHostedEntitlement } from "@/components/usage/use-has-hosted-entitlement";
@@ -568,14 +571,25 @@ const OpenChatThreadPage = ({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
-  // "Move to side" — re-host this thread inside the inspector
-  // tab. Workspace-scoped chats land on the matter so the pane
-  // sits next to its matter content; global chats land on /chat
-  // (the thread list) so the inspector pane can mount on a non-
-  // workspace route and surface the chat there. Both scopes'
-  // caches are invalidated so the inspector doesn't read whichever
-  // entry happens to predate the move.
-  const moveToSide = () => {
+  const mobile = useIsMobile();
+  const { openFullView } = useFileFullViewNavigation();
+  const preview = useInspectorTabsStore(({ activeId, minimized, tabs }) => {
+    if (mobile || minimized) {
+      return undefined;
+    }
+    const tab = tabs.find((candidate) => candidate.id === activeId);
+    return tab?.type === "pdf" &&
+      tab.mimeType === PDF_MIME_TYPE &&
+      (tab.facet ?? "preview") === "preview"
+      ? tab
+      : undefined;
+  });
+
+  const moveToSide = async () => {
+    // A refused swap leaves the preview in front.
+    if (preview && !(await openFullView(preview, { carryEditing: false }))) {
+      return;
+    }
     detached(
       invalidateChatThreadAcrossScopes({
         queryClient,
@@ -583,28 +597,25 @@ const OpenChatThreadPage = ({
       }),
       "chat-thread-page.invalidate-chat-thread-across-scopes",
     );
-    if (threadRef.scope === "workspace") {
-      openInspectorChat({
-        id: threadRef.threadId,
-        workspaceId: threadRef.workspaceId,
-        contextMatterIds: selectedContextMatterIds,
-        focus: INSPECTOR_FOCUS_INTENT.claim,
-      });
-      detached(
-        navigate({
-          to: "/workspaces/$workspaceId",
-          params: { workspaceId: threadRef.workspaceId },
-        }),
-        "chat-thread-page.navigate",
-      );
-      return;
-    }
     openInspectorChat({
       id: threadRef.threadId,
+      ...(threadRef.scope === "workspace" && {
+        workspaceId: threadRef.workspaceId,
+      }),
       contextMatterIds: selectedContextMatterIds,
       focus: INSPECTOR_FOCUS_INTENT.claim,
     });
-    detached(navigate({ to: "/chat" }), "chat-thread-page.navigate");
+    if (preview) {
+      return;
+    }
+    if (threadRef.scope === "workspace") {
+      await navigate({
+        to: "/workspaces/$workspaceId",
+        params: { workspaceId: threadRef.workspaceId },
+      });
+      return;
+    }
+    await navigate({ to: "/chat" });
   };
 
   const handleContinuePausedTurn = useLatestCallback(async () => {
@@ -849,7 +860,13 @@ const OpenChatThreadPage = ({
                           only the owner has. */}
                       <MoveToSideButton
                         className={CHAT_THREAD_MOVE_TO_SIDE_CLASS}
-                        onClick={moveToSide}
+                        swaps={preview !== undefined}
+                        onClick={() =>
+                          detached(
+                            moveToSide(),
+                            "chat-thread-page.move-to-side",
+                          )
+                        }
                       />
                       <ChatThreadShareButton
                         access={data.access}

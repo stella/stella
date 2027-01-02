@@ -26,6 +26,7 @@ const moveToMain = (tab: ChatTab, queryClient = new QueryClient()) => {
   const action = buildMaximizeTabAction(tab, {
     activeOrganizationId: ACTIVE_ORGANIZATION_ID,
     navigate,
+    moveChat: async () => undefined,
     queryClient,
   });
   expect(action).toBeDefined();

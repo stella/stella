@@ -10,7 +10,10 @@ import {
   caseDecisionTabId,
   isCaseDecisionViewPayload,
 } from "@/components/inspector/case-decision-view";
-import { useInlinePdfTabs } from "@/components/inspector/inline-pdf-tabs";
+import {
+  hasUnsavedPdfEdits,
+  useInlinePdfTabs,
+} from "@/components/inspector/inline-pdf-tabs";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import {
   getInspectorTabGroupId,
@@ -237,7 +240,13 @@ const upsertFileTab = (
     (candidate.id === tab.id ||
       (candidate.entityId === tab.entityId &&
         !isFileFieldPinned(candidate.id)));
-  const matchIndex = state.tabs.findIndex(isReplaced);
+  // The file's own tab goes before another version of it: updating that one
+  // instead would drop the viewer that holds the file's edits.
+  const ownIndex = state.tabs.findIndex(
+    (candidate) => candidate.type === "pdf" && candidate.id === tab.id,
+  );
+  const matchIndex =
+    ownIndex === -1 ? state.tabs.findIndex(isReplaced) : ownIndex;
   if (matchIndex === -1) {
     return {
       tabs: [...state.tabs, { type: "pdf", renderId: createUuid(), ...tab }],
@@ -274,7 +283,10 @@ const upsertFileTab = (
       ? (existing.justificationRequestSeq ?? 0) + 1
       : existing.justificationRequestSeq,
     propertyId: tab.propertyId,
-    metadataLane: tab.metadataLane,
+    // The expanded lane drops the viewer, and unsaved edits live only there.
+    metadataLane: hasUnsavedPdfEdits(previousId)
+      ? existing.metadataLane
+      : tab.metadataLane,
     facet: tab.facet ?? existing.facet,
     label: tab.label || existing.label,
     fileName: tab.fileName,
