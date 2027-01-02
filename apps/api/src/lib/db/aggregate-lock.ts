@@ -2452,6 +2452,8 @@ const advisoryResource = (options: AdvisoryIdentityOptions) => {
         first: sql`${CHAT_STORED_CONTENT_EGRESS_LOCK_NAMESPACE}::integer`,
         ...hashedId(options),
       };
+    case "extractionRun":
+      return { first: sql`${0x0f_10_cc_bd}::integer`, ...hashedId(options) };
     case "fileChatStart":
       return {
         first: sql`${0x0f_10_cc_bc}::integer`,
@@ -2591,8 +2593,7 @@ const advisoryResource = (options: AdvisoryIdentityOptions) => {
     case "definitionCap":
       return {
         first: sql`${0x0f_10_cc_ab}::integer`,
-        second: sql`hashtext(${options.id.definitionId})`,
-        order: [options.aggregate, options.id.definitionId],
+        ...hashedId({ ...options, id: options.id.definitionId }),
       };
     case "caseLawRepublication":
       return {

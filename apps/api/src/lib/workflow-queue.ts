@@ -53,7 +53,10 @@ import {
   entityIdsInOrder,
   extractionRunScope,
 } from "@/api/lib/extraction-runs/scope";
-import { createExtractionRunStore } from "@/api/lib/extraction-runs/store";
+import {
+  createExtractionRunStore,
+  joinActiveRun,
+} from "@/api/lib/extraction-runs/store";
 import type {
   ExtractionRunKey,
   ExtractionRunStartStore,
@@ -1195,6 +1198,9 @@ const START_NOT_KEPT = failureSink({
 });
 /** Matters whose waiting starts one pass tries; a busy one goes to the back. */
 const WAITING_MATTERS_PER_PASS = 100;
+/** Untouched this long a run is looked at; its claims decide whether it is over. */
+const ABANDONED_RUN_AGE = { minutes: 60 } as const;
+const ABANDONED_RUNS_PER_PASS = 100;
 
 /** What scheduled cell reconciliation needs from the worker host. */
 type OrphanReconciliationWorker = {
@@ -1414,6 +1420,17 @@ export const reconcileOrphanedWorkflows = async (
   for (const matter of dueMatters) {
     await startWaitingWorkflows(matter, extractionRuns);
   }
+  await extractionRuns.endAbandoned({
+    before: new Date(
+      Temporal.Now.instant().subtract(ABANDONED_RUN_AGE).epochMilliseconds,
+    ),
+    holdsMatter: async (run) =>
+      await runStateStore.isCurrentRequest({
+        requestId: run.id,
+        workspaceId: run.workspaceId,
+      }),
+    limit: ABANDONED_RUNS_PER_PASS,
+  });
 };
 
 // ── Worker ─────────────────────────────────────────────
@@ -2252,7 +2269,7 @@ const processOneBatch = async ({
 
   try {
     // Set fields to "pending"
-    await claimPendingCells({
+    const claimed = await claimPendingCells({
       workspaceId,
       entityVersionId,
       batch,
@@ -2269,6 +2286,9 @@ const processOneBatch = async ({
       },
       writeDb: actor.writeDb,
     });
+    if (claimed === "run-over") {
+      return;
+    }
 
     // Broadcast so the frontend shows pending state.
     broadcastWorkspaceResourceSetUpdated(workspaceId, RESOURCE_TYPE.ENTITY);
@@ -3013,7 +3033,7 @@ type SetFieldsStatusArgs = {
       contentType: "pending";
       ownerRunId?: never;
       owner: {
-        runId: string;
+        runId: SafeId<"extractionRun">;
         batchId: string;
         deadlineAt: Date;
         attempt: 0 | 1;
@@ -3034,10 +3054,13 @@ const setFieldsStatus = async ({
   owner,
   ownerRunId,
   writeDb,
-}: SetFieldsStatusArgs) => {
+}: SetFieldsStatusArgs): Promise<"written" | "run-over"> => {
   const propertyIds = batch.properties.map((p) => p.id);
 
-  await writeDb(async (tx) => {
+  return await writeDb(async (tx) => {
+    if (owner && !(await joinActiveRun(tx, owner.runId))) {
+      return "run-over";
+    }
     // Re-check locks under the per-cell advisory lock. The
     // lockedPropertyIds snapshot above (line ~1007) is taken
     // outside any lock, so a manual edit that lands between that
@@ -3066,7 +3089,7 @@ const setFieldsStatus = async ({
     const writablePropertyIds = propertyIds.filter((id) => !lockedNow.has(id));
 
     if (writablePropertyIds.length === 0) {
-      return;
+      return "written";
     }
 
     const deleted = await tx
@@ -3108,12 +3131,13 @@ const setFieldsStatus = async ({
     }));
 
     await tx.insert(fields).values(fieldValues);
+    return "written";
   });
 };
 
 const claimPendingCells = async (
   args: Extract<SetFieldsStatusArgs, { contentType: "pending" }>,
-): Promise<void> => await setFieldsStatus(args);
+) => await setFieldsStatus(args);
 
 const settleOwnedCells = async (
   args: Extract<SetFieldsStatusArgs, { contentType: "error" | "unsupported" }>,

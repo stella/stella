@@ -727,13 +727,6 @@
     "reason": "Background work state transition; the request that started the work records the audit event."
   },
   {
-    "id": "apps/api/src/lib/extraction-runs/store.ts::createExtractionRunStore.failActiveForWorkspace",
-    "writes": {
-      "update:extractionRuns": 1
-    },
-    "reason": "Background work state transition; the request that started the work records the audit event."
-  },
-  {
     "id": "apps/api/src/lib/extraction-runs/store.ts::createExtractionRunStore.recordFailure",
     "writes": {
       "update:extractionRuns": 1

@@ -30,6 +30,7 @@ import type { Identity as DictationVocabularyCapacityIdentity } from "./dictatio
 import type { Identity as EntityIdentity } from "./entity";
 import type { Identity as EntityVersionIdentity } from "./entityVersion";
 import type { Identity as ExpenseCapacityIdentity } from "./expenseCapacity";
+import type { Identity as ExtractionRunIdentity } from "./extractionRun";
 import type { Identity as FieldIdentity } from "./field";
 import type { Identity as FileChatStartIdentity } from "./fileChatStart";
 import type { Identity as FileComparisonCapacityIdentity } from "./fileComparisonCapacity";
@@ -103,6 +104,7 @@ export type AggregateIdentities = {
   "entity": EntityIdentity;
   "entityVersion": EntityVersionIdentity;
   "expenseCapacity": ExpenseCapacityIdentity;
+  "extractionRun": ExtractionRunIdentity;
   "field": FieldIdentity;
   "fileChatStart": FileChatStartIdentity;
   "fileComparisonCapacity": FileComparisonCapacityIdentity;

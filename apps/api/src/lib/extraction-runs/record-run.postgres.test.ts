@@ -8,12 +8,16 @@ import { panic, Result } from "better-result";
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { dbClock } from "@stll/test-kit/db";
 
 import { organization, user } from "@/api/db/auth-schema";
 import type { rootDb } from "@/api/db/root";
 import {
+  entities,
+  entityVersions,
   extractionRuns,
+  fields,
   properties,
   waitingExtractionStarts,
   workspaces,
@@ -24,7 +28,10 @@ import {
   lockWorkspaceLifecycle,
   withAggregateParentBatch,
 } from "@/api/lib/db/aggregate-lock";
-import { createExtractionRunStore } from "@/api/lib/extraction-runs/store";
+import {
+  createExtractionRunStore,
+  joinActiveRun,
+} from "@/api/lib/extraction-runs/store";
 import type { ExtractionRunStore } from "@/api/lib/extraction-runs/store";
 import { startWorkflow } from "@/api/lib/workflow-queue";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
@@ -50,6 +57,7 @@ type Client = ReturnType<GatedTestClientScope["openClient"]>;
 type Scene = {
   client: Client;
   holder: Client;
+  another: Client;
   columnId: SafeId<"property">;
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
@@ -100,6 +108,7 @@ const withMatter = async (run: (scene: Scene) => Promise<void>) => {
         await run({
           client,
           holder: openClient({ max: 1 }),
+          another: openClient({ max: 1 }),
           columnId,
           organizationId,
           userId,
@@ -136,7 +145,7 @@ const columnName = async ({ client, columnId }: Scene) =>
       .where(eq(properties.id, columnId))
   ).at(0)?.name;
 
-const sessionPid = async (db: GatedTestDb) =>
+const sessionPid = async (db: Pick<GatedTestDb, "execute">) =>
   (await db.execute<{ pid: number }>(sql`SELECT pg_backend_pid() AS pid`)).at(0)
     ?.pid ?? panic("The session has no process");
 
@@ -269,6 +278,139 @@ if (databaseUrl && runPostgresTests) {
       // The same connection records the next one: nothing of the wait is left.
       expect(await scene.record()).toBe("planning");
       expect(await countRuns(scene)).toBe(1);
+    });
+  });
+
+  describe("a run that is ended while a worker claims a cell for it", () => {
+    /** A worker's claim, which `release` stores. */
+    const claimCell = async (
+      { columnId, holder, workspaceId }: Scene,
+      runId: SafeId<"extractionRun">,
+    ) => {
+      const joined = Promise.withResolvers<boolean>();
+      const release = Promise.withResolvers<undefined>();
+      const over = holder.db.transaction(async (tx) => {
+        const goesOn = await joinActiveRun(tx, runId);
+        if (goesOn) {
+          const entityId = createSafeId<"entity">();
+          const entityVersionId = createSafeId<"entityVersion">();
+          await tx
+            .insert(entities)
+            .values({ id: entityId, workspaceId, kind: "document", name: "A" });
+          await tx
+            .insert(entityVersions)
+            .values({ id: entityVersionId, workspaceId, entityId });
+          await tx.insert(fields).values({
+            id: createSafeId<"field">(),
+            workspaceId,
+            propertyId: columnId,
+            entityVersionId,
+            content: { version: 1, type: "pending" },
+            ownerRunId: runId,
+            ownerBatchId: "batch",
+            deadlineAt: dbClock.now(),
+            attempt: 0,
+          });
+        }
+        joined.resolve(goesOn);
+        await release.promise;
+      });
+      return {
+        goesOn: Promise.race([joined.promise, over]),
+        release: async () => {
+          release.resolve(undefined);
+          await over;
+        },
+      };
+    };
+    const withRun = async (
+      run: (
+        scene: Scene,
+        runId: SafeId<"extractionRun">,
+        status: () => Promise<string | undefined>,
+      ) => Promise<void>,
+    ) => {
+      await withMatter(async (scene) => {
+        await scene.record();
+        const read = async () =>
+          (
+            await scene.client.db
+              .select({ id: extractionRuns.id, status: extractionRuns.status })
+              .from(extractionRuns)
+              .where(eq(extractionRuns.workspaceId, scene.workspaceId))
+          ).at(0);
+        const { id } = (await read()) ?? panic("No run");
+        await scene.client.db
+          .update(extractionRuns)
+          .set({ updatedAt: new Date("2020-01-01T00:00:00.000Z") })
+          .where(eq(extractionRuns.id, id));
+        await run(scene, id, async () => (await read())?.status);
+      });
+    };
+    const end = async ({ store }: Scene, holdsMatter = false) => {
+      await store.endAbandoned({
+        before: new Date("2020-01-02T00:00:00.000Z"),
+        holdsMatter: async () => await Promise.resolve(holdsMatter),
+        limit: 10,
+      });
+    };
+
+    test("goes on when the claim came first", async () => {
+      await withRun(async (scene, runId, status) => {
+        const claim = await claimCell(scene, runId);
+        try {
+          expect(await claim.goesOn).toBe(true);
+          // Not stored yet, so nobody else can see it.
+          await end(scene);
+          expect(await status()).toBe("planning");
+        } finally {
+          await claim.release();
+        }
+        await end(scene);
+        expect(await status()).toBe("planning");
+      });
+    });
+
+    test("is over for the worker when the end came first", async () => {
+      await withRun(async (scene, runId, status) => {
+        const { another, client } = scene;
+        const held = Promise.withResolvers<number>();
+        const release = Promise.withResolvers<undefined>();
+        // Stops the ending between its lock and its write.
+        const stopped = another.db.transaction(async (tx) => {
+          await tx
+            .update(extractionRuns)
+            .set({ total: 1, updatedAt: new Date("2020-01-01T00:00:00.000Z") })
+            .where(eq(extractionRuns.id, runId));
+          held.resolve(await sessionPid(tx));
+          await release.promise;
+          return panic("Only the lock was wanted");
+        });
+        const undone = rejectionOf(stopped);
+        const pid = await held.promise;
+        const ending = end(scene);
+        expect(await waitUntilBlockingAny(client.sql, pid)).toBe(true);
+        const endingPid =
+          (
+            await client.db.execute<{ pid: number }>(
+              sql`SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND ${pid}::int = ANY(pg_blocking_pids(pid))`,
+            )
+          ).at(0)?.pid ?? panic("Nobody ends the run");
+        const claim = await claimCell(scene, runId);
+        try {
+          expect(await waitUntilBlockingAny(client.sql, endingPid)).toBe(true);
+          release.resolve(undefined);
+          const [rejection] = await Promise.all([undone, ending]);
+          expect(rejection).toMatchObject({
+            message: "Only the lock was wanted",
+          });
+          expect(await claim.goesOn).toBe(false);
+          expect(await status()).toBe("failed");
+        } finally {
+          release.resolve(undefined);
+          await claim.release();
+        }
+      });
     });
   });
 

@@ -1218,6 +1218,112 @@ describe("a column", () => {
   });
 });
 
+describe("a run untouched for hours", () => {
+  const untouched = async () => {
+    await testDb
+      .update(extractionRunsTable)
+      .set({ updatedAt: sql`now() - interval '3 hours'` })
+      .where(eq(extractionRunsTable.workspaceId, ids.wsA1));
+  };
+  const pass = async () => {
+    await reconcileOrphanedWorkflows(
+      {},
+      { database: executeRowsDatabase(testDb), extractionRuns },
+    );
+  };
+  const statusOfRun = async () =>
+    (await runsOfMatter()).map(({ status }) => status);
+  /** The last step of a pass alone, for a matter that no run holds. */
+  const end = async () => {
+    await extractionRuns.endAbandoned({
+      before: new Date("2100-01-01T00:00:00.000Z"),
+      holdsMatter: async () => await Promise.resolve(false),
+      limit: 1,
+    });
+    return await statusOfRun();
+  };
+  const startRun = async () => {
+    const runId = await keepStart([ids.entityA1]);
+    queueJobs();
+    await startWaiting();
+    await untouched();
+    const runState = rootRunStateStore.getRootWorkflowRunStateStore();
+    return {
+      job: [...queued.values()].at(0) ?? panic("The run has no job"),
+      /** As when the claim ran out. */
+      loseMatter: async () => {
+        await runState.endRun({ ...matter, requestId: runId });
+      },
+      runState,
+    };
+  };
+  const cellContents = async () =>
+    (
+      await testDb
+        .select({ content: fields.content })
+        .from(fields)
+        .where(eq(fields.propertyId, propertyId))
+    ).map(({ content }) => content.type);
+
+  test("goes on while it holds the matter, and ends once it does not", async () => {
+    const { loseMatter } = await startRun();
+    await pass();
+    expect(await statusOfRun()).toEqual(["running"]);
+
+    await loseMatter();
+    await pass();
+    expect(await statusOfRun()).toEqual(["failed"]);
+  });
+
+  test("goes on when nobody can tell whether it holds the matter", async () => {
+    const { runState } = await startRun();
+    spyOn(runState, "isCurrentRequest").mockRejectedValue(
+      new TestQueueError({ message: "The run state did not answer" }),
+    );
+    expect(await Result.tryPromise(pass)).toMatchObject({ status: "error" });
+    expect(await statusOfRun()).toEqual(["running"]);
+  });
+
+  test("goes on while a start comes back to it", async () => {
+    const runId = await keepStart([ids.entityA1]);
+    await extractionRuns.create({
+      ...matter,
+      id: runId,
+      requestedBy: ids.userA1,
+      scope: "entities",
+    });
+    expect(await end()).toEqual(["planning"]);
+    await testDb
+      .delete(waitingExtractionStarts)
+      .where(eq(waitingExtractionStarts.id, runId));
+    expect(await end()).toEqual(["failed"]);
+  });
+
+  test("goes on while a worker reads a document for it", async () => {
+    const { job } = await startRun();
+    const during: unknown[] = [];
+    duringModelCall = async () => {
+      during.push(await end(), await cellContents());
+    };
+    await work(job);
+    expect(during).toEqual([["running"], ["pending"]]);
+    expect(await cellContents()).toEqual(["text"]);
+    expect(await statusOfRun()).toEqual(["completed"]);
+  });
+
+  test("gives no cell to a worker that comes after its end", async () => {
+    const { job, loseMatter, runState } = await startRun();
+    await loseMatter();
+    await pass();
+    // The worker asked just before the matter was lost.
+    spyOn(runState, "isCurrentRequest").mockResolvedValue(true);
+    await work(job);
+    expect(asked).toEqual([]);
+    expect(await cellContents()).toEqual([]);
+    expect(await statusOfRun()).toEqual(["failed"]);
+  });
+});
+
 test("the last job of a run ends it, also when an earlier try only recorded the document", async () => {
   await withDocuments(1, async (documents) => {
     const runId = await keepStart(documents);
