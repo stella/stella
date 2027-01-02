@@ -46,10 +46,50 @@ fn picture(width: u32, height: u32) -> Vec<u8> {
 }
 
 fn heic(width: u32, height: u32) -> Vec<u8> {
+    encoded(width, height, &picture(width, height))
+}
+
+/// `picture(width, height)` as a grid of 512x512 tiles, the layout phones
+/// write. Built here because the encoder chooses its own tiling.
+fn tiled_heic(width: u32, height: u32) -> Vec<u8> {
+    const TILE: u32 = 512;
+    let rgba = picture(width, height);
+    let (columns, rows) = (width.div_ceil(TILE), height.div_ceil(TILE));
+    let mut writer = HeifWriter::new();
+    let mut ids = Vec::new();
+    for row in 0..rows {
+        for column in 0..columns {
+            let mut tile = Vec::with_capacity((TILE * TILE) as usize * 4);
+            for y in 0..TILE {
+                for x in 0..TILE {
+                    // The canvas edge repeats into the cropped part of a tile.
+                    let x = (column * TILE + x).min(width - 1);
+                    let y = (row * TILE + y).min(height - 1);
+                    let start = (y * width + x) as usize * 4;
+                    tile.extend_from_slice(&rgba[start..start + 4]);
+                }
+            }
+            let (tile_width, tile_height, config, slices) =
+                coded_picture(&encoded(TILE, TILE, &tile));
+            let mut spec = ImageSpec::new(tile_width, tile_height, config, &slices);
+            spec.hidden = true;
+            ids.push(writer.add_image(&spec));
+        }
+    }
+    let (columns, rows) = (
+        u16::try_from(columns).expect("columns"),
+        u16::try_from(rows).expect("rows"),
+    );
+    let grid = writer.add_grid(rows, columns, width, height, &ids, None, None);
+    writer.set_primary(grid);
+    writer.finish()
+}
+
+fn encoded(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
     heifer::encode_rgba8(
         width,
         height,
-        &picture(width, height),
+        rgba,
         &heifer::EncodeOptions::new()
             .with_quality(90)
             .with_max_threads(1),
@@ -94,7 +134,7 @@ fn decodes_a_single_image_at_its_own_size() {
 #[test]
 fn decodes_a_tiled_grid_as_one_picture() {
     // Larger than one 512x512 tile in both directions: a 3x2 grid.
-    let bytes = heic(1100, 700);
+    let bytes = tiled_heic(1100, 700);
     let file = HeifFile::parse(&bytes).expect("parses");
     let primary = file.item(file.primary_id).expect("primary");
     assert_eq!(&primary.item_type.0, b"grid");
@@ -111,7 +151,7 @@ fn scales_a_larger_image_down_to_the_output_budget() {
         max_canvas_pixels: 1_000_000,
         max_output_pixels: 100_000,
     };
-    let preview = decode_preview(&heic(1100, 700), limits).expect("decodes");
+    let preview = decode_preview(&tiled_heic(1100, 700), limits).expect("decodes");
     assert!(u64::from(preview.width) * u64::from(preview.height) <= 100_000);
     // The shape is kept to within a pixel.
     let ratio = f64::from(preview.width) / f64::from(preview.height);
@@ -124,15 +164,17 @@ fn scales_a_larger_image_down_to_the_output_budget() {
 
 #[test]
 fn refuses_a_single_image_over_the_decoded_budget_before_decoding() {
-    let bytes = heic(320, 200);
+    // A multiple of the coding block size, so nothing is padded and the
+    // coded picture is exactly the declared one.
+    let bytes = heic(320, 192);
     let at_budget = Limits {
-        max_decoded_pixels: 320 * 200,
+        max_decoded_pixels: 320 * 192,
         max_canvas_pixels: 1,
         max_output_pixels: 1,
     };
     assert!(decode_preview(&bytes, at_budget).is_ok());
     let below = Limits {
-        max_decoded_pixels: 320 * 200 - 1,
+        max_decoded_pixels: 320 * 192 - 1,
         ..at_budget
     };
     assert_eq!(decode_preview(&bytes, below), Err(Refusal::TooLarge));
@@ -140,7 +182,7 @@ fn refuses_a_single_image_over_the_decoded_budget_before_decoding() {
 
 #[test]
 fn bounds_a_grid_by_its_canvas_and_each_tile_not_by_the_decoded_budget() {
-    let bytes = heic(1100, 700);
+    let bytes = tiled_heic(1100, 700);
     // A whole decode of the canvas would need 770,000 pixels; tile by tile,
     // only a 512x512 tile is ever decoded.
     let tiles_only = Limits {
@@ -271,7 +313,7 @@ fn previews_a_48_megapixel_grid_tile_by_tile() {
 
 #[test]
 fn tile_by_tile_matches_the_whole_picture_scaled_down() {
-    let bytes = heic(1100, 700);
+    let bytes = tiled_heic(1100, 700);
     let limits = Limits {
         max_decoded_pixels: 50_000_000,
         max_canvas_pixels: 50_000_000,
@@ -292,7 +334,7 @@ fn tile_by_tile_matches_the_whole_picture_scaled_down() {
 
 #[test]
 fn refuses_a_grid_that_declares_a_canvas_over_the_budget() {
-    let mut bytes = heic(1100, 700);
+    let mut bytes = tiled_heic(1100, 700);
     let grid = grid_payload(&bytes);
     // version, flags, rows - 1, columns - 1, then width and height: 32-bit
     // when flags bit 0 is set, else 16-bit.
@@ -308,7 +350,7 @@ fn refuses_a_grid_that_declares_a_canvas_over_the_budget() {
 
 #[test]
 fn refuses_a_grid_with_more_tiles_than_it_shows() {
-    let mut bytes = heic(1100, 700);
+    let mut bytes = tiled_heic(1100, 700);
     let grid = grid_payload(&bytes);
     // 256x256 tiles of 512x512 for a 1100x700 canvas.
     bytes[grid + 2] = 255;
@@ -319,7 +361,7 @@ fn refuses_a_grid_with_more_tiles_than_it_shows() {
 
 #[test]
 fn refuses_a_grid_whose_tiles_do_not_match_its_layout() {
-    let mut bytes = heic(1100, 700);
+    let mut bytes = tiled_heic(1100, 700);
     let grid = grid_payload(&bytes);
     // One row and one column: one tile for a canvas six tiles cover.
     bytes[grid + 2] = 0;
@@ -354,7 +396,7 @@ fn refuses_files_that_are_not_heif() {
 
 #[test]
 fn refuses_every_truncation_of_the_header() {
-    let bytes = heic(1100, 700);
+    let bytes = tiled_heic(1100, 700);
     let mdat = find_box(&bytes, b"mdat").expect("mdat");
     for length in 0..mdat.min(4096) {
         let result = catch_unwind(AssertUnwindSafe(|| {
@@ -366,7 +408,7 @@ fn refuses_every_truncation_of_the_header() {
 
 #[test]
 fn mutated_files_decode_within_limits_or_are_refused() {
-    let sources = [heic(1100, 700), heic(96, 64)];
+    let sources = [tiled_heic(1100, 700), heic(96, 64)];
     let mut generator = Generator(SEED);
     let limits = Limits {
         max_decoded_pixels: 1_000_000,
