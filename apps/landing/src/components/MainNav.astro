@@ -1,4 +1,6 @@
 ---
+import { flutedGlassImageUrl } from "@stll/ui/fluted-glass-artwork";
+
 import NavLinkScene from "./NavLinkScene.astro";
 import NavProductScene from "./NavProductScene.astro";
 import { productHref } from "../data/products/links";
@@ -105,7 +107,7 @@ const menus = [
   </details>
 ))}
 </div>
-<style>
+<style define:vars={{ glass: `url("${flutedGlassImageUrl()}")` }}>
   .primary-menus {
     gap: clamp(0.85rem, 2.4vw, 2.25rem);
     align-self: stretch;
@@ -244,7 +246,7 @@ const menus = [
     position: absolute;
     inset: 0;
     z-index: -1;
-    background: url("/brand/stella-gradient-1.webp") center / 100% 100%;
+    background: var(--glass) center / 100% 100%;
     opacity: 0.17;
     mask-image: linear-gradient(170deg, transparent 0%, black 44%, transparent);
   }
@@ -300,22 +302,30 @@ const menus = [
 </style>
 <script>
   const dropdowns = "[data-nav-dropdown]";
-  function bindMenus() {
+  const bindMenus = () => {
     for (const menu of document.querySelectorAll<HTMLDetailsElement>(dropdowns)) {
-      if (menu.hasAttribute("data-menu-bound")) continue;
-      menu.setAttribute("data-menu-bound", "");
+      if (Object.hasOwn(menu.dataset, "menuBound")) {
+        continue;
+      }
+      menu.dataset["menuBound"] = "";
       const summary = menu.querySelector("summary");
       let closeTimer: number | undefined;
       let previewTimer: number | undefined;
       menu.addEventListener("pointerenter", (event) => {
-        if (event.pointerType !== "mouse") return;
+        if (event.pointerType !== "mouse") {
+          return;
+        }
         window.clearTimeout(closeTimer);
         menu.open = true;
       });
       menu.addEventListener("pointerleave", (event) => {
-        if (event.pointerType !== "mouse") return;
+        if (event.pointerType !== "mouse") {
+          return;
+        }
         closeTimer = window.setTimeout(() => {
-          if (!menu.matches(":has(:focus-visible)")) menu.open = false;
+          if (!menu.matches(":has(:focus-visible)")) {
+            menu.open = false;
+          }
         }, 180);
       });
       // A mouse click follows hover-open. Touch and keyboard still toggle natively.
@@ -325,37 +335,51 @@ const menus = [
           event instanceof PointerEvent &&
           event.pointerType === "mouse" &&
           event.detail > 0
-        )
+        ) {
           event.preventDefault();
+        }
       });
       const panes = menu.querySelectorAll<HTMLElement>("[data-pane]");
-      for (const link of menu.querySelectorAll<HTMLElement>("[data-mega-trigger]")) {
+      const bindPreview = (link: HTMLElement) => {
         const activate = () => {
           window.clearTimeout(previewTimer);
-          for (const pane of panes) pane.hidden = pane.dataset["pane"] !== link.dataset["megaTrigger"];
+          for (const pane of panes) {
+            pane.hidden = pane.dataset["pane"] !== link.dataset["megaTrigger"];
+          }
         };
         link.addEventListener("focus", activate);
         link.addEventListener("pointerenter", (event) => {
-          if (event.pointerType === "mouse") previewTimer = window.setTimeout(activate, 125);
+          if (event.pointerType === "mouse") {
+            previewTimer = window.setTimeout(activate, 125);
+          }
         });
         link.addEventListener("pointerleave", () => window.clearTimeout(previewTimer));
+      };
+      for (const link of menu.querySelectorAll<HTMLElement>("[data-mega-trigger]")) {
+        bindPreview(link);
       }
     }
-  }
+  };
   document.addEventListener("astro:page-load", bindMenus);
   bindMenus();
-  function dismissOutside(event: Event) {
-    for (const menu of document.querySelectorAll<HTMLDetailsElement>(dropdowns + "[open]")) {
-      if (!event.composedPath().includes(menu)) menu.open = false;
+  const dismissOutside = (event: Event) => {
+    for (const menu of document.querySelectorAll<HTMLDetailsElement>(`${dropdowns}[open]`)) {
+      if (!event.composedPath().includes(menu)) {
+        menu.open = false;
+      }
     }
-  }
+  };
   document.addEventListener("click", dismissOutside);
   document.addEventListener("focusin", dismissOutside);
   document.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape") return;
-    for (const menu of document.querySelectorAll<HTMLDetailsElement>(dropdowns + "[open]")) {
+    if (event.key !== "Escape") {
+      return;
+    }
+    for (const menu of document.querySelectorAll<HTMLDetailsElement>(`${dropdowns}[open]`)) {
       menu.open = false;
-      if (menu.matches(":focus-within")) menu.querySelector("summary")?.focus();
+      if (menu.matches(":focus-within")) {
+        menu.querySelector("summary")?.focus();
+      }
     }
   });
 </script>
