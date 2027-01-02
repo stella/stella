@@ -1,7 +1,6 @@
 {
   "id": "text-scale",
-  "type": "changed-lines",
-  "expiresAt": "2027-01-07T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "lint",
