@@ -66,6 +66,72 @@ export const load = (key: string) => (readStoredRaw ?? other)(key);`,
   expect(await lint(source)).toEqual([2]);
 });
 
+test.each([
+  {
+    name: "a neighbour in a destructured object literal",
+    source: `${TRANSPORT}
+export const { readStoredRaw, load } = {
+  readStoredRaw: readStoredRawFromS3,
+  load: readStoredRawFromS3,
+};`,
+    line: 4,
+  },
+  {
+    name: "a renamed neighbour in a destructuring",
+    source: `declare const options: { readStoredRaw: (key: string) => unknown; readStoredRawFromS3: (key: string) => unknown };
+export const { readStoredRaw, readStoredRawFromS3: load } = options;`,
+    line: 2,
+  },
+  {
+    name: "a default on an untracked neighbour in a destructuring",
+    source: `${TRANSPORT}
+declare const options: { readStoredRaw?: (key: string) => unknown; load?: (key: string) => unknown };
+export const { readStoredRaw, load = readStoredRawFromS3 } = options;`,
+    line: 3,
+  },
+  {
+    name: "a nested destructured neighbour",
+    source: `${TRANSPORT}
+export const { nested: { readStoredRaw, load } } = {
+  nested: {
+    readStoredRaw: readStoredRawFromS3,
+    load: readStoredRawFromS3,
+  },
+};`,
+    line: 5,
+  },
+  {
+    name: "a destructuring with an untracked neighbour on a call",
+    source: `${TRANSPORT}
+declare const makeReaders: (readStoredRaw: typeof readStoredRawFromS3) => { readStoredRaw: unknown; load: unknown };
+export const { readStoredRaw, load } = makeReaders(readStoredRawFromS3);`,
+    line: 3,
+  },
+  {
+    name: "a parameter default destructuring with an untracked neighbour",
+    source: `${TRANSPORT}
+export const use = ({ readStoredRaw, load } = {
+  readStoredRaw: readStoredRawFromS3,
+  load: readStoredRawFromS3,
+}) => ({ readStoredRaw, load });`,
+    line: 4,
+  },
+  {
+    name: "an assignment destructuring with an untracked neighbour",
+    source: `${TRANSPORT}
+let readStoredRaw: unknown;
+let load: unknown;
+({ readStoredRaw, load } = {
+  readStoredRaw: readStoredRawFromS3,
+  load: readStoredRawFromS3,
+});
+export const result = { readStoredRaw, load };`,
+    line: 6,
+  },
+])("reports $name", async ({ source, line }) => {
+  expect(await lint(source)).toEqual([line]);
+});
+
 test("reports a call through a checkedPayloadReader of another module", async () => {
   expect(
     await lint(`${TRANSPORT}
@@ -107,6 +173,15 @@ test.each([
     name: "a helper that takes bytes",
     source: `declare const readStoredRawListing: (raw: Uint8Array) => unknown;
 export const listing = readStoredRawListing(new Uint8Array());`,
+  },
+  {
+    name: "a destructuring whose matched target is tracked",
+    source: `export const { a: readStoredRaw, other } = { a: readStoredRawFromS3, other: 1 };`,
+  },
+  {
+    name: "a destructuring from options under a tracked name",
+    source: `declare const options: { readStoredRaw: (key: string) => unknown };
+export const { readStoredRaw } = options;`,
   },
 ])("accepts $name", async ({ source }) => {
   expect(await lint(`${OWNER}\n${TRANSPORT}\n${source}`)).toEqual([]);

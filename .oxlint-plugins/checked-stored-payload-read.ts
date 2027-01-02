@@ -42,9 +42,10 @@ import {
   isIdentifierReference,
   repoRelativeFilename,
   staticStringValue,
+  TRANSPARENT_WRAPPERS,
 } from "./utils.ts";
 
-const RULE = "checked-stored-payload-read";
+const RULE_NAME = "checked-stored-payload-read";
 const OWNER_MODULE = "apps/api/src/lib/case-law/checked-payload-reader";
 const OWNER_CALL = "checkedPayloadReader";
 
@@ -60,42 +61,141 @@ const NOT_A_TRANSPORT: ReadonlySet<string> = new Set([
 const isTransportName = (name: string | null): boolean =>
   name !== null && TRANSPORT.test(name) && !NOT_A_TRANSPORT.has(name);
 
-/** The names a binding target introduces: `x`, `x = d`, `{ x, y: z }`. */
-const boundNames = (target: unknown): string[] => {
+/** Static property key of a `Property` node, or null when dynamic. */
+const propertyKey = (property: AstNode): string | null =>
+  property.computed === true
+    ? staticStringValue(property.key)
+    : getPropertyName(property.key);
+
+/** Whether a single binding target (`x`, `x = d`) binds a tracked name. */
+const bindsTrackedIdentifier = (target: unknown): boolean => {
   if (!isAstNode(target)) {
-    return [];
+    return false;
   }
   if (isIdentifier(target)) {
-    return [target.name];
+    return isTransportName(target.name);
   }
-  if (target.type === "AssignmentPattern") {
-    return boundNames(target.left);
-  }
-  return target.type === "ObjectPattern" && Array.isArray(target.properties)
-    ? target.properties.flatMap((property: unknown) =>
-        isAstNode(property) ? boundNames(property.value) : [],
-      )
-    : [];
+  return target.type === "AssignmentPattern"
+    ? bindsTrackedIdentifier(target.left)
+    : false;
 };
 
-const bindsTransport = (target: unknown): boolean =>
-  boundNames(target).some(isTransportName);
+/** Whether every binding a pattern introduces has a tracked name. */
+const bindsOnlyTransports = (target: unknown): boolean => {
+  if (!isAstNode(target)) {
+    return false;
+  }
+  if (isIdentifier(target)) {
+    return isTransportName(target.name);
+  }
+  if (target.type === "AssignmentPattern") {
+    return bindsOnlyTransports(target.left);
+  }
+  return (
+    target.type === "ObjectPattern" &&
+    Array.isArray(target.properties) &&
+    target.properties.length > 0 &&
+    target.properties.every(
+      (property: unknown) =>
+        isAstNode(property) &&
+        property.type === "Property" &&
+        bindsOnlyTransports(property.value),
+    )
+  );
+};
+
+/**
+ * Whether `use`, reached from an initializer along `path` (from the
+ * initializer root down to `use`), flows into a tracked binding in `target`.
+ * Destructured object literals are matched property by property so one tracked
+ * binding never admits its neighbours.
+ */
+const bindsValueToTransport = (
+  target: unknown,
+  path: readonly AstNode[],
+  startIndex = 0,
+): boolean => {
+  if (!isAstNode(target)) {
+    return false;
+  }
+  if (target.type === "AssignmentPattern") {
+    return bindsValueToTransport(target.left, path, startIndex);
+  }
+  if (isIdentifier(target)) {
+    return isTransportName(target.name);
+  }
+  if (target.type !== "ObjectPattern" || !Array.isArray(target.properties)) {
+    return false;
+  }
+  let index = startIndex;
+  while (index + 1 < path.length) {
+    const node = path[index];
+    if (node === undefined || !TRANSPARENT_WRAPPERS.has(node.type)) {
+      break;
+    }
+    index += 1;
+  }
+  const value = path[index];
+  if (value === undefined) {
+    return false;
+  }
+  if (value.type !== "ObjectExpression") {
+    return bindsOnlyTransports(target);
+  }
+  const entry = path[index + 1];
+  if (entry === undefined) {
+    return false;
+  }
+  if (entry.type === "SpreadElement") {
+    return bindsOnlyTransports(target);
+  }
+  if (entry.type !== "Property" || path[index + 2] !== entry.value) {
+    return false;
+  }
+  const key = propertyKey(entry);
+  if (key === null) {
+    return false;
+  }
+  for (let i = target.properties.length - 1; i >= 0; i -= 1) {
+    const property: unknown = target.properties[i];
+    if (
+      isAstNode(property) &&
+      property.type === "Property" &&
+      propertyKey(property) === key
+    ) {
+      return bindsValueToTransport(property.value, path, index + 2);
+    }
+  }
+  return false;
+};
 
 /** Whether `child`, a part of `parent`, is bound to a tracked name there. */
-const bindsToTransport = (parent: AstNode, child: AstNode): boolean => {
+const bindsToTransport = (
+  parent: AstNode,
+  child: AstNode,
+  descending: readonly AstNode[],
+): boolean => {
   switch (parent.type) {
     case "VariableDeclarator":
-      return bindsTransport(parent.id);
+      return child === parent.init
+        ? bindsValueToTransport(parent.id, descending.toReversed())
+        : bindsTrackedIdentifier(parent.id);
     case "AssignmentPattern":
     case "AssignmentExpression":
-      return bindsTransport(parent.left);
+      return child === parent.right
+        ? bindsValueToTransport(parent.left, descending.toReversed())
+        : bindsTrackedIdentifier(parent.left);
     case "FunctionDeclaration":
     case "FunctionExpression":
-      return bindsTransport(parent.id);
+      return bindsTrackedIdentifier(parent.id);
     case "Property":
       // A pattern renames: `{ readStoredRaw: load }` leaves `load` untracked.
       return isAstNode(parent.parent) && parent.parent.type === "ObjectPattern"
-        ? bindsTransport(parent.value)
+        ? !(
+            parent.computed === true &&
+            child === parent.key &&
+            staticStringValue(parent.key) === null
+          ) && bindsTrackedIdentifier(parent.value)
         : parent.computed !== true &&
             isTransportName(getPropertyName(parent.key));
     case "TSPropertySignature":
@@ -135,16 +235,18 @@ const isParametersType = (node: AstNode): boolean =>
   node.type === "TSTypeReference" && isIdentifier(node.typeName, "Parameters");
 
 const isAdmitted = (context: Context, use: AstNode): boolean => {
+  const descending: AstNode[] = [use];
   let child = use;
   while (isAstNode(child.parent)) {
     const { parent } = child;
     if (
-      bindsToTransport(parent, child) ||
+      bindsToTransport(parent, child, descending) ||
       isParametersType(parent) ||
       (isOwnerCall(context, parent) && child !== parent.callee)
     ) {
       return true;
     }
+    descending.push(parent);
     child = parent;
   }
   return false;
@@ -199,10 +301,11 @@ const isKeyString = (node: AstNode): boolean => {
 const isEnforced = (context: Context, node: ESTree.Node): boolean => {
   const { line } = context.sourceCode.getLocFromIndex(node.range[0]);
   return (
-    context.sourceCode.lines.at(line - 2)?.includes(`${RULE}/${RULE}`) ===
-      true ||
+    context.sourceCode.lines
+      .at(line - 2)
+      ?.includes(`${RULE_NAME}/${RULE_NAME}`) === true ||
     guardEnforcesLine({
-      guard: "checked-stored-payload-read",
+      guard: RULE_NAME,
       file: filenameForContext(context),
       line,
     })
@@ -210,7 +313,7 @@ const isEnforced = (context: Context, node: ESTree.Node): boolean => {
 };
 
 export default {
-  meta: { name: RULE },
+  meta: { name: RULE_NAME },
   rules: {
     "checked-stored-payload-read": {
       meta: {
