@@ -200,7 +200,7 @@ export const generateDictationAnswer = async <
             code: "internal_error",
             message: `${failureName} answer refused: ${accepted.error}`,
           }),
-          "response_invalid",
+          "model_output_invalid",
         ),
       );
       return Result.err(
@@ -210,7 +210,7 @@ export const generateDictationAnswer = async <
             code: "internal_error",
             message: `${failureName} failed validation`,
           }),
-          "response_invalid",
+          "model_output_invalid",
         ),
       );
     }
