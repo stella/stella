@@ -88,6 +88,7 @@ test("a slow step leaves the page and its current banner in place", () => {
     </PageNoticeSlot>,
   );
   const banner = screen.getByText(SHEET.content);
+  const status = screen.getByRole("status");
   act(() =>
     pageNotices.setState({
       step: { title: "Loading", description: undefined },
@@ -95,11 +96,23 @@ test("a slow step leaves the page and its current banner in place", () => {
   );
   expect(screen.getByText(SHEET.content)).toBe(banner);
   expect(screen.queryByRole("alert")).toBeNull();
-  const status = screen.getByRole("status", { name: "Loading" });
+  expect(status.textContent).toBe("Loading");
   expect(status.closest(".fixed")).not.toBeNull();
   act(() => pageNotices.setState({ step: null }));
-  expect(screen.queryByRole("status")).toBeNull();
+  expect(status.textContent).toBe("");
   expect(screen.getByText(SHEET.content)).toBe(banner);
+});
+
+test("progress stays visible alongside the second factor notice", () => {
+  render(<PageNoticeSlot />);
+  act(() =>
+    pageNotices.setState({
+      twoFactor: { title: KINDS.twoFactor, description: undefined },
+      step: { title: "Loading", description: undefined },
+    }),
+  );
+  expect(screen.getByRole("status").textContent).toBe("Loading");
+  expect(screen.getByRole("alert").textContent).toContain(KINDS.twoFactor);
 });
 
 test("a long name is cut inside its button, and the button still says all of it", () => {

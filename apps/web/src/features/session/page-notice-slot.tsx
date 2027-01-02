@@ -12,6 +12,7 @@ import { useMountEffect } from "@stll/ui/effects";
 import { Loader } from "@stll/ui/loader";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
+import { useHydrated } from "@/hooks/use-hydrated";
 import {
   offerNoticePlace,
   type PageNotice,
@@ -34,29 +35,42 @@ export const PageNoticeSlot = ({
   const waiting =
     step && !step.action && step.description === undefined ? step : null;
   const notice = expired ?? held ?? sso ?? (waiting ? null : step) ?? twoFactor;
-  if (!notice) {
-    return (
-      <>
-        {children}
-        {waiting && <StepProgress title={waiting.title} />}
-      </>
-    );
-  }
   return (
-    <ActiveNotice
-      notice={notice}
-      held={held === notice}
-      busy={notice === held && heldBusy}
-    />
+    <>
+      {notice ? (
+        <ActiveNotice
+          notice={notice}
+          held={held === notice}
+          busy={notice === held && heldBusy}
+        />
+      ) : (
+        children
+      )}
+      <StepProgress title={waiting?.title} />
+    </>
   );
 };
 
-const StepProgress = ({ title }: { title: string }) => {
+const StepProgress = ({ title }: { title: string | undefined }) => {
   const target = useDialogNoticeTarget();
+  const hydrated = useHydrated();
+  if (!hydrated) {
+    return null;
+  }
   return createPortal(
-    <div className="bg-popover text-popover-foreground pointer-events-none fixed inset-x-0 top-2 z-50 mx-auto flex w-fit items-center gap-2 rounded-full border px-3 py-1.5 text-sm shadow-sm">
-      <Loader label={title} size="sm" />
-      <span aria-hidden="true">{title}</span>
+    <div
+      role="status"
+      className="pointer-events-none fixed inset-x-0 top-2 z-50 mx-auto w-fit"
+      style={
+        target ? undefined : { top: "calc(var(--safe-area-top, 0px) + 0.5rem)" }
+      }
+    >
+      {title && (
+        <div className="bg-popover text-popover-foreground flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm shadow-sm">
+          <Loader variant="decorative" size="sm" />
+          {title}
+        </div>
+      )}
     </div>,
     target ?? document.body,
   );
