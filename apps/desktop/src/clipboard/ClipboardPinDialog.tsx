@@ -34,6 +34,15 @@ export const ClipboardPinDialog = ({
 }) => {
   const t = useTranslations("clipboard");
   const ready = phase.status === "ready";
+  const alerts = {
+    synced: null,
+    pending: null,
+    failed: t("pinSync.retrying"),
+    tooLarge: t("pinSync.tooLarge"),
+    groupLimit: t("pinSync.groupLimit"),
+  };
+  const warning =
+    ready && phase.sync.enabled ? alerts[phase.sync.status] : null;
   return (
     <Dialog
       open
@@ -82,9 +91,9 @@ export const ClipboardPinDialog = ({
                   }
                 />
               </Label>
-              {phase.sync.enabled && phase.sync.status === "failed" ? (
+              {warning ? (
                 <p className="text-destructive" role="alert">
-                  {t("pinSync.retrying")}
+                  {warning}
                 </p>
               ) : null}
               {phase.sync.enabled && phase.sync.status === "pending" ? (
@@ -127,11 +136,14 @@ export const ClipboardPinDialog = ({
 };
 
 type PinSettings = { enabled: boolean; groupIds: string[] };
-type PinSync = PinSettings & { status: "pending" | "synced" | "failed" };
+type PinSync = PinSettings & {
+  status: "pending" | "synced" | "failed" | "tooLarge" | "groupLimit";
+};
 export type PinSyncPhase =
-  | { status: "checking" }
+  | { status: "checking"; sync: PinSync | null }
   | {
       status: "error";
+      sync: PinSync | null;
       message: "accountFailed" | "accountRequired" | "settingsFailed";
     }
   | {
@@ -144,7 +156,10 @@ export type PinSyncPhase =
 
 export const usePinSync = (onAccountChange: () => void) => {
   const reconnect = useRef<() => void>(null);
-  const [phase, setPhase] = useState<PinSyncPhase>({ status: "checking" });
+  const [phase, setPhase] = useState<PinSyncPhase>({
+    status: "checking",
+    sync: null,
+  });
   useMountEffect(() => {
     let connection = 0;
     let stopSync: (() => void) | undefined;
@@ -158,7 +173,11 @@ export const usePinSync = (onAccountChange: () => void) => {
       ) => {
         if (isActive()) {
           connection += 1;
-          setPhase({ status: "error", message });
+          setPhase((current) => ({
+            status: "error",
+            message,
+            sync: message === "settingsFailed" ? current.sync : null,
+          }));
         }
       };
       const account = await Result.tryPromise(async () => {
@@ -246,31 +265,47 @@ export const usePinSync = (onAccountChange: () => void) => {
         onError: () => fail("settingsFailed"),
       });
     };
-    const restart = () => {
-      setPhase({ status: "checking" });
-      void connect();
+    let stopAccount: (() => void) | undefined;
+    const listenForAccount = () => {
+      const stop = subscribeDesktopEvent({
+        event: "desktop-account-changed",
+        handler: () => {
+          if (stopAccount === stop) {
+            onAccountChange();
+            setPhase({ status: "checking", sync: null });
+            void connect();
+          }
+        },
+        onSubscribed: () => {
+          void connect();
+        },
+        onError: () => {
+          if (stopAccount === stop) {
+            stopAccount = undefined;
+            connection += 1;
+            stopSync?.();
+            stopSync = undefined;
+            setPhase({ status: "error", message: "accountFailed", sync: null });
+          }
+        },
+      });
+      stopAccount = stop;
     };
-    reconnect.current = restart;
-    const stopAccount = subscribeDesktopEvent({
-      event: "desktop-account-changed",
-      handler: () => {
-        onAccountChange();
-        restart();
-      },
-      onSubscribed: () => {
+    reconnect.current = () => {
+      setPhase((current) => ({ status: "checking", sync: current.sync }));
+      if (stopAccount) {
         void connect();
-      },
-      onError: () => {
-        if (reconnect.current) {
-          connection += 1;
-          setPhase({ status: "error", message: "accountFailed" });
-        }
-      },
-    });
+      } else {
+        listenForAccount();
+      }
+    };
+    listenForAccount();
     return () => {
       connection += 1;
       reconnect.current = null;
-      stopAccount();
+      const stop = stopAccount;
+      stopAccount = undefined;
+      stop?.();
       stopSync?.();
     };
   });

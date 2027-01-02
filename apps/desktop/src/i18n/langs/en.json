@@ -672,11 +672,13 @@
       "checking": "Checking your account…",
       "description": "Keep selected groups in sync across your devices.",
       "device": "This device",
+      "groupLimit": "Some groups won’t fit here. Make room for more groups on this device to import them.",
       "pending": "Syncing…",
       "retrying": "Sync failed. Retrying automatically.",
       "scope": "Plain text only. Uncheck a group to remove it from the cloud and keep it here.",
       "settingsFailed": "Couldn’t update sync settings. Reopen this dialog to try again.",
-      "title": "Cloud sync"
+      "title": "Cloud sync",
+      "tooLarge": "The selected groups exceed the 64 KiB sync limit. Select fewer groups."
     },
     "plainText": "Plain text",
     "plainTextPreview": "Plain text preview",

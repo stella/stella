@@ -672,11 +672,13 @@
       "checking": "Sprawdzanie Twojego konta…",
       "description": "Synchronizuj wybrane grupy na wszystkich swoich urządzeniach.",
       "device": "To urządzenie",
+      "groupLimit": "Niektóre grupy nie mieszczą się na tym urządzeniu. Zwolnij miejsce na kolejne grupy, aby je zaimportować.",
       "pending": "Trwa synchronizacja…",
       "retrying": "Synchronizacja nie powiodła się. Próba zostanie ponowiona automatycznie.",
       "scope": "Tylko zwykły tekst. Odznacz grupę, aby usunąć ją z chmury i zachować na tym urządzeniu.",
       "settingsFailed": "Nie udało się zaktualizować ustawień synchronizacji. Otwórz to okno ponownie.",
-      "title": "Synchronizacja w chmurze"
+      "title": "Synchronizacja w chmurze",
+      "tooLarge": "Wybrane grupy po zaszyfrowaniu przekraczają 64 KiB. Wybierz mniej grup do synchronizacji."
     },
     "plainText": "Zwykły tekst",
     "plainTextPreview": "Podgląd zwykłego tekstu",

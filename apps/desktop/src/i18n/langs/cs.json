@@ -672,11 +672,13 @@
       "checking": "Ověřování vašeho účtu…",
       "description": "Udržujte vybrané skupiny aktuální na všech svých zařízeních.",
       "device": "Toto zařízení",
+      "groupLimit": "Některé skupiny se do tohoto zařízení nevešly. Uvolněte tu místo pro další skupiny, aby se mohly načíst.",
       "pending": "Probíhá synchronizace…",
       "retrying": "Synchronizace se nezdařila. Automaticky to zkusíme znovu.",
       "scope": "Synchronizuje se jen prostý text. Když zrušíte výběr skupiny, z cloudu se odstraní a tady zůstane.",
       "settingsFailed": "Nastavení synchronizace se nepodařilo aktualizovat. Otevřete toto okno znovu.",
-      "title": "Synchronizace v cloudu"
+      "title": "Synchronizace v cloudu",
+      "tooLarge": "Vybrané skupiny po zašifrování přesahují 64 KiB. Vyberte k synchronizaci méně skupin."
     },
     "plainText": "Prostý text",
     "plainTextPreview": "Náhled prostého textu",

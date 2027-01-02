@@ -672,11 +672,13 @@
       "checking": "Overuje sa váš účet…",
       "description": "Udržujte vybrané skupiny aktuálne na všetkých svojich zariadeniach.",
       "device": "Toto zariadenie",
+      "groupLimit": "Niektoré skupiny sa do tohto zariadenia nezmestili. Uvoľnite tu miesto pre ďalšie skupiny, aby sa mohli načítať.",
       "pending": "Prebieha synchronizácia…",
       "retrying": "Synchronizácia zlyhala. Automaticky to skúsime znova.",
       "scope": "Synchronizuje sa len obyčajný text. Keď zrušíte výber skupiny, z cloudu sa odstráni a tu zostane.",
       "settingsFailed": "Nastavenia synchronizácie sa nepodarilo aktualizovať. Znova otvorte toto okno.",
-      "title": "Synchronizácia v cloude"
+      "title": "Synchronizácia v cloude",
+      "tooLarge": "Vybrané skupiny po zašifrovaní presahujú 64 KiB. Vyberte na synchronizáciu menej skupín."
     },
     "plainText": "Obyčajný text",
     "plainTextPreview": "Ukážka obyčajného textu",

@@ -672,11 +672,13 @@
       "checking": "Vérification de votre compte…",
       "description": "Gardez les groupes sélectionnés à jour sur tous vos appareils.",
       "device": "Cet appareil",
+      "groupLimit": "Certains groupes ne tiennent pas sur cet appareil. Libérez des places ici pour les importer.",
       "pending": "Synchronisation en cours…",
       "retrying": "Échec de la synchronisation. Une nouvelle tentative aura lieu automatiquement.",
       "scope": "Seul le texte brut est synchronisé. Si vous décochez un groupe, il sera retiré du cloud et conservé ici.",
       "settingsFailed": "Impossible de mettre à jour les paramètres de synchronisation. Rouvrez cette fenêtre pour réessayer.",
-      "title": "Synchronisation cloud"
+      "title": "Synchronisation cloud",
+      "tooLarge": "Les groupes sélectionnés dépassent 64 Kio après chiffrement. Sélectionnez moins de groupes à synchroniser."
     },
     "plainText": "Texte brut",
     "plainTextPreview": "Aperçu en texte brut",

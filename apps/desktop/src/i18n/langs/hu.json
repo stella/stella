@@ -672,11 +672,13 @@
       "checking": "A fiókja ellenőrzése…",
       "description": "Tartsa szinkronban a kijelölt csoportokat az összes eszközén.",
       "device": "Ez az eszköz",
+      "groupLimit": "Néhány csoport már nem fér el ezen az eszközön. Az importáláshoz szabadítson fel helyet további csoportoknak.",
       "pending": "Szinkronizálás…",
       "retrying": "A szinkronizálás sikertelen. A rendszer automatikusan újrapróbálkozik.",
       "scope": "Csak egyszerű szöveg. Ha törli egy csoport jelölését, a csoport eltűnik a felhőből, de itt megmarad.",
       "settingsFailed": "A szinkronizálási beállításokat nem sikerült frissíteni. Nyissa meg újra ezt az ablakot.",
-      "title": "Felhőalapú szinkronizálás"
+      "title": "Felhőalapú szinkronizálás",
+      "tooLarge": "A kijelölt csoportok mérete titkosítás után meghaladja a 64 KiB-ot. Jelöljön ki kevesebb csoportot a szinkronizáláshoz."
     },
     "plainText": "Egyszerű szöveg",
     "plainTextPreview": "Egyszerű szöveges előnézet",

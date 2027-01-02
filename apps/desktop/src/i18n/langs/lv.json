@@ -672,11 +672,13 @@
       "checking": "Pārbauda jūsu kontu…",
       "description": "Sinhronizējiet atlasītās grupas visās savās ierīcēs.",
       "device": "Šī ierīce",
+      "groupLimit": "Dažām grupām šajā ierīcē nepietiek vietas. Lai tās importētu, atbrīvojiet vietu jaunām grupām.",
       "pending": "Notiek sinhronizācija…",
       "retrying": "Sinhronizācija neizdevās. Mēģinājums tiks automātiski atkārtots.",
       "scope": "Tiek sinhronizēts tikai vienkāršs teksts. Noņemot grupas atzīmi, grupa tiks noņemta no mākoņa, bet paliks šeit.",
       "settingsFailed": "Neizdevās atjaunināt sinhronizācijas iestatījumus. Atveriet šo logu vēlreiz.",
-      "title": "Sinhronizācija mākonī"
+      "title": "Sinhronizācija mākonī",
+      "tooLarge": "Pēc šifrēšanas atlasīto grupu apjoms pārsniedz 64 KiB. Atlasiet mazāk grupu sinhronizācijai."
     },
     "plainText": "Vienkāršs teksts",
     "plainTextPreview": "Vienkārša teksta priekšskatījums",

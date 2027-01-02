@@ -672,11 +672,13 @@
       "checking": "Tikrinama jūsų paskyra…",
       "description": "Sinchronizuokite pasirinktas grupes visuose savo įrenginiuose.",
       "device": "Šis įrenginys",
+      "groupLimit": "Kai kurios grupės netilpo šiame įrenginyje. Atlaisvinkite vietos kitoms grupėms, kad galėtumėte jas importuoti.",
       "pending": "Sinchronizuojama…",
       "retrying": "Sinchronizuoti nepavyko. Bus automatiškai bandoma dar kartą.",
       "scope": "Sinchronizuojamas tik grynasis tekstas. Atžymėjus grupę, ji bus pašalinta iš debesies, o čia liks.",
       "settingsFailed": "Nepavyko atnaujinti sinchronizavimo nuostatų. Dar kartą atverkite šį langą.",
-      "title": "Sinchronizavimas debesyje"
+      "title": "Sinchronizavimas debesyje",
+      "tooLarge": "Užšifravus pasirinktas grupes, jų dydis viršija 64 KiB. Pasirinkite mažiau grupių sinchronizuoti."
     },
     "plainText": "Paprastas tekstas",
     "plainTextPreview": "Paprasto teksto peržiūra",

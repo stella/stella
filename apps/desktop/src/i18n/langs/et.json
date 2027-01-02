@@ -672,11 +672,13 @@
       "checking": "Teie konto kontrollimine…",
       "description": "Hoia valitud rühmad kõigis oma seadmetes sünkroonis.",
       "device": "See seade",
+      "groupLimit": "Kõik rühmad ei mahtunud sellesse seadmesse. Impordiks tee siin ruumi uutele rühmadele.",
       "pending": "Sünkroonimine…",
       "retrying": "Sünkroonimine nurjus. Uus katse tehakse automaatselt.",
       "scope": "Sünkroonitakse ainult lihtteksti. Kui eemaldad rühmalt linnukese, kustutatakse see pilvest, kuid jääb siia alles.",
       "settingsFailed": "Sünkroonimissätteid ei saanud värskendada. Ava see aken uuesti.",
-      "title": "Pilvesünkroonimine"
+      "title": "Pilvesünkroonimine",
+      "tooLarge": "Valitud rühmade maht ületab pärast krüptimist 64 KiB. Vali sünkroonimiseks vähem rühmi."
     },
     "plainText": "Lihttekst",
     "plainTextPreview": "Lihtteksti eelvaade",

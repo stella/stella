@@ -672,11 +672,13 @@
       "checking": "Ihr Konto wird überprüft…",
       "description": "Halten Sie ausgewählte Gruppen auf allen Ihren Geräten aktuell.",
       "device": "Dieses Gerät",
+      "groupLimit": "Einige Gruppen passen nicht auf dieses Gerät. Schaffen Sie hier Platz für weitere Gruppen, um sie zu importieren.",
       "pending": "Synchronisierung läuft…",
       "retrying": "Synchronisierung fehlgeschlagen. Ein neuer Versuch erfolgt automatisch.",
       "scope": "Nur reiner Text. Wenn Sie eine Gruppe abwählen, wird sie aus der Cloud entfernt und bleibt hier erhalten.",
       "settingsFailed": "Die Synchronisierungseinstellungen konnten nicht aktualisiert werden. Öffnen Sie dieses Fenster erneut.",
-      "title": "Cloud-Synchronisierung"
+      "title": "Cloud-Synchronisierung",
+      "tooLarge": "Die ausgewählten Gruppen sind nach der Verschlüsselung größer als 64 KiB. Wählen Sie weniger Gruppen aus."
     },
     "plainText": "Nur Text",
     "plainTextPreview": "Vorschau ohne Formatierung",

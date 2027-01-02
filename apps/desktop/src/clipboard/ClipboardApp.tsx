@@ -1628,6 +1628,9 @@ const ClipboardApp = () => {
   });
   const syncLabels = {
     failed: t("pinSync.retrying"),
+    tooLarge: t("pinSync.tooLarge"),
+    groupLimit: t("pinSync.groupLimit"),
+    settingsFailed: t("pinSync.settingsFailed"),
     pending: t("pinSync.pending"),
     synced: t("pinSync.title"),
   };
@@ -1636,6 +1639,8 @@ const ClipboardApp = () => {
       current.type === "pinSync" ? { type: "closed" } : current,
     );
   });
+  const cloudStatus =
+    pinSync.status === "ready" ? pinSync.sync.status : "settingsFailed";
   const [contextMenu, setContextMenu] = useState<ClipboardContextMenuState>({
     type: "closed",
   });
@@ -3628,13 +3633,14 @@ const ClipboardApp = () => {
                   >
                     {snapshot.groups.map((group, groupIndex) => {
                       const cloud =
-                        pinSync.status === "ready" &&
-                        pinSync.sync.enabled &&
+                        pinSync.sync?.enabled &&
                         pinSync.sync.groupIds.includes(group.id)
-                          ? pinSync.sync.status
+                          ? cloudStatus
                           : null;
                       const CloudStatusIcon =
-                        cloud === "failed" ? TriangleAlertIcon : CloudIcon;
+                        cloud === "synced" || cloud === "pending"
+                          ? CloudIcon
+                          : TriangleAlertIcon;
                       const cloudLabel =
                         cloud === null ? undefined : syncLabels[cloud];
                       const groupStyle: ClipboardGroupStyle = {
