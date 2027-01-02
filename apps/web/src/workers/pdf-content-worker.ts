@@ -12,6 +12,7 @@ import hangul from "@stll/pdf-engine/fonts/NotoSansKR-Subset.ttf?url";
 import han from "@stll/pdf-engine/fonts/NotoSansSC-Subset.ttf?url";
 import thai from "@stll/pdf-engine/fonts/NotoSansThai-Subset.ttf?url";
 
+import { telemetryErrorType } from "@/lib/analytics/error-diagnostics";
 import {
   editContent,
   type EditReply,
@@ -40,6 +41,17 @@ const fontFor = (text: string, bold: boolean) => {
     return bold ? dejavuBold : dejavu;
   }
   return null;
+};
+
+/**
+ * Reports that the worker failed, and with what kind of error. The error
+ * itself stays here: `JSON.parse` and valibot quote what they read, which is
+ * the document's text, in the message, the stack and the issues.
+ */
+const reportFault = (error: unknown) => {
+  const fault = new Error("The PDF content worker failed");
+  fault.name = telemetryErrorType(error);
+  globalThis.reportError(fault);
 };
 
 const initialize = async () => {
@@ -76,8 +88,14 @@ const handle = async (data: EditRequest): Promise<EditReply> => {
       }
     }
     return await editContent(data);
-  } catch {
-    return { type: data.command.type === "inspect" ? "blocked" : "failed" };
+  } catch (error) {
+    // The engine refuses by throwing its reason as a plain string, such as
+    // `encrypted` for a file with a password; the rest is a fault in here.
+    if (typeof error === "string") {
+      return { type: data.command.type === "inspect" ? "blocked" : "failed" };
+    }
+    reportFault(error);
+    return { type: "failed" };
   }
 };
 globalThis.addEventListener(
@@ -93,7 +111,7 @@ globalThis.addEventListener(
         return undefined;
       })
       .catch((error: unknown) => {
-        globalThis.reportError(error);
+        reportFault(error);
         globalThis.postMessage({ type: "failed" } satisfies EditReply, []);
       });
   },

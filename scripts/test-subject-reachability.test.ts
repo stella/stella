@@ -535,6 +535,18 @@ describe("test subject reachability", () => {
     ).toEqual([]);
   });
 
+  test("classifies a worker started from a source entry", async () => {
+    const input = fixture(
+      "test('worker', () => { const worker = new Worker(new URL('widget.ts', import.meta.url)); worker.terminate(); });\n",
+    );
+    expect(
+      await analyzeTestSubjectReachability({
+        repoRoot: input.root,
+        files: input.files,
+      }),
+    ).toEqual([]);
+  });
+
   test("classifies a bundled source entry", async () => {
     const input = fixture(
       "test('bundle', () => Bun.build({ entrypoints: ['apps/example/src/widget.ts'] }));\n",

@@ -27,6 +27,8 @@
 // an `if`/conditional the test takes when the API is there, and the
 // statements after `if (!X.y) return`. A use reached when the test found it
 // missing (`X.y || X.y()`, the else branch of `if (X.y)`) still counts.
+// So does `Symbol.y || Symbol.for("Symbol.y")`, the built form of `using`:
+// it throws for every object that has no method under the substitute.
 //
 // The browser gate enforces the range itself. The syntax probe it runs first
 // (apps/web/scripts/browser-gate.ts) uses syntax a browser has only from a
@@ -177,6 +179,8 @@ export const COVERED_APIS = [
   "Set.prototype.union",
   "Set.prototype.intersection",
   "Iterator.prototype.map",
+  "Symbol.asyncDispose",
+  "Symbol.dispose",
 ] as const;
 
 export type AllowlistEntry = {
@@ -307,6 +311,10 @@ const memberKind = (
   }
   const name = member.toLowerCase();
   for (const fragment of specFragments(entry)) {
+    // The proposal that adds `Symbol.dispose` anchors it with all the others.
+    if (fragment === "sec-well-known-symbols") {
+      return "static";
+    }
     if (
       fragment.endsWith(`.prototype.${name}`) &&
       !fragment.includes("%symbol")
@@ -1208,6 +1216,17 @@ const isReference = (node: Node, parent: Node | undefined): boolean => {
 
 const COMPARISONS = new Set(["==", "!=", "===", "!=="]);
 
+/**
+ * `Symbol.for("Symbol.dispose")`, which a lowered `using` reads where the
+ * browser lacks `Symbol.dispose`. No object carries a method under it.
+ */
+const isSymbolSubstitute = (node: Node): boolean =>
+  node.type === "CallExpression" &&
+  node.callee.type === "MemberExpression" &&
+  node.callee.object.type === "Identifier" &&
+  node.callee.object.name === "Symbol" &&
+  propertyName(node.callee) === "for";
+
 /** Whether `node` sits where reading a missing API cannot throw. */
 const isDetection = (node: Node, ancestors: readonly Node[]): boolean => {
   const parent = ancestors.at(-1);
@@ -1224,7 +1243,9 @@ const isDetection = (node: Node, ancestors: readonly Node[]): boolean => {
   }
   if (parent?.type === "LogicalExpression") {
     // The right side's value is the expression's: `a && X.y` in a test.
-    return parent.left === node || isDetection(parent, ancestors.slice(0, -1));
+    return parent.left === node
+      ? parent.operator === "&&" || !isSymbolSubstitute(parent.right)
+      : isDetection(parent, ancestors.slice(0, -1));
   }
   if (parent?.type === "BinaryExpression") {
     return COMPARISONS.has(parent.operator);

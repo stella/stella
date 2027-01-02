@@ -140,8 +140,12 @@ const readSearchPage = ({
   document,
   index,
 }: ViewerSearchPage): PageSearchText => {
-  using page = document.searchPage(index);
-  return unpackPageGlyphs(page);
+  const page = document.searchPage(index);
+  try {
+    return unpackPageGlyphs(page);
+  } finally {
+    page.free();
+  }
 };
 
 type FindPassageMatchOptions = {
@@ -188,11 +192,11 @@ export const findPDFSearchResults = async (
   signal.throwIfAborted();
   const { PdfDocument } = await import("@stll/pdf-engine");
   signal.throwIfAborted();
-  using root = new PdfDocument(bytes, password);
-  const files = pageSource === "portfolio" ? portfolioFiles(root) : [];
-  signal.throwIfAborted();
+  const root = new PdfDocument(bytes, password);
   const attachments: PdfDocument[] = [];
   try {
+    const files = pageSource === "portfolio" ? portfolioFiles(root) : [];
+    signal.throwIfAborted();
     if (
       resolvePDFPageSource({
         pageSource,
@@ -216,6 +220,7 @@ export const findPDFSearchResults = async (
     for (const document of attachments) {
       document.free();
     }
+    root.free();
   }
 };
 
@@ -366,14 +371,21 @@ export const extractPDFPageSearchTexts = async ({
   signal.throwIfAborted();
   const { PdfDocument } = await import("@stll/pdf-engine");
   signal.throwIfAborted();
-  using doc = new PdfDocument(bytes);
-  const selected: NumberedPageSearchText[] = [];
-  for (const pageNumber of new Set(pageNumbers)) {
-    signal.throwIfAborted();
-    if (pageNumber >= 1 && pageNumber <= doc.pageCount) {
-      using page = doc.searchPage(pageNumber - 1);
-      selected.push({ pageNumber, ...unpackPageGlyphs(page) });
+  const document = new PdfDocument(bytes);
+  try {
+    const selected: NumberedPageSearchText[] = [];
+    for (const pageNumber of new Set(pageNumbers)) {
+      signal.throwIfAborted();
+      if (pageNumber >= 1 && pageNumber <= document.pageCount) {
+        const index = pageNumber - 1;
+        selected.push({
+          pageNumber,
+          ...readSearchPage({ document, index, pageIndex: index }),
+        });
+      }
     }
+    return selected;
+  } finally {
+    document.free();
   }
-  return selected;
 };
