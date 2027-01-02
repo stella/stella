@@ -402,7 +402,7 @@ const assertCleanNormalizedTree = (nodes: readonly Inline[]): void => {
 };
 
 describe("normalizeInlines (properties)", () => {
-  test("plain text equals source plain text with collapsed spaces and trimmed outer ends", async () => {
+  test("normalizeInlines preserves plain text across nested inline trees", async () => {
     await assertProperty(
       "normalizeInlines preserves plain text across nested inline trees",
       fc.property(normalizeTreeArbitrary(false), (tree) => {
@@ -420,7 +420,7 @@ describe("normalizeInlines (properties)", () => {
     );
   });
 
-  test("preserves explicit line breaks and trims spaces around each line", async () => {
+  test("normalizeInlines preserves explicit line breaks", async () => {
     await assertProperty(
       "normalizeInlines preserves explicit line breaks",
       fc.property(normalizeTreeArbitrary(true), (tree) => {
