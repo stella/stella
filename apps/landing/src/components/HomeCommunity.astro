@@ -13,7 +13,7 @@ const t = getTranslations(locale);
 const regions = new Intl.DisplayNames(locale, {type:"region",fallback:"none"});
 const personLabel = ({name,country,location}: (typeof community)[number]) => {
   const region = location?.[locale] ?? regions.of(country) ?? panic(`Unknown region ${country}`);
-  return name + " · " + region;
+  return `${name} · ${region}`;
 };
 const first = community.at(0) ?? panic("Missing community portrait");
 const numbers = new Intl.NumberFormat(locale);
@@ -77,7 +77,7 @@ const millions = stats.downloads >= 2 * million;
 <style>
  section{width:min(1200px,100% - 48px);margin:18px auto 4px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;justify-items:center;gap:16px 36px;padding:32px 0;border-block:1px solid var(--border);text-align:center}
  h2{font-size:clamp(2rem,3.55vw,3rem);font-weight:300;letter-spacing:-.045em;line-height:1.08;max-width:10.4em;text-wrap:balance}
- .members{grid-area:2/1;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:12px 10px;width:min(560px,100%)}
+ .members{--columns:8;grid-area:2/1;display:grid;grid-template-columns:repeat(var(--columns),minmax(0,1fr));gap:12px 10px;width:min(560px,100%)}
  button,.more{display:grid;place-items:center;position:relative;cursor:pointer;aspect-ratio:1;border-radius:50%;overflow:hidden;background:var(--accent)}
  .crop{position:absolute;inset:0;display:grid;place-items:center}
  .graduation{mask:url("../assets/community/graduation.svg") center/contain no-repeat}
@@ -121,7 +121,7 @@ const millions = stats.downloads >= 2 * million;
  @media(max-width:850px){
    section{grid-template-columns:1fr;gap:24px}
    h2{font-size:clamp(1.875rem,9.23vw,2.4rem)}
-   .members{grid-template-columns:repeat(4,minmax(0,1fr));max-width:278px}
+   .members{--columns:4;max-width:278px}
    .metrics{max-width:460px}
    .metrics > *,.metrics span{font-size:12px}
    .metrics strong{font-size:min(5.8cqw,24px)}
@@ -134,13 +134,15 @@ const millions = stats.downloads >= 2 * million;
 </style>
 <script>
 import { panic } from "better-result";
+
 const section = document.querySelector("#community");
 const map = section?.querySelector<HTMLElement>(".world");
 const label = map?.querySelector(".label");
 const marker = map?.querySelector<HTMLElement>(".marker");
 const group = section?.querySelector<HTMLElement>(".members");
-if (!section || !map || !marker || !label || !group) panic("Missing community section");
-else {
+if (!section || !map || !marker || !label || !group) {
+  panic("Missing community section");
+} else {
   const portraits = Array.from(group.querySelectorAll("button"));
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   let index = 0;
@@ -154,38 +156,39 @@ else {
     marker.classList.remove("arrived");
     index = (next + portraits.length) % portraits.length;
     const current = portraits[index];
-    if (!current) return panic("Missing community portrait");
+    if (!current) { return panic("Missing community portrait"); }
     const { country, x, y } = current.dataset;
     for (const portrait of portraits) {
       const active = portrait === current;
       portrait.setAttribute("aria-pressed", String(active));
       const action = playing ? group.dataset["pause"] : group.dataset["play"];
-      if (active && action) portrait.setAttribute("aria-description", action);
-      else portrait.removeAttribute("aria-description");
+      if (active && action) {
+        portrait.setAttribute("aria-description", action);
+      } else {
+        portrait.removeAttribute("aria-description");
+      }
     }
-    map.style.setProperty("--x", Number(x) / 7.9 + "%");
-    map.style.setProperty("--y", Number(y) / 3.35 + "%");
-    map
-      .querySelectorAll<SVGPathElement>("path")
-      .forEach((path) =>
-        path.classList.toggle("active", path.dataset["region"] === country),
-      );
+    map.style.setProperty("--x", `${Number(x) / 7.9}%`);
+    map.style.setProperty("--y", `${Number(y) / 3.35}%`);
+    for (const path of map.querySelectorAll<SVGPathElement>("path")) {
+      path.classList.toggle("active", path.dataset["region"] === country);
+    }
     label.textContent = current.getAttribute("aria-label");
   };
   const schedule = (delay = 2500) => {
     clearTimeout(timer);
-    if (!playing || !visible || hovering || document.hidden) return;
+    if (!playing || !visible || hovering || document.hidden) { return; }
     timer = window.setTimeout(() => {
       select(index + 1);
       schedule();
     }, delay);
   };
-  portraits.forEach((button, i) => {
+  const bindPortrait = (button: HTMLButtonElement, i: number) => {
     button.addEventListener("pointerenter", (event) => {
-      if (event.pointerType === "mouse" && playing) select(i);
+      if (event.pointerType === "mouse" && playing) { select(i); }
     });
     button.addEventListener("focus", () => {
-      if (!button.matches(":focus-visible")) return;
+      if (!button.matches(":focus-visible")) { return; }
       playing = false;
       select(i);
       schedule();
@@ -196,20 +199,23 @@ else {
       schedule();
     });
     button.addEventListener("keydown", (event) => {
-      const stride =
-        getComputedStyle(group).gridTemplateColumns.split(" ").length;
-      const forward = getComputedStyle(group).direction === "rtl" ? -1 : 1;
+      const style = getComputedStyle(group);
+      const stride = Number(style.getPropertyValue("--columns"));
+      const forward = style.direction === "rtl" ? -1 : 1;
       const delta = new Map([
         ["ArrowLeft", -forward],
         ["ArrowRight", forward],
         ["ArrowUp", -stride],
         ["ArrowDown", stride],
       ]).get(event.key);
-      if (!delta) return;
+      if (!delta) { return; }
       event.preventDefault();
       portraits[(index + delta + portraits.length) % portraits.length]?.focus();
     });
-  });
+  };
+  for (const [i, button] of portraits.entries()) {
+    bindPortrait(button, i);
+  }
   group.addEventListener("pointerenter", (event) => {
     hovering = event.pointerType === "mouse";
     schedule();
