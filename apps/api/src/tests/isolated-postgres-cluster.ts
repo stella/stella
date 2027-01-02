@@ -21,7 +21,7 @@ import {
  * CI passes the service image the job has already pulled.
  */
 const DEFAULT_CONTAINER_IMAGE =
-  "postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579";
+  "postgres:18.7@sha256:6ffe8a1f493d046f17c6ba72238347d9b9c63bf90d1dd385ecee394942eaf8bc";
 
 /**
  * A throwaway cluster never needs its writes to survive a crash: no flush, so

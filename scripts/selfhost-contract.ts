@@ -14,7 +14,7 @@ export const SELFHOST_COMPOSE_ENV = {
 
 export const SELFHOST_APPLICATION_IMAGE_EXPRESSION = `\${${SELFHOST_COMPOSE_ENV.applicationImage}:?set ${SELFHOST_COMPOSE_ENV.applicationImage} to a digest-qualified image}`;
 export const SELFHOST_GOTENBERG_IMAGE =
-  "gotenberg/gotenberg:9.16.0@sha256:bb1516dc41ef6cfdea4a38101db56613d21238c6e7bd4cc0066c054a83634c1d";
+  "gotenberg/gotenberg:9.17.1@sha256:8772395cc48750c25e42b6b7bc0285bc0b10778a559f55b20d8590c33c6c9277";
 
 export const GOTENBERG_NETWORK_ENV = {
   API_DISABLE_DOWNLOAD_FROM: "true",

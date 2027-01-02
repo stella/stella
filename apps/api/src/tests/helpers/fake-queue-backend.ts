@@ -49,7 +49,7 @@ export const fakeBackend = (): FakeBackend => {
     factory: () => backend,
   };
   const handlers: Record<string, unknown> = {
-    minimumBlockTimeout: 0.001,
+    minimumBlockTimeout: 0.002,
     maximumBlockTimeout: 10,
     closing: undefined,
     moveToActive: async () => {
