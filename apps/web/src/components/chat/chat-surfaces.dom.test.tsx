@@ -24,6 +24,7 @@ import type { OrganizationAIAvailability } from "@stll/api-contract/organization
 import { toSafeId } from "@stll/api-contract/safe-id";
 import type { DocxEditorRef } from "@stll/folio-react";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { deferred } from "@stll/test-kit";
 
 import {
   aiAvailableResponse,
@@ -278,6 +279,10 @@ const checks: unknown[] = [];
 const threadReads: string[] = [];
 /** Every turn posted, as the endpoint would receive it. */
 const turns: unknown[] = [];
+/** Every request to stop a turn, by its path. */
+const turnStops: string[] = [];
+/** Each posted turn's connection: aborted once the page stops the turn. */
+const turnSignals: AbortSignal[] = [];
 /** Every message the page queued behind the chat's turn. */
 const queuedMessages: unknown[] = [];
 
@@ -314,6 +319,8 @@ type ServeOptions = {
   answerTurn?: () => Promise<Response> | undefined;
   /** What to ask next, under the chat's answer. */
   followUps?: readonly string[];
+  /** Whether a message queued behind the turn is there on the next read. */
+  keepsQueue?: boolean;
   /** The chat another session stored first for an open file. */
   fileThreadStoredElsewhere?: string;
 };
@@ -326,6 +333,7 @@ const serve = ({
   newThreadRead,
   answerTurn = () => undefined,
   followUps,
+  keepsQueue = false,
   fileThreadStoredElsewhere,
 }: ServeOptions) => {
   globalThis.fetch = Object.assign(
@@ -343,14 +351,24 @@ const serve = ({
             : servedThread(thread),
         );
       }
+      if (/\/turns\/[^/]+\/cancel$/u.test(pathname)) {
+        turnStops.push(pathname);
+      }
       if (/\/chat\/threads\/[^/]+\/queue$/u.test(pathname)) {
         if (request.method === "GET") {
           return Response.json({
             hold: null,
-            items: thread.type === "queued" ? [waitingMessage()] : [],
+            items:
+              thread.type === "queued" ||
+              (keepsQueue && queuedMessages.length > 0)
+                ? [waitingMessage()]
+                : [],
           });
         }
         queuedMessages.push(await request.json());
+        if (keepsQueue) {
+          return Response.json({ item: waitingMessage() });
+        }
         return Response.json({
           item: {
             attachmentCount: 0,
@@ -389,6 +407,7 @@ const serve = ({
         return Response.json({ threadId: NEXT_THREAD_ID });
       }
       if (pathname.endsWith("/v1/chat") && request.method === "POST") {
+        turnSignals.push(request.signal);
         turns.push(await request.json());
         if (refusal) {
           return await refuseSend(refusal);
@@ -428,6 +447,8 @@ afterEach(() => {
   clients.length = 0;
   checks.length = 0;
   turns.length = 0;
+  turnSignals.length = 0;
+  turnStops.length = 0;
   threadReads.length = 0;
   queuedMessages.length = 0;
   __resetChatRequestStateForTests();
@@ -1586,6 +1607,128 @@ test.each(
     expect(
       testing.screen.queryByRole("button", { name: messages.chat.resend }),
     ).toBeNull();
+  },
+);
+
+/** An answer the server writes piece by piece, as the test hands them over. */
+const openAnswer = () => {
+  const encoder = new TextEncoder();
+  const run = { runId: "run-1", threadId: THREAD_ID };
+  const messageId = "00000000-0000-7000-8000-0000000000b2";
+  const body = deferred<ReadableStreamDefaultController<Uint8Array>>();
+  const response = new Response(
+    new ReadableStream<Uint8Array>({ start: (to) => body.resolve(to) }),
+    {
+      headers: {
+        "content-type": "text/event-stream",
+        [CHAT_RESPONSE_HEADER.turnId]: "00000000-0000-7000-8000-0000000000b1",
+      },
+    },
+  );
+  const send = async (events: readonly object[]) => {
+    const to = await body.promise;
+    for (const event of events) {
+      to.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+    }
+    return to;
+  };
+  const add = async (delta: string) =>
+    await send([{ type: "TEXT_MESSAGE_CONTENT", messageId, delta }]);
+  return {
+    response,
+    start: async (delta: string) => {
+      await send([
+        { type: "RUN_STARTED", ...run },
+        { type: "TEXT_MESSAGE_START", messageId, role: "assistant" },
+      ]);
+      await add(delta);
+    },
+    add,
+    finish: async () => {
+      const to = await send([
+        { type: "TEXT_MESSAGE_END", messageId },
+        { type: "RUN_FINISHED", finishReason: "stop", ...run },
+      ]);
+      to.close();
+    },
+  };
+};
+
+test.each([{ direction: "to the side" }, { direction: "to the main view" }])(
+  "swapping a chat $direction keeps its running answer, its waiting message and its draft",
+  async ({ direction }) => {
+    const answer = openAnswer();
+    serve({
+      thread: { type: "stored", usedAnonymization: false },
+      answerTurn: async () => await Promise.resolve(answer.response),
+      keepsQueue: true,
+    });
+    const inspector = useInspectorTabsStore.getState();
+    inspector.openFile({ ...leaseFile, facet: "preview" });
+    const appRouter = await openSurface(() => (
+      <ChatThreadPage threadRef={threadRef} />
+    ));
+    const swap = async () => {
+      testing.fireEvent.click(
+        await testing.screen.findByRole("button", {
+          name: messages.inspector.swapViews,
+        }),
+      );
+    };
+    const isBesideDocument = () =>
+      appRouter.state.location.pathname.endsWith("/document") &&
+      useInspectorTabsStore.getState().activeId === THREAD_ID;
+    const isInMain = () =>
+      appRouter.state.location.pathname === `/chat/${THREAD_ID}` &&
+      useInspectorTabsStore.getState().activeId === leaseFile.id;
+    const [startsAt, endsAt] =
+      direction === "to the side"
+        ? [isInMain, isBesideDocument]
+        : [isBesideDocument, isInMain];
+    if (direction === "to the main view") {
+      await swap();
+    }
+    await testing.waitFor(() => expect(startsAt()).toBe(true));
+
+    const send = () =>
+      testing.screen.getByRole("button", { name: messages.chat.sendPrompt });
+    await write(QUESTION);
+    await pressWhenEnabled(send);
+    await testing.waitFor(() => expect(turns).toHaveLength(1));
+    await answer.start("The lease on Long Street ");
+    await testing.screen.findByText(/The lease on Long Street/u);
+    // So the check below that it is gone proves the answer ended.
+    testing.screen.getByRole("button", { name: messages.chat.stopResponse });
+    await write("Run later");
+    testing.fireEvent.keyDown(
+      mountedComposers().at(0)?.view.dom ?? panic("Composer missing"),
+      { key: "Enter" },
+    );
+    await testing.waitFor(() => expect(queuedMessages).toHaveLength(1));
+    await testing.screen.findByText("Run later");
+    await write(NEXT_QUESTION);
+    await attachLease();
+
+    await swap();
+    await testing.waitFor(() => expect(endsAt()).toBe(true));
+    await answer.add("ends in May.");
+    await testing.screen.findByText(/The lease on Long Street ends in May\./u);
+    await testing.screen.findByText("Run later");
+    await testing.screen.findAllByText("lease.txt");
+    await testing.waitFor(() => expect(boxText()).toBe(NEXT_QUESTION));
+    await answer.finish();
+    await testing.waitFor(() =>
+      expect(
+        testing.screen.queryByRole("button", {
+          name: messages.chat.stopResponse,
+        }) === null,
+      ).toBe(true),
+    );
+    expect(turns).toHaveLength(1);
+    expect(turnSignals.map(({ aborted }) => aborted)).toEqual([false]);
+    expect(turnStops).toEqual([]);
+    expect(queuedMessages).toHaveLength(1);
+    expect(boxText()).toBe(NEXT_QUESTION);
   },
 );
 
