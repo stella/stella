@@ -102,7 +102,7 @@ export const runCli = async (
       onlySourcesRaw: LEGAL_ATLAS_RUNNER_ENV.caseLawOnlySources,
       ingestRunIdRaw: LEGAL_ATLAS_RUNNER_ENV.caseLawIngestRunId,
       minFreeStorageGibRaw: LEGAL_ATLAS_RUNNER_ENV.caseLawMinFreeStorageGib,
-      expectedLoginRaw: LEGAL_ATLAS_RUNNER_ENV.databaseRuntimeLogin,
+      expectedLoginRaw: LEGAL_ATLAS_RUNNER_ENV.caseLawLoadLogin,
     },
   }: RunCliOptions = {},
 ): Promise<number> => {

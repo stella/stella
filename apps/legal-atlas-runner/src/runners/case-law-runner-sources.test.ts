@@ -11,6 +11,7 @@ import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants"
 import { PUBLISHER_HELD_OUTCOME } from "@stll/legal-atlas/ingestion-cycle";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import { manualLoadSettingsRequiredRefusal } from "../load-guards";
 import type { ManualWorkOutcome } from "./case-law-ingest-guards";
 import {
   runCaseLawIngest,
@@ -193,9 +194,16 @@ test("a standing cycle starts the daemon with Czech maintenance and no Italian p
 test("the load command refuses a source without a stored-raw reader by name", async () => {
   let starts = 0;
   const streams = captureOutput();
+  const findokLoadGuardEnv = {
+    onlySourcesRaw: ADAPTER_KEYS.AT_FINDOK,
+    ingestRunIdRaw: "run-findok-check",
+    minFreeStorageGibRaw: "90",
+    expectedLoginRaw: "stella_load_worker",
+  };
   const code = await runCaseLawIngest([ADAPTER_KEYS.AT_FINDOK], {
     ...streams,
     activation: readAdapterActivation({}),
+    loadGuardEnv: findokLoadGuardEnv,
     start: async () => {
       starts++;
       return await Promise.resolve(0);
@@ -205,6 +213,23 @@ test("the load command refuses a source without a stored-raw reader by name", as
   expect(starts).toBe(0);
   expect(streams.errors).toEqual([
     storedRawReaderRefusal(ADAPTER_KEYS.AT_FINDOK),
+  ]);
+
+  // Without load settings, Findok is refused by name before source selection.
+  const noLoadStreams = captureOutput();
+  const noLoadCode = await runCaseLawIngest([ADAPTER_KEYS.AT_FINDOK], {
+    ...noLoadStreams,
+    activation: readAdapterActivation({}),
+    loadGuardEnv: {},
+    start: async () => {
+      starts++;
+      return await Promise.resolve(0);
+    },
+  });
+  expect(noLoadCode).toBe(64);
+  expect(starts).toBe(0);
+  expect(noLoadStreams.errors).toEqual([
+    manualLoadSettingsRequiredRefusal(ADAPTER_KEYS.AT_FINDOK),
   ]);
 
   // Daemon mode also refuses to start when the only active source lacks a reader.
@@ -239,7 +264,13 @@ test("the load command refuses a source without a stored-raw reader by name", as
       "case-law-ingest",
       ADAPTER_KEYS.AT_FINDOK,
     ],
-    env: { PATH: process.env["PATH"] ?? "" },
+    env: {
+      PATH: process.env["PATH"] ?? "",
+      CASE_LAW_ONLY_SOURCES: ADAPTER_KEYS.AT_FINDOK,
+      CASE_LAW_INGEST_RUN_ID: "run-findok-check",
+      CASE_LAW_MIN_FREE_STORAGE_GIB: "90",
+      CASE_LAW_LOAD_LOGIN: "stella_load_worker",
+    },
     stderr: "pipe",
     stdout: "pipe",
   });
@@ -528,6 +559,22 @@ test("manual runner enforces list, stored reader, login, then work order and ret
     writeErr: async () => await Promise.resolve(0),
   });
   expect(boundedExit).toBe(0);
+
+  // Defense-in-depth: manual worker refuses Austrian RIS sources without load mode.
+  const atWorkerErrors: string[] = [];
+  const atManualRefused = await runManualSelectionWithGuards({
+    adapterKey: ADAPTER_KEYS.AT_COURTS,
+    loadMode: undefined,
+    hasStoredRawReader: () => true,
+    checkLogin: async () => await Promise.resolve({ ok: true }),
+    runWork: async () =>
+      await Promise.resolve({ type: "ran", outcome: "completed" }),
+    writeErr: async (msg) => await Promise.resolve(atWorkerErrors.push(msg)),
+  });
+  expect(atManualRefused).toBe(64);
+  expect(atWorkerErrors).toEqual([
+    manualLoadSettingsRequiredRefusal(ADAPTER_KEYS.AT_COURTS),
+  ]);
 });
 
 // timeout: loads the worker in a child process with an unreachable DB address.

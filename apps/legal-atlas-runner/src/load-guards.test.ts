@@ -5,6 +5,8 @@ import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants"
 
 import {
   type CaseLawLoadGuardEnv,
+  MANUAL_LOAD_SETTINGS_REQUIRED_SOURCES,
+  manualLoadSettingsRequiredRefusal,
   parseOnlySources,
   preDatabaseLoadGuardRefusal,
   resolveCaseLawLoadMode,
@@ -32,6 +34,7 @@ const spawnCli = async (
       key !== "CASE_LAW_ONLY_SOURCES" &&
       key !== "CASE_LAW_INGEST_RUN_ID" &&
       key !== "CASE_LAW_MIN_FREE_STORAGE_GIB" &&
+      key !== "CASE_LAW_LOAD_LOGIN" &&
       key !== "DATABASE_RUNTIME_LOGIN"
     ) {
       env[key] = value;
@@ -248,7 +251,20 @@ test("CLI refuses partial or empty load config before opening DB, and orders sou
     },
   );
   expect(missingLogin.exitCode).toBe(64);
-  expect(missingLogin.stderr).toContain("DATABASE_RUNTIME_LOGIN");
+  expect(missingLogin.stderr).toContain("CASE_LAW_LOAD_LOGIN");
+
+  // Ambient DATABASE_RUNTIME_LOGIN does not trigger load mode or collide with daily CLI runs.
+  const ambientRuntimeLogin = await spawnCli(
+    ["run", "case-law-ingest", ADAPTER_KEYS.CZ_NSS],
+    {
+      CASE_LAW_ONLY_SOURCES: ADAPTER_KEYS.CZ_NSS,
+      CASE_LAW_INGEST_RUN_ID: "run-1",
+      CASE_LAW_MIN_FREE_STORAGE_GIB: "90",
+      DATABASE_RUNTIME_LOGIN: "stella_api_runtime",
+    },
+  );
+  expect(ambientRuntimeLogin.exitCode).toBe(64);
+  expect(ambientRuntimeLogin.stderr).toContain("CASE_LAW_LOAD_LOGIN");
 
   // Empty run id -> exit 64 before DB open.
   const emptyRunId = await spawnCli(
@@ -257,7 +273,7 @@ test("CLI refuses partial or empty load config before opening DB, and orders sou
       CASE_LAW_ONLY_SOURCES: ADAPTER_KEYS.CZ_NSS,
       CASE_LAW_INGEST_RUN_ID: "",
       CASE_LAW_MIN_FREE_STORAGE_GIB: "90",
-      DATABASE_RUNTIME_LOGIN: "stella_load_worker",
+      CASE_LAW_LOAD_LOGIN: "stella_load_worker",
     },
   );
   expect(emptyRunId.exitCode).toBe(64);
@@ -270,7 +286,7 @@ test("CLI refuses partial or empty load config before opening DB, and orders sou
       CASE_LAW_ONLY_SOURCES: ADAPTER_KEYS.AT_COURTS,
       CASE_LAW_INGEST_RUN_ID: "run-1",
       CASE_LAW_MIN_FREE_STORAGE_GIB: "90",
-      DATABASE_RUNTIME_LOGIN: "stella_load_worker",
+      CASE_LAW_LOAD_LOGIN: "stella_load_worker",
     },
   );
   expect(unlistedWithoutReader.exitCode).toBe(64);
@@ -284,11 +300,84 @@ test("CLI refuses partial or empty load config before opening DB, and orders sou
       CASE_LAW_ONLY_SOURCES: ADAPTER_KEYS.AT_FINDOK,
       CASE_LAW_INGEST_RUN_ID: "run-1",
       CASE_LAW_MIN_FREE_STORAGE_GIB: "90",
-      DATABASE_RUNTIME_LOGIN: "stella_load_worker",
+      CASE_LAW_LOAD_LOGIN: "stella_load_worker",
     },
   );
   expect(listedWithoutReader.exitCode).toBe(1);
   expect(listedWithoutReader.stderr.trim()).toBe(
     storedRawReaderRefusal(ADAPTER_KEYS.AT_FINDOK),
   );
+});
+
+test("refuses all eleven Austrian RIS sources and Findok by name when run by hand without load settings", async () => {
+  const austriana = [
+    ADAPTER_KEYS.AT_ASYLGH,
+    ADAPTER_KEYS.AT_BKS,
+    ADAPTER_KEYS.AT_BVWG,
+    ADAPTER_KEYS.AT_COURTS,
+    ADAPTER_KEYS.AT_LVWG,
+    ADAPTER_KEYS.AT_UBAS,
+    ADAPTER_KEYS.AT_UMSE,
+    ADAPTER_KEYS.AT_UVS,
+    ADAPTER_KEYS.AT_VERG,
+    ADAPTER_KEYS.AT_VFGH,
+    ADAPTER_KEYS.AT_VWGH,
+    ADAPTER_KEYS.AT_FINDOK,
+  ] as const;
+  expect(MANUAL_LOAD_SETTINGS_REQUIRED_SOURCES).toEqual(new Set(austriana));
+
+  for (const key of austriana) {
+    const expected = manualLoadSettingsRequiredRefusal(key);
+    expect(expected).toContain(key);
+    expect(expected).toContain("CASE_LAW_LOAD_LOGIN");
+    expect(resolveCaseLawLoadMode([key], {})).toEqual({
+      type: "refused",
+      reason: expected,
+    });
+    expect(resolveCaseLawLoadMode([key, "--max-decisions", "200"], {})).toEqual(
+      {
+        type: "refused",
+        reason: expected,
+      },
+    );
+    expect(
+      preDatabaseLoadGuardRefusal(["run", "case-law-ingest", key], {}),
+    ).toBe(expected);
+
+    // With complete load settings, each source enters load mode.
+    const admitted = resolveCaseLawLoadMode([key], {
+      ...COMPLETE_ENV,
+      onlySourcesRaw: key,
+    });
+    expect(admitted.type).toBe("load");
+  }
+
+  // Ambient DATABASE_RUNTIME_LOGIN is ignored by LEGAL_ATLAS_RUNNER_ENV.caseLawLoadLogin.
+  const envCheck = Bun.spawnSync({
+    cmd: [
+      process.execPath,
+      "--no-env-file",
+      "-e",
+      `const { LEGAL_ATLAS_RUNNER_ENV } = await import(${JSON.stringify(path.resolve(import.meta.dir, "env.ts"))});
+       process.stdout.write(String(LEGAL_ATLAS_RUNNER_ENV.caseLawLoadLogin));`,
+    ],
+    env: {
+      PATH: process.env["PATH"] ?? "",
+      DATABASE_RUNTIME_LOGIN: "stella_api_runtime",
+    },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  expect(envCheck.exitCode).toBe(0);
+  expect(envCheck.stdout.toString()).toBe("undefined");
+
+  // Real CLI stops before opening DB for both RIS sources and Findok when load settings are absent.
+  for (const key of [ADAPTER_KEYS.AT_COURTS, ADAPTER_KEYS.AT_FINDOK]) {
+    const res = await spawnCli(
+      ["run", "case-law-ingest", key, "--max-decisions", "200"],
+      { DATABASE_RUNTIME_LOGIN: "stella_api_runtime" },
+    );
+    expect(res.exitCode).toBe(64);
+    expect(res.stderr.trim()).toBe(manualLoadSettingsRequiredRefusal(key));
+  }
 });

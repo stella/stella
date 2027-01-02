@@ -151,7 +151,7 @@ export const assertCaseLawLoadLoginPosture = (
       new DatabaseLoginPostureError({
         reason: "runtime_login_mismatch",
         message:
-          "Load mode requires DATABASE_RUNTIME_LOGIN to name the expected non-owner database login.",
+          "Load mode requires CASE_LAW_LOAD_LOGIN to name the expected non-owner database login.",
       }),
     );
   }

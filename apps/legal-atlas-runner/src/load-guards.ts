@@ -16,6 +16,31 @@ const KNOWN_ADAPTER_KEYS = new Set<string>(Object.values(ADAPTER_KEYS));
 const CASE_LAW_LOAD_RUN_ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,63}$/u;
 const EXPECTED_LOGIN_PATTERN = /^[^\s]{1,128}$/u;
 
+/**
+ * Sources that must not run by hand without the four load-mode settings:
+ * the eleven Austrian RIS sources and Findok.
+ */
+export const MANUAL_LOAD_SETTINGS_REQUIRED_SOURCES: ReadonlySet<AdapterKey> =
+  new Set<AdapterKey>([
+    ADAPTER_KEYS.AT_ASYLGH,
+    ADAPTER_KEYS.AT_BKS,
+    ADAPTER_KEYS.AT_BVWG,
+    ADAPTER_KEYS.AT_COURTS,
+    ADAPTER_KEYS.AT_FINDOK,
+    ADAPTER_KEYS.AT_LVWG,
+    ADAPTER_KEYS.AT_UBAS,
+    ADAPTER_KEYS.AT_UMSE,
+    ADAPTER_KEYS.AT_UVS,
+    ADAPTER_KEYS.AT_VERG,
+    ADAPTER_KEYS.AT_VFGH,
+    ADAPTER_KEYS.AT_VWGH,
+  ]);
+
+export const manualLoadSettingsRequiredRefusal = (
+  adapterKey: AdapterKey,
+): string =>
+  `Refused to run ${adapterKey} by hand without load settings; set CASE_LAW_ONLY_SOURCES, CASE_LAW_INGEST_RUN_ID (--run-id), CASE_LAW_MIN_FREE_STORAGE_GIB (--min-free-storage-gib), and CASE_LAW_LOAD_LOGIN`;
+
 const isKnownAdapterKey = (value: string): value is AdapterKey =>
   KNOWN_ADAPTER_KEYS.has(value);
 
@@ -82,11 +107,11 @@ export const parsePositiveStorageFloorGib = (
 export const parseExpectedLogin = (raw: string): Result<string, string> => {
   const trimmed = raw.trim();
   if (trimmed === "") {
-    return Result.err("DATABASE_RUNTIME_LOGIN must not be empty");
+    return Result.err("CASE_LAW_LOAD_LOGIN must not be empty");
   }
   if (trimmed.includes("\u0000") || !EXPECTED_LOGIN_PATTERN.test(trimmed)) {
     return Result.err(
-      "DATABASE_RUNTIME_LOGIN must be a valid non-empty database login name",
+      "CASE_LAW_LOAD_LOGIN must be a valid non-empty database login name",
     );
   }
   return Result.ok(trimmed);
@@ -207,7 +232,7 @@ const emptySettingRefusal = (
     ],
     [
       env.expectedLoginRaw?.trim() === "",
-      "DATABASE_RUNTIME_LOGIN must not be empty",
+      "CASE_LAW_LOAD_LOGIN must not be empty",
     ],
     [flags.missingRunIdValue, "--run-id requires a non-empty load run id"],
     [
@@ -255,7 +280,7 @@ const requireAllLoadSettings = (
     missing.push("CASE_LAW_MIN_FREE_STORAGE_GIB (--min-free-storage-gib)");
   }
   if (env.expectedLoginRaw === undefined) {
-    missing.push("DATABASE_RUNTIME_LOGIN");
+    missing.push("CASE_LAW_LOAD_LOGIN");
   }
   if (
     missing.length > 0 ||
@@ -344,6 +369,16 @@ export const resolveCaseLawLoadMode = (
     env.expectedLoginRaw !== undefined;
 
   if (!anyLoadSettingPresent) {
+    if (
+      flags.sourceKey !== undefined &&
+      isKnownAdapterKey(flags.sourceKey) &&
+      MANUAL_LOAD_SETTINGS_REQUIRED_SOURCES.has(flags.sourceKey)
+    ) {
+      return {
+        type: "refused",
+        reason: manualLoadSettingsRequiredRefusal(flags.sourceKey),
+      };
+    }
     return { type: "daily" };
   }
 

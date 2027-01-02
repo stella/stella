@@ -11,6 +11,8 @@ import {
   CASE_LAW_LOAD_LOGIN_REFUSED_EXIT_CODE,
   CASE_LAW_LOAD_NOT_RUN_EXIT_CODE,
   type CaseLawLoadModeConfig,
+  MANUAL_LOAD_SETTINGS_REQUIRED_SOURCES,
+  manualLoadSettingsRequiredRefusal,
 } from "../load-guards";
 import { storedRawReaderRefusal } from "./case-law-runner-sources";
 
@@ -83,6 +85,15 @@ export const runManualSelectionWithGuards = async ({
   // 2. Stored-raw reader refusal.
   if (!hasStoredRawReader()) {
     return panic(storedRawReaderRefusal(adapterKey));
+  }
+
+  // 2b. Manual Austrian RIS and Findok runs require explicit load settings.
+  if (
+    loadMode === undefined &&
+    MANUAL_LOAD_SETTINGS_REQUIRED_SOURCES.has(adapterKey)
+  ) {
+    await emitStderr(writeErr, manualLoadSettingsRequiredRefusal(adapterKey));
+    return 64;
   }
 
   // 3. Database login posture guard (load mode only).

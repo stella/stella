@@ -62,7 +62,7 @@ export const LEGAL_ATLAS_RUNNER_ENV = {
   caseLawOnlySources: Bun.env["CASE_LAW_ONLY_SOURCES"],
   caseLawIngestRunId: Bun.env["CASE_LAW_INGEST_RUN_ID"],
   caseLawMinFreeStorageGib: Bun.env["CASE_LAW_MIN_FREE_STORAGE_GIB"],
-  databaseRuntimeLogin: Bun.env["DATABASE_RUNTIME_LOGIN"],
+  caseLawLoadLogin: Bun.env["CASE_LAW_LOAD_LOGIN"],
   dbLoadGateRdsInstanceIdentifier:
     Bun.env["DB_LOAD_GATE_RDS_INSTANCE_IDENTIFIER"],
   maxConcurrentDbWrites: readIntegerEnv({
