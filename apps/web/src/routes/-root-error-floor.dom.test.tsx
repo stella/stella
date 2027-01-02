@@ -333,7 +333,11 @@ test("on a healthy page the floor adds no markup and no drawing", async () => {
   );
   expect(htmlOnFloor).toBe(html);
 
-  const container = document.createElement("div");
+  // A root in an element marks its document as listened to, and a later root in
+  // that document itself would then hear no click. So this one has its own.
+  const container = document.implementation
+    .createHTMLDocument()
+    .createElement("div");
   // safe-html: markup this test rendered above from its own component.
   container.innerHTML = htmlOnFloor;
   const main = container.querySelector("main");
