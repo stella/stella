@@ -332,7 +332,7 @@ const menus = [
       for (const link of menu.querySelectorAll<HTMLElement>("[data-mega-trigger]")) {
         const activate = () => {
           window.clearTimeout(previewTimer);
-          for (const pane of panes) pane.hidden = pane.dataset.pane !== link.dataset.megaTrigger;
+          for (const pane of panes) pane.hidden = pane.dataset["pane"] !== link.dataset["megaTrigger"];
         };
         link.addEventListener("focus", activate);
         link.addEventListener("pointerenter", (event) => {
