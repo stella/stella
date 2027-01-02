@@ -87,6 +87,7 @@ struct Contract {
   /// Phrases by the mark, break or bold they become; every kind counts.
   formatting_commands: BTreeMap<String, Vec<String>>,
   correction_markers: Vec<String>,
+  hesitations: BTreeSet<String>,
   /// The negations each cleanup language writes; every language counts.
   negations: BTreeMap<String, Negations>,
   /// Characters that join a number to the next three digits of a thousands
@@ -693,8 +694,8 @@ struct Dictation {
 /// correction after it holds. A formatting command, another marker or a
 /// sentence end closes the words a marker reaches. The marker consumes
 /// itself and the words before it back to the previous punctuation, unless
-/// it is a negation word that no punctuation sets off ("42 ne 24", "no later
-/// than"), which is dictated, not a correction.
+/// it is a negation word that no mark closes ("42 ne 24", "no later than",
+/// "the buyer, not the seller"), which is dictated, not a correction.
 /// `dictation-cleanup-model.ts` measures the same way.
 fn dictated_content(transcript: &str) -> Dictation {
   let phrases = phrases();
@@ -764,11 +765,9 @@ fn dictated_content(transcript: &str) -> Dictation {
       continue;
     }
     discardable += said.length() + before.min(after);
-    // "42, ne, 24" corrects a number; "42 ne 24" and "no later than" are
+    // "42, ne, 24" corrects a number; "42 ne 24" and "42, ne 24" are
     // dictated.
-    let explicit =
-      opens(said) || closes(said) || spoken[at - 1].as_ref().is_some_and(closes);
-    if !explicit
+    if !closes(said)
       && said
         .words
         .iter()
@@ -927,10 +926,172 @@ fn changed_meaning(
   })
 }
 
+fn is_negation(said: &Said) -> bool {
+  matches!(said.words.as_slice(), [word] if phrases().negation_words.contains(word))
+}
+
+impl Dictation {
+  fn closes(&self, said: &Said) -> bool {
+    said
+      .chunks
+      .last()
+      .is_some_and(|&chunk| self.chunks[chunk].closes)
+  }
+
+  /// The words of `said` that no correction consumed; none for a hesitation
+  /// or a negation.
+  fn kept_words<'a>(&'a self, said: &'a Said) -> Vec<&'a str> {
+    let hesitates = said
+      .words
+      .iter()
+      .all(|word| contract().hesitations.contains(word));
+    if hesitates || is_negation(said) {
+      return Vec::new();
+    }
+    said
+      .words
+      .iter()
+      .zip(&said.chunks)
+      .filter(|(_, chunk)| !self.consumed.contains(*chunk))
+      .map(|(word, _)| word.as_str())
+      .collect()
+  }
+
+  /// The words from `from` on to the next mark, formatting command or
+  /// sentence end.
+  fn side_after(&self, from: usize) -> Vec<&str> {
+    let mut words = Vec::new();
+    for said in self.spoken.iter().skip(from).map_while(Option::as_ref) {
+      words.extend(self.kept_words(said));
+      if !words.is_empty() && self.closes(said) {
+        break;
+      }
+    }
+    words
+  }
+
+  /// The words before `end` back to the previous mark, formatting command
+  /// or sentence end, the nearest first.
+  fn side_before(&self, end: usize) -> Vec<&str> {
+    let mut words = Vec::new();
+    for at in (0..end).rev() {
+      let Some(said) = &self.spoken[at] else { break };
+      words.extend(self.kept_words(said));
+      let ahead = at
+        .checked_sub(1)
+        .and_then(|before| self.spoken[before].as_ref());
+      if !words.is_empty() && ahead.is_some_and(|said| self.closes(said)) {
+        break;
+      }
+    }
+    words
+  }
+
+  /// What each contrast sets against each other ("the buyer, not the
+  /// seller"): the words before the mark and those after the negation.
+  fn contrasts(&self) -> Vec<(Vec<&str>, Vec<&str>)> {
+    let mut contrasts = Vec::new();
+    for (at, item) in self.spoken.iter().enumerate().skip(1) {
+      let Some(said) = item else { continue };
+      if !is_negation(said) || self.closes(said) {
+        continue;
+      }
+      let end = match &self.spoken[at - 1] {
+        // A dictated comma is a command, not a word.
+        None => at - 1,
+        Some(previous) if self.closes(previous) => at,
+        Some(_) => continue,
+      };
+      let before = self.side_before(end);
+      let after = self.side_after(at + 1);
+      contrasts.push((
+        before
+          .iter()
+          .copied()
+          .filter(|word| !after.contains(word))
+          .collect(),
+        after
+          .iter()
+          .copied()
+          .filter(|word| !before.contains(word))
+          .collect(),
+      ));
+    }
+    contrasts
+  }
+
+  /// The words after each negation.
+  fn negated(&self) -> Vec<Vec<&str>> {
+    self
+      .spoken
+      .iter()
+      .enumerate()
+      .filter(|(_, item)| item.as_ref().is_some_and(is_negation))
+      .map(|(at, _)| self.side_after(at + 1))
+      .collect()
+  }
+}
+
+/// Whether `typed` can be `said` with its spelling or ending repaired.
+fn shares_stem(said: &str, typed: &str) -> bool {
+  let shared = said
+    .chars()
+    .zip(typed.chars())
+    .take_while(|(letter, other)| letter == other)
+    .count();
+  shared * 2 >= said.chars().count()
+}
+
+/// Whether the answer swapped the sides of a contrast ("the seller, not the
+/// buyer" for "the buyer, not the seller") or cut one short. A side left out
+/// whole before the negation may be a filler ("Well, not every buyer"), and
+/// spoken numbers may be typed as digits. `dictation-cleanup-model.ts`
+/// decides the same way.
+fn breaks_contrast(transcript: &str, dictation: &Dictation, answer: &str) -> bool {
+  let contrasts = dictation.contrasts();
+  if contrasts.is_empty() {
+    return false;
+  }
+  let typed = dictated_content(answer);
+  let said_negated: BTreeSet<&str> =
+    dictation.negated().into_iter().flatten().collect();
+  let typed_negated = typed.negated();
+  let spoken_numbers: BTreeSet<String> = digit_runs(transcript)
+    .into_iter()
+    .map(|(digits, _)| digits)
+    .collect();
+  let wrote_number = digit_runs(answer)
+    .iter()
+    .any(|(digits, _)| !spoken_numbers.contains(digits));
+  let kept = |word: &str| {
+    typed
+      .tokens
+      .iter()
+      .flatten()
+      .any(|token| shares_stem(word, &token.word))
+  };
+  let may_respell =
+    |side: &[&str]| wrote_number || !digit_runs(&side.join(" ")).is_empty();
+  contrasts.iter().any(|(before, after)| {
+    let swapped = typed_negated.iter().any(|side| {
+      side
+        .iter()
+        .any(|word| before.contains(word) && !said_negated.contains(word))
+        && !side.iter().any(|word| after.contains(word))
+    });
+    let cut_before = before.first().is_some_and(|nearest| {
+      !may_respell(before) && !kept(nearest) && before.iter().any(|word| kept(word))
+    });
+    let cut_after =
+      !after.is_empty() && !may_respell(after) && !after.iter().any(|word| kept(word));
+    swapped || cut_before || cut_after
+  })
+}
+
 /// Whether the answer kept the dictation: it has text unless only formatting
 /// commands were dictated, that text keeps at least the contract's share of
 /// the dictated letters and digits a correct answer keeps, it keeps every
-/// number and negation the dictation held, and it breaks lines no more
+/// number, negation and contrast the dictation held, and it breaks lines no more
 /// often than the dictation could have asked for. The server applies the
 /// same bounds; this side holds them too, so an answer that lost content
 /// or changed its meaning is never typed.
@@ -966,6 +1127,8 @@ pub fn plausible(transcript: &str, segments: &[Segment], form: CleanupForm) -> b
       >= dictation.dictated.saturating_sub(dictation.discardable)
         * form.min_answer_text_percent()
     && !changed_meaning(transcript, &dictation, &answer, form.translate_to.is_some())
+    && (form.translate_to.is_some()
+      || !breaks_contrast(transcript, &dictation, &answer))
     && breaks <= allowed_breaks
 }
 

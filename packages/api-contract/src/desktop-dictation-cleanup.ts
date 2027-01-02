@@ -178,8 +178,10 @@ const cleanupModelSchema = v.pipe(
  *  ("souhlasí"). Words an explicit correction consumes are exempt: its
  *  marker and the words before it back to the previous punctuation. A
  *  marker that is itself a negation word ("ne", "no") is a correction only
- *  when punctuation sets it off ("42, ne, 24"); "42 ne 24" and "no later
- *  than" are dictated. The server and the desktop's agent engine also keep
+ *  when a mark also closes it ("42, ne, 24"); "42 ne 24", "no later than" and the contrast "kupující, ne
+ *  prodávající" are dictated. A contrast also keeps both its sides, each on
+ *  its own side of the negation (`hesitations` between them do not count;
+ *  left out for a translation). The server and the desktop's agent engine also keep
  *  the mark that sets a short answer off ("No, payment is due"). */
 export const DESKTOP_DICTATION_CLEANUP_PLAUSIBILITY = {
   minAnswerTextPercent: contract.minAnswerTextPercent,
@@ -189,6 +191,7 @@ export const DESKTOP_DICTATION_CLEANUP_PLAUSIBILITY = {
   sentenceEndMarks: contract.sentenceEndMarks,
   formattingCommands: contract.formattingCommands,
   correctionMarkers: contract.correctionMarkers,
+  hesitations: contract.hesitations,
   negations: contract.negations,
   digitGroupSeparators: contract.digitGroupSeparators,
 } as const;
