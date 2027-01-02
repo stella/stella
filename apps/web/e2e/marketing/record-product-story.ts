@@ -21,6 +21,7 @@ import {
 } from "@stll/playwright-tools/marketing-locales";
 import { repoRelativePath } from "@stll/portable-path";
 
+import { finishEditing } from "../helpers/docx";
 import { setPresentationPrefs } from "../helpers/presentation-prefs";
 import {
   anchorMarketingAgentFinalTurn,
@@ -44,10 +45,10 @@ import type {
 } from "./captures";
 import {
   assertNoActiveEditBadge,
-  releaseSupplierAgreementEditLock,
   supplierAgreementEditorPath,
 } from "./edit-locks";
 import { marketingSeedIds } from "./seed-ids";
+import { prepareWorkspaceData, workspaceScenes } from "./workspace-story";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
 const MEDIA_DIR = path.join(REPO_ROOT, "apps/landing/src/media/products");
@@ -59,11 +60,6 @@ const MARKETING_LOCALE = "en";
 const SUPPLIER_AGREEMENT = marketingSeedIds(MARKETING_LOCALE).supplierAgreement;
 const SUPPLIER_AGREEMENT_EDITOR_PATH =
   supplierAgreementEditorPath(SUPPLIER_AGREEMENT);
-const MARKETING_URLS = {
-  apiUrl: API_URL,
-  webUrl: WEB_URL,
-  supplierAgreement: SUPPLIER_AGREEMENT,
-};
 const MARKETING_AGENT_CITED_SOURCES =
   marketingAgentCitedSources(MARKETING_LOCALE);
 const MARKETING_AGENT_FIRST_QUESTION =
@@ -103,12 +99,12 @@ type StoryScene = {
   cursor: CursorMode;
   durationSeconds: number;
   // Opens the Supplier Agreement for editing, which takes its edit lock; the
-  // recorder releases it after every take and expects no lock badge in every
-  // other scene (edit-locks.ts).
+  // recorder finishes through the editor before other scenes show the file.
   holdsEditLock?: boolean;
   id: StoryCaptureId;
   path: (views: MarketingViewRoutes) => string;
   prepare: (page: Page) => Promise<void>;
+  replay?: (page: Page) => Promise<void>;
 };
 
 // One scene can be captured at several viewports; `captureId` names the
@@ -124,6 +120,7 @@ type MarketingViewRoutes = {
   // template-fill scene's "Add" menu (New DOCX document from template) only
   // lives there, not in the Table view's upload-only bottom row.
   templateFillFiles: string;
+  meridianTasks: string;
 };
 
 // The clause-12 redline as painted on the page. Scoped to the painted layout
@@ -499,6 +496,12 @@ const waitForTemplateFillPaint = async (page: Page, timeoutMs: number) => {
 };
 
 const scenes = [
+  ...workspaceScenes({
+    meridianId: MERIDIAN_WORKSPACE_ID,
+    agreement: SUPPLIER_AGREEMENT_FILE_NAME,
+    click: async (page, locator) => await clickWithCursor(page, locator),
+    hover: async (page, locator) => await hoverWithCursor(page, locator),
+  }),
   {
     id: "workspace",
     cursor: "visible",
@@ -846,6 +849,16 @@ const assertMockAnswersMarketingOrganization = async (
   );
 };
 
+// Only the app can finish a browser session. The desktop release endpoint
+// deliberately leaves browser drafts alone, even for their owner.
+const leaveSupplierAgreement = async (page: Page) => {
+  await page.getByRole("combobox", { name: /^Editing mode/u }).waitFor();
+  await finishEditing(
+    page,
+    async () => await page.locator('a[href="/workspaces"]').first().click(),
+  );
+};
+
 // Vite dev compiles a route's module graph on first request, and that route's
 // first data fetch is uncached, so an opening take on a cold route routinely
 // misses a scene's paint budget while nothing is wrong with the build. One
@@ -855,7 +868,9 @@ const warmSceneRoutes = async ({
   browser,
   cookies,
   views,
+  selected,
 }: {
+  selected: readonly StoryCapture[];
   browser: Browser;
   cookies: Awaited<ReturnType<typeof authenticate>>;
   views: MarketingViewRoutes;
@@ -867,14 +882,27 @@ const warmSceneRoutes = async ({
   await context.addCookies(cookies);
   const page = await context.newPage();
   configurePage(page);
-  for (const route of new Set(captures.map((capture) => capture.path(views)))) {
+  // Opening the editing route takes a browser lease even without changes.
+  // Leave through the application so it finalizes before Files is filmed.
+  for (const route of new Set(selected.map((capture) => capture.path(views)))) {
     await page.goto(route, { waitUntil: "domcontentloaded" });
-    await page.waitForLoadState("networkidle").catch(() => undefined);
+    if (route === SUPPLIER_AGREEMENT_EDITOR_PATH) {
+      await page.locator(PAINTED_REDLINE_SELECTOR).first().waitFor();
+      await leaveSupplierAgreement(page);
+      continue;
+    }
+    // Streaming connections can keep the page busy after its route has loaded.
+    await page
+      .waitForLoadState("networkidle", { timeout: 5000 })
+      .catch((error: unknown) => {
+        if (!(error instanceof Error && error.name === "TimeoutError")) {
+          throw error;
+        }
+        process.stdout.write(
+          "Warmed route still has active requests, checking readiness during the take.\n",
+        );
+      });
   }
-  // Warming opened the editor routes, and with them the Supplier Agreement's
-  // edit lock; release it (and any lock an earlier run left) before the
-  // first take.
-  await releaseSupplierAgreementEditLock(context.request, MARKETING_URLS);
   await context.close();
 };
 
@@ -903,16 +931,16 @@ const main = async () => {
   cookies = await selectMarketingOrganization(browser, cookies);
   await assertMockAnswersMarketingOrganization(browser, cookies);
   const views = await resolveMarketingViewRoutes(browser, cookies);
-  await warmSceneRoutes({ browser, cookies, views });
+  const selected = captures.filter(
+    ({ captureId }) => !captureFilter || captureFilter.has(captureId),
+  );
+  await warmSceneRoutes({ browser, cookies, views, selected });
 
   for (const theme of ["light", "dark"] as const) {
     if (themeFilter && theme !== themeFilter) {
       continue;
     }
-    for (const capture of captures) {
-      if (captureFilter && !captureFilter.has(capture.captureId)) {
-        continue;
-      }
+    for (const capture of selected) {
       // One retry per take. Every readiness wait here is a real assertion, so
       // a retry cannot ship a bad frame; what it absorbs is the marginal
       // first hit (a route the warm pass compiled but whose data was still
@@ -1047,12 +1075,6 @@ const recordCapture = async ({
   try {
     await recordCaptureInContext({ capture, context, theme, views });
   } finally {
-    // Closing the page never unmounts the editor, so an editor take's lock
-    // would outlive it and badge the document in later scenes. Release it
-    // even when the take failed and is about to be retried.
-    if (capture.holdsEditLock === true) {
-      await releaseSupplierAgreementEditLock(context.request, MARKETING_URLS);
-    }
     await context.close();
   }
 };
@@ -1068,6 +1090,13 @@ const recordCaptureInContext = async ({
   const page = await context.newPage();
   configurePage(page);
 
+  await prepareWorkspaceData({
+    page,
+    scene: capture.id,
+    meridianId: MERIDIAN_WORKSPACE_ID,
+    directory: RAW_VIDEO_DIR,
+    files: views.templateFillFiles,
+  });
   await page.goto(capture.path(views), { waitUntil: "commit" });
   await capture.prepare(page);
   if (capture.holdsEditLock !== true) {
@@ -1103,7 +1132,11 @@ const recordCaptureInContext = async ({
   await flashReadyMarker(page);
   await page.screenshot({ path: referencePath, scale: "device" });
 
-  await replayCaptureMotion(page, capture.id);
+  if (capture.replay) {
+    await capture.replay(page);
+  } else {
+    await replayCaptureMotion(page, capture.id);
+  }
   const payoffReference =
     capture.id === "template-fill"
       ? await captureTemplateFillPayoff(page, `${referencePath}.payoff.png`)
@@ -1117,6 +1150,9 @@ const recordCaptureInContext = async ({
     throw new Error(`Video recording did not start for ${capture.captureId}`);
   }
 
+  if (capture.holdsEditLock === true) {
+    await leaveSupplierAgreement(page);
+  }
   await page.close();
   const rawPath = path.join(
     RAW_VIDEO_DIR,
@@ -1696,16 +1732,26 @@ const resolveMarketingViewRoutes = async (
       `Could not load marketing views: ${await meridianViewsResponse.text()}`,
     );
   }
-  const meridianFilesView = getViewRecords(
-    await meridianViewsResponse.json(),
-  ).find(({ layout }) => layout.type === "filesystem");
+  const meridianViews = getViewRecords(await meridianViewsResponse.json());
+  const meridianFilesView = meridianViews.find(
+    ({ layout }) => layout.type === "filesystem",
+  );
+  const meridianTasksView = meridianViews.find(
+    ({ layout }) => layout.type === "kanban",
+  );
 
   await context.close();
 
-  if (!filesView || !tableView || !threadId || !meridianFilesView) {
+  if (
+    !filesView ||
+    !tableView ||
+    !threadId ||
+    !meridianFilesView ||
+    !meridianTasksView
+  ) {
     throw new Error(
       "The seeded marketing workspaces are missing Files, Table, the agent " +
-        "story, or the Meridian workspace's Files view",
+        "story, or the Meridian workspace's Files or Tasks view",
     );
   }
 
@@ -1713,6 +1759,7 @@ const resolveMarketingViewRoutes = async (
     agent: `/chat/workspaces/${EXPORT_REVIEW_WORKSPACE_ID}/${threadId}`,
     files: `/workspaces/${EXPORT_REVIEW_WORKSPACE_ID}/${filesView.id}`,
     table: `/workspaces/${EXPORT_REVIEW_WORKSPACE_ID}/${tableView.id}`,
+    meridianTasks: `/workspaces/${MERIDIAN_WORKSPACE_ID}/${meridianTasksView.id}`,
     templateFillFiles: `/workspaces/${MERIDIAN_WORKSPACE_ID}/${meridianFilesView.id}`,
   };
 };

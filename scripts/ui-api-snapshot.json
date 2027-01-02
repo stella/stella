@@ -322,6 +322,7 @@
       "PreviewPane",
       "Prose",
       "Quote",
+      "RepeatedCopyButton",
       "ResizeSeparator",
       "ResourceCalendar",
       "ReviewAuthorAvatar",
@@ -1156,6 +1157,7 @@
       "COPIED_RESET_MS",
       "CopyButton",
       "CopyFeedback",
+      "RepeatedCopyButton",
       "useCopiedFeedback",
       "useCopyConfirmation"
     ],

@@ -632,6 +632,7 @@
     "overdue": "Vencida",
     "overdueDueDate": "<status>Plazo vencido</status> · {date}",
     "owner": "A cargo de",
+    "parentTask": "Tarea principal",
     "peopleLoadFailed": "No se ha cargado la lista de personas.",
     "priority": "Prioridad",
     "priorityValues": {

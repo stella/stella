@@ -49,7 +49,7 @@ const INSTALLATION_GRANTS: Readonly<
  * needs it, in the job's run scripts, inline scripts or the files they run. */
 const USAGE: Readonly<Record<string, RegExp>> = {
   actions:
-    /\bgh (?:run|workflow)\b|\/actions\/|\bdispatches\b|createWorkflowDispatch/u,
+    /(?:\bgh|\bbash "\$GH_RETRY_SCRIPT") (?:run|workflow)\b|\/actions\/|\bdispatches\b|createWorkflowDispatch/u,
   administration:
     /\/rulesets\b|\/protection\b|\bgh ruleset\b|\/actions\/permissions\b/u,
   issues:

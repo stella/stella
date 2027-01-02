@@ -47,6 +47,7 @@ import { MatterRef } from "@/components/matter-ref";
 import { PersonMentionLabel } from "@/components/person-mention-label";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { ItemTypeSelect } from "@/components/workspaces/tasks/item-type-select";
+import { ParentTaskRow } from "@/components/workspaces/tasks/parent-task-row";
 import {
   TaskActionRow,
   TaskAddMenu,
@@ -89,6 +90,7 @@ import {
   WorkTypeSelect,
 } from "@/components/workspaces/tasks/task-metadata";
 import { TaskNameField } from "@/components/workspaces/tasks/task-name-field";
+import { useTaskQuickAdd } from "@/components/workspaces/tasks/task-quick-add";
 import { SubtasksSection } from "@/components/workspaces/tasks/task-subtasks";
 import { UnsavedTaskText } from "@/components/workspaces/tasks/unsaved-task-text";
 import { env } from "@/env";
@@ -119,6 +121,7 @@ import { DAY_AND_MONTH_FORMAT } from "@/lib/relative-time";
 import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { resourceMutation } from "@/lib/workspace-realtime";
+import { useCreateNamedTask } from "@/lib/workspaces/mutations/tasks";
 import { workspaceOptions, workspacesKeys } from "@/lib/workspaces/queries";
 import { invalidateChangedEntities } from "@/lib/workspaces/queries/entity-refresh.logic";
 import { legalListKeys } from "@/lib/workspaces/queries/legal-lists";
@@ -325,6 +328,15 @@ const TaskDetailPanelContent = ({
   const [section, setSection] = useState<
     "subtasks" | "details" | "pickLink" | null
   >(null);
+  const createSubtask = useCreateNamedTask();
+  const subtaskQuickAdd = useTaskQuickAdd(
+    async (typed) =>
+      await createSubtask.mutateAsync({
+        ...typed,
+        workspaceId,
+        parentId: taskId,
+      }),
+  );
   const toggle = (next: NonNullable<typeof section>) =>
     setSection((current) => (current === next ? null : next));
 
@@ -954,6 +966,7 @@ const TaskDetailPanelContent = ({
         </div>
         <MetadataGrid>
           <TaskFacts>
+            <ParentTaskRow task={task} workspaceId={workspaceId} />
             <TaskDueDate
               disabled={!editable}
               value={dueDate}
@@ -1044,15 +1057,22 @@ const TaskDetailPanelContent = ({
             )}
 
           <TaskActionRow
-            subtasks={task.children.length}
+            // A first subtask still being saved, or refused, stays reachable.
+            subtasks={Math.max(
+              task.children.length,
+              subtaskQuickAdd.typed.length > 0 ? 1 : 0,
+            )}
             links={linkedFrom.length + linkedTo.length}
             section={section}
             toggle={toggle}
           >
             {!task.readOnly && (
               <TaskAddMenu
-                workspaceId={workspaceId}
-                taskId={taskId}
+                triggerId={subtaskQuickAdd.triggerId}
+                onAddSubtask={() => {
+                  setSection("subtasks");
+                  subtaskQuickAdd.open();
+                }}
                 onPickLink={() => setSection("pickLink")}
               />
             )}
@@ -1077,6 +1097,7 @@ const TaskDetailPanelContent = ({
               onToggle={handleSubtaskToggle}
               editable={editable}
               subtasks={task.children}
+              quickAdd={subtaskQuickAdd}
             />
           )}
           {section === "details" && (

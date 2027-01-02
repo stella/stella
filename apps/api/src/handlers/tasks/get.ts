@@ -23,8 +23,8 @@ const readTaskById = createSafeHandler(
     description:
       "Read one task in full: its own fields, its assignees with their " +
       "users, its governed-work ownership with the most recent lifecycle " +
-      "events, its child tasks with their assignees, its links in both " +
-      "directions, and who created it.",
+      "events, its parent task, its child tasks with their assignees, its " +
+      "links in both directions, and who created it.",
     permissions: { workspace: ["read"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,
     mcp: { type: "covered", by: "list_tasks" },
@@ -98,6 +98,7 @@ const readTaskById = createSafeHandler(
                   },
                 },
               },
+              parent: { columns: { id: true, name: true, kind: true } },
               children: {
                 where: { kind: { eq: "task" } },
                 columns: {

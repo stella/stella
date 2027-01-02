@@ -71,6 +71,20 @@ content (`/_astro/story-<capture>.<hash>.mp4`), so browsers keep it for a year
 and a new recording gets a new address. `apps/landing/src/data/product-recordings.ts`
 owns these addresses, and a registry entry without its file fails the build.
 
+The **Nightly product recordings** workflow runs at 02:43 UTC on main and
+can also be dispatched there. It captures the full matrix in both themes.
+It checks each opening frame and samples motion three times per second.
+Small pointer and timing differences are ignored. A previously accepted
+take with identical watched inputs stays pinned even as relative dates
+advance. Add new rendering inputs to the scene in `captures.ts`.
+
+The workflow stages changed objects at immutable addresses and opens or
+refreshes one review on `bot/product-recordings`. Select a poster in the
+description to compare the clips. Check both themes and the final state
+of each action before merging. Only the two manifests enter Git. A queued
+review stays untouched. The manual procedure below also supports targeted
+retakes when a change falls outside the watched inputs.
+
 Start the stack, seed the authenticated test user and development data, then
 record:
 

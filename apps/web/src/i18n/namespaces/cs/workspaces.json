@@ -632,6 +632,7 @@
     "overdue": "Po termínu",
     "overdueDueDate": "<status>Po termínu</status> · {date}",
     "owner": "Řeší",
+    "parentTask": "Nadřazený úkol",
     "peopleLoadFailed": "Seznam lidí se nenačetl.",
     "priority": "Priorita",
     "priorityValues": {

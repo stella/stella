@@ -18,6 +18,7 @@ import type {
 import {
   buildKanbanAssigneeMatrix,
   canMoveCardToSubgroupLane,
+  groupTakesNewTask,
   resolveAssigneeLaneDropIntent,
   resolveWorkspaceKanbanAssigneeLaneValues,
   resolveWorkspaceKanbanDynamicSubgroup,
@@ -696,5 +697,53 @@ describe("windowIncludesAssignees", () => {
     };
 
     expect(windowIncludesAssignees(view)).toBe(false);
+  });
+});
+
+describe("where a new task can be typed", () => {
+  const field = singleSelectProperty("phase");
+  const verdict: WorkspaceProperty = {
+    ...singleSelectProperty("verdict"),
+    tool: {
+      version: 1,
+      type: "playbook-verdict",
+      askPropertyId: toSafeId<"property">("ask"),
+      dependencies: [],
+    },
+  };
+  const takes = (groupBy: string, value: string | null) =>
+    groupTakesNewTask({
+      grouping: groupingFor(groupBy, [field, verdict]),
+      value,
+      viewKinds: null,
+    });
+
+  test("a view that leaves tasks out takes none", () => {
+    for (const viewKinds of [["document"], ["document", "task"]] as const) {
+      expect(
+        groupTakesNewTask({
+          grouping: groupingFor("phase", [field]),
+          value: "Draft",
+          viewKinds,
+        }),
+      ).toBe(viewKinds.some((kind) => kind === "task"));
+    }
+  });
+
+  test.each([
+    { group: getInternalPropertyId("status"), value: "open", expected: true },
+    { group: getInternalPropertyId("status"), value: "done", expected: false },
+    { group: getInternalPropertyId("status"), value: null, expected: false },
+    { group: getInternalPropertyId("kind"), value: "task", expected: true },
+    {
+      group: getInternalPropertyId("kind"),
+      value: "document",
+      expected: false,
+    },
+    { group: "phase", value: "Draft", expected: true },
+    { group: "phase", value: null, expected: true },
+    { group: "verdict", value: "Draft", expected: false },
+  ])("$group / $value: $expected", ({ group, value, expected }) => {
+    expect(takes(group, value)).toBe(expected);
   });
 });

@@ -81,6 +81,43 @@ test("a sheet that opens under a notice starts on its main action, not on the wa
   ).toEqual(["Switch back", "Continue elsewhere", "Edit"]);
 });
 
+test("a slow step leaves the page and its current banner in place", () => {
+  render(
+    <PageNoticeSlot>
+      <div>{SHEET.content}</div>
+    </PageNoticeSlot>,
+  );
+  const banner = screen.getByText(SHEET.content);
+  expect(screen.queryByRole("status")).toBeNull();
+  act(() =>
+    pageNotices.setState({
+      step: { title: "Loading", description: undefined },
+    }),
+  );
+  expect(screen.getByText(SHEET.content)).toBe(banner);
+  expect(screen.queryByRole("alert")).toBeNull();
+  const status = screen.getByRole("status");
+  expect(status.textContent).toBe("Loading");
+  expect(status.closest(".fixed")).not.toBeNull();
+  act(() => pageNotices.setState({ step: null }));
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(status.isConnected).toBe(true);
+  expect(status.textContent).toBe("");
+  expect(screen.getByText(SHEET.content)).toBe(banner);
+});
+
+test("progress stays visible alongside the second factor notice", () => {
+  render(<PageNoticeSlot />);
+  act(() =>
+    pageNotices.setState({
+      twoFactor: { title: KINDS.twoFactor, description: undefined },
+      step: { title: "Loading", description: undefined },
+    }),
+  );
+  expect(screen.getByRole("status").textContent).toBe("Loading");
+  expect(screen.getByRole("alert").textContent).toContain(KINDS.twoFactor);
+});
+
 test("a long name is cut inside its button, and the button still says all of it", () => {
   const name = "Harbrook, Lindqvist & Partners International";
   const label = `Continue in ${name}`;

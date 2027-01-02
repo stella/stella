@@ -3,7 +3,10 @@ import { afterAll, beforeEach, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import { LIST_ITEM_TYPES } from "@stll/api-contract/entity-options";
+import {
+  isClosedTaskStatus,
+  LIST_ITEM_TYPES,
+} from "@stll/api-contract/entity-options";
 import { createTestState } from "@stll/test-state";
 
 import { user } from "@/api/db/auth-schema";
@@ -230,6 +233,26 @@ test("a parent has to be a task of the same matter", async () => {
       error: { status: 400, message },
     });
     expect(changes).toEqual({});
+  }
+});
+
+test("a subtask takes its parent's status, or open under a closed parent, unless one is asked for", async () => {
+  for (const status of TASK_STATUSES) {
+    const parent = (await create({ name: "Parent", status })).unwrap();
+    const { task } = await created(
+      await create({ name: "Subtask", parentId: parent.entityId }),
+    );
+    expect(task.status).toBe(isClosedTaskStatus(status) ? "open" : status);
+
+    const asked = status === "in_review" ? "done" : "in_review";
+    const { task: chosen } = await created(
+      await create({
+        name: "Subtask",
+        parentId: parent.entityId,
+        status: asked,
+      }),
+    );
+    expect(chosen.status).toBe(asked);
   }
 });
 

@@ -632,6 +632,7 @@
     "overdue": "Scaduta",
     "overdueDueDate": "<status>Scaduta</status> · {date}",
     "owner": "Gestito da",
+    "parentTask": "Attività principale",
     "peopleLoadFailed": "L'elenco delle persone non è stato caricato.",
     "priority": "Priorità",
     "priorityValues": {

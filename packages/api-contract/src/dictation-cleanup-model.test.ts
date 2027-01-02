@@ -723,3 +723,48 @@ test("a short answer keeps its words verbatim, may be a note, and is worded anew
     ).isOk(),
   ).toBe(true);
 });
+
+test("the prompt asks to leave fillers out, but never a word that carries meaning", () => {
+  for (const phrase of [
+    "hesitation sounds",
+    "filler words and phrases that add no meaning",
+    "a word or phrase repeated by mistake",
+    "The same word stays where it carries meaning",
+    "no word that negates is ever left out as a filler",
+    "every other word stays, in its order",
+  ]) {
+    expect(DICTATION_CLEANUP_SYSTEM_PROMPT).toContain(phrase);
+  }
+});
+
+test.each([
+  [
+    "en",
+    "The tenant may, you know, renew the lease. Like, the notice is, uh, two months.",
+    "The tenant may renew the lease. The notice is two months.",
+  ],
+  [
+    "en",
+    "No, uh, the buyer shall not, you know, assign the contract.",
+    "No, the buyer shall not assign the contract.",
+  ],
+  [
+    "cs",
+    "Jako advokát vám, jako, doporučuju to podepsat, ehm, do 15. března.",
+    "Jako advokát vám doporučuju to podepsat do 15. března.",
+  ],
+  [
+    "de",
+    "Also, äh, der Vertrag ist, sozusagen, nicht wirksam.",
+    "Der Vertrag ist nicht wirksam.",
+  ],
+])(
+  "an answer without the fillers is accepted (%s: %s)",
+  (language, transcript, cleaned) => {
+    const accepted = acceptDictationCleanup(
+      { segments: [{ type: "text", text: cleaned, bold: false }] },
+      { transcript, languages: [language] },
+    );
+    expect(accepted.isOk()).toBe(true);
+  },
+);

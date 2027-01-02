@@ -407,6 +407,7 @@ const ROOT_CHECK_READER_MODULES: Readonly<Record<string, readonly string[]>> = {
     "packages/scripts/src/git-tracked-paths.ts",
     "scripts/check-marketing-recordings.test.ts",
     "scripts/check-marketing-recordings.ts",
+    "scripts/marketing-recording-proposal.ts",
     "scripts/product-media.ts",
     "scripts/verify-marketing-recordings.ts",
   ],

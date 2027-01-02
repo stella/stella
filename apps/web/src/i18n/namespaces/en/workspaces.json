@@ -632,6 +632,7 @@
     "overdue": "Overdue",
     "overdueDueDate": "<status>Overdue</status> · {date}",
     "owner": "Handled by",
+    "parentTask": "Parent task",
     "peopleLoadFailed": "The list of people didn't load.",
     "priority": "Priority",
     "priorityValues": {

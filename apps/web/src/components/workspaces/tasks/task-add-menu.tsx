@@ -1,7 +1,6 @@
 import { type ReactNode, useState } from "react";
 
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -23,20 +22,14 @@ import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { EntityOptionLabel } from "@/components/workspaces/entity-option-label";
 import { getFirstFile } from "@/components/workspaces/entity-utils";
 import { usePermissions } from "@/hooks/use-permissions";
-import { useSharedFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
-import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { queryView } from "@/lib/query-view.logic";
 import { MEDIUM_DATE_SHORT_TIME_FORMAT } from "@/lib/relative-time";
 import type { WorkspaceEntity } from "@/lib/types";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { byActivity, openedDocuments } from "@/lib/workspaces/document-recency";
-import {
-  SUBTASK_OPERATION,
-  useCreateTask,
-  useLinkTask,
-} from "@/lib/workspaces/mutations/tasks";
+import { useLinkTask } from "@/lib/workspaces/mutations/tasks";
 import { entitiesWindowOptions } from "@/lib/workspaces/queries/entities";
 
 export const TaskFacts = ({ children }: { children: ReactNode }) => (
@@ -92,50 +85,31 @@ export const TaskActionRow = ({
 type TaskRef = { workspaceId: string; taskId: string };
 
 export const TaskAddMenu = ({
-  workspaceId,
-  taskId,
+  onAddSubtask,
   onPickLink,
-}: TaskRef & { onPickLink: () => void }) => {
+  triggerId,
+}: {
+  onAddSubtask: () => void;
+  onPickLink: () => void;
+  triggerId: string;
+}) => {
   const canCreate = usePermissions({ entity: ["create"] });
   const canLink = usePermissions({ entity: ["update"] });
-  const key = [SUBTASK_OPERATION, workspaceId, taskId];
-  const submit = useIdempotentSubmit(key);
-  const create = useCreateTask({ taskId, key });
-  const once = useSharedFlight(key);
   return (
     <TaskAddMenuView
-      pending={once.pending}
-      retry={
-        !once.pending &&
-        submit.hasRequest({ body: workspaceId, operation: SUBTASK_OPERATION })
-      }
-      onCreate={
-        canCreate
-          ? () =>
-              detached(
-                once.run(
-                  async () =>
-                    await Result.tryPromise(
-                      async () => await create.mutateAsync(workspaceId),
-                    ),
-                ),
-                "task-add-menu.create",
-              )
-          : null
-      }
+      onCreate={canCreate ? onAddSubtask : null}
       onPickLink={canLink ? onPickLink : null}
+      triggerId={triggerId}
     />
   );
 };
 
 export const TaskAddMenuView = ({
-  pending,
-  retry = false,
   onCreate,
   onPickLink,
+  triggerId,
 }: {
-  pending: boolean;
-  retry?: boolean;
+  triggerId?: string;
   onCreate: (() => void) | null;
   onPickLink: (() => void) | null;
 }) => {
@@ -147,14 +121,9 @@ export const TaskAddMenuView = ({
     <Menu>
       <MenuTrigger
         nativeButton
+        id={triggerId}
         render={
-          <Button
-            size="sm"
-            variant="ghost"
-            className="-ms-2"
-            disabled={pending}
-            disabledReason={t("common.saving")}
-          >
+          <Button size="sm" variant="ghost" className="-ms-2">
             <PlusIcon />
             {t("common.add")}
           </Button>
@@ -165,7 +134,6 @@ export const TaskAddMenuView = ({
           <MenuItem onClick={onCreate}>
             <ListTreeIcon />
             {t("tasks.addSubtask")}
-            {retry && <span>{t("common.retry")}</span>}
           </MenuItem>
         )}
         {onPickLink && (

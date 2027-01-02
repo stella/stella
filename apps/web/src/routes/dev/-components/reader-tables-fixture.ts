@@ -18,6 +18,7 @@ const tableBlock = (
   type: "table",
 });
 
+const GRADES = Array.from({ length: 12 }, (_, index) => index + 1);
 const WIDE_COLUMNS = Array.from({ length: 16 }, (_, index) => index + 1);
 
 /** A table of a right-to-left text, which starts at the right edge. */
@@ -30,8 +31,8 @@ export const READER_TABLE_RTL_BLOCKS: readonly Block[] = [
 
 /**
  * Tables as publishers print them: one whose rows end early and close with a
- * note, one with stated spans, one wider than any reading column, and one of
- * amounts with a short row.
+ * note, one with stated spans, one wider than any reading column, one of
+ * amounts with a short row, and one whose first column only counts the rows.
  */
 export const READER_TABLE_BLOCKS: readonly Block[] = [
   tableBlock("units", [
@@ -77,5 +78,13 @@ export const READER_TABLE_BLOCKS: readonly Block[] = [
     ["Náklady řízení", "3 000", "30 %", "900"],
     ["Soudní poplatek", "1 000"],
     [{ colSpan: 3, plainText: "Celkem" }, "19 000"],
+  ]),
+  tableBlock("grades", [
+    ["Třída", "Praxe", ...GRADES.map((grade) => `Stupeň ${String(grade)}`)],
+    ...["do 2 let", "do 4 let", "do 6 let"].map((years, index) => [
+      String(index + 1),
+      years,
+      ...GRADES.map((grade) => `${String(14 + grade + index)} 250`),
+    ]),
   ]),
 ];

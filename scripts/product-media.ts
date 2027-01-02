@@ -759,21 +759,25 @@ export const syncProductMedia = async (rootDir = ROOT_DIR): Promise<void> => {
 };
 
 const requireLocalAssets = async (
-  manifest: ProductMediaManifest,
+  assets: readonly ProductMediaAsset[],
   rootDir: string,
 ): Promise<void> => {
-  await runBounded(
-    manifestAssets(manifest),
-    DOWNLOAD_CONCURRENCY,
-    async (asset) => {
-      const path = localMediaPath(rootDir, asset.path);
-      if (!(await verifyFile(path, asset))) {
-        throw new ProductMediaError(
-          `${asset.path}: local file does not match manifest`,
-        );
-      }
-    },
-  );
+  await runBounded(assets, DOWNLOAD_CONCURRENCY, async (asset) => {
+    const path = localMediaPath(rootDir, asset.path);
+    if (!(await verifyFile(path, asset))) {
+      throw new ProductMediaError(
+        `${asset.path}: local file does not match manifest`,
+      );
+    }
+  });
+};
+
+export const changedRecordingAssets = (
+  current: ProductMediaManifest,
+  proposal: ProductMediaManifest,
+) => {
+  const pinned = new Set(current.assets.map(assetObjectKey));
+  return proposal.assets.filter((asset) => !pinned.has(assetObjectKey(asset)));
 };
 
 const publishProductMedia = async (rootDir = ROOT_DIR): Promise<void> => {
@@ -782,11 +786,13 @@ const publishProductMedia = async (rootDir = ROOT_DIR): Promise<void> => {
     throw new ProductMediaError("PRODUCT_MEDIA_S3_BUCKET is required");
   }
   const manifest = readProductMediaManifestSync(rootDir);
-  await requireLocalAssets(manifest, rootDir);
+  const assets =
+    rootDir === ROOT_DIR
+      ? manifestAssets(manifest)
+      : changedRecordingAssets(readProductMediaManifestSync(), manifest);
+  await requireLocalAssets(assets, rootDir);
   const uniqueAssets = [
-    ...new Map(
-      manifestAssets(manifest).map((asset) => [assetObjectKey(asset), asset]),
-    ).values(),
+    ...new Map(assets.map((asset) => [assetObjectKey(asset), asset])).values(),
   ];
   for (const asset of uniqueAssets) {
     const key = assetObjectKey(asset);
@@ -948,6 +954,18 @@ const main = async () => {
   }
   if (command === "sync") {
     await syncProductMedia();
+    return;
+  }
+  if (command === "publish-recordings") {
+    const directory = process.argv[3];
+    if (
+      !directory ||
+      !nodePath.isAbsolute(directory) ||
+      nodePath.resolve(directory) === ROOT_DIR
+    ) {
+      panic("Expected an isolated recording artifact directory");
+    }
+    await publishProductMedia(directory);
     return;
   }
   if (command === "publish") {

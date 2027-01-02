@@ -8622,6 +8622,7 @@
   "tasks.overdue": "Overdue",
   "tasks.overdueDueDate": "<status>Overdue</status> · {date}",
   "tasks.owner": "Handled by",
+  "tasks.parentTask": "Parent task",
   "tasks.peopleLoadFailed": "The list of people didn't load.",
   "tasks.priority": "Priority",
   "tasks.priorityValues.high": "High",

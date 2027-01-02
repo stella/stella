@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { type RefObject, useRef, useState } from "react";
 
 import type { Edge } from "@atlaskit/pragmatic-drag-and-drop-hitbox/types";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -45,6 +45,11 @@ import {
   ColumnCalculation,
 } from "@stll/workspace-ui/calculations";
 
+import {
+  TaskQuickAdd,
+  useTaskQuickAdd,
+} from "@/components/workspaces/tasks/task-quick-add";
+import type { CreateTypedTask } from "@/components/workspaces/tasks/task-quick-add";
 import { useColorPickerText } from "@/hooks/use-color-picker-text";
 import { useExternalFileDrop } from "@/hooks/use-external-file-drop";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -95,7 +100,7 @@ type KanbanColumnProps = {
   onRenameColumn?: ((newName: string) => void) | undefined;
   onRenameEntity?: ((entityId: string, newName: string) => void) | undefined;
   onHideColumn?: (() => void) | undefined;
-  onCreate?: (() => void) | undefined;
+  onCreate?: CreateTypedTask | undefined;
   onDeleteAll?: (() => void) | undefined;
   hasMore?: boolean | undefined;
   isLoadingMore?: boolean | undefined;
@@ -112,6 +117,26 @@ type KanbanColumnProps = {
    * state this column can render.
    */
   calculations?: KanbanCalculations | undefined;
+};
+
+type FollowListEndOptions = {
+  isFollowing: boolean;
+  /** A change in either scrolls to the new end. A saved line turns into a
+      card, so their sum would hide that. */
+  cards: number;
+  lines: number;
+};
+
+/** Keeps the end of the list in view while tasks are typed there. */
+const useFollowListEnd = (
+  listRef: RefObject<HTMLElement | null>,
+  { isFollowing, cards, lines }: FollowListEndOptions,
+) => {
+  useExternalSyncEffect(() => {
+    if (isFollowing) {
+      listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
+    }
+  }, [isFollowing, cards, lines, listRef]);
 };
 
 export const KanbanColumn = ({
@@ -146,6 +171,7 @@ export const KanbanColumn = ({
   const scrollRef = useRef<HTMLDivElement>(null);
   const dragHandleRef = useRef<HTMLDivElement>(null);
   const [editing, setEditing] = useState(false);
+  const quickAdd = useTaskQuickAdd(async (task) => await onCreate?.(task));
 
   const cardVirtualizer = useVirtualizer({
     count: entities.length,
@@ -174,6 +200,13 @@ export const KanbanColumn = ({
     observer.observe(sentinel);
     return () => observer.disconnect();
   }, [entities.length, hasMore, isLoadingMore, onLoadMore]);
+
+  useFollowListEnd(scrollRef, {
+    // Not with more pages to come: each would load and pull the next.
+    isFollowing: quickAdd.isOpen && !hasMore,
+    cards: entities.length,
+    lines: quickAdd.typed.length,
+  });
 
   const isDraggable = columnValue !== null && onReorderColumn !== undefined;
   // The card target sits on the card body, not the column root: the column
@@ -233,12 +266,14 @@ export const KanbanColumn = ({
       <div
         className={cn(
           "pb-2",
+          taskFooterPlacement === "end" && "px-2",
           // In an empty column it starts right under the header, over the
-          // body's own padding.
-          taskFooterPlacement === "start" ? "-mt-2" : "px-2",
+          // body's own padding, or under the line being typed.
+          taskFooterPlacement === "start" &&
+            (quickAdd.isShown ? "mt-1" : "-mt-2"),
         )}
       >
-        <KanbanCellAction onClick={onCreate}>
+        <KanbanCellAction id={quickAdd.triggerId} onClick={quickAdd.open}>
           {t("tasks.newTask")}
         </KanbanCellAction>
       </div>
@@ -340,15 +375,23 @@ export const KanbanColumn = ({
                 {
                   label: t("tasks.newTask"),
                   icon: <SquareCheckIcon />,
-                  onClick: onCreate,
+                  onClick: quickAdd.open,
                 },
               ]
             : []
         }
         label={t("tasks.newTask")}
-        render={<div className={KANBAN_COLUMN_BODY_CLASS} ref={scrollRef} />}
+        render={
+          <div
+            className={KANBAN_COLUMN_BODY_CLASS}
+            // Without a "New task" button the field opens from this column's
+            // menu, and the keyboard comes back here.
+            id={taskFooter === null ? quickAdd.triggerId : undefined}
+            ref={scrollRef}
+            tabIndex={-1}
+          />
+        }
       >
-        {taskFooterPlacement === "start" ? taskFooter : null}
         {isFileDragOver && (
           <div className="border-primary/40 bg-primary/5 text-muted-foreground mb-2 flex items-center gap-2 rounded-lg border border-dashed p-3 text-xs">
             <FileUpIcon className="text-primary/60 size-4 shrink-0" />
@@ -394,6 +437,15 @@ export const KanbanColumn = ({
             ref={loadMoreSentinelRef}
           />
         </div>
+        {/* Under the last card, where the saved task will stand. Sticky, so a
+            long column that grows while loading never carries it out of view. */}
+        <TaskQuickAdd
+          className="sticky bottom-0 z-10"
+          label={t("tasks.newTask")}
+          layout="card"
+          quickAdd={quickAdd}
+        />
+        {taskFooterPlacement === "start" ? taskFooter : null}
       </EntityActions>
       {taskFooterPlacement === "end" ? taskFooter : null}
       {!taskOnly && onFileUpload && (

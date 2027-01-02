@@ -632,6 +632,7 @@
     "overdue": "Po terminie",
     "overdueDueDate": "<status>Po terminie</status> · {date}",
     "owner": "Zajmuje się",
+    "parentTask": "Zadanie nadrzędne",
     "peopleLoadFailed": "Nie wczytano listy osób.",
     "priority": "Priorytet",
     "priorityValues": {

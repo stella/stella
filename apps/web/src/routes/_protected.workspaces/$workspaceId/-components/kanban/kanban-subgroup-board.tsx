@@ -24,6 +24,11 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import { UserIdentity } from "@/components/user-avatar";
+import {
+  TaskQuickAdd,
+  useTaskQuickAdd,
+} from "@/components/workspaces/tasks/task-quick-add";
+import type { TypedTaskInput } from "@/components/workspaces/tasks/task-quick-add";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { WorkspaceEntity, WorkspaceProperty } from "@/lib/types";
 import { KanbanCard } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-card";
@@ -40,18 +45,22 @@ import {
   useKanbanEntityDropTarget,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/use-kanban-drop-targets";
 
+type CreateTaskInCell = (
+  cell: { columnValue: string; laneValue: string | null },
+  task: TypedTaskInput,
+) => Promise<unknown>;
+
 type KanbanSubgroupBoardProps = {
   cardFields: string[];
   canMoveCards: boolean;
   hasMore: boolean;
   isLoadingMore: boolean;
-  isTaskCreationPending: boolean;
   loadedEntityCount: number;
   matrix: KanbanBoardMatrix<WorkspaceEntity>;
   canCreateTaskInLane: (laneValue: string | null) => boolean;
   onChangeColumnColor?:
     ((columnValue: string, color: OptionColor) => void) | undefined;
-  onCreateTask: (columnValue: string, laneValue: string | null) => void;
+  onCreateTask: CreateTaskInCell;
   onDropCard: (
     cards: readonly KanbanDraggedCard[],
     columnValue: string,
@@ -79,7 +88,6 @@ export const KanbanSubgroupBoard = ({
   canCreateTaskInLane,
   hasMore,
   isLoadingMore,
-  isTaskCreationPending,
   loadedEntityCount,
   matrix,
   onChangeColumnColor,
@@ -128,7 +136,6 @@ export const KanbanSubgroupBoard = ({
           cell={cell}
           hasMore={hasMore}
           isLoadingMore={isLoadingMore}
-          isTaskCreationPending={isTaskCreationPending}
           laneValue={laneValue}
           loadedEntityCount={loadedEntityCount}
           onCreateTask={onCreateTask}
@@ -166,10 +173,9 @@ type WorkspaceKanbanSubgroupCellProps = {
   cell: KanbanBoardCell<WorkspaceEntity>;
   hasMore: boolean;
   isLoadingMore: boolean;
-  isTaskCreationPending: boolean;
   laneValue: string | null;
   loadedEntityCount: number;
-  onCreateTask: (columnValue: string, laneValue: string | null) => void;
+  onCreateTask: CreateTaskInCell;
   onDropCard: (
     cards: readonly KanbanDraggedCard[],
     columnValue: string,
@@ -189,7 +195,6 @@ const WorkspaceKanbanSubgroupCell = ({
   cell,
   hasMore,
   isLoadingMore,
-  isTaskCreationPending,
   laneValue,
   loadedEntityCount,
   onCreateTask,
@@ -231,9 +236,8 @@ const WorkspaceKanbanSubgroupCell = ({
       containerRef={cellRef}
       footer={
         columnValue !== null && canCreateTask ? (
-          <CreateTaskButton
+          <CellQuickAdd
             columnValue={columnValue}
-            disabled={isTaskCreationPending}
             laneValue={laneValue}
             onCreate={onCreateTask}
           />
@@ -269,28 +273,33 @@ const WorkspaceKanbanSubgroupCell = ({
   );
 };
 
-type CreateTaskButtonProps = {
+type CellQuickAddProps = {
   columnValue: string;
-  disabled: boolean;
   laneValue: string | null;
-  onCreate: (columnValue: string, laneValue: string | null) => void;
+  onCreate: CreateTaskInCell;
 };
 
-const CreateTaskButton = ({
+const CellQuickAdd = ({
   columnValue,
-  disabled,
   laneValue,
   onCreate,
-}: CreateTaskButtonProps) => {
+}: CellQuickAddProps) => {
   const t = useTranslations();
+  const quickAdd = useTaskQuickAdd(
+    async (task) => await onCreate({ columnValue, laneValue }, task),
+  );
 
   return (
-    <KanbanCellAction
-      disabled={disabled}
-      onClick={() => onCreate(columnValue, laneValue)}
-    >
-      {t("tasks.newTask")}
-    </KanbanCellAction>
+    <>
+      <TaskQuickAdd
+        label={t("tasks.newTask")}
+        layout="card"
+        quickAdd={quickAdd}
+      />
+      <KanbanCellAction id={quickAdd.triggerId} onClick={quickAdd.open}>
+        {t("tasks.newTask")}
+      </KanbanCellAction>
+    </>
   );
 };
 

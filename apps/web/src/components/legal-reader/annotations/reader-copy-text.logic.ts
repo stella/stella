@@ -17,7 +17,8 @@ import {
   selectionCopyText,
 } from "@stll/citations/quoted-copy";
 import type { SelectionCopyText } from "@stll/citations/quoted-copy";
-import { flattenInlineText, type Inline } from "@stll/legal-ast/inline";
+import { drawnInlines } from "@stll/decision-reader/drawn-inlines";
+import { flattenInlineText } from "@stll/legal-ast/inline";
 import { GAP_ELLIPSIS } from "@stll/legal-ast/text-gap";
 
 import { readerSpansParagraphs } from "@/components/legal-reader/annotations/reader-annotation-target";
@@ -32,52 +33,6 @@ const TEXT_GAP_SELECTOR = "[data-reader-gap]";
 
 const BLOCK_BOUNDARY_SELECTOR =
   "p, h1, h2, h3, h4, h5, h6, li, blockquote, th, td";
-
-// Retain the selected script runs through formatting wrappers. Offsets for
-// saved annotations are measured separately on the untouched DOM.
-const selectedInlines = (root: Element): Inline[] => {
-  const inlines: Inline[] = [];
-  const visit = (parent: Element): void => {
-    for (const node of parent.childNodes) {
-      if (node instanceof Text) {
-        inlines.push({ type: "text", text: node.data });
-      } else if (node instanceof Element) {
-        switch (node.tagName) {
-          case "SUP":
-            inlines.push({
-              type: "superscript",
-              children: selectedInlines(node),
-              ...(node instanceof HTMLElement &&
-              node.dataset["scriptRole"] === "note-mark"
-                ? { role: "note-mark" as const }
-                : {}),
-            });
-            break;
-          case "A":
-            inlines.push({
-              type: "link",
-              href: node.getAttribute("href") ?? "",
-              children: selectedInlines(node),
-            });
-            break;
-          case "SUB":
-            inlines.push({
-              type: "subscript",
-              children: selectedInlines(node),
-            });
-            break;
-          case "BR":
-            inlines.push({ type: "line-break" });
-            break;
-          default:
-            visit(node);
-        }
-      }
-    }
-  };
-  visit(root);
-  return inlines;
-};
 
 export const cleanSelectionText = (
   range: Range,
@@ -116,7 +71,7 @@ export const cleanSelectionText = (
     block.append("\n");
   }
   return flattenInlineText(
-    selectedInlines(holder),
+    drawnInlines(holder),
     target === "statute" ? "law" : "search",
   )
     .replaceAll(/[^\S\n]+/gu, " ")
