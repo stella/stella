@@ -45,13 +45,22 @@ export const leavesDocumentPage = (move: DocumentMove): boolean =>
   !staysOnDocument(move) ||
   (hasEditorOnPage(move.current) && !hasEditorOnPage(move.next));
 
+type UseIsDocumentBeingLeftOptions = {
+  /** The version the editor shows. The address may still name the one before. */
+  fieldId: string;
+  surface: DocxEditorSurface;
+};
+
 /**
  * Whether a navigation that will take the editor down is under way. Its edit
  * was finished before the navigation began, so text taken now would go with
  * the editor. Read from the router: it ends with the navigation, whether that
  * arrives, fails or turns back.
  */
-export const useIsDocumentBeingLeft = (surface: DocxEditorSurface): boolean => {
+export const useIsDocumentBeingLeft = ({
+  fieldId,
+  surface,
+}: UseIsDocumentBeingLeftOptions): boolean => {
   const router = useRouter();
   return useRouterState({
     select: ({ location, matches, resolvedLocation }) => {
@@ -62,10 +71,14 @@ export const useIsDocumentBeingLeft = (surface: DocxEditorSurface): boolean => {
         return false;
       }
       if (surface === "fullView") {
-        return leavesDocumentPage({
-          current: resolvedLocation,
-          next: location,
-        });
+        const { pathname, search } = resolvedLocation;
+        // After a save the address moves on to the version already shown.
+        return [search, { ...search, field: fieldId }].every((shown) =>
+          leavesDocumentPage({
+            current: { pathname, search: shown },
+            next: location,
+          }),
+        );
       }
       // The page on screen, not the one the address left: beside the next
       // page's loading view stands an editor that page keeps.

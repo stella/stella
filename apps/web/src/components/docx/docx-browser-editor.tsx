@@ -423,7 +423,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
 
   const { editorKey, noteDocumentLoaded, noteEditorError, shapesAllowed } =
     shown;
-  const isBeingLeft = useIsDocumentBeingLeft(surface);
+  const isBeingLeft = useIsDocumentBeingLeft({ fieldId, surface });
   const opening = useDocxEditOpening({
     canUnlock,
     collaboration: collaborationRuntime,

@@ -1,5 +1,6 @@
 import { TaggedError } from "better-result";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import * as v from "valibot";
 
 import {
   drainReactScheduler,
@@ -38,12 +39,12 @@ class UnreadablePageError extends TaggedError("UnreadablePageError")<{
 const DOCUMENT = "/matters/document?entity=lease&field=first";
 
 /** A document on screen, and pages whose data arrives when the test says. */
-const openDocument = async (surface: DocxEditorSurface) => {
+const openDocument = async (surface: DocxEditorSurface, fieldId = "first") => {
   let page = Promise.withResolvers<undefined>();
   const readPage = async () => await page.promise;
   const answers: boolean[] = [];
   const Editor = () => {
-    const isBeingLeft = useIsDocumentBeingLeft(surface);
+    const isBeingLeft = useIsDocumentBeingLeft({ fieldId, surface });
     answers.push(isBeingLeft);
     return <output>{isBeingLeft ? "being left" : "staying"}</output>;
   };
@@ -72,7 +73,15 @@ const openDocument = async (surface: DocxEditorSurface) => {
     history: createMemoryHistory({ initialEntries: [DOCUMENT] }),
     routeTree: rootRoute.addChildren([
       member.addChildren([
-        createRoute({ getParentRoute: () => member, path: "/document" }),
+        createRoute({
+          getParentRoute: () => member,
+          path: "/document",
+          validateSearch: v.looseObject({ field: v.string() }),
+          loaderDeps: ({ search }) => ({ field: search.field }),
+          // Only a version saved since is read anew.
+          loader: async ({ deps }) =>
+            deps.field === "first" ? undefined : await readPage(),
+        }),
         createRoute({
           getParentRoute: () => member,
           path: "/contacts",
@@ -175,6 +184,22 @@ test("a step within one frame ends the wait of one out of it", async () => {
   await document.go("/law");
   await document.go("/matters/contacts");
   expect(document.said()).toBe("staying");
+});
+
+const NEXT_VERSION = DOCUMENT.replace("field=first", "field=second");
+
+test("a saved version on screen is not left while the address moves to it", async () => {
+  const document = await openDocument("fullView", "second");
+  await document.go(NEXT_VERSION);
+  expect(document.answers).not.toContain(true);
+  await document.go("/law");
+  expect(document.said()).toBe("being left");
+});
+
+test("a version is left for another one", async () => {
+  const document = await openDocument("fullView");
+  await document.go(NEXT_VERSION);
+  expect(document.said()).toBe("being left");
 });
 
 test("a document on its page is left for another one, not for its own panes", async () => {
