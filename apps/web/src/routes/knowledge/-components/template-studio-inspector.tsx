@@ -925,8 +925,8 @@ const InsertExistingFieldItem = ({
   return (
     <MenuSub>
       <MenuSubTrigger>
-        <TruncatedText>{label}</TruncatedText>
-        <code className="text-muted-foreground text-3xs ms-auto ps-3">
+        <TruncatedText className="flex-1">{label}</TruncatedText>
+        <code className="text-muted-foreground text-3xs ps-3">
           {field.path}
         </code>
       </MenuSubTrigger>
