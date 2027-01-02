@@ -4152,12 +4152,18 @@ export const italianCrawlFixture = (): EnrolledAdapterFixture => ({
         );
         if (pathname.endsWith("/CC_OpenPronunce_1956_1980.zip")) {
           return new Response(await italianPeriodZip("Pronunce", decisionXml), {
-            headers: { "Content-Type": "application/zip" },
+            headers: {
+              "Content-Type": "application/zip",
+              "Last-Modified": "Wed, 30 Dec 2026 04:11:48 GMT",
+            },
           });
         }
         if (pathname.endsWith("/CC_OpenMassime_1956_1980.zip")) {
           return new Response(await italianPeriodZip("Massime", massimeXml), {
-            headers: { "Content-Type": "application/zip" },
+            headers: {
+              "Content-Type": "application/zip",
+              "Last-Modified": "Wed, 30 Dec 2026 04:32:18 GMT",
+            },
           });
         }
         return panic(`Unexpected Italian archive ${pathname}`);

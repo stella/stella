@@ -428,7 +428,7 @@ type CitationRow = {
   sectionIndex: number | null;
   sections: ReturnType<typeof readCitationContext>;
   citedCourtCountry: string | null;
-  citationKey: string | null;
+  storedCitationKey: string | null;
   identifierType: string | null;
   normalizedIdentifierValue: string | null;
 };
@@ -525,7 +525,7 @@ export const readCitationRows = (result: unknown): CitationRow[] => {
         sectionIndex: row["sectionIndex"],
         sections: readCitationContext(row["sections"], row["fulltext"]),
         citedCourtCountry: row["citedCourtCountry"],
-        citationKey: row["citationKey"],
+        storedCitationKey: row["citationKey"],
         identifierType: row["identifierType"],
         normalizedIdentifierValue: row["normalizedIdentifierValue"],
       });
@@ -1544,7 +1544,7 @@ const citationMismatchCount = (rows: readonly CitationRow[]): number => {
       row.identifierType !== expected.type ||
       row.normalizedIdentifierValue !== expected.normalizedValue ||
       (expected.citationKey !== undefined &&
-        row.citationKey !== expected.citationKey)
+        row.storedCitationKey !== expected.citationKey)
     );
   }).length;
 };

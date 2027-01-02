@@ -134,7 +134,10 @@ import {
 import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
-import { createTestPglite } from "@/api/tests/pglite-test-db";
+import {
+  createIngestionRoleScopedDb,
+  createTestPglite,
+} from "@/api/tests/pglite-test-db";
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
@@ -3046,6 +3049,7 @@ test("a stored input whose row is gone reserves no identity for it", async () =>
 test.each(["old first", "new first"])(
   "Italian archive delivery order protects the later text and withdrawal (%s)",
   async (order) => {
+    const ingestionDb = createIngestionRoleScopedDb(db);
     const fake = startFakeS3();
     try {
       const { id: sourceId } = await createSource(
@@ -3082,7 +3086,7 @@ test.each(["old first", "new first"])(
           await processDecision({
             input,
             sourceId,
-            scopedDb,
+            scopedDb: ingestionDb,
             corpus,
             observedAt: new Date(Date.UTC(2026, 11, 30, 12, 0, sequence)),
             observationOrder: BigInt(sequence),
@@ -3124,7 +3128,7 @@ test.each(["old first", "new first"])(
         advanced.sourceRawS3Key ?? panic("Missing original archive object");
       const withdrawn = (
         await withdrawCaseLawDecisionDocument({
-          scopedDb,
+          scopedDb: ingestionDb,
           decisionId: hidden.id,
           reason: "Publication withdrawn",
           removal: DOCUMENT_REMOVAL.SUPPLEMENT_ERASED,
@@ -3173,7 +3177,7 @@ test.each(["old first", "new first"])(
         await checkRemoved(stored);
       }
       const sourceLease = await acquireCaseLawSourceIngestionLease({
-        scopedDb,
+        scopedDb: ingestionDb,
         sourceId,
       });
       if (!sourceLease) {
@@ -3182,7 +3186,7 @@ test.each(["old first", "new first"])(
       try {
         const replayed = await replayCaseLawSource({
           adapter: itConstitutionalAdapter,
-          scopedDb,
+          scopedDb: ingestionDb,
           sourceId,
           sourceLease,
           fieldPreview: false,
