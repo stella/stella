@@ -1,3 +1,118 @@
+diff --git a/dist/cjs/load-client.cjs b/dist/cjs/load-client.cjs
+index 3541e7adae71886577caf0c7b6600f02487f992a..3f8199fadd7ea4ebd79fbfa8082408888f602fee 100644
+--- a/dist/cjs/load-client.cjs
++++ b/dist/cjs/load-client.cjs
+@@ -733,7 +733,7 @@ function offerPending(router, tx) {
+ 			presentedPending || void 0,
+ 			component
+ 		];
+-		if (session[4] && !tookOver && session[5] === component) return;
++		if (session[4] && !tookOver && session[5] === component && session[6] !== tx) return;
+ 		session[5] = component;
+ 		if (!session[4]) {
+ 			clearTimeout(session[3]);
+@@ -744,6 +744,18 @@ function offerPending(router, tx) {
+ 			}
+ 			session[2] = 0;
+ 		}
++		const views = matches.slice(index).flatMap((candidate) => {
++			const view = getRoute(router, candidate).options.pendingComponent;
++			return view?.preload ? [view] : [];
++		});
++		if (presented.length && views.length) {
++			if (session[6] !== tx) {
++				session[6] = tx;
++				Promise.all(views.map((view) => view.preload())).then(() => offerPending(router, tx), () => {});
++			}
++			return;
++		}
++		session[6] = void 0;
+ 		const offered = [];
+ 		const ack = session[4] = router.startTransition(() => {
+ 			if (router._tx !== tx) return;
+diff --git a/dist/esm/load-client.js b/dist/esm/load-client.js
+index edf4b9d5c2fde9eff9f547ff2a3c8e79dc45dbcc..d0707cb8e5fed63f4e34a64d12c51433753f6ae5 100644
+--- a/dist/esm/load-client.js
++++ b/dist/esm/load-client.js
+@@ -733,7 +733,7 @@ function offerPending(router, tx) {
+ 			presentedPending || void 0,
+ 			component
+ 		];
+-		if (session[4] && !tookOver && session[5] === component) return;
++		if (session[4] && !tookOver && session[5] === component && session[6] !== tx) return;
+ 		session[5] = component;
+ 		if (!session[4]) {
+ 			clearTimeout(session[3]);
+@@ -744,6 +744,18 @@ function offerPending(router, tx) {
+ 			}
+ 			session[2] = 0;
+ 		}
++		const views = matches.slice(index).flatMap((candidate) => {
++			const view = getRoute(router, candidate).options.pendingComponent;
++			return view?.preload ? [view] : [];
++		});
++		if (presented.length && views.length) {
++			if (session[6] !== tx) {
++				session[6] = tx;
++				Promise.all(views.map((view) => view.preload())).then(() => offerPending(router, tx), () => {});
++			}
++			return;
++		}
++		session[6] = void 0;
+ 		const offered = [];
+ 		const ack = session[4] = router.startTransition(() => {
+ 			if (router._tx !== tx) return;
+diff --git a/src/load-client.ts b/src/load-client.ts
+index 7b197a19ba51c8af236aa0a4519b2435e7fc83e3..6681c9d208a350e8455bb1c2e59a3ed47055bb2c 100644
+--- a/src/load-client.ts
++++ b/src/load-client.ts
+@@ -260,6 +260,8 @@ export type PendingSession = [
+   revealTimer?: ReturnType<typeof setTimeout>,
+   ack?: Promise<boolean> | true,
+   component?: unknown,
++  /** The load that waits for its split pending views. */
++  viewsAskedBy?: LoadTransaction,
+ ]
+ 
+ type CoordinatorRouter = AnyRouter & {
+@@ -1533,7 +1535,8 @@ function offerPending(router: CoordinatorRouter, tx: LoadTransaction): void {
+     if (
+       session[4 /* ack */] &&
+       !tookOver &&
+-      session[5 /* component */] === component
++      session[5 /* component */] === component &&
++      session[6 /* viewsAskedBy */] !== tx
+     ) {
+       return
+     }
+@@ -1550,6 +1553,27 @@ function offerPending(router: CoordinatorRouter, tx: LoadTransaction): void {
+       }
+       session[2 /* deadline */] = 0
+     }
++    // A split view that has not arrived would suspend past the boundary it is
++    // the fallback of and hide the layout above, so what is painted stays until
++    // then. A layout can draw the view of a page below it, so those count too.
++    // Asked once per load: a view that cannot be loaded leaves the painted page.
++    // A cold start has painted nothing to keep.
++    const views = matches.slice(index).flatMap((candidate) => {
++      const view = getRoute(router, candidate as WorkMatch).options
++        .pendingComponent as any
++      return view?.preload ? [view] : []
++    })
++    if (presented.length && views.length) {
++      if (session[6 /* viewsAskedBy */] !== tx) {
++        session[6 /* viewsAskedBy */] = tx
++        Promise.all(views.map((view) => view.preload())).then(
++          () => offerPending(router, tx),
++          () => {},
++        )
++      }
++      return
++    }
++    session[6 /* viewsAskedBy */] = undefined
+     // Adapters may defer the transition until after the guard or loader
+     // starts. Snapshot at publication, retaining the exact offered identity.
+     const offered: Array<WorkMatch> = []
 diff --git a/dist/cjs/router.cjs b/dist/cjs/router.cjs
 index 1f4aa95cdd7fe4e0ef09e2b023d09452b6fb7287..d7da596c8935237854e4ca8ecc07537fc547bc36 100644
 --- a/dist/cjs/router.cjs
