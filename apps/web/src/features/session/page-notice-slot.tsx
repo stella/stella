@@ -9,8 +9,10 @@ import {
   useDialogNoticeTarget,
 } from "@stll/ui/dialog-context";
 import { useMountEffect } from "@stll/ui/effects";
+import { Loader } from "@stll/ui/loader";
 import { ScrollArea } from "@stll/ui/scroll-area";
 
+import { useHydrated } from "@/hooks/use-hydrated";
 import {
   offerNoticePlace,
   type PageNotice,
@@ -28,16 +30,50 @@ export const PageNoticeSlot = ({
   useMountEffect(offerNoticePlace);
   const { expired, held, sso, step, twoFactor, heldBusy } =
     useStore(pageNotices);
-  const notice = expired ?? held ?? sso ?? step ?? twoFactor;
-  if (!notice) {
-    return children ?? null;
-  }
+  // A slow check keeps the previous page interactive. Only a step that
+  // needs an answer takes the banner slot and moves the page content.
+  const waiting =
+    step && !step.action && step.description === undefined ? step : null;
+  const notice = expired ?? held ?? sso ?? (waiting ? null : step) ?? twoFactor;
   return (
-    <ActiveNotice
-      notice={notice}
-      held={held === notice}
-      busy={notice === held && heldBusy}
-    />
+    <>
+      {notice ? (
+        <ActiveNotice
+          notice={notice}
+          held={held === notice}
+          busy={notice === held && heldBusy}
+        />
+      ) : (
+        children
+      )}
+      <StepProgress title={waiting?.title} />
+    </>
+  );
+};
+
+const StepProgress = ({ title }: { title: string | undefined }) => {
+  const target = useDialogNoticeTarget();
+  const hydrated = useHydrated();
+  if (!hydrated) {
+    return null;
+  }
+  return createPortal(
+    <div
+      aria-live="polite"
+      role={title ? "status" : undefined}
+      className="pointer-events-none fixed inset-x-0 top-2 z-50 mx-auto w-fit"
+      style={
+        target ? undefined : { top: "calc(var(--safe-area-top, 0px) + 0.5rem)" }
+      }
+    >
+      {title && (
+        <div className="bg-popover text-popover-foreground flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm shadow-sm">
+          <Loader variant="decorative" size="sm" />
+          {title}
+        </div>
+      )}
+    </div>,
+    target ?? document.body,
   );
 };
 
