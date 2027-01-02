@@ -27,10 +27,22 @@ export const GitHubLogoIcon = (props: BrandIconProps) => (
   </svg>
 );
 
-// Official mark via simple-icons 13.21.0 (CC0), icons/x.svg.
+// Official mark from X brand toolkit.
 export const XLogoIcon = (props: BrandIconProps) => (
-  <svg aria-hidden="true" fill="currentColor" viewBox="0 0 24 24" {...props}>
-    <path d="M18.901 1.153h3.68l-8.04 9.19L24 22.846h-7.406l-5.8-7.584-6.64 7.584H.47l8.6-9.835L0 1.153h7.594l5.243 6.932 6.064-6.932Zm-1.29 19.49h2.039L6.486 3.24H4.298l13.313 17.403Z" />
+  <svg
+    aria-hidden="true"
+    fill="currentColor"
+    viewBox="0 0 1200 1227"
+    {...props}
+  >
+    <path d="M714.163 519.284L1160.89 0H1055.03L667.137 450.887L357.328 0H0L468.492 681.821L0 1226.37H105.866L515.491 750.218L842.672 1226.37H1200L714.137 519.284H714.163ZM569.165 687.828L521.697 619.934L144.011 79.6944H306.615L611.412 515.685L658.88 583.579L1055.08 1150.3H892.476L569.165 687.854V687.828Z" />
+  </svg>
+);
+
+// Official mark from LinkedIn Brand Downloads.
+export const LinkedInLogoIcon = (props: BrandIconProps) => (
+  <svg aria-hidden="true" fill="#0a66c2" viewBox="0 0 40 40" {...props}>
+    <path d="m37 0h-34c-1.7 0-3 1.3-3 2.9v34.2c0 1.6 1.3 2.9 3 2.9h34c1.6 0 2.9-1.3 3-2.9v-34.2c0-1.6-1.3-2.9-3-2.9zm-25.1 34.1h-6v-19.1h5.9v19.1zm-3-21.7c-1.9 0-3.4-1.5-3.4-3.4s1.5-3.5 3.4-3.5 3.4 1.5 3.4 3.4c0 2-1.5 3.5-3.4 3.5zm25.2 21.7h-5.9v-9.3c0-2.2 0-5.1-3.1-5.1s-3.6 2.4-3.6 4.9v9.4h-5.9v-19h5.7v2.6h0.1c0.8-1.5 2.7-3.1 5.6-3.1 6 0 7.1 4 7.1 9.1v10.5z" />
   </svg>
 );
 

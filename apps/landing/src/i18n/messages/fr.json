@@ -105,20 +105,147 @@
     "changelog": "Journal des modifications",
     "chooseLanguage": "Choisir une langue",
     "docxEditor": "Éditeur DOCX autonome",
-    "featurePreviews": {
-      "documents": {
-        "comments": "Commentaires"
+    "github": "stella sur GitHub",
+    "groups": {
+      "contact": "Contact",
+      "follow": "Suivre stella",
+      "start": "Premiers pas",
+      "trust": "Confiance",
+      "updates": "Actualités"
+    },
+    "linkScenes": {
+      "addDocuments": "Ajouter des documents",
+      "answer": "Essaie de l’enregistrer comme modèle.",
+      "askQuestion": "Poser une question",
+      "body": "Nous aimerions essayer stella…",
+      "community": "communauté",
+      "controls": "Vos paramètres",
+      "createMatter": "Créer un dossier",
+      "earlier": "Avant",
+      "edit": "Peut modifier",
+      "gettingStarted": "Premiers pas",
+      "handling": "Traitement des données",
+      "history": "Historique du service · Exemple",
+      "message": "Nouveau message",
+      "notes": "Le mot de l’équipe",
+      "providers": "Fournisseurs de modèles",
+      "question": "Comment réutiliser un brouillon ?",
+      "ready": "Prêt",
+      "setup": "Configurer l’équipe",
+      "starting": "Démarrage des services…",
+      "subject": "Objet",
+      "to": "À",
+      "today": "Aujourd’hui",
+      "view": "Lecture seule",
+      "workspace": "Espace de travail juridique open source"
+    },
+    "menu": {
+      "links": {
+        "Discord": {
+          "caption": "Demandez conseil à la communauté stella.",
+          "description": "Poser des questions et partager des idées",
+          "title": "Participer à la discussion"
+        },
+        "GitHub": {
+          "caption": "Consultez le code source et les tickets ou proposez une modification.",
+          "description": "Code et versions",
+          "title": "Explorer le dépôt"
+        },
+        "LinkedIn": {
+          "caption": "Recevez les nouvelles et les annonces de l’équipe.",
+          "description": "Actualités de l’équipe",
+          "title": "Suivre stella sur LinkedIn"
+        },
+        "X": {
+          "caption": "Découvrez les nouvelles fonctionnalités dès leur sortie.",
+          "description": "Nouveautés du produit",
+          "title": "Suivre stella sur X"
+        },
+        "aiFactSheet": {
+          "caption": "Découvrez les modèles, le traitement des données et vos options.",
+          "description": "Comment stella utilise l’IA",
+          "title": "Comprendre l’IA dans stella"
+        },
+        "blog": {
+          "caption": "Découvrez les nouvelles fonctionnalités et leurs usages en pratique.",
+          "description": "Actualités et guides",
+          "title": "Lire le blog"
+        },
+        "contact": {
+          "caption": "Parlez-nous de votre travail et dites-nous comment vous aider.",
+          "description": "Échanger avec l’équipe",
+          "title": "Écrivez-nous"
+        },
+        "documentation": {
+          "caption": "Créez un dossier, ajoutez des documents et posez une question.",
+          "description": "Apprendre à utiliser stella",
+          "title": "Créer votre premier dossier"
+        },
+        "press": {
+          "caption": "Retrouvez le logo, le symbole et le dossier de presse de stella.",
+          "description": "Logos et dossier de presse",
+          "title": "Télécharger les éléments de marque"
+        },
+        "security": {
+          "caption": "Découvrez comment stella gère l’accès aux fichiers du dossier.",
+          "description": "Découvrir nos mesures de protection",
+          "title": "Vérifier les droits d’accès"
+        },
+        "selfHost": {
+          "caption": "Vérifiez les prérequis et suivez le guide d’installation.",
+          "description": "Installer stella sur vos serveurs",
+          "title": "Héberger stella vous-même"
+        },
+        "status": {
+          "caption": "Vérifiez la disponibilité actuelle et l’historique des incidents.",
+          "description": "Vérifier la disponibilité",
+          "title": "Consulter l’état des services"
+        }
       },
-      "matters": {
-        "done": "Terminé",
-        "inProgress": "En cours",
-        "open": "Ouvert"
-      },
-      "research": {
-        "caseLaw": "Jurisprudence"
+      "practice": "En pratique",
+      "products": {
+        "agent": {
+          "caption": "Suivez la citation pour ouvrir le document source.",
+          "description": "Poser des questions et vérifier les sources",
+          "title": "Vérifier une réponse"
+        },
+        "anonymization": {
+          "caption": "Masquez les noms et adresses avant de partager un fichier.",
+          "description": "Retirer les données personnelles",
+          "title": "Anonymiser un document"
+        },
+        "cli-mcp": {
+          "caption": "Gérez les fichiers du dossier en ligne de commande.",
+          "description": "Connecter vos outils et applis d’IA",
+          "title": "Créer un brouillon dans le terminal"
+        },
+        "editor": {
+          "caption": "Repérez les modifications apportées à une clause du contrat.",
+          "description": "Modifier et suivre les changements",
+          "title": "Relire un contrat"
+        },
+        "public-data": {
+          "caption": "Accédez directement au passage pertinent d’un jugement.",
+          "description": "Explorer la jurisprudence et les registres",
+          "title": "Trouver une décision"
+        },
+        "tabular-review": {
+          "caption": "Comparez les préavis et ouvrez la clause citée dans chaque réponse.",
+          "description": "Comparer des documents en tableau",
+          "title": "Examiner plusieurs contrats"
+        },
+        "templates": {
+          "caption": "Remplissez un modèle avec les données du dossier.",
+          "description": "Partir de vos propres modèles",
+          "title": "Préparer un brouillon"
+        },
+        "workspace": {
+          "caption": "Retrouvez les fichiers et les tâches qui s’y rapportent.",
+          "description": "Classer les fichiers par dossier",
+          "title": "Ouvrir un dossier"
+        }
       }
     },
-    "github": "stella sur GitHub",
     "openMenu": "Ouvrir la navigation",
     "pillars": {
       "data": "Données",
@@ -175,6 +302,36 @@
         "eyebrow": "Espace de travail",
         "title": "Dossiers, documents, revue et conversation IA au même endroit."
       }
+    },
+    "scenes": {
+      "agreement": "Contrat",
+      "answer": "Il prend fin le 30 juin 2027.",
+      "buyer": "Acheteur",
+      "contact": "Pour obtenir une copie du contrat signé, écrivez à {name} à l’adresse {address}.",
+      "distribution": "Distribution exclusive",
+      "draftSaved": "Brouillon enregistré au dossier",
+      "extract": "Extrait de l’audit d’acquisition",
+      "fieldsFilled": "12 champs remplis",
+      "friday": "Vendredi",
+      "judgment": "Jugement · § 18",
+      "lease": "Bail.pdf",
+      "notice": "Préavis",
+      "project": "Projet Atlas",
+      "question": "Quand le bail prend-il fin ?",
+      "review": "Relire le projet",
+      "ruling": "Le {noticePeriod} a commencé à courir à la réception de la lettre.",
+      "search": "Jurisprudence · « préavis »",
+      "searchTerm": "préavis",
+      "services": "Prestations",
+      "signature": "Envoyer pour signature",
+      "sixtyDays": "60 jours",
+      "supplier": "Fournisseur",
+      "supply": "Fourniture",
+      "template": "Le présent contrat est conclu entre {buyer} et {supplier}.",
+      "termination": "Chaque partie peut résilier le contrat moyennant un préavis écrit de {days} jours.",
+      "thirtyDays": "30 jours",
+      "trackedChanges": "Suivi des modifications · § 4.2",
+      "tuesday": "Mardi"
     },
     "security": "Sécurité"
   },

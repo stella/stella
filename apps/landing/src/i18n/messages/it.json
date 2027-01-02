@@ -105,20 +105,147 @@
     "changelog": "Changelog",
     "chooseLanguage": "Scegli una lingua",
     "docxEditor": "Editor DOCX autonomo",
-    "featurePreviews": {
-      "documents": {
-        "comments": "Commenti"
+    "github": "stella su GitHub",
+    "groups": {
+      "contact": "Contatti",
+      "follow": "Segui stella",
+      "start": "Primi passi",
+      "trust": "Fiducia",
+      "updates": "Novità"
+    },
+    "linkScenes": {
+      "addDocuments": "Aggiungi documenti",
+      "answer": "Prova a salvarla come modello.",
+      "askQuestion": "Fai una domanda",
+      "body": "Vorremmo provare stella…",
+      "community": "comunità",
+      "controls": "I tuoi controlli",
+      "createMatter": "Crea una pratica",
+      "earlier": "Prima",
+      "edit": "Può modificare",
+      "gettingStarted": "Primi passi",
+      "handling": "Trattamento dei dati",
+      "history": "Cronologia del servizio · Esempio",
+      "message": "Nuovo messaggio",
+      "notes": "Note del team",
+      "providers": "Fornitori di modelli",
+      "question": "Come riutilizzo una bozza?",
+      "ready": "Pronto",
+      "setup": "Configurazione del team",
+      "starting": "Avvio dei servizi…",
+      "subject": "Oggetto",
+      "to": "A",
+      "today": "Oggi",
+      "view": "Sola lettura",
+      "workspace": "Spazio di lavoro legale open source"
+    },
+    "menu": {
+      "links": {
+        "Discord": {
+          "caption": "Chiedi consiglio alla comunità di stella.",
+          "description": "Fai domande e condividi idee",
+          "title": "Partecipa alla discussione"
+        },
+        "GitHub": {
+          "caption": "Consulta il codice sorgente, leggi le segnalazioni o proponi una modifica.",
+          "description": "Codice e versioni",
+          "title": "Esplora il repository"
+        },
+        "LinkedIn": {
+          "caption": "Ricevi notizie e annunci dal team.",
+          "description": "Notizie dal team",
+          "title": "Segui stella su LinkedIn"
+        },
+        "X": {
+          "caption": "Leggi brevi aggiornamenti sulle funzioni appena rilasciate.",
+          "description": "Novità del prodotto",
+          "title": "Segui stella su X"
+        },
+        "aiFactSheet": {
+          "caption": "Scopri i modelli, il trattamento dei dati e le opzioni a tua disposizione.",
+          "description": "Come stella usa l’AI",
+          "title": "L’AI in stella"
+        },
+        "blog": {
+          "caption": "Scopri le nuove funzioni e come usarle nella pratica.",
+          "description": "Novità e guide",
+          "title": "Leggi il blog"
+        },
+        "contact": {
+          "caption": "Raccontaci a cosa stai lavorando e come possiamo aiutarti.",
+          "description": "Parla con il team",
+          "title": "Scrivici"
+        },
+        "documentation": {
+          "caption": "Crea una pratica, aggiungi documenti e fai una domanda.",
+          "description": "Impara a usare stella",
+          "title": "Apri la tua prima pratica"
+        },
+        "press": {
+          "caption": "Scarica il logotipo, il simbolo e la cartella stampa di stella.",
+          "description": "Loghi e materiali per la stampa",
+          "title": "Scarica i materiali del marchio"
+        },
+        "security": {
+          "caption": "Scopri come stella gestisce l’accesso ai file della pratica.",
+          "description": "Come proteggiamo i dati",
+          "title": "Verifica i controlli di accesso"
+        },
+        "selfHost": {
+          "caption": "Verifica i requisiti e segui la guida all’installazione.",
+          "description": "Esegui stella sui tuoi server",
+          "title": "Ospita stella in autonomia"
+        },
+        "status": {
+          "caption": "Consulta la disponibilità attuale e la cronologia dei disservizi.",
+          "description": "Verifica la disponibilità",
+          "title": "Controlla lo stato dei servizi"
+        }
       },
-      "matters": {
-        "done": "Fatto",
-        "inProgress": "In corso",
-        "open": "Aperta"
-      },
-      "research": {
-        "caseLaw": "Giurisprudenza"
+      "practice": "In pratica",
+      "products": {
+        "agent": {
+          "caption": "Segui la citazione per aprire il documento originale.",
+          "description": "Fai domande e verifica le fonti",
+          "title": "Controlla una risposta"
+        },
+        "anonymization": {
+          "caption": "Oscura nomi e indirizzi prima di condividere il file.",
+          "description": "Rimuovi i dati personali",
+          "title": "Anonimizza un documento"
+        },
+        "cli-mcp": {
+          "caption": "Gestisci i file della pratica dalla riga di comando.",
+          "description": "Collega strumenti e app di AI",
+          "title": "Crea una bozza dal terminale"
+        },
+        "editor": {
+          "caption": "Scopri cosa è cambiato in una clausola del contratto.",
+          "description": "Modifica e tieni traccia delle revisioni",
+          "title": "Rivedi un contratto"
+        },
+        "public-data": {
+          "caption": "Vai al passaggio pertinente della sentenza.",
+          "description": "Consulta giurisprudenza e registri",
+          "title": "Trova una sentenza"
+        },
+        "tabular-review": {
+          "caption": "Confronta i termini di preavviso e apri la clausola citata in ogni risposta.",
+          "description": "Confronta i documenti in tabella",
+          "title": "Esamina più contratti"
+        },
+        "templates": {
+          "caption": "Compila un modello con i dati della pratica.",
+          "description": "Usa i tuoi modelli",
+          "title": "Prepara una bozza"
+        },
+        "workspace": {
+          "caption": "Trova i file e le attività correlate in un unico posto.",
+          "description": "Organizza i file per pratica",
+          "title": "Apri una pratica"
+        }
       }
     },
-    "github": "stella su GitHub",
     "openMenu": "Apri la navigazione",
     "pillars": {
       "data": "Dati",
@@ -175,6 +302,36 @@
         "eyebrow": "Spazio di lavoro",
         "title": "Pratiche, documenti, revisione e chat in un unico spazio di lavoro."
       }
+    },
+    "scenes": {
+      "agreement": "Contratto",
+      "answer": "Scade il 30 giugno 2027.",
+      "buyer": "Acquirente",
+      "contact": "Per una copia del contratto firmato, scrivi a {name} all’indirizzo {address}.",
+      "distribution": "Distribuzione",
+      "draftSaved": "Bozza salvata nella pratica",
+      "extract": "Estratto della due diligence",
+      "fieldsFilled": "12 campi compilati",
+      "friday": "Venerdì",
+      "judgment": "Sentenza · § 18",
+      "lease": "Locazione.pdf",
+      "notice": "Preavviso",
+      "project": "Progetto Atlas",
+      "question": "Quando scade il contratto di locazione?",
+      "review": "Rivedi la bozza",
+      "ruling": "Il {noticePeriod} decorreva dalla ricezione della lettera.",
+      "search": "Giurisprudenza · «termine di preavviso»",
+      "searchTerm": "termine di preavviso",
+      "services": "Servizi",
+      "signature": "Invia per la firma",
+      "sixtyDays": "60 giorni",
+      "supplier": "Fornitore",
+      "supply": "Fornitura",
+      "template": "Il presente contratto è stipulato tra {buyer} e {supplier}.",
+      "termination": "Ciascuna parte può recedere dal contratto con un preavviso scritto di {days} giorni.",
+      "thirtyDays": "30 giorni",
+      "trackedChanges": "Revisioni · § 4.2",
+      "tuesday": "Martedì"
     },
     "security": "Sicurezza"
   },

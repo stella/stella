@@ -1,436 +1,361 @@
 ---
-import ProductMediaFrame from "./ProductMediaFrame.astro";
-import { MenuFeaturePreview } from "./react/MenuFeaturePreview";
-import type { MenuFeaturePreviewLabels } from "./react/MenuFeaturePreview";
+import NavLinkScene from "./NavLinkScene.astro";
+import NavProductScene from "./NavProductScene.astro";
 import { productHref } from "../data/products/links";
-import { MENU_FEATURE_PREVIEWS } from "../data/products/menu-previews";
 import { pillars } from "../data/products/pillars";
-import { productBySlug } from "../data/products/registry";
-import { connectLinks, isExternal, resolveNavLinks, resourceLinks } from "../data/site-nav";
+import {
+  connectGroups,
+  isExternal,
+  menuLink,
+  resolveNavLabel,
+  resourceGroups,
+} from "../data/site-nav";
 import { getTranslations } from "../i18n/utils";
 import { defaultLocale, isLocale } from "../i18n/config";
 
-// Shared primary nav (Product mega-menu + section links), used by both the
-// homepage header and SiteHeader so the menu stays in one place. Sourced from
-// the products registry. `current` marks the active entry.
-type Props = { current?: string | undefined };
-const { current } = Astro.props;
-
+type Props = { current?: string | undefined; mobile?: boolean };
+const { current, mobile = false } = Astro.props;
 const rawLocale = Astro.currentLocale ?? defaultLocale;
 const locale = isLocale(rawLocale) ? rawLocale : defaultLocale;
 const t = getTranslations(locale);
 
-// Pillar group labels are catalog copy too (`nav.pillars.<id>`, keyed on the
-// literal pillar ids), and so are the product eyebrows under them
-// (`nav.products.<slug>.eyebrow`); see src/i18n/TRANSLATION.md.
-//
-// The header renders on every localized page, so the preview copy is catalog
-// copy keyed on the slug, and the links carry the active locale's prefix so a
-// reader on /cs/ stays on /cs/. The slugs are literals, so a product without
-// catalog entries fails typecheck.
-// Built in pillar order like the list beside it, so every trigger has a pane.
-const previews = pillars.flatMap((pillar) =>
-  pillar.slugs.map((slug) => {
-    const product = productBySlug[slug];
+const linkGroup = ({ heading, ids }: (typeof resourceGroups | typeof connectGroups)[number]) => ({
+  label: t(`nav.groups.${heading}`),
+  items: ids.map((id) => {
+    const link = menuLink(id);
     return {
-      slug,
-      hero: product.hero,
-      scene: MENU_FEATURE_PREVIEWS[slug],
-      href: productHref(slug, locale),
-      title: t(`nav.products.${slug}.title`),
-      blurb: t(`nav.products.${slug}.blurb`),
+      id,
+      scene: { type: "link", id } as const,
+      href: link.href,
+      label: resolveNavLabel(link, t),
+      description: t(`nav.menu.links.${id}.description`),
+      title: t(`nav.menu.links.${id}.title`),
+      caption: t(`nav.menu.links.${id}.caption`),
     };
   }),
-);
-
-// Interface labels of the feature-preview scenes. The scenes' mock data (names,
-// documents, decisions) stays in English by design; only their chrome is
-// translated.
-const featurePreviewLabels = {
-  matters: {
-    open: t("nav.featurePreviews.matters.open"),
-    inProgress: t("nav.featurePreviews.matters.inProgress"),
-    done: t("nav.featurePreviews.matters.done"),
+});
+const menus = [
+  {
+    label: t("nav.product"),
+    current: current === "product",
+    preview: t("nav.menu.practice"),
+    groups: pillars.map((pillar) => ({
+      label: t(`nav.pillars.${pillar.id}`),
+      items: pillar.slugs.map((slug) => ({
+        id: slug,
+        scene: { type: "product", slug } as const,
+        href: productHref(slug, locale),
+        label: t(`nav.products.${slug}.eyebrow`),
+        description: t(`nav.menu.products.${slug}.description`),
+        title: t(`nav.menu.products.${slug}.title`),
+        caption: t(`nav.menu.products.${slug}.caption`),
+      })),
+    })),
   },
-  documents: { comments: t("nav.featurePreviews.documents.comments") },
-  research: { caseLaw: t("nav.featurePreviews.research.caseLaw") },
-} satisfies MenuFeaturePreviewLabels;
-
-const compactMenus = [
   {
     label: t("footer.resources"),
-    isCurrent: current === "security" || current === "blog",
-    links: resolveNavLinks(resourceLinks, t),
+    current: current === "security" || current === "blog",
+    preview: t("footer.resources"),
+    groups: resourceGroups.map(linkGroup),
   },
   {
     label: t("footer.connect"),
-    isCurrent: false,
-    links: resolveNavLinks(connectLinks, t),
+    current: false,
+    preview: t("footer.connect"),
+    groups: connectGroups.map(linkGroup),
   },
-] as const;
+];
 ---
-
-<div class="hidden items-center gap-1 md:flex">
-  <details class="nav-dropdown group relative" data-nav-dropdown name="primary-navigation">
-    <summary
-      class={`nav-link flex cursor-pointer list-none items-center gap-1 ${current === "product" ? "is-current" : ""}`}
-    >
-      {t("nav.product")}
-      <svg aria-hidden="true" class="nav-caret h-3 w-3 shrink-0" fill="none" viewBox="0 0 12 12">
-        <path
-          d="M3 4.5L6 7.5L9 4.5"
-          stroke="currentColor"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-          stroke-width="1.5"
-        />
+<div class={mobile?"inline-menus":"primary-menus hidden md:flex"}>
+{menus.map(menu=>(
+  <details class="nav-dropdown" data-nav-dropdown={mobile?undefined:""} name={mobile?"mobile-navigation":"primary-navigation"}>
+    <summary class:list={["nav-link",{"is-current":menu.current}]}>
+      {menu.label}
+      <svg aria-hidden="true" class="nav-caret" fill="none" viewBox="0 0 12 12">
+        <path d="M3 4.5L6 7.5L9 4.5" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" />
       </svg>
     </summary>
-    <div
-      class="nav-menu nav-mega absolute start-0 top-full z-50 mt-2 w-[min(48rem,calc(100vw-16rem))] overflow-hidden rounded-xl border"
-      style="border-color: var(--border); background: linear-gradient(0deg, var(--card), var(--card)), var(--background); box-shadow: var(--landing-menu-shadow)"
-    >
-      <div class="flex">
-        <ul class="w-52 shrink-0 border-e p-2" style="border-color: var(--border)">
-          {
-            pillars.map((pillar, pi) => (
-              <li class="mb-1">
-                <span class="nav-mega-grouplabel">{t(`nav.pillars.${pillar.id}`)}</span>
-                <ul>
-                  {pillar.slugs.map((slug) => {
-                    const p = productBySlug[slug];
-                    const first = pi === 0 && slug === pillar.slugs[0];
-                    return (
-                      <li>
-                        <a
-                          href={productHref(p.slug, locale)}
-                          class={`nav-mega-item ${first ? "is-hover" : ""}`}
-                          data-mega-trigger
-                          data-slug={p.slug}
-                        >
-                          <span class="block text-sm font-medium" style="color: var(--foreground)">
-                            {t(`nav.products.${slug}.eyebrow`)}
-                          </span>
-                        </a>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </li>
-            ))
-          }
-        </ul>
-
-        <div class="nav-mega-preview grow p-3">
-          {
-            previews.map((preview, i) => (
-              <a
-                href={preview.href}
-                class={`nav-mega-pane ${i === 0 ? "is-active" : ""}`}
-                data-pane={preview.slug}
-              >
-                {preview.scene === null ? (
-                  <ProductMediaFrame media={preview.hero} compact deferThemeImage thumbnail />
-                ) : (
-                  <div class="nav-mega-scene">
-                    <MenuFeaturePreview scene={preview.scene} labels={featurePreviewLabels} locale={locale} />
-                  </div>
-                )}
-                <span class="mt-3 block text-base font-medium leading-snug" style="color: var(--foreground)">
-                  {preview.title}
-                </span>
-                <span
-                  class="mt-1 block text-sm leading-[1.5] line-clamp-3"
-                  style="color: var(--muted-foreground)"
-                >
-                  {preview.blurb}
-                </span>
+    <div class="nav-mega">
+      <div class:list={["menu-grid",{"two-groups":menu.groups.length===2}]}>
+        {menu.groups.map(group=>(
+          <div class="column">
+            <span class="group-label">{group.label}</span>
+            {group.items.map(item=>(
+              <a class="menu-item" data-mega-trigger={item.id} href={item.href}
+                 target={isExternal(item.href)?"_blank":undefined} rel={isExternal(item.href)?"noopener noreferrer":undefined}>
+                 {item.label}<small>{item.description}</small>
               </a>
-            ))
-          }
-        </div>
+            ))}
+          </div>
+        ))}
+        {!mobile && <div class="column showcase">
+          <span class="group-label">{menu.preview}</span>
+          {menu.groups.map((group,i)=>group.items.map((item,j)=>(
+            <a data-pane={item.id} hidden={i!==0||j!==0} href={item.href}
+              target={isExternal(item.href)?"_blank":undefined} rel={isExternal(item.href)?"noopener noreferrer":undefined}>
+              <div class="scene" aria-hidden="true">
+                {item.scene.type==="product"?<NavProductScene slug={item.scene.slug}/>:<NavLinkScene id={item.scene.id}/>}
+              </div>
+              {item.title}<small>{item.caption}</small>
+            </a>
+          )))}
+        </div>}
       </div>
     </div>
   </details>
-
-  {compactMenus.map((menu) => (
-    <details class="nav-dropdown group relative" data-nav-dropdown name="primary-navigation">
-      <summary class={`nav-link flex cursor-pointer list-none items-center gap-1 ${menu.isCurrent ? "is-current" : ""}`}>
-        {menu.label}
-        <svg aria-hidden="true" class="nav-caret h-3 w-3 shrink-0" fill="none" viewBox="0 0 12 12">
-          <path
-            d="M3 4.5L6 7.5L9 4.5"
-            stroke="currentColor"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="1.5"
-          />
-        </svg>
-      </summary>
-      <div
-        class="nav-menu absolute start-0 top-full z-50 mt-2 w-48 rounded-xl border p-2"
-        style="border-color: var(--border); background: linear-gradient(0deg, var(--card), var(--card)), var(--background); box-shadow: var(--landing-menu-shadow)"
-      >
-        <ul>
-          {menu.links.map((link) => (
-            <li>
-              <a
-                href={link.href}
-                class="nav-menu-item"
-                target={isExternal(link.href) ? "_blank" : undefined}
-                rel={isExternal(link.href) ? "noopener noreferrer" : undefined}
-              >
-                {link.label}
-              </a>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </details>
-  ))}
+))}
 </div>
-
 <style>
+  .primary-menus {
+    gap: clamp(0.85rem, 2.4vw, 2.25rem);
+    align-self: stretch;
+    margin-block: -1rem;
+  }
+  .primary-menus details {
+    display: flex;
+    align-items: stretch;
+  }
   .nav-link {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
     min-height: 2.75rem;
-    border-radius: 0.5rem;
-    padding: 0.4rem 0.7rem;
-    font-size: var(--text-sm);
-    font-weight: 500;
     color: var(--muted-foreground);
-    text-decoration: none;
+    cursor: pointer;
+    list-style: none;
+    font-size: 0.9375rem;
+    font-weight: 500;
+    position: relative;
   }
-  .nav-link:hover,
-  .nav-link.is-current {
-    color: var(--foreground);
-    background: color-mix(in srgb, var(--foreground) 6%, transparent);
-  }
-
-  .nav-dropdown summary::-webkit-details-marker {
+  .nav-link::-webkit-details-marker {
     display: none;
   }
-
-  /* Stroke chevron (replaces the old glyph triangle): symmetric, so it needs
-     no RTL mirroring, just a plain 180deg rotate on open. */
-  .nav-caret {
-    transition: transform 150ms ease;
+  .nav-link:hover,
+  .is-current,
+  details[open] > .nav-link {
+    color: var(--foreground);
   }
-  .nav-dropdown[open] .nav-caret {
+  .primary-menus details[open] > .nav-link::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: 2px;
+    background: var(--option-blue);
+  }
+  .nav-caret {
+    width: 0.875rem;
+    flex: none;
+  }
+  details[open] .nav-caret {
     transform: rotate(180deg);
   }
-  @media (prefers-reduced-motion: reduce) {
-    .nav-caret {
-      transition: none;
-    }
+  .primary-menus .nav-mega {
+    position: absolute;
+    inset: 100% 0 auto;
+    max-height: calc(100dvh - 5rem);
+    overflow: auto;
+    background: var(--background);
+    border-block: 1px solid var(--border);
+    container-type: inline-size;
   }
-
-  .nav-menu {
-    opacity: 0;
-    transform: translateY(-4px);
+  .primary-menus:has(details[open])::before {
+    content: "";
+    position: fixed;
+    inset: 4.75rem 0 0;
     pointer-events: none;
-    transition:
-      opacity 150ms,
-      transform 150ms;
+    background: color-mix(in srgb, var(--foreground) 12%, transparent);
+    backdrop-filter: blur(9px);
   }
-  .nav-dropdown[open] .nav-menu {
-    opacity: 1;
-    transform: translateY(0);
-    pointer-events: auto;
+  .primary-menus .menu-grid {
+    display: grid;
+    grid-template-columns: 1fr 1.1fr 1fr 1.34fr;
+    max-width: 80rem;
+    width: 91%;
+    margin-inline: auto;
+    min-height: 23rem;
   }
-
-  .nav-mega-grouplabel {
+  .primary-menus .two-groups {
+    grid-template-columns: 1.55fr 1.55fr 1.34fr;
+  }
+  .column {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .primary-menus .column {
+    padding: 2rem clamp(1.1rem, 2vw, 2rem);
+  }
+  .primary-menus .column:first-child {
+    padding-inline-start: 0;
+  }
+  .primary-menus .column + .column {
+    border-inline-start: 1px solid var(--border);
+  }
+  .group-label {
     display: block;
-    padding: 0.35rem 0.7rem 0.15rem;
-    font-size: var(--text-3xs);
-    font-weight: 600;
+    color: var(--muted-foreground);
+    font-size: 0.875rem;
+    margin-bottom: 1.25rem;
+    font-weight: 500;
+  }
+  a {
+    display: block;
+    font-size: 1.0625rem;
+    line-height: 1.35;
+    font-weight: 550;
+    letter-spacing: -0.025em;
+    color: var(--foreground);
+    text-decoration: none;
+    border-radius: 0.625rem;
+  }
+  a[hidden] {
+    display: none;
+  }
+  small {
+    display: block;
+    margin-top: 0.25rem;
+    font-size: 0.875rem;
+    line-height: 1.45;
+    font-weight: 400;
+    letter-spacing: normal;
     color: var(--muted-foreground);
   }
-
-  .nav-mega-item {
-    display: flex;
-    min-height: 2.75rem;
-    align-items: center;
-    border-radius: 0.6rem;
-    padding: 0.45rem 0.7rem;
-    text-decoration: none;
+  .menu-item {
+    padding: 0.5625rem;
+    margin: 0 -0.5625rem 0.5rem;
   }
-  .nav-mega-item:hover,
-  .nav-mega-item.is-hover {
-    background: color-mix(in srgb, var(--foreground) 6%, transparent);
+  a:hover,
+  a:focus-visible {
+    outline: 2px solid var(--option-blue);
+    outline-offset: 2px;
   }
-
-  .nav-menu-item {
-    display: flex;
-    min-height: 2.75rem;
-    align-items: center;
-    border-radius: 0.6rem;
-    padding: 0.55rem 0.7rem;
-    color: var(--foreground);
-    font-size: var(--text-sm);
-    font-weight: 500;
-    text-decoration: none;
+  .menu-item:hover,
+  .menu-item:focus-visible {
+    background: color-mix(in srgb, var(--option-blue) 10%, transparent);
   }
-
-  .nav-menu-item:hover,
-  .nav-menu-item:focus-visible {
-    background: color-mix(in srgb, var(--foreground) 6%, transparent);
+  .primary-menus .showcase {
+    --side: max(4.5cqw, 50cqw - 40rem);
+    margin-inline-end: calc(-1 * var(--side));
+    padding-inline: calc(clamp(1.1rem, 2vw, 2rem) + var(--side) / 2);
+    position: relative;
+    isolation: isolate;
   }
-
-  /* Preview panes share one grid cell so only the active one shows. */
-  .nav-mega-preview {
-    display: grid;
+  .showcase::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: url("/brand/stella-gradient-1.webp") center / 100% 100%;
+    opacity: 0.17;
+    mask-image: linear-gradient(170deg, transparent 0%, black 44%, transparent);
   }
-  .nav-mega-pane {
-    grid-area: 1 / 1;
-    text-decoration: none;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity 150ms;
+  :global(.dark) .showcase::before {
+    filter: brightness(0.46);
+    opacity: 0.26;
   }
-  .nav-mega-pane.is-active {
-    opacity: 1;
-    pointer-events: auto;
+  .showcase a {
+    padding: 0.375rem;
+    margin: -0.375rem;
   }
-
-  /* Frameless previews: the pane's own media (ThemeImage's border + shadow,
-     or the recorded scene's own window chrome) is the only frame, matching
-     the homepage's frameless story windows (HomeProductStory .story-window /
-     .story-shot-main) and ProductMediaFrame everywhere else now. The only
-     override still needed here is aspect: every pane shares one preview
-     size regardless of the media's own aspect (the CLI scene is 2.03
-     elsewhere), and the scene thumbnails lay out in percentages, so they
-     adapt to the unified box. */
-  .nav-mega-pane :global(.product-media) {
-    aspect-ratio: 16 / 10 !important;
+  .scene {
+    height: 10.25rem;
+    margin-bottom: 0.875rem;
   }
-
-  /* Feature-preview scenes fill the same box and borrow the thumbnails'
-     shadow, so a scene pane and a capture pane read as one set. */
-  .nav-mega-scene {
-    aspect-ratio: 16 / 10;
-    border-radius: 0.5rem;
-    box-shadow: var(--landing-frame-shadow);
+  .inline-menus .nav-link {
+    justify-content: space-between;
+  }
+  .inline-menus .nav-caret {
+    transform: rotate(-90deg);
+  }
+  .inline-menus:dir(rtl) .nav-caret {
+    transform: rotate(90deg);
+  }
+  .inline-menus details[open] .nav-caret {
+    transform: none;
+  }
+  .inline-menus .group-label {
+    margin: 0.75rem 0 0.25rem;
+  }
+  .inline-menus a {
+    font-size: 1rem;
+  }
+  @media (max-width: 59.4rem) {
+    .showcase {
+      display: none;
+    }
+    .primary-menus .menu-grid {
+      grid-template-columns: repeat(3, 1fr);
+    }
+    .primary-menus .two-groups {
+      grid-template-columns: repeat(2, 1fr);
+    }
+    .nav-link {
+      font-size: 0.875rem;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .nav-caret {
+      transition: transform 150ms ease;
+    }
   }
 </style>
-
-<script is:inline>
-  if (!window.__navMenuBound) {
-    window.__navMenuBound = true;
-
-    // Mega-menu: hovering a feature on the left swaps the preview on the right.
-    // The header re-renders per page, so re-bind triggers on every navigation;
-    // guard each element so it is never double-bound.
-    const setupMegaTriggers = () => {
-      for (const dd of document.querySelectorAll("[data-nav-dropdown]")) {
-        // Hover-open on fine-pointer devices; a short close delay keeps the
-        // menu from flickering on the way to its pane. Click and keyboard
-        // behaviour (summary toggle, Escape, outside click) stay unchanged
-        // for touch and assistive tech.
-        if (!dd.__hoverBound) {
-          dd.__hoverBound = true;
-          let closeTimer = null;
-          dd.addEventListener("pointerenter", () => {
-            if (!window.matchMedia("(hover: hover) and (pointer: fine)").matches) {
-              return;
-            }
-            if (closeTimer !== null) {
-              clearTimeout(closeTimer);
-              closeTimer = null;
-            }
-            dd.setAttribute("open", "");
-          });
-          dd.addEventListener("pointerleave", () => {
-            if (!dd.open) {
-              return;
-            }
-            closeTimer = setTimeout(() => {
-              closeTimer = null;
-              dd.removeAttribute("open");
-            }, 180);
-          });
-          // On hover-capable devices the menu is already open when the
-          // pointer reaches the summary, so the natural follow-up click
-          // would toggle it closed the instant before the user tries to
-          // pick an item. Swallow that close; hover-out, Escape, and
-          // outside clicks still dismiss, and touch keeps the toggle.
-          const summary = dd.querySelector("summary");
-          summary?.addEventListener("click", (event) => {
-            if (
-              dd.open &&
-              window.matchMedia("(hover: hover) and (pointer: fine)").matches
-            ) {
-              event.preventDefault();
-            }
-          });
-        }
-
-        const triggers = dd.querySelectorAll("[data-mega-trigger]");
-        const panes = dd.querySelectorAll(".nav-mega-pane");
-        if (!triggers.length || !panes.length) {
-          continue;
-        }
-
-        const loadPaneImages = (pane) => {
-          pane.dispatchEvent(new CustomEvent("stella:load-theme-images", {
-            bubbles: true,
-          }));
+<script>
+  const dropdowns = "[data-nav-dropdown]";
+  function bindMenus() {
+    for (const menu of document.querySelectorAll<HTMLDetailsElement>(dropdowns)) {
+      if (menu.hasAttribute("data-menu-bound")) continue;
+      menu.setAttribute("data-menu-bound", "");
+      const summary = menu.querySelector("summary");
+      let closeTimer: number | undefined;
+      let previewTimer: number | undefined;
+      menu.addEventListener("pointerenter", (event) => {
+        if (event.pointerType !== "mouse") return;
+        window.clearTimeout(closeTimer);
+        menu.open = true;
+      });
+      menu.addEventListener("pointerleave", (event) => {
+        if (event.pointerType !== "mouse") return;
+        closeTimer = window.setTimeout(() => {
+          if (!menu.matches(":has(:focus-visible)")) menu.open = false;
+        }, 180);
+      });
+      // A mouse click follows hover-open. Touch and keyboard still toggle natively.
+      summary?.addEventListener("click", (event) => {
+        if (
+          menu.open &&
+          event instanceof PointerEvent &&
+          event.pointerType === "mouse" &&
+          event.detail > 0
+        )
+          event.preventDefault();
+      });
+      const panes = menu.querySelectorAll<HTMLElement>("[data-pane]");
+      for (const link of menu.querySelectorAll<HTMLElement>("[data-mega-trigger]")) {
+        const activate = () => {
+          window.clearTimeout(previewTimer);
+          for (const pane of panes) pane.hidden = pane.dataset.pane !== link.dataset.megaTrigger;
         };
-
-        const activateTrigger = (t) => {
-          const slug = t.dataset.slug;
-          for (const p of panes) {
-            const isActive = p.dataset.pane === slug;
-            p.classList.toggle("is-active", isActive);
-            if (isActive) {
-              loadPaneImages(p);
-            }
-          }
-          for (const x of triggers) {
-            x.classList.toggle("is-hover", x === t);
-          }
-        };
-
-        if (!dd.__megaToggleBound) {
-          dd.__megaToggleBound = true;
-          dd.addEventListener("toggle", () => {
-            if (!dd.open) {
-              return;
-            }
-            const activePane = dd.querySelector(".nav-mega-pane.is-active");
-            if (activePane) {
-              loadPaneImages(activePane);
-            }
-          });
-        }
-
-        for (const t of triggers) {
-          if (t.__megaBound) {
-            continue;
-          }
-          t.__megaBound = true;
-          t.addEventListener("pointerenter", () => { activateTrigger(t); });
-          t.addEventListener("focus", () => { activateTrigger(t); });
-        }
+        link.addEventListener("focus", activate);
+        link.addEventListener("pointerenter", (event) => {
+          if (event.pointerType === "mouse") previewTimer = window.setTimeout(activate, 125);
+        });
+        link.addEventListener("pointerleave", () => window.clearTimeout(previewTimer));
       }
-    };
-    document.addEventListener("astro:page-load", setupMegaTriggers);
-
-    // Close any open nav dropdown on outside click or Escape. These are
-    // document-level and only need to be added once.
-    document.addEventListener("click", (e) => {
-      for (const d of document.querySelectorAll("[data-nav-dropdown][open]")) {
-        if (!d.contains(e.target)) {
-          d.removeAttribute("open");
-        }
-      }
-    });
-    document.addEventListener("keydown", (e) => {
-      if (e.key !== "Escape") {
-        return;
-      }
-      for (const d of document.querySelectorAll("[data-nav-dropdown][open]")) {
-        d.removeAttribute("open");
-      }
-    });
+    }
   }
+  document.addEventListener("astro:page-load", bindMenus);
+  bindMenus();
+  function dismissOutside(event: Event) {
+    for (const menu of document.querySelectorAll<HTMLDetailsElement>(dropdowns + "[open]")) {
+      if (!event.composedPath().includes(menu)) menu.open = false;
+    }
+  }
+  document.addEventListener("click", dismissOutside);
+  document.addEventListener("focusin", dismissOutside);
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    for (const menu of document.querySelectorAll<HTMLDetailsElement>(dropdowns + "[open]")) {
+      menu.open = false;
+      if (menu.matches(":focus-within")) menu.querySelector("summary")?.focus();
+    }
+  });
 </script>

@@ -1452,27 +1452,6 @@ const CLI_STYLES = `
       }
     }
   }
-  .nav-mega-pane .cli-window,
-  .nav-mega-pane .cli-command-character,
-  .nav-mega-pane .cli-result,
-  .nav-mega-pane .cli-response,
-  .nav-mega-pane .cli-cursor { animation: none; }
-  .nav-mega-pane .cli-command-character { opacity: 1; }
-  .nav-mega-pane .cli-response { display: none; }
-  .nav-mega-pane .cli-client { display: none; }
-  .nav-mega-pane .cli-main-window {
-    inset: 7% 5% auto auto;
-    width: 82%;
-    height: 86%;
-  }
-  .nav-mega-pane .cli-window {
-    inset: auto auto 4% 4%;
-    width: 48%;
-    height: 72%;
-    /* The thumbnail pane is far smaller than any real scene; the sm rem
-       min-height floor must not apply here. */
-    min-height: 0;
-  }
   .cli-story-scene-only .cli-client,
   .cli-story-scene-only .cli-response,
   .cli-story-scene-only .cli-window {

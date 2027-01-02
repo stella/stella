@@ -105,20 +105,147 @@
     "changelog": "Dziennik zmian",
     "chooseLanguage": "Wybierz język",
     "docxEditor": "Samodzielny edytor DOCX",
-    "featurePreviews": {
-      "documents": {
-        "comments": "Komentarze"
+    "github": "stella na GitHubie",
+    "groups": {
+      "contact": "Kontakt",
+      "follow": "Obserwuj stella",
+      "start": "Pierwsze kroki",
+      "trust": "Zaufanie",
+      "updates": "Aktualności"
+    },
+    "linkScenes": {
+      "addDocuments": "Dodaj dokumenty",
+      "answer": "Spróbuj zapisać go jako szablon.",
+      "askQuestion": "Zadaj pytanie",
+      "body": "Chcielibyśmy wypróbować aplikację stella…",
+      "community": "społeczność",
+      "controls": "Twoje ustawienia",
+      "createMatter": "Utwórz sprawę",
+      "earlier": "Wcześniej",
+      "edit": "Może edytować",
+      "gettingStarted": "Pierwsze kroki",
+      "handling": "Przetwarzanie danych",
+      "history": "Historia działania usługi · przykład",
+      "message": "Nowa wiadomość",
+      "notes": "Od zespołu",
+      "providers": "Dostawcy modeli",
+      "question": "Jak ponownie użyć projektu?",
+      "ready": "Gotowe",
+      "setup": "Konfiguracja zespołu",
+      "starting": "Uruchamianie usług…",
+      "subject": "Temat",
+      "to": "Do",
+      "today": "Dzisiaj",
+      "view": "Tylko do odczytu",
+      "workspace": "Prawniczy obszar roboczy open source"
+    },
+    "menu": {
+      "links": {
+        "Discord": {
+          "caption": "Poproś o radę społeczność stella.",
+          "description": "Zadawaj pytania i dziel się pomysłami",
+          "title": "Dołącz do rozmowy"
+        },
+        "GitHub": {
+          "caption": "Przejrzyj kod i zgłoszenia lub zaproponuj zmianę.",
+          "description": "Kod i nowe wersje",
+          "title": "Poznaj repozytorium"
+        },
+        "LinkedIn": {
+          "caption": "Otrzymuj wiadomości i ogłoszenia od zespołu.",
+          "description": "Wiadomości od zespołu",
+          "title": "Obserwuj stella na LinkedIn"
+        },
+        "X": {
+          "caption": "Czytaj krótkie wpisy o nowych funkcjach.",
+          "description": "Nowości w aplikacji",
+          "title": "Obserwuj stella na X"
+        },
+        "aiFactSheet": {
+          "caption": "Poznaj modele, zasady przetwarzania danych i dostępne opcje.",
+          "description": "Jak stella korzysta z AI",
+          "title": "Jak działa AI w aplikacji stella"
+        },
+        "blog": {
+          "caption": "Poznaj nowe funkcje i ich zastosowania w praktyce.",
+          "description": "Aktualności i poradniki",
+          "title": "Czytaj blog"
+        },
+        "contact": {
+          "caption": "Opowiedz, nad czym pracujesz i jak możemy pomóc.",
+          "description": "Porozmawiaj z zespołem",
+          "title": "Napisz do nas"
+        },
+        "documentation": {
+          "caption": "Utwórz sprawę, dodaj dokumenty i zadaj pytanie.",
+          "description": "Poznaj aplikację stella",
+          "title": "Załóż pierwszą sprawę"
+        },
+        "press": {
+          "caption": "Pobierz logotyp, symbol stella i zestaw prasowy.",
+          "description": "Logo i materiały prasowe",
+          "title": "Pobierz materiały marki"
+        },
+        "security": {
+          "caption": "Zobacz, jak stella zarządza dostępem do plików sprawy.",
+          "description": "Poznaj zasady ochrony danych",
+          "title": "Sprawdź zasady dostępu"
+        },
+        "selfHost": {
+          "caption": "Sprawdź wymagania i postępuj zgodnie z instrukcją instalacji.",
+          "description": "Uruchom stella na własnych serwerach",
+          "title": "Własna instalacja stella"
+        },
+        "status": {
+          "caption": "Zobacz bieżącą dostępność i historię awarii.",
+          "description": "Sprawdź dostępność usług",
+          "title": "Stan usług"
+        }
       },
-      "matters": {
-        "done": "Ukończone",
-        "inProgress": "W toku",
-        "open": "Otwarte"
-      },
-      "research": {
-        "caseLaw": "Orzecznictwo"
+      "practice": "W praktyce",
+      "products": {
+        "agent": {
+          "caption": "Kliknij cytat, aby otworzyć dokument źródłowy.",
+          "description": "Zadawaj pytania i sprawdzaj źródła",
+          "title": "Zweryfikuj odpowiedź"
+        },
+        "anonymization": {
+          "caption": "Ukryj imiona, nazwiska i adresy przed udostępnieniem pliku.",
+          "description": "Usuń dane osobowe",
+          "title": "Zanonimizuj dokument"
+        },
+        "cli-mcp": {
+          "caption": "Korzystaj z plików sprawy z poziomu wiersza poleceń.",
+          "description": "Połącz narzędzia i aplikacje AI",
+          "title": "Utwórz projekt w terminalu"
+        },
+        "editor": {
+          "caption": "Zobacz, co zmieniło się w treści klauzuli.",
+          "description": "Edytuj i śledź zmiany",
+          "title": "Sprawdź umowę"
+        },
+        "public-data": {
+          "caption": "Przejdź do odpowiedniego fragmentu wyroku.",
+          "description": "Przeszukuj orzecznictwo i rejestry",
+          "title": "Znajdź orzeczenie"
+        },
+        "tabular-review": {
+          "caption": "Porównaj okresy wypowiedzenia i otwórz klauzulę wskazaną w każdej odpowiedzi.",
+          "description": "Porównuj dokumenty w tabeli",
+          "title": "Sprawdź kilka umów naraz"
+        },
+        "templates": {
+          "caption": "Uzupełnij szablon danymi ze sprawy.",
+          "description": "Korzystaj z własnych szablonów",
+          "title": "Przygotuj wersję roboczą"
+        },
+        "workspace": {
+          "caption": "Znajdź powiązane pliki i zadania w jednym miejscu.",
+          "description": "Porządkuj pliki według spraw",
+          "title": "Otwórz sprawę"
+        }
       }
     },
-    "github": "stella na GitHubie",
     "openMenu": "Otwórz nawigację",
     "pillars": {
       "data": "Dane",
@@ -175,6 +302,36 @@
         "eyebrow": "Obszar roboczy",
         "title": "Sprawy, dokumenty, przegląd i czat w jednym obszarze roboczym."
       }
+    },
+    "scenes": {
+      "agreement": "Umowa",
+      "answer": "Najem kończy się 30 czerwca 2027 r.",
+      "buyer": "Kupujący",
+      "contact": "Aby uzyskać kopię podpisanej umowy, napisz na adres {name}, {address}.",
+      "distribution": "Dystrybucja",
+      "draftSaved": "Projekt zapisany w sprawie",
+      "extract": "Wyciąg z audytu prawnego",
+      "fieldsFilled": "Wypełniono 12 pól",
+      "friday": "Piątek",
+      "judgment": "Wyrok · pkt 18",
+      "lease": "Umowa najmu.pdf",
+      "notice": "Okres wypowiedzenia",
+      "project": "Projekt Atlas",
+      "question": "Kiedy kończy się najem?",
+      "review": "Sprawdź projekt",
+      "ruling": "Z chwilą doręczenia pisma rozpoczął się {noticePeriod}.",
+      "search": "Orzecznictwo · „okres wypowiedzenia”",
+      "searchTerm": "okres wypowiedzenia",
+      "services": "Usługi",
+      "signature": "Wyślij do podpisu",
+      "sixtyDays": "60 dni",
+      "supplier": "Dostawca",
+      "supply": "Dostawa",
+      "template": "Umowę zawierają {buyer} i {supplier}.",
+      "termination": "Każda ze stron może pisemnie wypowiedzieć umowę z zachowaniem terminu {days} dni.",
+      "thirtyDays": "30 dni",
+      "trackedChanges": "Śledzone zmiany · § 4.2",
+      "tuesday": "Wtorek"
     },
     "security": "Bezpieczeństwo"
   },
