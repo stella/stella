@@ -110,6 +110,26 @@ export const routeForNotification = ({
       });
 
 /**
+ * Whether a push only repeats what the person already sees: news of the chat
+ * on their screen. A comment may sit out of view there, so it still alerts.
+ */
+export const isPushOnScreen = (
+  data: unknown,
+  threadOnScreen: string | undefined,
+): boolean => {
+  const parsed = v.safeParse(pushSchema, data);
+  if (!parsed.success || threadOnScreen === undefined) {
+    return false;
+  }
+  const { commentId, entityId, entityType } = parsed.output.stella;
+  return (
+    entityType === "chat_thread" &&
+    entityId === threadOnScreen &&
+    (commentId === null || commentId === undefined)
+  );
+};
+
+/**
  * What a tapped push opens, and the notification it told of. Data the app
  * cannot read opens the app's first tab and nothing more.
  */

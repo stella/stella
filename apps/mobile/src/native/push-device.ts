@@ -8,17 +8,28 @@ import { createPhonePushStore } from "@/state/phone-push";
 import type { PhonePushStore, PushPermission } from "@/state/phone-push";
 import { createPushRegistration } from "@/state/push-devices";
 import type { PushAddress, PushRegistration } from "@/state/push-devices";
+import { isPushOnScreen } from "@/state/push-route";
 
-// A notification that arrives while the app is open still shows, as a banner.
+let threadOnScreen: string | undefined;
+
+/** Says which chat the person looks at; undefined for none. */
+export const setThreadOnScreen = (threadId: string | undefined) => {
+  threadOnScreen = threadId;
+};
+
+// A notification that arrives while the app is open still shows, as a banner,
+// unless it tells of the chat on screen: that one goes to the list alone.
 if (PUSH_NOTIFICATIONS) {
   Notifications.setNotificationHandler({
-    handleNotification: async () =>
-      await Promise.resolve({
-        shouldPlaySound: true,
+    handleNotification: async ({ request }) => {
+      const alerts = !isPushOnScreen(request.content.data, threadOnScreen);
+      return await Promise.resolve({
+        shouldPlaySound: alerts,
         shouldSetBadge: true,
-        shouldShowBanner: true,
+        shouldShowBanner: alerts,
         shouldShowList: true,
-      }),
+      });
+    },
   });
 }
 
