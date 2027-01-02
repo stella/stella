@@ -1,5 +1,4 @@
 ---
-import { flutedGlassImageUrl } from "@stll/ui/fluted-glass-artwork";
 
 import NavLinkScene from "./NavLinkScene.astro";
 import NavProductScene from "./NavProductScene.astro";
@@ -107,7 +106,7 @@ const menus = [
   </details>
 ))}
 </div>
-<style define:vars={{ glass: `url("${flutedGlassImageUrl()}")` }}>
+<style>
   .primary-menus {
     gap: clamp(0.85rem, 2.4vw, 2.25rem);
     align-self: stretch;
@@ -246,7 +245,7 @@ const menus = [
     position: absolute;
     inset: 0;
     z-index: -1;
-    background: var(--glass) center / 100% 100%;
+    background: url("/fluted-glass.svg") center / 100% 100%;
     opacity: 0.17;
     mask-image: linear-gradient(170deg, transparent 0%, black 44%, transparent);
   }
