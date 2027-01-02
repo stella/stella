@@ -60,6 +60,7 @@ import {
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import type { SafeId } from "@/api/lib/branded-types";
+import { lockForWrite } from "@/api/lib/db/lock-for-write";
 import {
   authorizeDocumentWrite,
   authorizeDocumentWriteAccess,
@@ -211,41 +212,52 @@ const linkEarlierImport = async ({
     itemId,
   });
   return await safeDb(async (tx) => {
-    const found = await tx
-      .select({
-        entityId: entityVersions.entityId,
-        entityVersionId: entityVersions.id,
-        // A version names its author without a foreign key, the link with
-        // one: an author who is no longer a member of the organization, or
-        // whose account is gone, leaves the link unattributed.
-        createdBy: member.userId,
-        source: entityVersions.source,
-      })
-      .from(entityVersions)
-      .innerJoin(
-        entities,
-        and(
-          eq(entities.id, entityVersions.entityId),
-          eq(entities.workspaceId, workspaceId),
-        ),
-      )
-      .leftJoin(
-        member,
-        and(
-          eq(member.userId, entityVersions.createdBy),
-          eq(member.organizationId, organizationId),
-        ),
-      )
-      // Tombstoned versions included: a deleted copy keeps the item's document.
-      .where(
-        and(
-          eq(entityVersions.workspaceId, workspaceId),
-          sql`${entityVersions.source} @> ${containment}::text::jsonb`,
-        ),
-      )
-      .orderBy(desc(entityVersions.createdAt))
-      .limit(1);
-    const row = found.at(0);
+    const findImported = async () =>
+      await tx
+        .select({
+          entityId: entityVersions.entityId,
+          entityVersionId: entityVersions.id,
+          // A version names its author without a foreign key, the link with
+          // one: an author who is no longer a member of the organization, or
+          // whose account is gone, leaves the link unattributed.
+          createdBy: member.userId,
+          source: entityVersions.source,
+        })
+        .from(entityVersions)
+        .innerJoin(
+          entities,
+          and(
+            eq(entities.id, entityVersions.entityId),
+            eq(entities.workspaceId, workspaceId),
+          ),
+        )
+        .leftJoin(
+          member,
+          and(
+            eq(member.userId, entityVersions.createdBy),
+            eq(member.organizationId, organizationId),
+          ),
+        )
+        // Tombstoned versions included: a deleted copy keeps the item's document.
+        .where(
+          and(
+            eq(entityVersions.workspaceId, workspaceId),
+            sql`${entityVersions.source} @> ${containment}::text::jsonb`,
+          ),
+        )
+        .orderBy(desc(entityVersions.createdAt))
+        .limit(1)
+        .then((rows) => rows.at(0));
+    if ((await findImported()) === undefined) {
+      return null;
+    }
+    // The matter before the document, as a deletion takes them: the link
+    // refers to both. Read again under it, since the document may be gone.
+    await lockForWrite(tx, {
+      organizationIds: [],
+      workspaceIds: [workspaceId],
+    });
+    const row = await findImported();
     if (row === undefined) {
       return null;
     }

@@ -29,6 +29,7 @@ import type { BullMqWorkerContext } from "@/api/lib/bullmq-queue";
 import { requeueDeterministicJob } from "@/api/lib/bullmq-requeue";
 import { createTimestampIdCursorCodec } from "@/api/lib/db-pagination";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
+import type { MatterHoldMode } from "@/api/lib/db/member-access-hold";
 import {
   hasCurrentActiveWorkspaceMemberPermission,
   requireCurrentActiveWorkspaceMemberPermission,
@@ -145,9 +146,11 @@ const RECORDING_TRANSCRIPTION_RUN_PERMISSIONS = {
 const requireRunAuthority = async (
   actor: RunActor,
   tx: Transaction,
+  matterMode: MatterHoldMode = "share",
 ): Promise<void> => {
   await requireCurrentActiveWorkspaceMemberPermission({
     db: tx,
+    matterMode,
     organizationId: actor.organizationId,
     userId: actor.userId,
     workspaceId: actor.workspaceId,
@@ -578,8 +581,8 @@ const executeRun = async ({
     parentId: source?.parentId ?? null,
     authority: {
       type: "current-member",
-      authorize: async (tx) => {
-        await requireRunAuthority(actor, tx);
+      authorize: async (tx, matterMode) => {
+        await requireRunAuthority(actor, tx, matterMode);
       },
     },
     afterCreate: async (tx, output) => {

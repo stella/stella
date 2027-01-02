@@ -37,6 +37,57 @@ const calledMethod = (node: unknown) => {
     : null;
 };
 
+/** The update of the matter table a call makes: what it sets, and where. */
+const matterWrite = (node: unknown) => {
+  const call = calledMethod(node);
+  if (call === null) {
+    return null;
+  }
+  if (call.name === "set") {
+    const update = calledMethod(call.receiver);
+    return update?.name === "update"
+      ? { table: update.argument, values: call.argument }
+      : null;
+  }
+  if (
+    call.name !== "onConflictDoUpdate" ||
+    call.argument?.type !== "ObjectExpression" ||
+    !Array.isArray(call.argument.properties)
+  ) {
+    return null;
+  }
+  let insert = calledMethod(call.receiver);
+  while (insert !== null && insert.name !== "insert") {
+    insert = calledMethod(insert.receiver);
+  }
+  const set = call.argument.properties.find(
+    (property) =>
+      property.type === "Property" && getPropertyName(property.key) === "set",
+  );
+  return insert === null || set?.type !== "Property"
+    ? null
+    : { table: insert.argument, values: unwrapExpression(set.value) };
+};
+
+/** Where an expression of column values names the activity column. */
+const activityWrites = (node: unknown): ESTree.Node[] => {
+  const values = unwrapExpression(node);
+  if (values?.type === "ObjectExpression" && Array.isArray(values.properties)) {
+    return values.properties.flatMap((property) => {
+      if (property.type === "SpreadElement") {
+        return activityWrites(property.argument);
+      }
+      return getPropertyName(property.key) === COLUMN ? [property] : [];
+    });
+  }
+  if (values?.type === "LogicalExpression") {
+    return [values.left, values.right].flatMap(activityWrites);
+  }
+  return values?.type === "ConditionalExpression"
+    ? [values.consequent, values.alternate].flatMap(activityWrites)
+    : [];
+};
+
 export default {
   meta: { name: RULE_NAME },
   rules: {
@@ -74,32 +125,19 @@ export default {
             );
           },
           CallExpression(node) {
-            const set = calledMethod(node);
-            if (
-              set?.name !== "set" ||
-              set.argument?.type !== "ObjectExpression"
-            ) {
+            const write = matterWrite(node);
+            if (write === null) {
               return;
             }
-            const update = calledMethod(set.receiver);
-            if (update?.name !== "update") {
-              return;
-            }
-            const table = resolveImport(context, update.argument);
+            const table = resolveImport(context, write.table);
             if (
               table?.imported !== TABLE_NAME ||
-              !SCHEMA_MODULES.has(table.moduleId) ||
-              !Array.isArray(set.argument.properties)
+              !SCHEMA_MODULES.has(table.moduleId)
             ) {
               return;
             }
-            for (const property of set.argument.properties) {
-              if (
-                property.type === "Property" &&
-                getPropertyName(property.key) === COLUMN
-              ) {
-                reportWrite(property);
-              }
+            for (const property of activityWrites(write.values)) {
+              reportWrite(property);
             }
           },
         };

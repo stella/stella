@@ -519,6 +519,7 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
         organizationId: bindings.organizationId,
         userId: bindings.userId,
         workspaceIds: [bindings.workspaceId],
+        matterMode: "key and update",
       });
       if (
         access.type !== "held" ||

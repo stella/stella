@@ -279,7 +279,7 @@ const readDocumentState = async (
   if (link === null) {
     return { type: "unlinked" };
   }
-  await authorizeBufferWrite(authority, tx);
+  await authorizeBufferWrite(authority, tx, "share");
   const document = (
     await tx
       .select({

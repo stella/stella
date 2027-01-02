@@ -108,7 +108,7 @@ export const checkKeptLink = async ({
 
   const { change, lastCheck } = linkAfterRead(link, read);
   const recorded = await writer.safeDb(async (tx) => {
-    await authorizeBufferWrite(writer.authority, tx);
+    await authorizeBufferWrite(writer.authority, tx, "share");
     // First: it holds the link to the member and generation this check read.
     if (
       !(await recordLastCheck({

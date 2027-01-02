@@ -665,7 +665,7 @@ export const findKeptVersion = async ({
   WriteFileVersionResult,
   { status: "replayed" }
 > | null> => {
-  await authorizeBufferWrite(authority, tx);
+  await authorizeBufferWrite(authority, tx, "share");
   const current = await tx
     .select({
       entityVersionId: entityVersions.id,
@@ -803,13 +803,16 @@ export const writeFileVersion = async ({
   authority,
   afterWrite,
 }: WriteFileVersionInput): Promise<WriteFileVersionResult> => {
-  await authorizeBufferWrite(authority, tx);
-  const locksFileProperty = FILE_PROPERTY_LOCK[writePolicy.type] === "update";
+  const matterMode =
+    FILE_PROPERTY_LOCK[writePolicy.type] === "update"
+      ? "update"
+      : "no key update";
+  await authorizeBufferWrite(authority, tx, matterMode);
   const lockedWorkspace = await lockFileVersionParents({
     tx,
     organizationId,
     workspaceId,
-    mode: locksFileProperty ? "update" : "no key update",
+    mode: matterMode,
   });
 
   const rooms = await lockReplacedRooms({

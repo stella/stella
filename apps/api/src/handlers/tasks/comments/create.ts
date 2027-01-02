@@ -9,6 +9,7 @@ import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { lockForWrite } from "@/api/lib/db/lock-for-write";
 import { taskCommentWork } from "@/api/lib/entities/comments/audience";
 import { startCommentMentions } from "@/api/lib/entities/comments/mention-work";
 import {
@@ -62,6 +63,12 @@ const createTaskComment = createSafeHandler(
     const organizationId = session.activeOrganizationId;
     const written = yield* Result.await(
       resultTx(safeDb, async (tx) => {
+        // The matter before the task, as a deletion takes them: the comment
+        // refers to both.
+        await lockForWrite(tx, {
+          organizationIds: [],
+          workspaceIds: [workspaceId],
+        });
         const tasks = await tx
           .select({ id: entities.id })
           .from(entities)

@@ -1,13 +1,16 @@
-import { panic, Result } from "better-result";
+import { isPanic, panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 
 import { FOLIO_COLLAB_RECORD_REFUSAL } from "@stll/api-contract/folio-collab";
+import { MATTER_VISIBILITY } from "@stll/api-contract/matter-visibility";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ORGANIZATION_ROLE_NAMES } from "@stll/auth-model";
 import { compareCodeUnit } from "@stll/collation";
 import { withTimeout } from "@stll/concurrency/with-timeout";
 import { roleAllows } from "@stll/permissions";
+import { waitForExternalState } from "@stll/property-testing/external-state";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import type { rootDb, Transaction } from "@/api/db/root";
@@ -50,6 +53,8 @@ import { publishCheckpointInTransaction } from "@/api/lib/entity-versions/publis
 import { officeFileEncryption } from "@/api/lib/files/detect-file-encryption";
 import { allocateFileObject } from "@/api/lib/files/file-object-ids";
 import { cents } from "@/api/lib/money";
+import { filledDocumentAuthority } from "@/api/lib/templates/filled-document-authority";
+import { touchMatterActivity } from "@/api/lib/workspaces/matter-activity";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type {
   GatedTestDatabase,
@@ -1253,6 +1258,155 @@ if (!databaseUrl || !enabled) {
         });
       },
     );
+
+    test("two saves for members whose role reaches the matter both finish", async () => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const connection = { statement_timeout: 5000 };
+        const savers = [
+          openClient({ max: 1, connection }),
+          openClient({ max: 1, connection }),
+        ];
+        const gateClient = openClient({ max: 1 });
+        const observer = openClient({ max: 1 });
+        const fixture = await seedFixture(observer.db);
+        const saverPids = await Promise.all(savers.map(readPid));
+        const gateHeld = Promise.withResolvers<undefined>();
+        const releaseGate = Promise.withResolvers<undefined>();
+        const work: Promise<unknown>[] = [];
+        try {
+          // Without an assignment, the member's access rests on the matter.
+          await observer.db
+            .delete(workspaceMembers)
+            .where(eq(workspaceMembers.workspaceId, fixture.workspaceId));
+          await observer.db
+            .update(workspaces)
+            .set({ visibility: MATTER_VISIBILITY.allMembers })
+            .where(eq(workspaces.id, fixture.workspaceId));
+          // A reference to the matter lets a SHARE lock pass and stops the
+          // UPDATE lock these saves need.
+          work.push(
+            gateClient.db.transaction(async (tx) => {
+              await tx
+                .select({ id: workspaces.id })
+                .from(workspaces)
+                .where(eq(workspaces.id, fixture.workspaceId))
+                .for("key share");
+              gateHeld.resolve(undefined);
+              await releaseGate.promise;
+            }),
+          );
+          await withTimeout(async () => await gateHeld.promise, {
+            timeoutMs: 3000,
+            label: "referenced matter",
+          });
+          const saves = savers.map(
+            async ({ db }) =>
+              await db.transaction(
+                async (tx) =>
+                  await writeFileVersion({
+                    authority: filledDocumentAuthority({
+                      organizationId: fixture.organizationId,
+                      userId: fixture.userId,
+                      workspaceId: fixture.workspaceId,
+                      writes: "update",
+                    }),
+                    tx: testTransaction(tx),
+                    organizationId: fixture.organizationId,
+                    workspaceId: fixture.workspaceId,
+                    entityId: fixture.entityId,
+                    userId: fixture.userId,
+                    recordAuditEvent,
+                    entityVersionId: createSafeId<"entityVersion">(),
+                    fieldId: createSafeId<"field">(),
+                    fileId: allocateFileObject(),
+                    fileName: "replacement.docx",
+                    mimeType: DOCX_MIME_TYPE,
+                    encryption: officeFileEncryption(DOCX_MIME_TYPE),
+                    sizeBytes: 10,
+                    sha256Hex: fixture.sha256Hex,
+                    source: UPLOAD_DOCUMENT_SOURCE,
+                    savedRooms: [],
+                    writePolicy: {
+                      type: "linked-file-pull",
+                      expectedCurrentVersionId: fixture.versionId,
+                      filePropertyId: fixture.propertyId,
+                    },
+                  }),
+              ),
+          );
+          work.push(...saves);
+          await Promise.all(
+            saverPids.map(
+              async (pid) =>
+                await waitForExternalState({
+                  description: "the save waits for the matter",
+                  read: async () =>
+                    (
+                      await observer.sql<{ blocked: boolean }[]>`
+                        SELECT cardinality(pg_blocking_pids(${pid})) > 0 AS blocked`
+                    ).at(0)?.blocked === true,
+                }),
+            ),
+          );
+          releaseGate.resolve(undefined);
+
+          const statuses = (await Promise.all(saves)).map(
+            ({ status }) => status,
+          );
+          // The second finds the version it was made from replaced.
+          expect(statuses.toSorted(compareCodeUnit)).toEqual([
+            "current-version-changed",
+            "ok",
+          ]);
+        } finally {
+          releaseGate.resolve(undefined);
+          await Promise.allSettled(work);
+          await fixture.cleanup();
+        }
+      });
+    });
+
+    test.each([
+      { held: "nothing", mode: null },
+      { held: "a reference to the matter", mode: "key share" as const },
+    ])("matter activity is refused under $held", async ({ mode }) => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const { db } = openClient({ max: 1 });
+        const fixture = await seedFixture(db);
+        const activity = async () =>
+          await db.query.workspaces.findFirst({
+            where: { id: { eq: fixture.workspaceId } },
+            columns: { lastActivityAt: true },
+          });
+        try {
+          const before = await activity();
+          const refusal = await rejectionOf(
+            db.transaction(async (tx) => {
+              if (mode !== null) {
+                await withAggregateLock({
+                  tx: testTransaction(tx),
+                  aggregate: "workspace",
+                  id: {
+                    id: fixture.workspaceId,
+                    organizationId: fixture.organizationId,
+                  },
+                  mode,
+                });
+              }
+              await touchMatterActivity({
+                tx: testTransaction(tx),
+                workspaceId: fixture.workspaceId,
+                at: new Date(0),
+              });
+            }),
+          );
+          expect(isPanic(refusal)).toBe(true);
+          expect(await activity()).toEqual(before);
+        } finally {
+          await fixture.cleanup();
+        }
+      });
+    });
 
     test.each([...VERSION_WRITERS, FINALIZED_UPLOAD])(
       "$version and the dispatch of its document's run both finish",

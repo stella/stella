@@ -135,8 +135,8 @@ describe.skipIf(!runPostgresTests)("document translation publication", () => {
               dependencies: noDerivatives,
               authority: {
                 type: "current-member",
-                authorize: async (tx) => {
-                  await authorizeBufferWrite(input.authority, tx);
+                authorize: async (tx, matterMode) => {
+                  await authorizeBufferWrite(input.authority, tx, matterMode);
                   authorized.resolve(
                     backendPid(
                       await tx.select(backendPidColumns).from(sessionRow),

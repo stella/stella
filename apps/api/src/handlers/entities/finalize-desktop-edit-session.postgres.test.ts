@@ -19,8 +19,10 @@ import {
   resourceRef,
   resourceUpdatedRealtimeEvent,
 } from "@stll/api-contract";
+import { MATTER_VISIBILITY } from "@stll/api-contract/matter-visibility";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { markdownToStellaDocx } from "@stll/docx-authoring/markdown";
+import { waitForExternalState } from "@stll/property-testing/external-state";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex } from "@stll/sha256/node";
 import { createTestClock, settledWithin } from "@stll/test-kit";
@@ -43,12 +45,15 @@ import {
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { envBase } from "@/api/env-base";
 import { HttpStatusResponse } from "@/api/http/status";
+import { runInProcessScope } from "@/api/lib/async-context/context-stores";
 import * as auditOwner from "@/api/lib/audit-log";
 import { realtimeAuthorizers } from "@/api/lib/auth";
 import { createSafeId } from "@/api/lib/branded-types";
 import { createBullMqJobId } from "@/api/lib/bullmq-job-id";
+import { lockWorkspaceLifecycle } from "@/api/lib/db/aggregate-lock";
 import * as auditInsertionOwner from "@/api/lib/db/audit-recording";
 import { hashDesktopEditSessionToken } from "@/api/lib/desktop-edit-sessions";
 import * as enqueueOwner from "@/api/lib/document-processing-enqueue";
@@ -1397,6 +1402,111 @@ describe.skipIf(!enabled)("desktop close transition ownership", () => {
       }
     });
   }
+
+  describe("an expired draft of a colleague whose role reaches the matter", () => {
+    /**
+     * Holds the matter's key until `waiting` recoveries queue behind it, then
+     * runs `holding` as the key's holder and lets the recoveries go on.
+     */
+    const recoverBehindMatterKey = async ({
+      fixture,
+      waiting,
+      holding,
+    }: {
+      fixture: DesktopCloseFixture;
+      waiting: number;
+      holding: (tx: Transaction) => Promise<unknown>;
+    }) => {
+      await rootDb
+        .delete(workspaceMembers)
+        .where(eq(workspaceMembers.workspaceId, fixture.f.workspaceId));
+      await rootDb
+        .update(workspaces)
+        .set({ visibility: MATTER_VISIBILITY.adminsAndAssigned })
+        .where(eq(workspaces.id, fixture.f.workspaceId));
+      let recoveries: ReturnType<typeof fixture.finalize>[] = [];
+      try {
+        await rootDb.transaction(async (tx) => {
+          await lockWorkspaceLifecycle(tx, fixture.f.workspaceId);
+          const pid =
+            (
+              await tx
+                .select({ pid: sql<number>`pg_backend_pid()` })
+                .from(sql`(SELECT 1) AS backend`)
+            ).at(0)?.pid ?? panic("Missing backend");
+          recoveries = Array.from(
+            { length: waiting },
+            async () =>
+              await runInProcessScope(async () => await fixture.finalize()),
+          );
+          await waitForExternalState({
+            description: "every recovery waits for the matter's key",
+            read: async () =>
+              (
+                await rootDb
+                  .select({
+                    waiting: sql<number>`count(DISTINCT pid)::int`,
+                  })
+                  .from(sql`pg_locks`)
+                  .where(
+                    sql`locktype = 'advisory' AND NOT granted AND ${pid}::int = ANY(pg_blocking_pids(pid))`,
+                  )
+              ).at(0)?.waiting === waiting,
+          });
+          await holding(tx);
+        });
+      } finally {
+        await Promise.allSettled(recoveries);
+      }
+      return await Promise.all(recoveries);
+    };
+
+    test.each([
+      {
+        beside: "another recovery of it",
+        waiting: 2,
+        holding: async () => undefined,
+      },
+      {
+        beside: "a writer that takes the matter",
+        waiting: 1,
+        holding: async (tx: Transaction, { f }: DesktopCloseFixture) =>
+          await tx
+            .select({ id: workspaces.id })
+            .from(workspaces)
+            .where(eq(workspaces.id, f.workspaceId))
+            .for("update"),
+      },
+    ])("is published once beside $beside", async ({ waiting, holding }) => {
+      const fixture = await prepareDesktopClose("finalized", "expiry");
+      const enqueues = observeDesktopEnqueues(fixture);
+      const tails = observeFinishTails();
+      try {
+        const results = await recoverBehindMatterKey({
+          fixture,
+          waiting,
+          holding: async (tx) => await holding(tx, fixture),
+        });
+        await tails.settled(1);
+        const state = await fixture.read();
+        for (const run of state.native) {
+          enqueues.own(run.id);
+        }
+        expect(
+          results.filter((result) => !(result instanceof HttpStatusResponse)),
+        ).toEqual([expect.objectContaining({ outcome: "finalized" })]);
+        expect(state.session.status).toBe("finalized");
+        expect(state.versions).toHaveLength(2);
+      } finally {
+        tails.restore();
+        try {
+          await enqueues.close();
+        } finally {
+          await fixture.dispose();
+        }
+      }
+    });
+  });
 
   test("a finished edit tells whom its comments name, once, and a comment undone before it tells nobody", async () => {
     const fixture = await prepareDesktopClose("finalized");

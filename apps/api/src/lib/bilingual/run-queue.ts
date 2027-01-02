@@ -50,6 +50,7 @@ import { BullMqWorker, createLazyBullMqQueue } from "@/api/lib/bullmq-queue";
 import type { BullMqWorkerContext } from "@/api/lib/bullmq-queue";
 import type { RequeueableQueue } from "@/api/lib/bullmq-requeue";
 import { createTimestampIdCursorCodec } from "@/api/lib/db-pagination";
+import type { MatterHoldMode } from "@/api/lib/db/member-access-hold";
 import {
   hasCurrentActiveWorkspaceMemberPermission,
   requireCurrentActiveWorkspaceMemberPermission,
@@ -396,9 +397,11 @@ const BILINGUAL_RUN_PERMISSIONS = {
 const requireRunAuthority = async (
   actor: RunActor,
   tx: Transaction,
+  matterMode: MatterHoldMode = "share",
 ): Promise<void> => {
   await requireCurrentActiveWorkspaceMemberPermission({
     db: tx,
+    matterMode,
     organizationId: actor.organizationId,
     userId: actor.userId,
     workspaceId: actor.workspaceId,
@@ -535,8 +538,8 @@ const runWriter = (actor: RunActor) => ({
   safeDb: actor.writeSafeDb,
   authority: {
     type: "current-member",
-    authorize: async (tx: Transaction) => {
-      await requireRunAuthority(actor, tx);
+    authorize: async (tx: Transaction, matterMode: MatterHoldMode) => {
+      await requireRunAuthority(actor, tx, matterMode);
     },
   } satisfies BufferWriteAuthority,
   organizationId: actor.organizationId,

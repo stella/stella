@@ -584,7 +584,7 @@ const createDocument = async ({
       // Delayed actors must lock their current authority before the
       // workspace cap/lifecycle row. This preserves the canonical member →
       // assignment → workspace lock order used by role and access changes.
-      await authorizeBufferWrite(authority, tx);
+      await authorizeBufferWrite(authority, tx, "update");
       // See `lockWorkspacesForEntityCap` for the canonical lock
       // order every entity-creating path follows (issue #1139).
       const workspaceStatus = await lockWorkspaceForEntityCreate(

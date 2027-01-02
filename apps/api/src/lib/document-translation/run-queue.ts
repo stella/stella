@@ -51,6 +51,7 @@ import { BullMqWorker, createLazyBullMqQueue } from "@/api/lib/bullmq-queue";
 import type { BullMqWorkerContext } from "@/api/lib/bullmq-queue";
 import { requeueDeterministicJob } from "@/api/lib/bullmq-requeue";
 import type { RequeueableQueue } from "@/api/lib/bullmq-requeue";
+import type { MatterHoldMode } from "@/api/lib/db/member-access-hold";
 import {
   hasCurrentActiveWorkspaceMemberPermission,
   requireCurrentActiveWorkspaceMemberPermission,
@@ -234,9 +235,11 @@ const DOCUMENT_TRANSLATION_RUN_PERMISSIONS = {
 const requireRunAuthority = async (
   actor: RunActor,
   tx: Transaction,
+  matterMode: MatterHoldMode = "share",
 ): Promise<void> => {
   await requireCurrentActiveWorkspaceMemberPermission({
     db: tx,
+    matterMode,
     organizationId: actor.organizationId,
     userId: actor.userId,
     workspaceId: actor.workspaceId,
@@ -1405,8 +1408,8 @@ const executeRun = async ({
     scanWarnings: scanned.value.scanWarnings ?? undefined,
     authority: {
       type: "current-member",
-      authorize: async (tx) => {
-        await requireRunAuthority(actor, tx);
+      authorize: async (tx, matterMode) => {
+        await requireRunAuthority(actor, tx, matterMode);
       },
     },
     afterCreate: async (tx, createdOutput) => {

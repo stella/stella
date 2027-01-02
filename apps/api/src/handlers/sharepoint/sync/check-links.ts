@@ -558,9 +558,10 @@ const pullAheadLinks = async ({
     // permission first, before the version writer's locks.
     authority: {
       type: "current-member",
-      authorize: async (tx) => {
+      authorize: async (tx, matterMode) => {
         await requireCurrentActiveWorkspaceMemberPermission({
           db: tx,
+          matterMode,
           organizationId: actor.organizationId,
           userId: actor.userId,
           workspaceId: actor.workspaceId,

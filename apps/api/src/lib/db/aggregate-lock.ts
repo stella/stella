@@ -1018,6 +1018,24 @@ const allOrderingReservations = (
   }
   return reservations;
 };
+/** Whether the transaction holds the lock already; a weaker one is refused. */
+const assertNoUpgrade = (
+  history: LockHistory,
+  lock: HeldLock,
+): "covered" | "new" => {
+  const held = allHeldLocks(history).filter(
+    (previous) => previous.key === lock.key,
+  );
+  if (held.some((previous) => modeCovers(previous.mode, lock.mode))) {
+    return "covered";
+  }
+  if (held.length > 0) {
+    panic(
+      "Take the strongest aggregate row mode first; use NOWAIT for upgrades",
+    );
+  }
+  return "new";
+};
 const assertLockOrder = (
   history: LockHistory,
   lock: HeldLock,
@@ -1031,19 +1049,8 @@ const assertLockOrder = (
   if (wait === "nowait") {
     return;
   }
-  const held = allHeldLocks(history);
-  if (
-    held.some(
-      (previous) =>
-        previous.key === lock.key && modeCovers(previous.mode, lock.mode),
-    )
-  ) {
+  if (assertNoUpgrade(history, lock) === "covered") {
     return;
-  }
-  if (held.some((previous) => previous.key === lock.key)) {
-    panic(
-      "Take the strongest aggregate row mode first; use NOWAIT for upgrades",
-    );
   }
   if (
     allOrderingReservations(history).some(
@@ -1071,8 +1078,7 @@ const retainReservation = (
         : reservation.orderKey,
   });
 };
-const retainLock = (history: LockHistory, lock: HeldLock): void => {
-  retainReservation(history, lock);
+const retainHeldLock = (history: LockHistory, lock: HeldLock): void => {
   const previous = history.held.get(lock.key);
   history.held.set(
     lock.key,
@@ -1090,6 +1096,10 @@ const retainLock = (history: LockHistory, lock: HeldLock): void => {
             : lock.mode,
         },
   );
+};
+const retainLock = (history: LockHistory, lock: HeldLock): void => {
+  retainReservation(history, lock);
+  retainHeldLock(history, lock);
 };
 
 /** The `chatThread` aggregate is the chat's row, whichever call locks it. */
@@ -6529,7 +6539,10 @@ type MatterAccessWorkspaceRowsLockOptions = Omit<
 >;
 
 /**
- * Lock in stable matter order. A narrowing predicate can
+ * Lock in stable matter order, and record the rows: a later, stronger lock of
+ * one in the transaction is refused. Access checked at `share` keeps its own
+ * place in the order, since a chat's matters are known only once its row is
+ * locked; the stronger modes take the matter's. A narrowing predicate can
  * select the unassigned matters whose reach depends on their row. Decide
  * access in a later statement, using only identities covered by held locks.
  */
@@ -6543,7 +6556,31 @@ export const lockMatterAccessWorkspaceRows = async ({
   if (workspaceIds.length === 0) {
     return [];
   }
-  return await tx
+  const history = lockHistory(tx);
+  assertAggregateLevelAvailable(history);
+  const locks = new Map(
+    workspaceIds
+      .map((id) => id.toLowerCase())
+      .toSorted(compareCodeUnit)
+      .map((id) => [
+        id,
+        physicalRowLock({
+          aggregate: "workspace",
+          table: getTableName(workspaces),
+          values: [id],
+          mode,
+        }),
+      ]),
+  );
+  for (const lock of locks.values()) {
+    if (mode === "share") {
+      assertNoUpgrade(history, lock);
+    } else {
+      assertLockOrder(history, lock, "block");
+    }
+  }
+  history.status = "acquiring";
+  const rows = await tx
     .select({ id: workspaces.id })
     .from(workspaces)
     .where(
@@ -6556,6 +6593,17 @@ export const lockMatterAccessWorkspaceRows = async ({
     .orderBy(workspaces.id)
     .limit(workspaceIds.length)
     .for(mode);
+  for (const { id } of rows) {
+    const lock =
+      locks.get(id) ?? panic("Matter access returned an undeclared row");
+    if (mode === "share") {
+      retainHeldLock(history, lock);
+    } else {
+      retainLock(history, lock);
+    }
+  }
+  completeAcquisition(history);
+  return rows;
 };
 
 type HoldLiveSourceWorkspacesOptions = {

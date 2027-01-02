@@ -372,7 +372,7 @@ const refuse = async ({
     return Result.ok({ ...refused, revision: null });
   }
   const written = await writer.safeDb(async (tx) => {
-    await authorizeBufferWrite(writer.authority, tx);
+    await authorizeBufferWrite(writer.authority, tx, "share");
     const moved = await transition({
       tx,
       spec: TRANSITIONS.sharepointFileLinks,
@@ -499,7 +499,7 @@ const settleUnchanged = async (
   remote: RemoteRecord,
 ): Promise<Result<PullOutcome, SafeDbError>> => {
   const settled = await writer.safeDb(async (tx) => {
-    await authorizeBufferWrite(writer.authority, tx);
+    await authorizeBufferWrite(writer.authority, tx, "share");
     return await settleInSync({ tx, writer, link, remote, version: null });
   });
   return settled.map((revision) =>

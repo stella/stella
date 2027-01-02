@@ -19,6 +19,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 
 import type { SafeDbError } from "@/api/db/safe-db-types";
 import {
+  entities,
   SHAREPOINT_PUSH_ATTEMPT_KIND,
   SHAREPOINT_PUSH_ATTEMPT_STATUS,
   sharepointFileLinks,
@@ -47,6 +48,7 @@ import {
 } from "@/api/handlers/sharepoint/sync/push-link";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { lockForWrite } from "@/api/lib/db/lock-for-write";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transition } from "@/api/lib/db/transitions";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
@@ -62,7 +64,7 @@ export const CREATE_OUTCOME = {
    * link; this save sent nothing, so its version is not in the file.
    */
   recovered: "recovered",
-  /** Another request settled this save's attempt first. */
+  /** Another request settled this save's attempt first, or the document is gone. */
   superseded: "superseded",
   /** SharePoint did not create the file; the folder is as it was. */
   refused: "refused",
@@ -92,13 +94,16 @@ const CLAIM = {
   unresolved: "unresolved",
   busy: "busy",
   linked: "linked",
+  /** The document is gone. */
+  superseded: "superseded",
 } as const;
 
 type Claim =
   | { type: typeof CLAIM.claimed; attempt: CreateAttempt }
   | { type: typeof CLAIM.unresolved; attempt: CreateAttempt }
   | { type: typeof CLAIM.busy }
-  | { type: typeof CLAIM.linked };
+  | { type: typeof CLAIM.linked }
+  | { type: typeof CLAIM.superseded };
 
 type ClaimOptions = {
   writer: PushWriter;
@@ -124,6 +129,25 @@ const claimCreate = async ({
   now,
 }: ClaimOptions): Promise<Result<Claim, SafeDbError>> =>
   await writer.safeDb(async (tx): Promise<Claim> => {
+    // The matter before the document, as a deletion takes them: the attempt
+    // refers to both.
+    await lockForWrite(tx, {
+      organizationIds: [],
+      workspaceIds: [writer.workspaceId],
+    });
+    const documents = await tx
+      .select({ id: entities.id })
+      .from(entities)
+      .where(
+        and(
+          eq(entities.id, entityId),
+          eq(entities.workspaceId, writer.workspaceId),
+        ),
+      )
+      .limit(1);
+    if (documents.length === 0) {
+      return { type: CLAIM.superseded };
+    }
     const isLinked = async () =>
       (
         await tx
@@ -250,6 +274,12 @@ const settleCreated = async ({
   file,
 }: SettleCreatedOptions): Promise<Result<CreateOutcome, SafeDbError>> =>
   await writer.safeDb(async (tx): Promise<CreateOutcome> => {
+    // The matter before the attempt and the document, as a deletion takes
+    // them: the link refers to all three.
+    await lockForWrite(tx, {
+      organizationIds: [],
+      workspaceIds: [writer.workspaceId],
+    });
     const committed = await transition({
       tx,
       spec: TRANSITIONS.sharepointPushAttempts,
@@ -551,6 +581,8 @@ export const createLinkedFile = async ({
       return Result.ok({ type: CREATE_OUTCOME.busy });
     case CLAIM.linked:
       return Result.ok({ type: CREATE_OUTCOME.linked });
+    case CLAIM.superseded:
+      return Result.ok({ type: CREATE_OUTCOME.superseded });
     case CLAIM.claimed:
       break;
     default:

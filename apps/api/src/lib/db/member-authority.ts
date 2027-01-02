@@ -12,7 +12,10 @@ import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import type { SafeId } from "@/api/lib/branded-types";
 import { accountAllowsAccess } from "@/api/lib/db/account-access-predicate";
 import { lockMemberAccessRow } from "@/api/lib/db/aggregate-lock";
-import { holdMemberAccessOnTx } from "@/api/lib/db/member-access-hold";
+import {
+  holdMemberAccessOnTx,
+  type MatterHoldMode,
+} from "@/api/lib/db/member-access-hold";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isMemberRole } from "@/api/lib/member-roles";
@@ -119,6 +122,8 @@ export const resolveWorkspaceMemberAccess = async (
 
 type CurrentWorkspaceMemberPermissionOptions = WorkspaceMemberLookup & {
   db: Transaction;
+  /** The strength the transaction's own writes need; `share` when omitted. */
+  matterMode?: MatterHoldMode;
   permissions: PermissionInput;
 };
 
@@ -127,6 +132,7 @@ type LostMemberAuthority = "matter" | "role";
 
 const lostActiveWorkspaceMemberAuthority = async ({
   db,
+  matterMode = "share",
   permissions,
   ...lookup
 }: CurrentWorkspaceMemberPermissionOptions): Promise<LostMemberAuthority | null> => {
@@ -134,6 +140,7 @@ const lostActiveWorkspaceMemberAuthority = async ({
     organizationId: lookup.organizationId,
     userId: lookup.userId,
     workspaceIds: [lookup.workspaceId],
+    matterMode,
   });
   if (
     held.type === "not-member" ||
@@ -183,7 +190,10 @@ export const readableMattersOfMember = async ({
   permissions,
   userId,
   workspaceIds,
-}: Omit<CurrentWorkspaceMemberPermissionOptions, "workspaceId"> & {
+}: Omit<
+  CurrentWorkspaceMemberPermissionOptions,
+  "matterMode" | "workspaceId"
+> & {
   workspaceIds: readonly SafeId<"workspace">[];
 }): Promise<ReadonlySet<SafeId<"workspace">>> => {
   const held = await holdMemberAccessOnTx(db, {

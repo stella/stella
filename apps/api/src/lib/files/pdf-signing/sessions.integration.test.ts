@@ -479,7 +479,11 @@ describe("pdf signing session authorization", () => {
       expect(
         await transactionScopedDb(testDb)(
           async (tx) =>
-            await holdCurrentPdfSigningWriteAuthority(tx, authorized.value),
+            await holdCurrentPdfSigningWriteAuthority(
+              tx,
+              authorized.value,
+              "no key update",
+            ),
         ),
       ).toBe(false);
     } finally {
