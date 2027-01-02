@@ -1696,7 +1696,9 @@
   },
   "updates": {
     "ready": "Ein Update ist bereit",
-    "restart": "Neu starten"
+    "restart": "Neu starten",
+    "restartDictationMessage": "Das Diktat ist noch nicht beendet oder gespeichert. Um es zu behalten, beenden Sie es zuerst.",
+    "restartDictationTitle": "Neu starten und das nicht gespeicherte Diktat löschen?"
   },
   "writes": {
     "consentNeeded": "Damit die App Änderungen vornehmen kann, braucht stella Ihre Erlaubnis. Melden Sie sich erneut an, um sie zu erteilen.",

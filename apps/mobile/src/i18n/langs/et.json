@@ -1696,7 +1696,9 @@
   },
   "updates": {
     "ready": "Uuendus on valmis",
-    "restart": "Taaskäivita"
+    "restart": "Taaskäivita",
+    "restartDictationMessage": "Diktaat ei ole veel lõpetatud või salvestatud. Selle säilitamiseks lõpetage see kõigepealt.",
+    "restartDictationTitle": "Kas taaskäivitada ja kustutada salvestamata diktaat?"
   },
   "writes": {
     "consentNeeded": "Et rakendusest muudatusi teha, vajab stella teie luba. Selle andmiseks logige uuesti sisse.",
