@@ -11,6 +11,7 @@ import {
   LEGACY_GUEST_ANNOTATIONS_STORAGE_KEY,
   MATTER_SKILL_PINS_PREFIX,
   MCP_OAUTH_REQUEST_STORAGE_KEY,
+  PDF_READING_STYLE_STORAGE_KEY,
   READER_PROVISION_MODE_STORAGE_KEY,
   SKILL_REVIEW_STORAGE_PREFIX,
 } from "@/lib/account/storage-keys";
@@ -164,6 +165,13 @@ export const USER_STORAGE_FAMILIES: readonly UserStorageFamily[] = [
     area: "local",
     prefix: MATTER_SKILL_PINS_PREFIX,
     restoration: "data",
+    owner: "scoped",
+    retention: "kept-for-owner",
+  },
+  {
+    area: "local",
+    prefix: PDF_READING_STYLE_STORAGE_KEY,
+    restoration: "layout",
     owner: "scoped",
     retention: "kept-for-owner",
   },

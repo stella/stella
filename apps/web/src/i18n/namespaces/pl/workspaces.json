@@ -1614,6 +1614,17 @@
       "passwordLabel": "Wprowadź hasło do pliku PDF",
       "placeSignatureFirst": "Najpierw umieść podpis na stronie.",
       "previousPage": "Poprzednia strona",
+      "reader": {
+        "largerText": "Większy tekst",
+        "noReadableText": "Na tej stronie nie ma czytelnego tekstu",
+        "originalPage": "Pokaż oryginalną stronę",
+        "readingMode": "Tryb czytania",
+        "readingSettings": "Ustawienia czytania",
+        "sansSerif": "Bezszeryfowa",
+        "sepia": "Tonacja sepii",
+        "serif": "Szeryfowa",
+        "smallerText": "Mniejszy tekst"
+      },
       "selection": {
         "pageLocator": "s. {page}",
         "pageRangeLocator": "s. {start}–{end}"

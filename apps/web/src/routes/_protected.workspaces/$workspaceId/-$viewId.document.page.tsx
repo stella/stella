@@ -12,6 +12,7 @@ import { Button } from "@stll/ui/button";
 import { useTaskDisplayName } from "@stll/ui/task-name";
 
 import { framePart } from "@/components/frame-part";
+import { usePdfReading } from "@/components/pdf/reading-style";
 import {
   OriginalDownload,
   pdfFileRecovery,
@@ -588,6 +589,11 @@ function RouteComponentInner({
 
   const [pinned, setPinned] = useState<InlinePdfSource | null>(null);
   const [pdfEditable, setPdfEditable] = useState(false);
+  const reader = usePdfReading({
+    fieldId,
+    isPdf: activeMimeType === PDF_MIME_TYPE,
+    organizing: isPDFPageOrganizerOpen,
+  });
   const [pdfDirty, setPdfDirty] = useState(false);
   const pdfEditor = useRef<InlinePdfEditorHandle>(null);
   const [savedPdfFieldId, setSavedPdfFieldId] = useState<string | null>(null);
@@ -905,6 +911,8 @@ function RouteComponentInner({
         !isPDFPageOrganizerOpen && (
           <DocumentToolbarRow>
             <PdfViewerControls
+              reading={reader.settings}
+              toggleReading={reader.toggle}
               currentPage={pageNumber}
               downloadRenditions={downloadRenditions}
               extraControls={
@@ -1178,6 +1186,7 @@ function RouteComponentInner({
                     <AnonymizeScrollSync />
                     <JustificationScrollSync />
                     <PdfViewer
+                      reading={reader.view}
                       inlineEditor={
                         pdfSource
                           ? {

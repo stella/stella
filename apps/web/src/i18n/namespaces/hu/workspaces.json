@@ -1614,6 +1614,17 @@
       "passwordLabel": "Adja meg a PDF jelszavát",
       "placeSignatureFirst": "Először helyezze el az aláírást az oldalon.",
       "previousPage": "Előző oldal",
+      "reader": {
+        "largerText": "Nagyobb szöveg",
+        "noReadableText": "Ezen az oldalon nincs olvasható szöveg",
+        "originalPage": "Eredeti oldal megjelenítése",
+        "readingMode": "Olvasási mód",
+        "readingSettings": "Olvasási beállítások",
+        "sansSerif": "Talpatlan",
+        "sepia": "Szépia",
+        "serif": "Talpas",
+        "smallerText": "Kisebb szöveg"
+      },
       "selection": {
         "pageLocator": "{page}. o.",
         "pageRangeLocator": "{start}–{end}. o."

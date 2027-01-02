@@ -1614,6 +1614,17 @@
       "passwordLabel": "Ievadiet PDF paroli",
       "placeSignatureFirst": "Vispirms novietojiet parakstu lapā.",
       "previousPage": "Iepriekšējā lappuse",
+      "reader": {
+        "largerText": "Lielāks teksts",
+        "noReadableText": "Šajā lapā nav salasāma teksta",
+        "originalPage": "Rādīt oriģinālo lapu",
+        "readingMode": "Lasīšanas režīms",
+        "readingSettings": "Lasīšanas iestatījumi",
+        "sansSerif": "Bezserifa fonts",
+        "sepia": "Sēpija",
+        "serif": "Serifa fonts",
+        "smallerText": "Mazāks teksts"
+      },
       "selection": {
         "pageLocator": "{page}. lpp.",
         "pageRangeLocator": "{start}.–{end}. lpp."
