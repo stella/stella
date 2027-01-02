@@ -19,6 +19,7 @@ import {
   workspaceViews,
 } from "@/api/db/schema";
 import type { FieldContent, PropertyTool } from "@/api/db/schema-validators";
+import { readInSnapshot } from "@/api/db/scoped";
 import { organizationWorkspaceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { captureError } from "@/api/lib/analytics/capture";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
@@ -566,8 +567,9 @@ export const createDuplicateWorkspace = (
         }) === "available";
       const targetWorkspaceId = createSafeId<"workspace">();
 
+      // Cells name their options by the word, so both come from one moment.
       const snapshot = yield* Result.await(
-        safeDb(async (tx) => {
+        readInSnapshot(safeDb, async (tx) => {
           const workspace = await tx.query.workspaces.findFirst({
             where: { id: { eq: sourceWorkspaceId } },
             columns: {
@@ -672,7 +674,7 @@ export const createDuplicateWorkspace = (
           >();
           const fieldIds = new Map<SafeId<"field">, SafeId<"field">>();
           // Over the limit nothing is copied, so nothing more is read. A cell
-          // whose column is not copied (added between the reads) stays behind
+          // whose column is not copied (past the column limit) stays behind
           // here, together with its file, lock and citations.
           const copiedEntities = (
             sourceEntities.length > LIMITS.entitiesCount ? [] : sourceEntities
