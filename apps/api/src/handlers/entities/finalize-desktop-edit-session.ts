@@ -40,6 +40,7 @@ import { resourceIdSchema } from "@/api/lib/custom-schema";
 import {
   lockDesktopEditSession,
   lockWorkspaceLifecycle,
+  retainMatterRows,
 } from "@/api/lib/db/aggregate-lock";
 import { holdMemberAccessOnTx } from "@/api/lib/db/member-access-hold";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
@@ -150,6 +151,7 @@ import {
   processExtraction,
   requestNativeExtractionRun,
 } from "@/api/lib/search/process-extraction";
+import { touchMatterActivity } from "@/api/lib/workspaces/matter-activity";
 
 const cleanupFailure = failureSink({
   event: "desktop_edit.finalize_cleanup_failed",
@@ -532,6 +534,9 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
       .where(eq(workspaces.id, authorizedSession.value.workspaceId))
       .limit(1)
       .for("update");
+    if (workspaceRows.length > 0) {
+      retainMatterRows(tx, [authorizedSession.value.workspaceId]);
+    }
     if (!workspaceAcceptsWrites(workspaceRows.at(0)?.status)) {
       return {
         error: { message: "Workspace is not active", statusCode: 409 },
@@ -1132,10 +1137,11 @@ const finalizeSession = async (options: FinalizeSessionOptions) => {
           })
           .where(eq(entities.id, editSession.entityId));
 
-        await auditTx
-          .update(workspaces)
-          .set({ lastActivityAt: new Date() })
-          .where(eq(workspaces.id, authorizedSession.value.workspaceId));
+        await touchMatterActivity({
+          tx: auditTx,
+          workspaceId: authorizedSession.value.workspaceId,
+          at: new Date(),
+        });
 
         await requestNativeExtractionRun({
           entityId: editSession.entityId,

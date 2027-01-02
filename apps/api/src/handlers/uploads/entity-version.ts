@@ -181,7 +181,9 @@ const PDF_KEY = "entityVersion.enqueuePdfDerivative";
 
 type VersionFollowUpWork = Parameters<
   typeof enqueuePdfDerivativeOrMarkFailed
->[0] & { versionId: SafeId<"entityVersion"> };
+>[0] & {
+  versionId: SafeId<"entityVersion">;
+};
 
 /** Work a promoted version starts after commit; none of it blocks the upload. */
 const startVersionFollowUpWork = ({
@@ -306,7 +308,7 @@ export const finalizeEntityVersion = async function* ({
         tx,
         organizationIds: [],
         workspaceIds: [workspaceId],
-        mode: "key share",
+        mode: "no key update",
       });
       const claimRows = await tx
         .select({ id: pendingUploads.id })

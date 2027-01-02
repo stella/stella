@@ -77,6 +77,7 @@ import {
   requireNoHold,
 } from "@/api/lib/workspaces/legal-holds/holds";
 import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
+import { touchMatterActivity } from "@/api/lib/workspaces/matter-activity";
 
 import { selectCanonicalFileContents } from "./delete-file-snapshot";
 import { withContents } from "./deletion-tree";
@@ -448,10 +449,7 @@ export const deleteEntitiesHandler = async function* ({
           parentId: entities.parentId,
         });
 
-      await tx
-        .update(workspaces)
-        .set({ lastActivityAt: new Date() })
-        .where(eq(workspaces.id, workspaceId));
+      await touchMatterActivity({ tx, workspaceId, at: new Date() });
       await enqueueWorkspaceSearchRepairs(tx, [workspaceId]);
 
       await recordAuditEvent(tx, [

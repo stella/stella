@@ -10,7 +10,7 @@ import { withTimeout } from "@stll/concurrency/with-timeout";
 import { roleAllows } from "@stll/permissions";
 
 import { member, organization, user } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
+import type { rootDb, Transaction } from "@/api/db/root";
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
@@ -36,10 +36,12 @@ import { archiveWorkspaceHandler } from "@/api/handlers/workspaces/archive";
 import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
+import { reserveObjectCleanupIntent } from "@/api/lib/buffer-intent-reconciliation";
 import {
   lockWorkspaceLifecycle,
   withAggregateLock,
 } from "@/api/lib/db/aggregate-lock";
+import { processDocumentProcessingRun } from "@/api/lib/document-processing-queue";
 import { UPLOAD_DOCUMENT_SOURCE } from "@/api/lib/document-source";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { lockWorkspaceForEntityCreate } from "@/api/lib/entity-cap-lock";
@@ -57,6 +59,7 @@ import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 
@@ -427,6 +430,98 @@ const VERSION_WRITERS = [
     },
   },
 ];
+
+const FINALIZED_UPLOAD = {
+  version: "a finalized upload",
+  write: async ({ db, fixture, audit }: VersionWriterOptions) => {
+    const document = await db.query.entities.findFirst({
+      where: { id: { eq: fixture.entityId } },
+      columns: { currentVersionId: true },
+    });
+    const bytes = new ArrayBuffer(10);
+    const result = await Result.gen(() =>
+      finalizeEntityVersion({
+        safeDb: safeDbFromScoped(memberScope(db, fixture)),
+        recordAuditEvent: audit,
+        organizationId: fixture.organizationId,
+        workspaceId: fixture.workspaceId,
+        userId: fixture.userId,
+        declaredName: "replacement.txt",
+        declaredMime: "text/plain",
+        declaredSize: 10,
+        declaredSha256Hex: fixture.sha256Hex,
+        purposeData: {
+          type: "entity_version",
+          entityId: fixture.entityId,
+          expectedCurrentVersionId:
+            document?.currentVersionId ?? panic("Missing current version"),
+        },
+        scanned: testScannedFile({ bytes, mimeType: "text/plain" }),
+        scanWarnings: undefined,
+        uploadId: fixture.uploadId,
+        fileBuffer: bytes,
+        claimRequestId: "version-lock-claim",
+        promoteTmpObject: async (objectKey) => {
+          const reserved = await reserveObjectCleanupIntent({
+            objectKey,
+            organizationId: fixture.organizationId,
+            safeDb: safeDbFromScoped(memberScope(db, fixture)),
+            workspaceId: fixture.workspaceId,
+          });
+          return Result.ok({
+            intentId: reserved.unwrap(),
+            cleanup: async () => undefined,
+          });
+        },
+      }),
+    );
+    expect(result).toMatchObject({
+      value: { finalizedResult: { type: "entity_version" } },
+    });
+  },
+};
+
+/** Gives the fixture's document a second, current version. */
+const addCurrentVersion = async (db: GatedTestDb, fixture: Fixture) => {
+  const versionId = createSafeId<"entityVersion">();
+  await db.insert(entityVersions).values({
+    id: versionId,
+    entityId: fixture.entityId,
+    workspaceId: fixture.workspaceId,
+    versionNumber: 2,
+  });
+  await db
+    .update(entities)
+    .set({ currentVersionId: versionId })
+    .where(eq(entities.id, fixture.entityId));
+  await db
+    .update(folioCollabRooms)
+    .set({ baseVersionId: versionId, lastActivityAt: new Date(0) })
+    .where(eq(folioCollabRooms.id, fixture.roomId));
+  return versionId;
+};
+
+const queueExtraction = async (
+  db: GatedTestDb,
+  fixture: Fixture,
+  entityVersionId: Fixture["versionId"],
+) => {
+  const runId = createSafeId<"documentProcessingRun">();
+  await db.insert(documentProcessingRuns).values({
+    id: runId,
+    organizationId: fixture.organizationId,
+    workspaceId: fixture.workspaceId,
+    entityId: fixture.entityId,
+    entityVersionId,
+    fieldId: fixture.fieldId,
+    sourceFileId: Bun.randomUUIDv7(),
+    sourceSha256Hex: fixture.sha256Hex,
+    kind: "native-extraction",
+    requestSource: "upload",
+    status: "queued",
+  });
+  return runId;
+};
 
 /** What the shared edit stores under the matter and its room. */
 const ROOM_WRITERS = [
@@ -1105,21 +1200,7 @@ if (!databaseUrl || !enabled) {
           let versionWork: Promise<void> | undefined;
           let roomWork: Promise<void> | undefined;
           try {
-            const versionId = createSafeId<"entityVersion">();
-            await observer.db.insert(entityVersions).values({
-              id: versionId,
-              entityId: fixture.entityId,
-              workspaceId: fixture.workspaceId,
-              versionNumber: 2,
-            });
-            await observer.db
-              .update(entities)
-              .set({ currentVersionId: versionId })
-              .where(eq(entities.id, fixture.entityId));
-            await observer.db
-              .update(folioCollabRooms)
-              .set({ baseVersionId: versionId, lastActivityAt: new Date(0) })
-              .where(eq(folioCollabRooms.id, fixture.roomId));
+            const versionId = await addCurrentVersion(observer.db, fixture);
 
             // Stops with the room moved and the matter not yet updated.
             versionWork = write({
@@ -1167,6 +1248,106 @@ if (!databaseUrl || !enabled) {
             await Promise.allSettled(
               [versionWork, roomWork].filter((work) => work !== undefined),
             );
+            await fixture.cleanup();
+          }
+        });
+      },
+    );
+
+    test.each([...VERSION_WRITERS, FINALIZED_UPLOAD])(
+      "$version and the dispatch of its document's run both finish",
+      async ({ write }) => {
+        await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+          const connection = { statement_timeout: 5000 };
+          const versionClient = openClient({ max: 1, connection });
+          const dispatchClient = openClient({ max: 1, connection });
+          const gateClient = openClient({ max: 1 });
+          const observer = openClient({ max: 1 });
+          const fixture = await seedFixture(observer.db);
+          const versionPid = await readPid(versionClient);
+          const dispatchPid = await readPid(dispatchClient);
+          const gatePid = await readPid(gateClient);
+          const gateHeld = Promise.withResolvers<undefined>();
+          const releaseGate = Promise.withResolvers<undefined>();
+          const work: Promise<unknown>[] = [];
+          try {
+            const versionId = await addCurrentVersion(observer.db, fixture);
+            const runId = await queueExtraction(
+              observer.db,
+              fixture,
+              versionId,
+            );
+            await observer.db
+              .update(workspaces)
+              .set({ lastActivityAt: new Date(0) })
+              .where(eq(workspaces.id, fixture.workspaceId));
+
+            // A new version's fields reference the file column, so this stops
+            // the writer with the document locked and the matter's activity
+            // not yet recorded.
+            work.push(
+              gateClient.db.transaction(async (tx) => {
+                await tx
+                  .select({ id: properties.id })
+                  .from(properties)
+                  .where(eq(properties.id, fixture.propertyId))
+                  .for("update");
+                gateHeld.resolve(undefined);
+                await releaseGate.promise;
+              }),
+            );
+            await withTimeout(async () => await gateHeld.promise, {
+              timeoutMs: 3000,
+              label: "held file column",
+            });
+            work.push(
+              write({
+                db: versionClient.db,
+                fixture,
+                audit: recordAuditEvent,
+              }),
+            );
+            await waitForBlockedPid(observer.sql, {
+              waitingPid: versionPid,
+              holdingPid: gatePid,
+            });
+            work.push(
+              processDocumentProcessingRun(
+                asTestRaw<typeof rootDb>(dispatchClient.db),
+                runId,
+                new AbortController().signal,
+              ),
+            );
+            await waitForBlockedPid(observer.sql, {
+              waitingPid: dispatchPid,
+              holdingPid: versionPid,
+            });
+            releaseGate.resolve(undefined);
+            await Promise.all(work);
+
+            const document = await observer.db.query.entities.findFirst({
+              where: { id: { eq: fixture.entityId } },
+              columns: { currentVersionId: true },
+            });
+            expect(document?.currentVersionId).not.toBe(versionId);
+            const matter = await observer.db.query.workspaces.findFirst({
+              where: { id: { eq: fixture.workspaceId } },
+              columns: { lastActivityAt: true },
+            });
+            expect(matter?.lastActivityAt).not.toEqual(new Date(0));
+            // The run reads the matter and the document after the writer.
+            expect(
+              await observer.db.query.documentProcessingRuns.findFirst({
+                where: { id: { eq: runId } },
+                columns: { status: true, errorCode: true },
+              }),
+            ).toEqual({
+              status: "cancelled",
+              errorCode: "source_superseded",
+            });
+          } finally {
+            releaseGate.resolve(undefined);
+            await Promise.allSettled(work);
             await fixture.cleanup();
           }
         });

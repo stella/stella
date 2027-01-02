@@ -57,6 +57,7 @@ import {
   moveSavedFolioCollabRooms,
 } from "@/api/lib/folio-collab-rooms";
 import type { SavedFolioCollabRoom } from "@/api/lib/folio-collab-rooms";
+import { touchMatterActivity } from "@/api/lib/workspaces/matter-activity";
 
 export type FileVersionWritePolicy =
   | {
@@ -489,10 +490,11 @@ const replayExistingComparisonVersion = async ({
 type LockFileVersionParentsOptions = Pick<
   WriteFileVersionInput,
   "tx" | "organizationId" | "workspaceId"
-> & { mode: "key share" | "update" };
+> & { mode: "no key update" | "update" };
 
 // Every mode reads the workspace status under its lock: archiving takes the
-// row FOR UPDATE, so the status cannot change before this write commits.
+// row FOR UPDATE, so the status cannot change before this write commits. Every
+// mode also covers the matter's activity, which the write records at its end.
 const lockFileVersionParents = async ({
   tx,
   organizationId,
@@ -807,7 +809,7 @@ export const writeFileVersion = async ({
     tx,
     organizationId,
     workspaceId,
-    mode: locksFileProperty ? "update" : "key share",
+    mode: locksFileProperty ? "update" : "no key update",
   });
 
   const rooms = await lockReplacedRooms({
@@ -1132,10 +1134,7 @@ export const writeFileVersion = async ({
   if (writePolicy.type === "automatic-docx-edit") {
     await writePolicy.linkedWrite.settle({ tx, workspaceId, entityVersionId });
   }
-  await tx
-    .update(workspaces)
-    .set({ lastActivityAt: new Date() })
-    .where(eq(workspaces.id, workspaceId));
+  await touchMatterActivity({ tx, workspaceId, at: new Date() });
 
   const createdVersionAuditEvent = {
     action: AUDIT_ACTION.CREATE,

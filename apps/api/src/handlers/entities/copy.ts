@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { eq, inArray } from "drizzle-orm";
+import { inArray } from "drizzle-orm";
 import * as v from "valibot";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
@@ -8,7 +8,7 @@ import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 
 import type { Transaction } from "@/api/db/root";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db";
-import { entities, workspaces } from "@/api/db/schema";
+import { entities } from "@/api/db/schema";
 import {
   answerFailedCopy,
   collectFileCopySources,
@@ -103,6 +103,7 @@ import {
 import { LegalHoldActiveError } from "@/api/lib/workspaces/legal-holds/errors";
 import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
 import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
+import { touchMatterActivity } from "@/api/lib/workspaces/matter-activity";
 
 const copyToWorkspaceBodySchema = v.object({
   entityId: resourceIdSchema("entity"),
@@ -1136,10 +1137,11 @@ const copyToWorkspaceHandler = async function* ({
         // in this set anyway. Versions and fields still cascade.
         await tx.delete(entities).where(inArray(entities.id, sourceEntityIds));
 
-        await tx
-          .update(workspaces)
-          .set({ lastActivityAt: new Date() })
-          .where(eq(workspaces.id, sourceWorkspaceId));
+        await touchMatterActivity({
+          tx,
+          workspaceId: sourceWorkspaceId,
+          at: new Date(),
+        });
 
         await recordSourceAuditEvent(
           tx,

@@ -29,13 +29,7 @@ import type {
   PendingUploadFinalizedResult,
   PendingUploadPurposeData,
 } from "@/api/db/schema";
-import {
-  entities,
-  fields,
-  pendingUploads,
-  properties,
-  workspaces,
-} from "@/api/db/schema";
+import { entities, fields, pendingUploads, properties } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import {
   captureError,
@@ -89,6 +83,7 @@ import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-q
 import type { PromotedUploadObject } from "@/api/lib/uploads/promote-tmp-object";
 import { finalizeErr, finalizeOk } from "@/api/lib/uploads/runtime";
 import type { UploadFinalizeError } from "@/api/lib/uploads/runtime";
+import { touchMatterActivity } from "@/api/lib/workspaces/matter-activity";
 
 type ResolveFileNameProps = {
   tx: Transaction;
@@ -655,10 +650,7 @@ export const finalizeEntityCreate = async function* ({
           ...(scanWarnings !== undefined && { scanWarnings }),
         }),
       });
-      await tx
-        .update(workspaces)
-        .set({ lastActivityAt: new Date() })
-        .where(eq(workspaces.id, workspaceId));
+      await touchMatterActivity({ tx, workspaceId, at: new Date() });
 
       // Durable extraction request, committed with the file it reads. The
       // post-promote call below only accelerates the queue handoff.

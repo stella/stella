@@ -19,7 +19,6 @@ import {
   entityVersions,
   fields,
   fileChatThreads,
-  workspaces,
 } from "@/api/db/schema";
 import { entityFileRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { captureError } from "@/api/lib/analytics/capture";
@@ -97,6 +96,7 @@ import {
   requestNativeExtractionRun,
 } from "@/api/lib/search/process-extraction";
 import { resolveEntityCreateFileName } from "@/api/lib/uploads/entity-create";
+import { touchMatterActivity } from "@/api/lib/workspaces/matter-activity";
 
 const cleanupSettlementFailure = failureSink({
   event: "entities.upload_cleanup_settlement_failed",
@@ -1192,10 +1192,7 @@ export const uploadEntityHandler = async function* ({
           });
         }
 
-        await tx
-          .update(workspaces)
-          .set({ lastActivityAt: new Date() })
-          .where(eq(workspaces.id, workspaceId));
+        await touchMatterActivity({ tx, workspaceId, at: new Date() });
 
         await requestNativeExtractionRun({ entityId, tx });
 

@@ -1260,6 +1260,34 @@ export const retainMatterRows = (
   retainMatterKeys(tx, workspaceIds);
 };
 
+/**
+ * A write of the matter's row locks it `FOR NO KEY UPDATE`, which no lock
+ * history records. The row ranks before everything in the matter, so the
+ * transaction takes it, at least that strong, before the rows below it.
+ */
+export const assertMatterRowHeld = (
+  tx: object,
+  workspaceId: SafeId<"workspace">,
+): void => {
+  const { key } = physicalRowLock({
+    aggregate: "workspace",
+    table: getTableName(workspaces),
+    values: [matterKeyId(workspaceId)],
+    mode: "no key update",
+  });
+  const history = histories.get(tx);
+  if (
+    history === undefined ||
+    !allHeldLocks(history).some(
+      (held) =>
+        held.key.toLowerCase() === key &&
+        modeCovers(held.mode, "no key update"),
+    )
+  ) {
+    panic("Lock the matter row before the rows below it, then write it");
+  }
+};
+
 const AGGREGATE_SAVEPOINT_PARENT: unique symbol = Symbol(
   "stella.aggregateSavepointParent",
 );

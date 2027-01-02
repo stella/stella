@@ -44,6 +44,7 @@ import {
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { broadcastWorkspaceResourceUpdated } from "@/api/lib/resource-realtime";
 import { processExtraction } from "@/api/lib/search/process-extraction";
+import { touchMatterActivity } from "@/api/lib/workspaces/matter-activity";
 
 const paramsSchema = workspaceParams({
   entityId: resourceIdSchema("entity"),
@@ -78,8 +79,9 @@ type RestoreTarget = {
 
 /**
  * Locks what a restore changes, in the order of an uploaded version: the
- * matter's key, which keeps anyone from joining or publishing a room, then
- * the document's rooms, then the document.
+ * matter's row, which keeps anyone from joining or publishing a room and
+ * records the matter's activity at the end, then the document's rooms, then
+ * the document.
  */
 const lockRestoreTarget = async (
   tx: Transaction,
@@ -89,7 +91,7 @@ const lockRestoreTarget = async (
     tx,
     aggregate: "workspace",
     id: { id: workspaceId, organizationId },
-    mode: "key share",
+    mode: "no key update",
     select: (lockTx) =>
       lockTx
         .select({
@@ -291,10 +293,7 @@ export default createSafeHandler(
           })
           .where(eq(entities.id, params.entityId));
 
-        await tx
-          .update(workspaces)
-          .set({ lastActivityAt: new Date() })
-          .where(eq(workspaces.id, workspaceId));
+        await touchMatterActivity({ tx, workspaceId, at: new Date() });
 
         await recordAuditEvent(tx, [
           {

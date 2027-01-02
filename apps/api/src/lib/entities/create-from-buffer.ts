@@ -11,7 +11,7 @@ import {
   toSafeDbError,
 } from "@/api/db/safe-db";
 import type { ScopedDb } from "@/api/db/safe-db";
-import { entities, fields, pendingUploads, workspaces } from "@/api/db/schema";
+import { entities, fields, pendingUploads } from "@/api/db/schema";
 import type { PendingUploadFinalizedResult } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import {
@@ -88,6 +88,7 @@ import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-q
 import { findExactDuplicates } from "@/api/lib/uploads/exact-duplicates";
 import type { ExactDuplicate } from "@/api/lib/uploads/exact-duplicates";
 import { withTimeout } from "@/api/lib/with-timeout";
+import { touchMatterActivity } from "@/api/lib/workspaces/matter-activity";
 
 const cleanupSettlementFailure = failureSink({
   event: "entities.buffer_cleanup_settlement_failed",
@@ -698,10 +699,7 @@ const createDocument = async ({
         }),
       });
 
-      await tx
-        .update(workspaces)
-        .set({ lastActivityAt: new Date() })
-        .where(eq(workspaces.id, workspaceId));
+      await touchMatterActivity({ tx, workspaceId, at: new Date() });
 
       // Durable extraction request, committed with the file it reads. The
       // post-commit call below only accelerates the queue handoff.

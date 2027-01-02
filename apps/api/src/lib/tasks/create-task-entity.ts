@@ -18,7 +18,6 @@ import {
   legalListItems,
   LIST_ITEM_TYPES,
   type WorkObligationSource,
-  workspaces,
 } from "@/api/db/schema";
 import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -67,6 +66,7 @@ import { rejectUnavailableTaskListInput } from "@/api/lib/tasks/legal-list-acces
 import { includes } from "@/api/lib/type-guards";
 import { createWorkObligation } from "@/api/lib/work-obligations/create-work-obligation";
 import { isWorkObligationEligible } from "@/api/lib/work-obligations/eligibility";
+import { touchMatterActivity } from "@/api/lib/workspaces/matter-activity";
 
 export const createTaskBodySchema = v.object({
   name: v.pipe(
@@ -553,10 +553,7 @@ export const createTaskEntityHandler = async function* ({
         });
       }
 
-      await tx
-        .update(workspaces)
-        .set({ lastActivityAt: new Date() })
-        .where(eq(workspaces.id, workspaceId));
+      await touchMatterActivity({ tx, workspaceId, at: new Date() });
 
       await recordAuditEvent(tx, [
         {

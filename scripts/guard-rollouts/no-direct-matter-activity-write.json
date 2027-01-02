@@ -1,0 +1,19 @@
+{
+  "id": "no-direct-matter-activity-write",
+  "rules": ["no-direct-matter-activity-write/no-direct-matter-activity-write"],
+  "type": "changed-lines",
+  "expiresAt": "2027-01-09T00:00:00.000Z",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-direct-matter-activity-write/no-direct-matter-activity-write",
+    "apps/api/src"
+  ]
+}
