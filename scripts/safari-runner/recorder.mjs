@@ -162,6 +162,7 @@ export const HELP = `(() => {
         tell({ print: "called", ready: own.document?.readyState, kind: own.document?.contentType, active: navigator.userActivation?.isActive });
         try { print.call(own); tell({ print: "returned" }); } catch (error) { tell({ print: String(error) }); throw error; }
       };
+      tell({ frame: "window asked for", wrapped: own.print !== print });
       for (const type of ["beforeprint", "afterprint"]) own.addEventListener(type, () => tell({ print: type }));
     }
     return own;

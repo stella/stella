@@ -181,7 +181,7 @@ jobs:
         run: bun scripts/safari-runner/rows.mjs
 
       - name: Edit and read a PDF in Safari
-        if: env.PART == 'print'
+        if: env.PART == 'pdf-edit'
         timeout-minutes: 8
         env:
           OUT_DIR: ${{ runner.temp }}/out

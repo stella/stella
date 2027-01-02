@@ -137,9 +137,9 @@ const printOn = async (build) => {
   );
   tell("Escape", await pressEscape());
   await wait(3000);
-  const told = JSON.parse(await control("seen")).filter(
-    (note) => !note.includes('"counts"'),
-  );
+  const all = JSON.parse(await control("seen"));
+  const told = all.filter((note) => !note.includes('"counts"'));
+  say(`notes ${all.length}, the last one ${all.at(-1)?.slice(0, 300)}`);
   for (const note of told) {
     say(`note ${note.slice(0, 500)}`);
   }

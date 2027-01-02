@@ -31,6 +31,7 @@ const PDF = textPdf(
 const head = `<!doctype html><title>print</title><style>html,body{margin:0;height:100%}button{display:block;width:100%;height:60%;font-size:40px}</style><script>
 const tell = (what) => navigator.sendBeacon("/safari-runner/note", JSON.stringify({ at: Math.round(performance.now()), ...what }));
 const url = URL.createObjectURL(new Blob([Uint8Array.from(atob("${PDF}"), (sign) => sign.charCodeAt(0))], { type: "application/pdf" }));
+addEventListener("load", () => setTimeout(() => { document.querySelector("button").focus(); tell({ ready: document.hasFocus() }); }, 500));
 </script>`;
 // The same steps as the app's own print: a request first, then the frame.
 const framed = (style) => `${head}<button autofocus>Print</button><script>
@@ -67,7 +68,13 @@ for (const [name, page] of Object.entries(PAGES)) {
   writeFileSync(process.env.OPEN_PAGE, page);
   await control("record");
   await openPlainSafari(`${WEB}/safari-runner/open`);
-  await wait(5000);
+  for (let tries = 0; tries < 40; tries += 1) {
+    await wait(1000);
+    if ((await notes()).includes("ready")) {
+      break;
+    }
+  }
+  say(`${name}: before the key ${await notes()}`);
   say(`${name}: key ${JSON.stringify(await pressKey(" "))}`);
   await wait(6000);
   if (name === "tab") {
@@ -77,6 +84,7 @@ for (const [name, page] of Object.entries(PAGES)) {
     );
     await wait(5000);
   }
+  await wait(4000);
   await screen(`print-${name.replace(" ", "-")}`);
   say(`${name}: windows ${JSON.stringify(await windowsOfSafari())}`);
   say(
