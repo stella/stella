@@ -37,6 +37,22 @@ updates:
     commit-message:
       prefix: "chore"
 
+  # The desktop disk image builder. autofix.yml recompiles its hashed
+  # requirements.txt with uv on these branches.
+  - package-ecosystem: "pip"
+    directory: "/apps/desktop/dmg"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "03:00"
+      timezone: "Europe/Prague"
+    cooldown:
+      default-days: 5
+    labels:
+      - "📦 dependencies"
+    commit-message:
+      prefix: "chore"
+
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

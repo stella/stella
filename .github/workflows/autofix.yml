@@ -269,6 +269,81 @@ jobs:
         with:
           commit-message: "chore: sync CI image inventory"
 
+  # A Dependabot update of the disk image builder must leave requirements.txt
+  # as uv compiles it. uv keeps the pins already there and follows
+  # requirements.in, and this job may change only that output.
+  dependabot-dmg-autofix:
+    name: Autofix Dependabot disk image requirements
+    if: >-
+      github.actor != 'autofix-ci[bot]'
+      && github.event.pull_request.user.login == 'dependabot[bot]'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && startsWith(github.event.pull_request.head.ref, 'dependabot/pip/apps/desktop/dmg/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      # autofix-ci/action v1.3.4 declares Node 24 support, but its action
+      # metadata still names node20 for compatibility with older runners.
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+    steps:
+      - name: Checkout Dependabot head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Verify trusted compile sources
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: >-
+          git diff --quiet "$BASE_SHA" "$HEAD_SHA" --
+          pyproject.toml
+          ':(glob)**/uv.toml'
+          scripts/retry.sh
+          tools/python
+
+      - name: Install uv
+        timeout-minutes: 3
+        run: bash scripts/retry.sh bash tools/python/install-uv.sh
+
+      # The command in the header of requirements.txt. UV_NO_BUILD stays out
+      # of that header and keeps package build code from running here.
+      - name: Compile disk image requirements
+        env:
+          UV_NO_BUILD: "1"
+        run: >-
+          uv pip compile apps/desktop/dmg/requirements.in --universal
+          --generate-hashes --no-annotate
+          -o apps/desktop/dmg/requirements.txt
+
+      - name: Restrict compiled changes
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+
+          if [[ "$(git rev-parse HEAD)" != "$HEAD_SHA" ]]; then
+            echo "::error::Autofix moved HEAD away from $HEAD_SHA."
+            exit 1
+          fi
+
+          unexpected_tracked="$(git diff --name-only "$HEAD_SHA" -- . ':(exclude,literal)apps/desktop/dmg/requirements.txt')"
+          unexpected_untracked="$(git ls-files --others --exclude-standard)"
+          if [[ -n "${unexpected_tracked}${unexpected_untracked}" ]]; then
+            echo "::error::Autofix changed files outside the disk image requirements."
+            git status --short
+            exit 1
+          fi
+
+      # The GitHub App writes the commit; its synchronize event is excluded above.
+      - name: Push compiled requirements
+        uses: autofix-ci/action@c5b2d67aa2274e7b5a18224e8171550871fc7e4a # v1.3.4
+        with:
+          commit-message: "chore: compile disk image requirements"
+
   # A Cargo update builds the crates it changed, whose build scripts and
   # macros run here. This job hands off only the generated directories as an
   # artifact; the job below places the ones it selects itself, and the CI
