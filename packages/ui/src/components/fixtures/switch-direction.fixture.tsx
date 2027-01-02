@@ -3,7 +3,16 @@ import { createRoot } from "react-dom/client";
 import { DirectionProvider } from "@base-ui/react/direction-provider";
 import { panic } from "better-result";
 
-import { Menu, MenuCheckboxItem, MenuPopup, MenuTrigger } from "../menu";
+import { ClockIcon } from "../../icons";
+import {
+  Menu,
+  MenuCheckboxItem,
+  MenuItem,
+  MenuPopup,
+  MenuSub,
+  MenuSubTrigger,
+  MenuTrigger,
+} from "../menu";
 import { Switch } from "../switch";
 
 // Every switch face, on and off, in the page's reading direction
@@ -24,12 +33,26 @@ const SwitchDirectionFixture = () => (
       <Switch aria-label="Small switch off" size="sm" />
       <Menu defaultOpen modal={false}>
         <MenuTrigger>Options</MenuTrigger>
-        <MenuPopup>
+        <MenuPopup className="w-60">
           <MenuCheckboxItem closeOnClick={false} defaultChecked variant="switch">
             Menu switch on
           </MenuCheckboxItem>
           <MenuCheckboxItem closeOnClick={false} variant="switch">
             Menu switch off
+          </MenuCheckboxItem>
+          <MenuItem>
+            <ClockIcon />
+            <span data-testid="icon-row-label">Item</span>
+          </MenuItem>
+          <MenuSub>
+            <MenuSubTrigger data-testid="submenu-row">
+              <ClockIcon />
+              <span data-testid="icon-row-label">Submenu</span>
+            </MenuSubTrigger>
+          </MenuSub>
+          <MenuCheckboxItem closeOnClick={false} variant="switch">
+            <ClockIcon />
+            <span data-testid="icon-row-label">Switch</span>
           </MenuCheckboxItem>
         </MenuPopup>
       </Menu>
