@@ -12,19 +12,31 @@ import { dbClock } from "@stll/test-kit/db";
 
 import { organization, user } from "@/api/db/auth-schema";
 import type { rootDb } from "@/api/db/root";
-import { extractionRuns, properties, workspaces } from "@/api/db/schema";
+import {
+  extractionRuns,
+  properties,
+  waitingExtractionStarts,
+  workspaces,
+} from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { lockWorkspaceLifecycle } from "@/api/lib/db/aggregate-lock";
+import {
+  lockWorkspaceLifecycle,
+  withAggregateParentBatch,
+} from "@/api/lib/db/aggregate-lock";
 import { createExtractionRunStore } from "@/api/lib/extraction-runs/store";
+import type { ExtractionRunStore } from "@/api/lib/extraction-runs/store";
+import { startWorkflow } from "@/api/lib/workflow-queue";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type {
   GatedTestClientScope,
   GatedTestDb,
 } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
+import { testExtractionStartAuthority } from "@/api/tests/helpers/extraction-start-authority";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
 import { waitUntilBlockingAny } from "@/api/tests/helpers/wait-for-blocked-pid";
 
 // timeout: each test opens its own PostgreSQL connections.
@@ -39,6 +51,9 @@ type Scene = {
   client: Client;
   holder: Client;
   columnId: SafeId<"property">;
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+  store: ExtractionRunStore;
   record: () => Promise<unknown>;
   workspaceId: SafeId<"workspace">;
 };
@@ -86,6 +101,9 @@ const withMatter = async (run: (scene: Scene) => Promise<void>) => {
           client,
           holder: openClient({ max: 1 }),
           columnId,
+          organizationId,
+          userId,
+          store,
           record: async () =>
             await store.create({
               id: createSafeId<"extractionRun">(),
@@ -122,13 +140,22 @@ const sessionPid = async (db: GatedTestDb) =>
   (await db.execute<{ pid: number }>(sql`SELECT pg_backend_pid() AS pid`)).at(0)
     ?.pid ?? panic("The session has no process");
 
-/** Changes the column under the matter's key and keeps it until `release`. */
+/**
+ * Changes the column and holds the matter until `release`: its key and its
+ * row, as a deletion of documents does.
+ */
 const holdMatter = async ({ holder, columnId, workspaceId }: Scene) => {
   const pid = await sessionPid(holder.db);
   const held = Promise.withResolvers<undefined>();
   const release = Promise.withResolvers<undefined>();
   const over = holder.db.transaction(async (tx) => {
     await lockWorkspaceLifecycle(tx, workspaceId);
+    await withAggregateParentBatch({
+      tx,
+      organizationIds: [],
+      workspaceIds: [workspaceId],
+      mode: "update",
+    });
     await tx
       .update(properties)
       .set({ name: "After" })
@@ -244,6 +271,107 @@ if (databaseUrl && runPostgresTests) {
       expect(await countRuns(scene)).toBe(1);
     });
   });
+
+  test.each([
+    ["before its run is recorded", "keep", "already-running", 1],
+    // Its caller answers the refusal itself, so it must not run later as well.
+    ["before its run is recorded", "refuse", "failed", 0],
+    // Its run may be at work by then, so keeping the start would do it twice.
+    ["once its run is recorded", "keep", "failed", 0],
+  ] as const)(
+    "a start that meets a held matter %s, asked to %s, answers %s",
+    async (moment, whenBusy, answer, keptStarts) => {
+      await withMatter(async (scene) => {
+        const { client, columnId, organizationId, store, userId, workspaceId } =
+          scene;
+        const isRecorded = moment === "once its run is recorded";
+        const claims = new Set<string>();
+        const matter = await holdMatter(scene);
+        const gaveUp = Promise.withResolvers<undefined>();
+        // A start to keep waits for the matter's row: it is kept once the
+        // matter is free, however long after the run could not be recorded.
+        const freeOnceKeepingWaits = async () => {
+          if (keptStarts === 0) {
+            return;
+          }
+          await gaveUp.promise;
+          expect(await waitUntilBlockingAny(client.sql, matter.pid)).toBe(true);
+          await matter.release();
+        };
+        try {
+          const starting = startWorkflow({
+            authority: await testExtractionStartAuthority({
+              organizationId,
+              userId,
+              workspaceId,
+            }),
+            extractionRunStore: isRecorded
+              ? { ...store, create: async () => await Promise.resolve("begun") }
+              : {
+                  ...store,
+                  create: async (run) => {
+                    try {
+                      return await store.create(run);
+                    } finally {
+                      gaveUp.resolve(undefined);
+                    }
+                  },
+                },
+            kickoff: async ({ run }) => {
+              const started = await run(
+                new AbortController().signal,
+                async () => {},
+              );
+              if (isRecorded) {
+                await scene.record();
+              }
+              return started;
+            },
+            propertyIds: [columnId],
+            runStateStore: asTestRaw<
+              NonNullable<Parameters<typeof startWorkflow>[0]["runStateStore"]>
+            >({
+              tryClaim: async ({ requestId }: { requestId: string }) => {
+                await Promise.resolve();
+                claims.add(requestId);
+                return true;
+              },
+              setRequestId: async () => await Promise.resolve(),
+              releaseClaim: async ({ requestId }: { requestId: string }) =>
+                await Promise.resolve(claims.delete(requestId)),
+            }),
+            scopedDb: scopedDbDouble(async () => {
+              await Promise.resolve();
+              return panic("A run that is not recorded plans nothing");
+            }),
+            whenBusy,
+          });
+          const [{ status }] = await Promise.all([
+            starting,
+            freeOnceKeepingWaits(),
+          ]);
+          expect(status).toBe(answer);
+        } finally {
+          await matter.release();
+        }
+        expect(claims.size).toBe(0);
+        expect(await countRuns(scene)).toBe(0);
+        const kept = await client.db
+          .select({
+            propertyIds: waitingExtractionStarts.propertyIds,
+            requestedBy: waitingExtractionStarts.requestedBy,
+          })
+          .from(waitingExtractionStarts)
+          .where(eq(waitingExtractionStarts.workspaceId, workspaceId));
+        expect(kept).toEqual(
+          Array.from({ length: keptStarts }, () => ({
+            propertyIds: [columnId],
+            requestedBy: userId,
+          })),
+        );
+      });
+    },
+  );
 } else {
   describe.skip("recording a run on PostgreSQL", () => {
     test("requires DATABASE_URL and STELLA_RUN_POSTGRES_TESTS=true", () => {});

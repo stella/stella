@@ -64,6 +64,7 @@ import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
+import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import { markPropertiesFresh } from "@/api/lib/properties/property-status";
 import {
   BACKGROUND_ACTION_KIND,
@@ -355,8 +356,9 @@ type StartWorkflowArgs = {
   /** The run's id, when the start was kept under it; a new one otherwise. */
   runId?: SafeId<"extractionRun">;
   /**
-   * What happens to a start another run is in the way of. `keep` records it as
-   * asked, answers `already-running`, and it runs once that run has ended.
+   * What happens to a start another run, or a long change of the matter, is in
+   * the way of. `keep` records it as asked, answers `already-running`, and it
+   * runs once that has ended.
    * `refuse` answers `refused`: for a caller that tells the person so, or that
    * comes back by itself.
    */
@@ -590,6 +592,8 @@ type PlanAndEnqueueWorkflowOptions = Omit<
   claim: "one-off" | "kept" | "held";
   releaseClaim: () => Promise<void>;
   releaseClaimAndFail: (cause: unknown) => Promise<StartWorkflowResult>;
+  /** Only while no run is recorded: a start kept later than that runs twice. */
+  settleUnrecorded: (cause: unknown) => Promise<StartWorkflowResult>;
 };
 
 const normalizeRecoveryAttempt = (attempt: 1 | undefined): 0 | 1 =>
@@ -781,6 +785,7 @@ const planAndEnqueueWorkflow = async (
     claim,
     releaseClaim,
     releaseClaimAndFail,
+    settleUnrecorded,
     recoveryAttempt,
   }: PlanAndEnqueueWorkflowOptions,
   signal?: AbortSignal,
@@ -814,7 +819,7 @@ const planAndEnqueueWorkflow = async (
     catch: (cause) => cause,
   });
   if (Result.isError(runCreated)) {
-    return await releaseClaimAndFail(runCreated.error);
+    return await settleUnrecorded(runCreated.error);
   }
   // Only a kept start comes back to a run that exists.
   const settled = await settledStart({
@@ -1034,10 +1039,7 @@ export const startWorkflow = async ({
     !claimed &&
     runId !== undefined &&
     (await runStateStore.getRunningValue(workspaceId)) === runId;
-  if (!claimed && !isHeld) {
-    if (whenBusy === "refuse") {
-      return { status: "refused" };
-    }
+  const keepForLater = async (): Promise<StartWorkflowResult> => {
     const kept = await Result.tryPromise({
       try: async () =>
         await extractionRunStore.waitingStarts.keep({
@@ -1071,6 +1073,9 @@ export const startWorkflow = async ({
     return {
       status: kept.value === "kept" ? "already-running" : "waiting-list-full",
     };
+  };
+  if (!claimed && !isHeld) {
+    return whenBusy === "refuse" ? { status: "refused" } : await keepForLater();
   }
 
   // Recording a claimed run can fail before planning starts. Release only
@@ -1107,6 +1112,20 @@ export const startWorkflow = async ({
     }
     return { status: "failed" };
   };
+  const settleUnrecorded = async (
+    cause: unknown,
+  ): Promise<StartWorkflowResult> => {
+    // A long change holds the matter, which is in the way like another run.
+    if (
+      runId === undefined &&
+      whenBusy === "keep" &&
+      isPgError(cause, PG_ERROR.LOCK_NOT_AVAILABLE)
+    ) {
+      await releaseClaim();
+      return await keepForLater();
+    }
+    return await releaseClaimAndFail(cause);
+  };
 
   const firstClaim = runId === undefined ? "one-off" : "kept";
   const claim = isHeld ? "held" : firstClaim;
@@ -1124,6 +1143,7 @@ export const startWorkflow = async ({
         claim,
         releaseClaim,
         releaseClaimAndFail,
+        settleUnrecorded,
         ...(inputEntityIds !== undefined && { entityIds: inputEntityIds }),
         ...(inputOrder !== undefined && { entityIdsOrder: inputOrder }),
         ...(inputPropertyIds !== undefined && {
