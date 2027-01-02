@@ -48,7 +48,8 @@
     align(center, running-header)
   },
 )
-#show: fitted-footer.with(width: 166mm, bottom: 24mm, muted: muted, notes => {
+#let content-width = 166mm
+#show: fitted-footer.with(width: content-width, bottom: 24mm, muted: muted, notes => {
   set text(size: 7.5pt, fill: muted)
   line(length: 100%, stroke: hairline)
   v(2.5mm, weak: true)
@@ -72,7 +73,7 @@
   }
   if data.seller != none {
     v(3mm, weak: true)
-    let ids = data.seller.ids.map(f => box[#f.label #unbroken(f.value)])
+    let ids = data.seller.ids.map(f => [#f.label #field-value(f.value)])
     text(size: 8pt, fill: muted, dot-joined((..data.seller.address, ..ids)))
     if data.seller.vatStatus != none {
       linebreak()
@@ -93,7 +94,7 @@
     data.heading.title
     if data.heading.number != none {
       h(0.3em)
-      number-text(data.heading.number)
+      title-number(content-width)
     }
   })
   if data.heading.kind != none {
@@ -103,7 +104,7 @@
   if data.dates.len() > 0 {
     v(2.5mm, weak: true)
     text(size: 9pt, dot-joined(gap: 0.6em, data.dates.map(d => {
-      let value = if d.wrap == "never" { unbroken(d.value) } else { prose(d.value) }
+      let value = metadata-value(d, width: content-width)
       [#text(fill: muted, d.label) #value]
     })))
   }

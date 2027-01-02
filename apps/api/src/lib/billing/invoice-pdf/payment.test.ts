@@ -87,7 +87,11 @@ test.each(INVOICE_PAYMENT_INSTRUCTIONS)(
           dueDate: before.dueDate,
           accountNumber: null,
           details: [
-            { label: labels.paymentMethod, value: labels[paymentInstruction] },
+            {
+              kind: "prose",
+              label: labels.paymentMethod,
+              value: labels[paymentInstruction],
+            },
           ],
           qr: null,
         });

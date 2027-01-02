@@ -8,12 +8,45 @@
 #let vat-payer = data.vatLayout == "vat_payer"
 #let quantities = data.quantityColumns == "shown"
 
-// Invoice numbers keep proportional figures: a tabular hyphen is wide.
-#let number-text(body) = text(number-width: "proportional", body)
+// Czech, Slovak and Polish repeat a hyphen at the start of the next
+// line. An identifier has no linguistic content (zxx) and must copy exactly.
+#let identifier(body) = text(lang: "zxx", overhang: false, body)
 #let prose(body) = text(number-width: "proportional", body)
-// A date or an account number never breaks inside; identifiers keep
-// proportional figures, which are narrower than tabular ones.
+#let number-text(body) = prose(identifier(body))
+
+// Typst reports the full available width for an overfull line. Leave normal
+// line breaking alone. Only an overlong token needs extra break points.
+#let fitted(value, width, style: number-text) = {
+  let natural = style(value)
+  if measure(width: width, natural).width < width {
+    natural
+  } else {
+    // Decimal groups do not normally break at a hyphen. Keep each separator
+    // with its preceding group, splitting a group only if it cannot fit alone.
+    value.matches(regex("[^-/\\s]+[-/]*|[-/]+|\\s+")).map(m => {
+      let part = box(style(m.text))
+      if measure(part).width > width {
+        m.text.clusters().map(c => box(style(c))).join()
+      } else if style == prose {
+        prose(m.text)
+      } else {
+        part
+      }
+    }).join()
+  }
+}
+#let field-value(value, style: number-text) = box(layout(size => fitted(value, size.width, style: style)))
+
+#let title-number(width) = context fitted(data.heading.number, width)
+
+// Keep short dates and rates together.
 #let unbroken(value) = prose(value.replace(" ", "\u{a0}"))
+
+#let metadata-value(field, width: none) = {
+  let value = if field.wrap == "never" { field.value.replace(" ", "\u{a0}") } else { field.value }
+  // An inline reference shares its first line with the label.
+  if width == none { field-value(value) } else { context fitted(value, width) }
+}
 
 // Items separated by a centred dot, broken into lines so a dot only ever sits
 // between two items on one line, never at a line's start or end. An item
@@ -52,7 +85,11 @@
 // From the second page on, a running line names the document.
 #let running-header = context if here().page() > 1 {
   let parts = (data.sellerName, if document-name != none { document-name } else { data.heading.title }, data.buyer.name).filter(part => part != none)
-  dot-joined(parts)
+  let row = dot-joined(parts)
+  // Four lines would run above the top edge of the 18 mm margin.
+  layout(size => if measure(width: size.width, row).height > 10mm {
+    text(size: 7pt, row)
+  } else { row })
 }
 
 // Every label/value pair goes through here. Label and value hang from their
@@ -89,7 +126,13 @@
 )
 #let field-rows(items, label-style: l => l, row-gutter: 1.6mm) = context {
   let width = calc.max(0pt, ..side-labels.map(l => measure(label-style(l)).width))
-  pair-rows(items, columns: (width, 1fr), label-style: label-style, value-style: unbroken, row-gutter: row-gutter)
+  // Party IDs and a settled variable symbol are always identifiers. A payment
+  // request also contains words such as the bank's name or the account type.
+  let rows = items.map(f => (
+    label: f.label,
+    value: field-value(f.value, style: if f.at("kind", default: "identifier") == "prose" { prose } else { number-text }),
+  ))
+  pair-rows(rows, columns: (width, 1fr), label-style: label-style, row-gutter: row-gutter)
 }
 
 // The seller's logo at the size its proportions give (see print-size.ts).
@@ -138,7 +181,7 @@
       [], field-label(data.labels.net), field-label(data.labels.vat),
       // Each paid advance the invoice deducts, by the advance's number and
       // rate; the breakdown below is what remains after them.
-      ..data.totals.deductions.map(d => (text(fill: muted, d.label), figure(d.net), figure(d.vat))).flatten(),
+      ..data.totals.deductions.map(d => (text(fill: muted, field-value(d.label, style: identifier)), figure(d.net), figure(d.vat))).flatten(),
       ..data.totals.breakdown.map(b => (b.label, figure(b.net), figure(b.vat))).flatten(),
       // A single rate is its own sum; with none or several, a summed row follows.
       ..if data.totals.breakdown.len() != 1 {
@@ -168,7 +211,7 @@
     pair-rows(
       (
         ..pairs.map(r => (label: r.at(0), value: figure(r.at(1)))),
-        ..data.totals.deductions.map(d => (label: d.label, value: figure(d.gross))),
+        ..data.totals.deductions.map(d => (label: field-value(d.label, style: identifier), value: figure(d.gross))),
       ),
       columns: (1fr, auto),
       aligns: (start, end),

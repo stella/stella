@@ -201,7 +201,10 @@ const openLinkedInvoice = async (
                     ),
                     value: payable.dueDate.value,
                   },
-            details: payable.details,
+            details: payable.details.map(({ label, value }) => ({
+              label,
+              value,
+            })),
             qrSvg: payable.qr?.svg ?? null,
           }
         : null,
