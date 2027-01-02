@@ -606,6 +606,11 @@ class MatterHeldError extends TaggedError("MatterHeldError")<{
   cause: unknown;
 }> {}
 
+const heldMatterOr = (cause: unknown): unknown =>
+  isPgError(cause, PG_ERROR.LOCK_NOT_AVAILABLE)
+    ? new MatterHeldError({ message: "The matter is being changed", cause })
+    : cause;
+
 const normalizeRecoveryAttempt = (attempt: 1 | undefined): 0 | 1 =>
   attempt === 1 ? 1 : 0;
 
@@ -825,10 +830,7 @@ const planAndEnqueueWorkflow = async (
           propertyIds: inputPropertyIds,
         }),
       }),
-    catch: (cause) =>
-      isPgError(cause, PG_ERROR.LOCK_NOT_AVAILABLE)
-        ? new MatterHeldError({ message: "The matter is being changed", cause })
-        : cause,
+    catch: heldMatterOr,
   });
   if (Result.isError(runCreated)) {
     if (MatterHeldError.is(runCreated.error)) {
