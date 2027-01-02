@@ -587,7 +587,7 @@ const settleHold = async (
       logger.warn("case_law.erasure.judgment_cannot_rebuild", {
         judgmentId,
         reason: recomposed.reason,
-        "error.detail": recomposed.detail,
+        detail: recomposed.detail,
       });
       await scope.scopedDb(
         async (tx) =>

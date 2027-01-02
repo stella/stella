@@ -123,7 +123,7 @@ const nalusTextPage = (caseNumber: string): string => `
   <input name="registrySignHidden" value="${caseNumber} #1 ze dne 3. 2. 2026" />
   <table class="DocContent"><tr><td>
     ${"Ústavní stížnost se zamítá. ".repeat(10)}
-    Jana Nováková (soudce zpravodaj)
+    Irena Bartošová (soudce zpravodaj)
   </td></tr></table>
 </body></html>`;
 
@@ -134,7 +134,7 @@ const NALUS_CARD = `
     <tr><td>Spisová značka</td><td>Pl.ÚS 9/26</td></tr>
     <tr><td>Datum rozhodnutí</td><td>3. 2. 2026</td></tr>
     <tr><td>Forma rozhodnutí</td><td>Nález</td></tr>
-    <tr><td>Soudce zpravodaj</td><td>Nováková Jana</td></tr>
+    <tr><td>Soudce zpravodaj</td><td>Bartošová Irena</td></tr>
     <tr><td>Odlišné stanovisko</td><td>Dvořák Petr</td></tr>
   </table>
 </body></html>`;

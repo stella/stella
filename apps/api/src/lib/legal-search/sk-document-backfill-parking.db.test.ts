@@ -12,7 +12,15 @@
  * source version the decision no longer holds is dropped.
  */
 import { Panic } from "better-result";
-import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  spyOn,
+  test,
+} from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
@@ -206,6 +214,17 @@ beforeAll(async () => {
     await insertDecision(seed);
   }
 }, 120_000);
+
+// A requeue takes every parked decision of the source, this one included.
+beforeEach(async () => {
+  await testDb
+    .update(caseLawDecisions)
+    .set({
+      documentFetchAttempts: MAX_DOCUMENT_FETCH_ATTEMPTS,
+      documentFetchAttemptedAt: hoursAgo(24 * 365),
+    })
+    .where(eq(caseLawDecisions.id, idFor("parked")));
+});
 
 afterAll(async () => {
   await testDb

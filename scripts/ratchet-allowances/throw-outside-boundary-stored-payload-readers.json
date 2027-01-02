@@ -1,0 +1,5 @@
+{
+  "metric": "throw-outside-boundary",
+  "delta": 2,
+  "reason": "readStoredBackfillPayload and rebuildStoredJudgment settle a payload that is not the one its key names and pass every other failure on as the rejection their callers already end the run on."
+}
