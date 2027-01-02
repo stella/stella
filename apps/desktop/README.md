@@ -25,6 +25,10 @@ bun run --cwd apps/desktop dev
 bun run dev:desktop
 ```
 
+On Linux, the desktop and its helper modes disable core dumps (`RLIMIT_CORE = 1`)
+at startup. For a local debugging session, launch with
+`STELLA_ALLOW_CORE_DUMPS=1` to skip this setting. Other values have no effect.
+
 The desktop bridge allows these origins by default:
 
 - `http://localhost:${STELLA_WEB_PORT:-3000}`
