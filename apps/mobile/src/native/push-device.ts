@@ -1,5 +1,6 @@
 import Constants from "expo-constants";
 import * as Notifications from "expo-notifications";
+import { AppState } from "react-native";
 
 import { platformTimer, withDeadline } from "@/connection/deadline";
 import type { AccessTokenSource } from "@/connection/session";
@@ -11,6 +12,12 @@ import type { PushAddress, PushRegistration } from "@/state/push-devices";
 import { isPushOnScreen } from "@/state/push-route";
 
 let threadOnScreen: string | undefined;
+let screenCovered = false;
+
+/** Says whether the lock screen hides what is open. */
+export const setScreenCovered = (covered: boolean) => {
+  screenCovered = covered;
+};
 
 /** Says which chat the person looks at; undefined for none. */
 export const setThreadOnScreen = (threadId: string | undefined) => {
@@ -22,7 +29,8 @@ export const setThreadOnScreen = (threadId: string | undefined) => {
 if (PUSH_NOTIFICATIONS) {
   Notifications.setNotificationHandler({
     handleNotification: async ({ request }) => {
-      const alerts = !isPushOnScreen(request.content.data, threadOnScreen);
+      const inSight = AppState.currentState === "active" && !screenCovered;
+      const alerts = !(inSight && isPushOnScreen(request, threadOnScreen));
       return await Promise.resolve({
         shouldPlaySound: alerts,
         shouldSetBadge: true,

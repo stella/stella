@@ -91,9 +91,7 @@ export const PushRegistration = () => {
       return;
     }
     opened.current = id;
-    const { href, notificationId } = openedPush(
-      response.notification.request.content.data,
-    );
+    const { href, notificationId } = openedPush(response.notification.request);
     router.push(href);
     if (notificationId !== null) {
       void markRead(source, notificationId);
