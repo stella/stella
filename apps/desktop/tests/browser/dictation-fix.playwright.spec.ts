@@ -261,7 +261,10 @@ test("edits the last dictation, updates status & focus on dismiss, saves on Ente
     .toBeGreaterThanOrEqual(28);
   await expect(page.getByRole("status")).toContainText("1 change found");
   await expect(
-    page.getByRole("button", { name: "Do not remember: čus → čau" }),
+    page.getByRole("button", {
+      name: "Do not remember: čus → čau",
+      exact: true,
+    }),
   ).toBeVisible();
   await expect(
     page.getByText(
@@ -281,11 +284,17 @@ test("edits the last dictation, updates status & focus on dismiss, saves on Ente
 
   // Removing the first row moves focus to the next row's dismiss button.
   await page
-    .getByRole("button", { name: "Do not remember: doktore → magistře" })
+    .getByRole("button", {
+      name: "Do not remember: doktore → magistře",
+      exact: true,
+    })
     .click();
   await expect(page.locator('[data-slot="fix-row"]')).toHaveCount(1);
   await expect(
-    page.getByRole("button", { name: "Do not remember: čus → čau" }),
+    page.getByRole("button", {
+      name: "Do not remember: čus → čau",
+      exact: true,
+    }),
   ).toBeFocused();
 
   // Re-opening shortcut while edited preserves edits.
@@ -306,7 +315,10 @@ test("edits the last dictation, updates status & focus on dismiss, saves on Ente
 
   // Removing the last remaining row returns focus to the textarea.
   await page
-    .getByRole("button", { name: "Do not remember: čus → čau" })
+    .getByRole("button", {
+      name: "Do not remember: čus → čau",
+      exact: true,
+    })
     .click();
   await expect(page.locator('[data-slot="fix-row"]')).toHaveCount(0);
   await expect(textarea).toBeFocused();
@@ -838,7 +850,10 @@ test("typing after Enter cancels the waiting save until a second Enter sets a ne
   gates.get(firstEdit)?.resolve(true);
   gates.get(secondEdit)?.resolve(true);
   await expect(
-    page.getByRole("button", { name: "Do not remember: čus → čauky" }),
+    page.getByRole("button", {
+      name: "Do not remember: čus → čauky",
+      exact: true,
+    }),
   ).toBeVisible();
   expect(
     (await tauriInvocations(page)).filter(
@@ -886,7 +901,10 @@ test("answer arriving between two keystrokes after Enter saves nothing", async (
   gates[0]?.resolve(true);
   gates[1]?.resolve(true);
   await expect(
-    page.getByRole("button", { name: "Do not remember: čus → čauk" }),
+    page.getByRole("button", {
+      name: "Do not remember: čus → čauk",
+      exact: true,
+    }),
   ).toBeVisible();
 
   // Second keystroke deletes the letter back to the Enter-time text.
@@ -894,7 +912,10 @@ test("answer arriving between two keystrokes after Enter saves nothing", async (
   await expect.poll(() => gates.length).toBe(3);
   gates[2]?.resolve(true);
   await expect(
-    page.getByRole("button", { name: "Do not remember: čus → čau" }),
+    page.getByRole("button", {
+      name: "Do not remember: čus → čau",
+      exact: true,
+    }),
   ).toBeVisible();
 
   expect(
@@ -1203,7 +1224,10 @@ test("capital and lowercase occurrences of the same fix show one row and save on
   await textarea.fill("Čau, ahoj čau.");
   await expect(page.locator('[data-slot="fix-row"]')).toHaveCount(1);
   await expect(
-    page.getByRole("button", { name: "Do not remember: čus → čau" }),
+    page.getByRole("button", {
+      name: "Do not remember: čus → čau",
+      exact: true,
+    }),
   ).toBeVisible();
 
   await textarea.press("Enter");
@@ -1216,7 +1240,10 @@ test("capital and lowercase occurrences of the same fix show one row and save on
     .toEqual([{ pairs: [{ from: "čus", to: "čau" }] }]);
 
   await page
-    .getByRole("button", { name: "Do not remember: čus → čau" })
+    .getByRole("button", {
+      name: "Do not remember: čus → čau",
+      exact: true,
+    })
     .click();
   await expect(page.locator('[data-slot="fix-row"]')).toHaveCount(0);
 });
@@ -1274,10 +1301,16 @@ test("dismissing a capitalised fix keeps its lowercase equivalent excluded on di
   const textarea = page.locator("textarea");
   await textarea.fill("Ahoj, Čau a čus.");
   await expect(
-    page.getByRole("button", { name: "Do not remember: Čus → Čau" }),
+    page.getByRole("button", {
+      name: "Do not remember: Čus → Čau",
+      exact: true,
+    }),
   ).toBeVisible();
   await page
-    .getByRole("button", { name: "Do not remember: Čus → Čau" })
+    .getByRole("button", {
+      name: "Do not remember: Čus → Čau",
+      exact: true,
+    })
     .click();
   await expect(page.locator('[data-slot="fix-row"]')).toHaveCount(0);
 
@@ -1295,7 +1328,10 @@ test("dismissing a capitalised fix keeps its lowercase equivalent excluded on di
   // A different change on the same source word is NOT hidden by the earlier dismissal.
   await textarea.fill("Ahoj, Čau a nazdar.");
   await expect(
-    page.getByRole("button", { name: "Do not remember: čus → nazdar" }),
+    page.getByRole("button", {
+      name: "Do not remember: čus → nazdar",
+      exact: true,
+    }),
   ).toBeVisible();
 });
 
@@ -1330,7 +1366,10 @@ test("a failed repeat comparison does not unlock an active save", async ({
 
   await textarea.fill(editA);
   await expect(
-    page.getByRole("button", { name: "Do not remember: čus → čau" }),
+    page.getByRole("button", {
+      name: "Do not remember: čus → čau",
+      exact: true,
+    }),
   ).toBeVisible();
 
   // Hold both B and repeat A so diffState stays cached on A while repeat A is in flight.
@@ -1367,7 +1406,10 @@ test("close answer returning false resets closing state so saving still works", 
   const textarea = page.locator("textarea");
   await textarea.fill(SAMPLE.replace("čus", "čau"));
   await expect(
-    page.getByRole("button", { name: "Do not remember: čus → čau" }),
+    page.getByRole("button", {
+      name: "Do not remember: čus → čau",
+      exact: true,
+    }),
   ).toBeVisible();
 
   await page.keyboard.press("Escape");
