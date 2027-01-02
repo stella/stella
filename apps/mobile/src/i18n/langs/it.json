@@ -1697,7 +1697,7 @@
   "updates": {
     "ready": "Un aggiornamento è pronto",
     "restart": "Riavvia",
-    "restartDictationMessage": "La dettatura non è ancora terminata o salvata. Per conservarla, prima la termini.",
+    "restartDictationMessage": "La dettatura non è ancora terminata o salvata. Per conservarla, prima terminala.",
     "restartDictationTitle": "Riavviare ed eliminare la dettatura non salvata?"
   },
   "writes": {

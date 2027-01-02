@@ -411,6 +411,8 @@ describe("a text open on a screen", () => {
     await store.load();
     const release = store.hold("kept-1");
     expect(await store.held()).toBe(1);
+    // Its file outlasts a restart, the changes in hand do not.
+    expect(store.unsaved()).toBe(1);
     store.discard("kept-1");
     expect(await store.held()).toBe(1);
     release();

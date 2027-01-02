@@ -254,8 +254,11 @@ export const createKeptDictations = (deps: KeptDictationsDeps) => {
       };
     },
 
-    /** How many dictations no file holds, which a restart of the app would lose. */
-    unsaved: () => unsavedIn(store),
+    /**
+     * How many dictations a restart of the app would lose: those in hand, and
+     * one opened from the kept ones with changes its file does not hold.
+     */
+    unsaved: () => store.inHand.size,
 
     /** What signing out now would delete, once the phone's files are read. */
     held: async (): Promise<HeldDictations> =>
@@ -474,9 +477,7 @@ export const keptForField = (
  */
 const heldBy = ({ entries, inHand }: Store): number =>
   [...entries.values()].filter(({ kept }) => kept.state.type !== "nothing")
-    .length + unsavedIn({ entries, inHand });
-
-const unsavedIn = ({ entries, inHand }: Pick<Store, "entries" | "inHand">) =>
+    .length +
   [...inHand.values()].filter((id) => id === undefined || !entries.has(id))
     .length;
 
