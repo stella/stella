@@ -535,14 +535,15 @@ const chatSendWait = ({
 }: ChatSendWaitOptions) => {
   const { owner } = thread;
   const runners = localRunnersOptions(activeOrganizationId);
-  const readRunTarget = (): ChatRunTarget => {
+  const targetWithLimits = (
+    limits: ChatLocalRunReadiness | undefined,
+  ): ChatRunTarget => {
     if (runOn === "cloud_only") {
       return CHAT_CLOUD_RUN_TARGET;
     }
     const read = queryClient.getQueryData(queryKey);
     const start = thread.startFor(read);
     const permissions = permissionsFor(start, owner.desired());
-    const readiness = queryClient.getQueryState(runners.queryKey);
     return effectiveRunTarget(
       targetOf(
         {
@@ -552,10 +553,22 @@ const chatSendWait = ({
         },
         read,
       ),
-      permissions === "initial" && readiness?.status === "error"
+      limits,
+      permissions,
+    );
+  };
+  const initialPermissions = () =>
+    runOn !== "cloud_only" &&
+    permissionsFor(
+      thread.startFor(queryClient.getQueryData(queryKey)),
+      owner.desired(),
+    ) === "initial";
+  const readRunTarget = () => {
+    const readiness = queryClient.getQueryState(runners.queryKey);
+    return targetWithLimits(
+      initialPermissions() && readiness?.status === "error"
         ? undefined
         : readiness?.data,
-      permissions,
     );
   };
   const isStartKnown = () => {
@@ -596,6 +609,27 @@ const chatSendWait = ({
     });
     return await thread.reading;
   };
+  const targetForSend = async () => {
+    const readiness = queryClient.getQueryState(runners.queryKey);
+    if (
+      !initialPermissions() ||
+      (readiness !== undefined && readiness.status !== "pending")
+    ) {
+      return readRunTarget();
+    }
+    // Join the initial limits read even if the composer has since unmounted.
+    // Without a result the server's Ask start remains in force.
+    const waited = await withinStartWait(
+      Result.tryPromise(
+        async () => await queryClient.query({ ...runners, retry: false }),
+      ),
+    );
+    return targetWithLimits(
+      waited === "timed_out" || Result.isError(waited)
+        ? undefined
+        : waited.value,
+    );
+  };
   /** See `ChatComposerModels.awaitRunTarget`. */
   const awaitRunTarget: ChatComposerModels["awaitRunTarget"] = async (
     isAvailable,
@@ -611,24 +645,7 @@ const chatSendWait = ({
       if (Result.isError(await owner.settled())) {
         return null;
       }
-      // Join the initial limits read even if the composer has since unmounted.
-      // Without a result the server's Ask start remains in force.
-      if (
-        runOn !== "cloud_only" &&
-        permissionsFor(
-          thread.startFor(queryClient.getQueryData(queryKey)),
-          owner.desired(),
-        ) === "initial" &&
-        (queryClient.getQueryState(runners.queryKey)?.status ?? "pending") ===
-          "pending"
-      ) {
-        await withinStartWait(
-          Result.tryPromise(
-            async () => await queryClient.query({ ...runners, retry: false }),
-          ),
-        );
-      }
-      const target = readRunTarget();
+      const target = await targetForSend();
       if (!(await isAvailable(target))) {
         return null;
       }
