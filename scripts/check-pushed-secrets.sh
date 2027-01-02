@@ -30,7 +30,7 @@ ranges=()
 records=0
 
 if [[ ! -t 0 ]]; then
-  while read -r local_ref local_oid remote_ref remote_oid; do
+  while read -r local_ref local_oid _ remote_oid; do
     [[ -z "${local_ref:-}" ]] && continue
     records=$((records + 1))
     # Deleting a remote ref publishes no commits.
