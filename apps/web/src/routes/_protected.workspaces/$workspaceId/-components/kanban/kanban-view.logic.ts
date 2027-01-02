@@ -51,14 +51,25 @@ export {
 };
 export type { WorkspaceKanbanGrouping, WorkspaceKanbanSchema };
 
+type GroupTakesNewTaskOptions = {
+  grouping: WorkspaceKanbanGrouping;
+  value: string | null;
+  /** The kinds the view's filters admit; null admits every kind. */
+  viewKinds: readonly WorkspaceEntity["kind"][] | null;
+};
+
 /**
  * Whether a task typed under this column or lane would stay there: it takes
  * the group's value, or has none where the group stands for "none".
  */
-export const groupTakesNewTask = (
-  grouping: WorkspaceKanbanGrouping,
-  value: string | null,
-): boolean => {
+export const groupTakesNewTask = ({
+  grouping,
+  value,
+  viewKinds,
+}: GroupTakesNewTaskOptions): boolean => {
+  if (viewKinds !== null && !viewKinds.includes("task")) {
+    return false;
+  }
   switch (grouping.type) {
     case "none":
       return false;

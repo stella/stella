@@ -652,7 +652,8 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
   };
 
   const canCreateTaskInLane = (laneValue: string | null) =>
-    isStatusGrouping && groupTakesNewTask(subgroup, laneValue);
+    isStatusGrouping &&
+    groupTakesNewTask({ grouping: subgroup, value: laneValue, viewKinds });
 
   const subgroupFieldContent = (laneValue: string | null) => {
     if (subgroup.type !== "property") {
@@ -702,7 +703,7 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
       content,
     }: Pick<Parameters<typeof upsertFieldRequest>[0], "propertyId" | "content">,
   ) => {
-    await Result.tryPromise(
+    const placed = await Result.tryPromise(
       async () =>
         await upsertField.mutateAsync({
           expectedFieldId: "empty",
@@ -712,11 +713,14 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
           content,
         }),
     );
-    await invalidateChangedEntities({
-      queryClient,
-      workspaceId,
-      entityIds: [entityId],
-    });
+    const refresh = async () => {
+      await invalidateChangedEntities({
+        queryClient,
+        workspaceId,
+        entityIds: [entityId],
+      });
+    };
+    await placed.match({ ok: refresh, err: refresh });
   };
 
   const handleCreateInColumn = async (
@@ -1125,7 +1129,7 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
                   : undefined
               }
               onCreate={
-                groupTakesNewTask(grouping, value)
+                groupTakesNewTask({ grouping, value, viewKinds })
                   ? async (task) => await handleCreateInColumn(value, task)
                   : undefined
               }

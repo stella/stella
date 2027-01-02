@@ -712,7 +712,23 @@ describe("where a new task can be typed", () => {
     },
   };
   const takes = (groupBy: string, value: string | null) =>
-    groupTakesNewTask(groupingFor(groupBy, [field, verdict]), value);
+    groupTakesNewTask({
+      grouping: groupingFor(groupBy, [field, verdict]),
+      value,
+      viewKinds: null,
+    });
+
+  test("a view that leaves tasks out takes none", () => {
+    for (const viewKinds of [["document"], ["document", "task"]] as const) {
+      expect(
+        groupTakesNewTask({
+          grouping: groupingFor("phase", [field]),
+          value: "Draft",
+          viewKinds,
+        }),
+      ).toBe(viewKinds.some((kind) => kind === "task"));
+    }
+  });
 
   test.each([
     { group: getInternalPropertyId("status"), value: "open", expected: true },
