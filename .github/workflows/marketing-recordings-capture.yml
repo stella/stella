@@ -14,10 +14,44 @@ on:
 permissions: {}
 
 jobs:
+  codecs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/marketing-capture
+            scripts
+
+      - name: Prepare video tools
+        timeout-minutes: 6
+        run: |
+          if [[ ! -x /usr/bin/ffmpeg || ! -x /usr/bin/ffprobe ]]; then
+            bash scripts/retry.sh sudo apt-get update
+            bash scripts/retry.sh sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          bash .github/actions/marketing-capture/stage-codecs.sh
+          tar -cf "$RUNNER_TEMP/codecs.tar" .playwright/codecs
+
+      - name: Upload video tools
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: recording-tools
+          path: ${{ runner.temp }}/codecs.tar
+          if-no-files-found: error
+          retention-days: 1
+
   capture:
+    needs: codecs
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
+      actions: read
       contents: read
     outputs:
       artifact-id: ${{ steps.upload.outputs.artifact-id }}
@@ -34,14 +68,16 @@ jobs:
         with:
           install-cache: none
 
-      - name: Prepare video tools
-        timeout-minutes: 6
+      - name: Download video tools
+        timeout-minutes: 8
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/download-run-artifact.sh --name recording-tools --path "$RUNNER_TEMP/recording-tools"
+
+      - name: Restore executable video tools
         run: |
-          if [[ ! -x /usr/bin/ffmpeg || ! -x /usr/bin/ffprobe ]]; then
-            bash scripts/retry.sh sudo apt-get update
-            bash scripts/retry.sh sudo apt-get install -y --no-install-recommends ffmpeg
-          fi
-          bash .github/actions/marketing-capture/stage-codecs.sh
+          tar -xf "$RUNNER_TEMP/recording-tools/codecs.tar" -C "$GITHUB_WORKSPACE"
+          echo "$GITHUB_WORKSPACE/.playwright/codecs/bin" >> "$GITHUB_PATH"
 
       - name: Capture product recordings
         timeout-minutes: 48

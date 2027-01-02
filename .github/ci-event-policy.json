@@ -122,6 +122,7 @@
     "provider-request-schemas-check.yml/provider-request-schemas-check": "main",
     "staging-response-policy.yml/check": "main",
     "marketing-recordings-capture.yml/capture": "main",
+    "marketing-recordings-capture.yml/codecs": "main",
     "marketing-recordings-nightly.yml/capture": "main",
     "marketing-recordings-nightly.yml/compare": "main",
     "marketing-recordings-nightly.yml/stage": "main",

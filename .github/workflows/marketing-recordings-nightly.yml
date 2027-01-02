@@ -25,6 +25,7 @@ jobs:
     if: github.repository == 'stella/stella' && github.ref == 'refs/heads/main'
     uses: ./.github/workflows/marketing-recordings-capture.yml
     permissions:
+      actions: read
       contents: read
 
   compare:
