@@ -129,6 +129,27 @@ const LONGER_THAN_WORDS = 32;
 const URL_USERINFO_REGEX =
   /(:\/\/)(?:[^\s/?#@"'`<>\\[\]{}|^(),;:]*:(?!\d{1,5}[,;)']|\$[A-Za-z_])[^\s/?#@"`<>\\[\]{}|^]+|[^\s/?#@"'`<>\\[\]{}|^(),;:]{16,})@/gu;
 
+/**
+ * AWS gives its secret access key no prefix, so only the name beside it marks
+ * it: in a file, a shell, JSON or XML. The name may continue another one
+ * (`PROD_AWS_SECRET_ACCESS_KEY`).
+ */
+const SECRET_KEY_NAME_START = String.raw`(?:(?<![A-Za-z0-9])|(?<=\\[nrt])|(?<=\[[0-9;]{0,16}m))`;
+const SECRET_KEY_NAME = "(?:aws[_ -]?)?secret[_ -]?access[_ -]?key";
+const SECRET_KEY_SEPARATOR = String.raw`\\?["']?(?:\s{0,8}(?:[:=]>?|>)\s{0,8}|\s{1,8})\\?["']?`;
+const SECRET_KEY_CHARACTERS = "[A-Za-z0-9/+]";
+const SECRET_KEY_REGEX = new RegExp(
+  `(${SECRET_KEY_NAME_START}${SECRET_KEY_NAME}${SECRET_KEY_SEPARATOR})(${SECRET_KEY_CHARACTERS}{40})(?![A-Za-z0-9/+=])`,
+  "giu",
+);
+const SECRET_KEY_FIELD_REGEX = new RegExp(`(?:^|_)${SECRET_KEY_NAME}$`, "iu");
+const SECRET_KEY_VALUE_REGEX = /^[A-Za-z0-9/+]{40}$/u;
+/** A commit or another hash in hex has letters of one case only. */
+const isSecretKeyValue = (value: string) =>
+  SECRET_KEY_VALUE_REGEX.test(value) &&
+  /[a-z]/u.test(value) &&
+  /[A-Z]/u.test(value);
+
 type Redact = (kept: string) => string;
 
 /** The credentials recognized in any text, whatever it is about. */
@@ -138,6 +159,9 @@ const redactCertainCredentials = (input: string, redact: Redact): string =>
       PRIVATE_KEY_LINE.test(body) ? redact("") : match,
     )
     .replace(ISSUED_TOKEN_REGEX, () => redact(""))
+    .replace(SECRET_KEY_REGEX, (match, name: string, value: string) =>
+      isSecretKeyValue(value) ? redact(name) : match,
+    )
     .replace(AUTHORIZATION_REGEX, (match, scheme: string, value: string) =>
       OPAQUE_VALUE.test(value) ? redact(scheme) : match,
     )
@@ -160,6 +184,18 @@ const redactCertainCredentials = (input: string, redact: Redact): string =>
 export const sanitizeOutputCredentials = (input: string): string =>
   redactCertainCredentials(input, (kept) => `${kept}${REDACTED_SECRET}`);
 
+/**
+ * `value` without the credentials it holds, where `name` is the field that
+ * holds it: some are marked only by that name.
+ */
+export const sanitizeFieldCredentials = (
+  name: string,
+  value: string,
+): string =>
+  SECRET_KEY_FIELD_REGEX.test(name) && isSecretKeyValue(value)
+    ? REDACTED_SECRET
+    : sanitizeOutputCredentials(value);
+
 /** The longest unfinished credential a text's end is searched for. */
 const OPEN_CREDENTIAL_MAX_CHARS = 16 * 1024;
 
@@ -170,6 +206,20 @@ const properPrefixes = (text: string) =>
 
 const escapeRegExp = (text: string) =>
   text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+
+/** Every way the name of a secret access key may have begun. */
+const SECRET_KEY_NAME_PREFIXES = [
+  ...new Set(
+    ["", "_", " ", "-"].flatMap((afterAws) =>
+      ["", "_", " ", "-"].flatMap((afterSecret) =>
+        ["", "_", " ", "-"].flatMap((afterAccess) => {
+          const name = `secret${afterSecret}access${afterAccess}key`;
+          return [name, `aws${afterAws}${name}`].flatMap(properPrefixes);
+        }),
+      ),
+    ),
+  ),
+];
 
 const ISSUED_PREFIXES = ISSUED_TOKENS.flatMap(({ prefixes }) => [...prefixes]);
 /** What a credential may have come to where a text ends inside it. */
@@ -192,6 +242,14 @@ const OPEN_CREDENTIAL_REGEXES = [
   ),
   new RegExp(
     `${TOKEN_START}(?:${["authorization", "bearer"].flatMap(properPrefixes).join("|")})$`,
+    "iu",
+  ),
+  new RegExp(
+    `${SECRET_KEY_NAME_START}${SECRET_KEY_NAME}(?:\\\\?["']?|${SECRET_KEY_SEPARATOR}${SECRET_KEY_CHARACTERS}*|\\\\?["']?\\s{0,8}[:=]?>?)$`,
+    "iu",
+  ),
+  new RegExp(
+    `${SECRET_KEY_NAME_START}(?:${SECRET_KEY_NAME_PREFIXES.join("|")})$`,
     "iu",
   ),
   /:\/{0,2}$/u,

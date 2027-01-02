@@ -46,5 +46,8 @@ export const CREDENTIALS = {
   privateKey: pem(["RSA", "PRIVATE", "KEY"].join(" ")),
 } as const;
 
+/** A secret access key as AWS makes one: only the name beside it marks it. */
+export const AWS_SECRET_KEY = `${BODY.slice(0, 13)}/${BODY.slice(13, 30)}+${BODY.slice(30, 38)}`;
+
 /** An opaque token no issuer's prefix names: only its header marks it. */
 export const OPAQUE_TOKEN = BODY.slice(3, 40);

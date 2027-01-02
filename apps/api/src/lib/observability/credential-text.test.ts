@@ -5,6 +5,7 @@ import { CHAT_LOCAL_RUN_STEP_MAX_BYTES } from "@stll/api-contract/chat-local-run
 import { assertProperty } from "@stll/property-testing";
 
 import {
+  AWS_SECRET_KEY,
   CREDENTIALS,
   OPAQUE_TOKEN,
   PRIVATE_KEY_HEADER,
@@ -14,6 +15,7 @@ import {
   openCredentialStart,
   sanitizeCredentialText,
   sanitizeFeedbackSecrets,
+  sanitizeFieldCredentials,
   sanitizeOutputCredentials,
 } from "./credential-text";
 
@@ -83,6 +85,8 @@ test("redacts masked key fragments a provider echoes and credentials in URLs", (
   ).toBe("A task-force reviewed https://provider.example.test");
 });
 
+const COMMIT = "9f2c4e7ab1d05836fe92c7410bd6a358e47f0c19";
+
 /** Text a run on a computer produces or reads that holds no credential. */
 const ORDINARY_TEXT = [
   // Locales, names and identifiers that start as a key does.
@@ -96,7 +100,7 @@ const ORDINARY_TEXT = [
   "organization.settings.permissions.canManageBilling",
   "com.kancelarhorak.spisovna.dokumenty.PrilohaController",
   // Git, hashes and lockfiles.
-  "commit 9f2c4e7ab1d05836fe92c7410bd6a358e47f0c19",
+  `commit ${COMMIT}`,
   "index 3b18e512dba7..c9d8b2f04e61 100644",
   "sha256:4a5c9e1f7b2d8063ea94c7f105b6d82e3917fa0cbd45826e7139f0a2c64d8be1",
   '"integrity": "sha512-Zk3vQm9sT1xYb7RcNf4LwHe8UaPj2DgKo5MiVz6XtSqBnErJyCuWlOhGdIpAf0+7/9=="',
@@ -127,6 +131,19 @@ const ORDINARY_TEXT = [
   `if (text.includes("${PRIVATE_KEY_HEADER}")) { return parseKey(text); }`,
   `headers: { Authorization: \`Bearer \${token}\` },`,
   'const auth = req.headers["authorization"]?.split(" ")[1];',
+];
+
+/** How files, shells and services write a secret access key beside its name. */
+const SECRET_KEY_LINES: readonly ((key: string) => string)[] = [
+  (key) => `aws_secret_access_key = ${key}`,
+  (key) => `export AWS_SECRET_ACCESS_KEY="${key}"`,
+  (key) => `PROD_AWS_SECRET_ACCESS_KEY=${key}`,
+  (key) => `aws configure set aws_secret_access_key ${key}`,
+  (key) => `{"SecretAccessKey": "${key}"}`,
+  (key) => JSON.stringify(JSON.stringify({ SecretAccessKey: key })),
+  (key) => `{ secretAccessKey: '${key}' }`,
+  (key) => `<SecretAccessKey>${key}</SecretAccessKey>`,
+  (key) => `Secret access key: ${key}.`,
 ];
 
 describe("credentials in ordinary output", () => {
@@ -212,11 +229,42 @@ describe("credentials in ordinary output", () => {
     }
   });
 
+  test("a secret access key goes and the name beside it stays", () => {
+    for (const line of SECRET_KEY_LINES) {
+      expect(sanitizeOutputCredentials(line(AWS_SECRET_KEY))).toBe(
+        line(REDACTED),
+      );
+    }
+    for (const benign of [
+      AWS_SECRET_KEY,
+      `integrity ${AWS_SECRET_KEY}`,
+      `secret_access_key = ${COMMIT}`,
+      "const secretAccessKey = process.env.AWS_SECRET_ACCESS_KEY;",
+      `secret_access_key = ${AWS_SECRET_KEY}${AWS_SECRET_KEY}`,
+    ]) {
+      expect(sanitizeOutputCredentials(benign)).toBe(benign);
+    }
+  });
+
+  test("a field's name marks the secret access key it holds", () => {
+    for (const name of ["SecretAccessKey", "PROD_AWS_SECRET_ACCESS_KEY"]) {
+      expect(sanitizeFieldCredentials(name, AWS_SECRET_KEY)).toBe(REDACTED);
+      expect(sanitizeFieldCredentials(name, "set in the console")).toBe(
+        "set in the console",
+      );
+    }
+    expect(sanitizeFieldCredentials("checksum", AWS_SECRET_KEY)).toBe(
+      AWS_SECRET_KEY,
+    );
+    expect(sanitizeFieldCredentials("line", CREDENTIALS.github)).toBe(REDACTED);
+  });
+
   test("redacting redacted text changes nothing", async () => {
     const pieces = fc.constantFrom(
       ...Object.values(CREDENTIALS),
       ...ORDINARY_TEXT,
       `Bearer ${OPAQUE_TOKEN}`,
+      ...SECRET_KEY_LINES.map((line) => line(AWS_SECRET_KEY)),
       "https://",
       "Authorization: ",
       "Bearer ",
@@ -240,6 +288,7 @@ describe("credentials in ordinary output", () => {
       ...Object.values(CREDENTIALS),
       ...ORDINARY_TEXT,
       `Authorization: Bearer ${OPAQUE_TOKEN}`,
+      ...SECRET_KEY_LINES.map((line) => line(AWS_SECRET_KEY)),
       `https://spis:${OPAQUE_TOKEN}@db.kancelar.cz`,
       " ",
       "\n",
@@ -277,6 +326,8 @@ describe("credentials in ordinary output", () => {
       PRIVATE_KEY_HEADER,
       "authorization: ",
       "bearer ",
+      "secret_access_key=",
+      "aws_secret ",
       " ",
     ];
     for (const seed of seeds) {
