@@ -1,5 +1,13 @@
 # @stll/text-normalize
 
+## 0.9.3
+
+### Patch Changes
+
+- [#13957](https://github.com/stella/stella/pull/13957) [`fc3a131`](https://github.com/stella/stella/commit/fc3a131d1f4f932a5e8cb3d0f30e344e3202119f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Read more letter-spaced Czech, Slovak and Polish ruling words in prose while keeping the printed gaps between words.
+
+- [#14010](https://github.com/stella/stella/pull/14010) [`572e538`](https://github.com/stella/stella/commit/572e538042b625db02d272b4c0db62dacd95b1b5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep words of two and three letters whole in text printed in spaced letters, while initials, abbreviations and list points stay apart.
+
 ## 0.9.2
 
 ### Patch Changes

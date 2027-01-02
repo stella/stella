@@ -1,5 +1,32 @@
 # @stll/ui
 
+## 0.147.0
+
+### Minor Changes
+
+- [#13956](https://github.com/stella/stella/pull/13956) [`7549120`](https://github.com/stella/stella/commit/754912040d4ab6e9eb08a7f1012775b8d05cd0ee) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `ExternalLinkIcon` is removed from `@stll/ui/icons`. Choose by what the control does:
+
+  - It leaves the app (another website, another program, the system's settings): `LeavesAppMark` from `@stll/ui/leaves-app-mark`. It mirrors itself under RTL and fits wherever an icon is passed as a value.
+  - `LeavesAppIcon` in `@stll/ui/icons` is the bare arrow behind that mark, for a renderer that has to mirror it by its own means; `LEAVES_APP_DRAWING` from `@stll/ui/leaves-app-drawing` holds the view box and stroke it is drawn with.
+  - It opens a page of the app in a new browser tab: `NewTabIcon` from `@stll/ui/icons`, with "new tab" in the control's spoken name.
+  - It opens inside the app: an arrow through `DirectionalIcon`, `PanelRightIcon` for the side panel, or `Maximize2Icon` for the full view.
+
+- [#14036](https://github.com/stella/stella/pull/14036) [`41e3a44`](https://github.com/stella/stella/commit/41e3a44b91c8c11ec1e870861fb4a09ddcec1fcf) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `Sheet` takes `onOpenChangeComplete` on React Native too, called once the sheet has left the screen.
+
+- [#14043](https://github.com/stella/stella/pull/14043) [`5c6cfe1`](https://github.com/stella/stella/commit/5c6cfe1c6684cb86f81e83c4a7fe045e3db48d58) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep the speech dots at one brightness through short pauses, and keep the shape of each finished bar while it moves along. A reading of `recentSpeech` now gives the levels of all columns with `bars(columns, still)`, oldest first; `at(position, still)` and `dim` are gone.
+
+- [#13871](https://github.com/stella/stella/pull/13871) [`ccdafa2`](https://github.com/stella/stella/commit/ccdafa26bafae10327bbec046c296a1d823ed270) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `focusUnlessWriting` focuses a control that appears unasked, unless the person is writing. `SPEECH_TO_FIELD` marks controls of a running dictation.
+
+- [#14085](https://github.com/stella/stella/pull/14085) [`2247ec1`](https://github.com/stella/stella/commit/2247ec1dca3bd380f5fabc1e714bb57a69fba4d9) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `useWholeCommitOnChange(key)`: a component that stays mounted while what it edits changes finishes that commit, passive effects included, before the browser handles another event.
+
+- [#13981](https://github.com/stella/stella/pull/13981) [`802a0c0`](https://github.com/stella/stella/commit/802a0c00162bb3447707b30f178d789bb3261475) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `SheetPopup` takes `entrance="none"` for a sheet that is open when its page appears: it stands there from the first frame instead of sliding in over the page.
+
+### Patch Changes
+
+- [#14012](https://github.com/stella/stella/pull/14012) [`c5d8cd1`](https://github.com/stella/stella/commit/c5d8cd1ffc30d2e2a37e33e8661eff1c0d66af89) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep the height of a decision bar while it measures its row, and let `focusUnlessWriting` take focus options.
+
+- [#14096](https://github.com/stella/stella/pull/14096) [`bb75251`](https://github.com/stella/stella/commit/bb75251a74d02bdece5fa8ee4d762f196f24ac1c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `focusUnlessWriting` leaves the focus alone while a dialog or menu is open over the control.
+
 ## 0.146.0
 
 ### Minor Changes
