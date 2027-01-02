@@ -22,6 +22,7 @@
     "./decision-body-state.logic": "./src/decision-body-state.logic.ts",
     "./decision-text": "./src/decision-text.tsx",
     "./decision-text.logic": "./src/decision-text.logic.ts",
+    "./drawn-inlines": "./src/drawn-inlines.ts",
     "./display-elision-policy": "./src/display-elision-policy.tsx",
     "./document-ast-text": "./src/document-ast-text.tsx",
     "./document-language": "./src/document-language.ts",
@@ -55,6 +56,7 @@
     "./reference-peek.logic": "./src/reference-peek.logic.ts",
     "./sanitize-href": "./src/sanitize-href.ts",
     "./source-link-policy": "./src/source-link-policy.tsx",
+    "./table-sideways": "./src/table-sideways.ts",
     "./text-gap-sentence": "./src/text-gap-sentence.tsx",
     "./reference-blob-coordinates.logic": "./src/reference-blob-coordinates.logic.ts"
   },

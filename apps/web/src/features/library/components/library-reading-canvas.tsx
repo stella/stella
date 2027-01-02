@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from "react";
 
 import { readerBlockByAnchor } from "@stll/decision-reader/reader-landing";
+import { revealInTable } from "@stll/decision-reader/table-sideways";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 
 import { ReaderScrollViewport } from "@/components/legal-reader/legal-reader-controls.pending";
@@ -53,6 +54,11 @@ export const LibraryReadingCanvas = ({
     );
     if (match) {
       showReaderBlock(match, viewport);
+      revealInTable({
+        behavior: "instant",
+        element: match,
+        rect: match.getBoundingClientRect(),
+      });
     }
   }, [viewport, content, matchIndex, query]);
 

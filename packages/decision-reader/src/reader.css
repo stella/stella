@@ -123,7 +123,18 @@
   );
 }
 
+/* What the text is drawn on, for a part of it that covers another: the page's
+   own colour (an embedding app's where it sends one), or the paper's. */
+:where(body) {
+  --reader-surface-color: var(
+    --color-background-primary,
+    var(--color-background)
+  );
+}
+
 .reader-paper {
+  --reader-surface-color: var(--reader-paper-color);
+
   background-color: var(--reader-paper-color);
 
   /* The text is whatever the court's file contained, and some of it is not
@@ -244,6 +255,27 @@ article .reader-signature + .reader-signature {
 article [data-highlight] {
   animation: reader-highlight 1.5s ease-out;
   border-radius: 0.25rem;
+}
+
+/* The same wash on a column that stays in view, which keeps what goes under it
+   covered. */
+@keyframes reader-highlight-held {
+  0%,
+  40% {
+    background-color: color-mix(
+      in srgb,
+      var(--color-primary) 22%,
+      var(--reader-surface-color)
+    );
+  }
+  100% {
+    background-color: var(--reader-surface-color);
+  }
+}
+
+[data-highlight] [data-reader-held] [data-reader-held-column],
+[data-reader-held] [data-highlight] [data-reader-held-column] {
+  animation: reader-highlight-held 1.5s ease-out;
 }
 
 /* The passage a search result sent the reader to. A flash answers "you have
@@ -536,4 +568,117 @@ a.reader-note-ref:hover {
 
 .reader-apparatus[data-open] > .reader-apparatus-label {
   margin-bottom: 0.5em;
+}
+
+/* Tables on screen; paper shows them whole and plain. */
+@media screen {
+  /* Digits line up from the right in every script, and so does their
+     heading. */
+  [data-reader-amount] {
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+  }
+
+  [data-reader-held] [data-reader-held-column="1"],
+  [data-reader-held="both"] [data-reader-held-column="2"] {
+    position: sticky;
+    z-index: 1;
+    inset-inline-start: 0;
+    background-color: var(--reader-surface-color);
+  }
+
+  [data-reader-held="both"] [data-reader-held-column="2"] {
+    inset-inline-start: var(--reader-held-start);
+  }
+
+  /* A cell that ends between two pixels is drawn to the next one. This is its
+     room, so the held columns leave the table's last line in sight. */
+  [data-reader-held] table {
+    padding-block-end: 1px;
+  }
+
+  /* What goes under the held columns fades out before their edge, so that the
+     rest of a cut amount never reads as an amount of its own. */
+  [data-reader-scrolled][data-reader-held="first"]
+    [data-reader-held-column="1"]::after,
+  [data-reader-scrolled][data-reader-held="both"]
+    [data-reader-held-column="2"]::after {
+    --reader-held-fade: linear-gradient(
+      to right,
+      var(--reader-surface-color) 15%,
+      color-mix(in srgb, var(--reader-surface-color) 70%, transparent) 60%,
+      transparent
+    );
+
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 100%;
+    width: min(var(--reader-scrolled), 2rem);
+    border-inline-start: 1px solid var(--color-border);
+    background: var(--reader-held-fade) border-box no-repeat;
+    pointer-events: none;
+  }
+
+  [data-reader-scrolled] [data-reader-held-column]:dir(rtl)::after {
+    --reader-held-fade: linear-gradient(
+      to left,
+      var(--reader-surface-color) 15%,
+      color-mix(in srgb, var(--reader-surface-color) 70%, transparent) 60%,
+      transparent
+    );
+  }
+
+  /* A row of one cell goes out of the box itself, and fades there. */
+  [data-reader-scrolled] [data-reader-full-row] > :is(td, th) {
+    mask-image: linear-gradient(
+      to right,
+      transparent var(--reader-row-scrolled),
+      var(--reader-surface-color)
+        calc(
+          var(--reader-row-scrolled) + min(var(--reader-row-scrolled), 1.5rem)
+        )
+    );
+  }
+
+  [data-reader-scrolled] [data-reader-full-row] > :is(td, th):dir(rtl) {
+    mask-image: linear-gradient(
+      to left,
+      transparent var(--reader-row-scrolled),
+      var(--reader-surface-color)
+        calc(
+          var(--reader-row-scrolled) + min(var(--reader-row-scrolled), 1.5rem)
+        )
+    );
+  }
+
+  /* The box's focus ring runs under the held column, which carries its edge. */
+  [data-reader-held]:focus-visible [data-reader-held-column="1"]::before {
+    content: "";
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    border-inline-start: 2px solid var(--color-ring);
+  }
+}
+
+/* An image over the cell's own colour, so the held column stays opaque and a
+   mark on the words is drawn above it. */
+@media screen and (hover: hover) and (pointer: fine) {
+  [data-reader-table] tr:hover:not([data-reader-full-row]) > :is(td, th) {
+    background-image: linear-gradient(var(--color-accent), var(--color-accent));
+  }
+
+  /* The fade takes the row's colour. */
+  [data-reader-scrolled] tr:hover > [data-reader-held-column]::after {
+    background-image:
+      linear-gradient(to right, var(--color-accent) 15%, transparent),
+      var(--reader-held-fade);
+  }
+
+  [data-reader-scrolled] tr:hover > [data-reader-held-column]:dir(rtl)::after {
+    background-image:
+      linear-gradient(to left, var(--color-accent) 15%, transparent),
+      var(--reader-held-fade);
+  }
 }

@@ -220,6 +220,8 @@ const TAKES_THE_MARKS: Record<string, string> = {
   "packages/decision-reader/src/reader-outline.ts":
     "shortens a mark in the name of a place",
   "packages/decision-reader/src/reader-types.ts": "shape of an answer",
+  "packages/decision-reader/src/table-copy.ts":
+    "writes the sign of missing text for every mark in a copied cell",
   "packages/decision-reader/src/text-gap-sentence.tsx":
     "prints the sentence of each mark",
   "packages/legal-ast/src/provision-preview.ts": "decides what is absent",

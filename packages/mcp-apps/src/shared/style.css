@@ -23,6 +23,7 @@
 @source "../../../decision-reader/src/decision-title.ts";
 @source "../../../decision-reader/src/display-elision-policy.tsx";
 @source "../../../decision-reader/src/document-ast-text.tsx";
+@source "../../../decision-reader/src/drawn-inlines.ts";
 @source "../../../decision-reader/src/lead-sentence.logic.ts";
 @source "../../../decision-reader/src/lead-text.tsx";
 @source "../../../decision-reader/src/printed-wording-date.logic.ts";
@@ -34,8 +35,12 @@
 @source "../../../decision-reader/src/sanitize-href.ts";
 @source "../../../decision-reader/src/source-link-policy.tsx";
 @source "../../../decision-reader/src/table-amount.logic.ts";
+@source "../../../decision-reader/src/table-columns.logic.ts";
+@source "../../../decision-reader/src/table-copy-button.tsx";
+@source "../../../decision-reader/src/table-copy.ts";
 @source "../../../decision-reader/src/table-full-row-spans.logic.ts";
 @source "../../../decision-reader/src/table-scroller.tsx";
+@source "../../../decision-reader/src/table-sideways.ts";
 @source "../../../decision-reader/src/text-gap-sentence.tsx";
 @source "../../../ui/src/components/accordion.tsx";
 @source "../../../ui/src/components/bidi-text.tsx";

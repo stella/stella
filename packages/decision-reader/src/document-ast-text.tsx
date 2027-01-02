@@ -60,7 +60,9 @@ import type { ReaderMark, ReaderMarkRange } from "./reader-search";
 import { readerHref, useSourceLinkPolicy } from "./source-link-policy";
 import type { SourceLinkPolicy } from "./source-link-policy";
 import { isAmount } from "./table-amount.logic";
-import { tableFullRowSpans } from "./table-full-row-spans.logic";
+import { heldColumnCount, tableAmountColumns } from "./table-columns.logic";
+import { TableCopyButton } from "./table-copy-button";
+import { tableLayout } from "./table-full-row-spans.logic";
 import { TableScroller, tableScrollerLabel } from "./table-scroller";
 import { TextGapSentence } from "./text-gap-sentence";
 import "./reader.css";
@@ -303,9 +305,14 @@ const DiffMarkLabel = ({ type }: { type: DiffMarkType }) => {
   const messages = useReaderMessages();
 
   // Chrome, not wording: a copied passage must not carry the label. The
-  // space keeps it from running into the first changed word when read.
+  // space keeps it from running into the first changed word when read. A
+  // copied table has no other way to say it in plain text, and finds it here.
   return (
-    <span className="sr-only select-none" data-reader-chrome="">
+    <span
+      className="sr-only select-none"
+      data-reader-chrome=""
+      data-reader-change-label=""
+    >
       {messages[DIFF_MARK_LABEL_KEYS[type]]}{" "}
     </span>
   );
@@ -1831,6 +1838,7 @@ export const BlockRenderer = ({
     noteHead,
     permalink,
     rangesByPieceId,
+    variant,
   });
 };
 
@@ -2234,8 +2242,13 @@ export const DecisionCaptionHeader = ({
   </header>
 );
 
+const fullRowProps = (span: number | undefined) => ({
+  "data-reader-full-row": span === undefined ? undefined : "",
+});
+
 type RenderTableOptions = RenderTextBlockOptions & {
   block: Extract<Block, { type: "table" }>;
+  variant: ReaderVariant;
 };
 
 const renderTableBlock = ({
@@ -2249,6 +2262,7 @@ const renderTableBlock = ({
   noteHead,
   permalink,
   rangesByPieceId,
+  variant,
 }: RenderTableOptions) => {
   // The permalink is a link, and a link is not allowed inside `<table>`, so
   // the wrapper carries it. The anchor id stays on the table itself: it is
@@ -2259,14 +2273,20 @@ const renderTableBlock = ({
     noteHead &&
     tableNoteLabel !== null &&
     !footnoteTextCarriesLabel(tableNoteLabel, block.plainText);
-  const fullRowSpans = tableFullRowSpans(block.rows);
+  const layout = tableLayout(block.rows);
+  const { fullRowSpans } = layout;
+  const amountColumns = tableAmountColumns(block.rows, layout);
+  const heldColumns = heldColumnCount(block.rows, layout);
+  const name = tableScrollerLabel(block.rows);
   return (
     <div
       className={cn(
-        "group relative max-w-full",
+        // Its own layers: the copy button stands over the table alone.
+        "group relative isolate max-w-full",
         block.note?.type === "footnote" && "text-muted-foreground text-sm",
       )}
       data-note={block.note?.type}
+      data-reader-table-block=""
     >
       {permalink}
       {showTableNoteLabel && !isAddressable && (
@@ -2286,12 +2306,17 @@ const renderTableBlock = ({
           </Button>
         </span>
       )}
-      <TableScroller label={tableScrollerLabel(block.rows)}>
+      <TableCopyButton
+        className={READER_BLOCK_CHROME_REVEAL_CLASS}
+        name={name}
+        projection={variant === "statute" ? "law" : "search"}
+      />
+      <TableScroller label={name}>
         <table
           className={cn(
             // A column is never narrower than its longest word: the box around it
             // scrolls instead. Paper cannot scroll, so there a word may break.
-            "reader-chrome my-4 w-full border-collapse scroll-mt-[var(--reader-anchor-offset)] text-[calc(0.88rem*var(--reader-text-scale))] wrap-normal print:wrap-anywhere",
+            "reader-chrome border-border-subtle my-4 w-full border-separate border-spacing-0 scroll-mt-[var(--reader-anchor-offset)] border-b text-[calc(0.88rem*var(--reader-text-scale))] wrap-normal print:wrap-anywhere",
             block.note?.type === "footnote" &&
               "my-2 text-[calc(0.86rem*var(--reader-text-scale))]",
           )}
@@ -2300,7 +2325,7 @@ const renderTableBlock = ({
           <tbody>
             {block.rows.map((row, rowIndex) => (
               // oxlint-disable-next-line react/no-array-index-key -- read-only case-law document table parsed once from source text; rows are positionally fixed (rowIndex feeds tableCellPieceId's identity below) and never reordered/inserted by the reader UI.
-              <tr key={rowIndex}>
+              <tr key={rowIndex} {...fullRowProps(fullRowSpans[rowIndex])}>
                 {row.map((cell, columnIndex) => {
                   const pieceId = tableCellPieceId({
                     blockId: block.id,
@@ -2308,11 +2333,15 @@ const renderTableBlock = ({
                     columnIndex,
                   });
                   const Cell = cell.header ? "th" : "td";
+                  const column = layout.starts[rowIndex]?.[columnIndex];
+                  const isOwnColumn =
+                    fullRowSpans[rowIndex] === undefined &&
+                    (cell.colSpan ?? 1) === 1;
 
                   return (
                     <Cell
                       className={cn(
-                        "border-border-subtle border-b px-3 py-1 align-top",
+                        "border-border-subtle border-t px-3 py-1 align-top in-[tr:first-child]:border-t-0",
                         cell.header && "text-start font-semibold",
                         isAmount(cell.plainText) &&
                           "whitespace-nowrap print:whitespace-normal",
@@ -2326,6 +2355,20 @@ const renderTableBlock = ({
                       data-anchor={
                         ANCHOR_ATTRIBUTES[anchorPresentation].dataAnchor
                           ? pieceId
+                          : undefined
+                      }
+                      data-reader-amount={
+                        isOwnColumn &&
+                        column !== undefined &&
+                        amountColumns.has(column)
+                          ? ""
+                          : undefined
+                      }
+                      data-reader-held-column={
+                        isOwnColumn &&
+                        column !== undefined &&
+                        column < heldColumns
+                          ? column + 1
                           : undefined
                       }
                       key={pieceId}

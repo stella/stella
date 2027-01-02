@@ -3,6 +3,7 @@ import type { RefObject } from "react";
 
 import { useTranslations } from "use-intl";
 
+import { revealInTable } from "@stll/decision-reader/table-sideways";
 import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import {
@@ -750,20 +751,6 @@ const revealRange = (range: Range): void => {
 
 const SCROLL_VIEWPORT_SELECTOR = '[data-slot="scroll-area-viewport"]';
 
-/** Centres `rect` between the sides of a table's own box. */
-const scrollTableSideways = (box: Element, rect: DOMRect): void => {
-  const boxRect = box.getBoundingClientRect();
-  // Counted from where the box stands, so it holds in a right-to-left table
-  // too, whose positions are negative.
-  box.scrollTo({
-    behavior: "smooth",
-    left:
-      box.scrollLeft +
-      (rect.left + rect.width / 2) -
-      (boxRect.left + boxRect.width / 2),
-  });
-};
-
 const scrollRangeIntoView = (range: Range): void => {
   revealRange(range);
   const rect = firstVisibleRangeRect(range);
@@ -785,7 +772,7 @@ const scrollRangeIntoView = (range: Range): void => {
 
   if (rect && scrollContainer) {
     if (table) {
-      scrollTableSideways(table, rect);
+      revealInTable({ behavior: "smooth", element, rect });
     }
     const containerRect = scrollContainer.getBoundingClientRect();
     const targetTop =
