@@ -875,45 +875,60 @@ const BlockSurface = ({ block, content, shared }: BlockSurfaceProps) => {
       <ActionsPopover trigger={trigger}>{block.tooltip.content}</ActionsPopover>
     );
   }
-  const disabledReason =
-    block.kind === "entry" && block.state === "suggestion"
-      ? block.disabledReason
-      : undefined;
-  const surface =
-    block.kind === "entry" && block.state === "suggestion" ? (
-      <button
-        {...shared}
-        aria-describedby={disabledReason === undefined ? undefined : reasonId}
-        aria-disabled={disabledReason === undefined ? undefined : true}
-        className={cn(
-          shared.className,
-          disabledReason !== undefined && "cursor-not-allowed opacity-64",
-        )}
-        data-state={state}
-        onClick={disabledReason === undefined ? block.onActivate : undefined}
-        // A suggestion is acted on, not dragged across: the column's range
-        // selection must not start under it, and its keys must not reach the
-        // column's range slider (Enter would commit a keyboard range).
-        onKeyDown={(event) => event.stopPropagation()}
-        onPointerDown={(event) => event.stopPropagation()}
-        type="button"
-      >
-        {content}
-      </button>
-    ) : (
+  const tooltipContent = block.tooltip?.content;
+  if (block.kind !== "entry" || block.state !== "suggestion") {
+    const surface = (
       <article {...shared} data-state={state}>
         {content}
       </article>
     );
-  const tooltipContent = disabledReason ?? block.tooltip?.content;
-  if (tooltipContent === undefined) {
-    return surface;
-  }
-  return (
-    <>
+    return tooltipContent === undefined ? (
+      surface
+    ) : (
       <Tooltip>
         <TooltipTrigger render={surface} />
         <TooltipPopup className="max-w-72">{tooltipContent}</TooltipPopup>
+      </Tooltip>
+    );
+  }
+  const { disabledReason } = block;
+  const popupContent = disabledReason ?? tooltipContent;
+  // The tooltip wraps the button even with nothing to show, so a reason that
+  // comes or goes never replaces the button and its focus.
+  return (
+    <>
+      <Tooltip disabled={popupContent === undefined}>
+        <TooltipTrigger
+          render={
+            <button
+              {...shared}
+              aria-describedby={
+                disabledReason === undefined ? undefined : reasonId
+              }
+              aria-disabled={disabledReason === undefined ? undefined : true}
+              className={cn(
+                shared.className,
+                disabledReason !== undefined && "cursor-not-allowed opacity-64",
+              )}
+              data-state={state}
+              onClick={
+                disabledReason === undefined ? block.onActivate : undefined
+              }
+              // A suggestion is acted on, not dragged across: the column's
+              // range selection must not start under it, and its keys must not
+              // reach the column's range slider (Enter would commit a keyboard
+              // range).
+              onKeyDown={(event) => event.stopPropagation()}
+              onPointerDown={(event) => event.stopPropagation()}
+              type="button"
+            >
+              {content}
+            </button>
+          }
+        />
+        {popupContent === undefined ? null : (
+          <TooltipPopup className="max-w-72">{popupContent}</TooltipPopup>
+        )}
       </Tooltip>
       {disabledReason === undefined ? null : (
         <span hidden id={reasonId}>
