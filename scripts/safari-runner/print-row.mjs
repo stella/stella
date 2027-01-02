@@ -14,6 +14,7 @@ import { apiUploadDocx } from "../../apps/web/e2e/helpers/api";
 import { createTestWorkspace } from "../../apps/web/e2e/helpers/workspace";
 import { openApi } from "./api.mjs";
 import {
+  clickAt,
   openPlainSafari,
   pressEscape,
   pressKey,
@@ -144,7 +145,60 @@ const printOn = async (build) => {
     say(`note ${note.slice(0, 500)}`);
   }
 };
-for (const build of (process.env.BUILDS ?? "candidate,second").split(",")) {
+// The open document prints itself on Cmd+P, drawn pages and no PDF.
+const PAPER_SETTINGS = {
+  Letter: { id: "na-letter", locale: "en_US", metric: "false" },
+  A4: { id: "iso-a4", locale: "en_GB", metric: "true" },
+};
+const setPaper = async (paper) => {
+  const { id, locale, metric } = PAPER_SETTINGS[paper];
+  for (const words of [
+    ["com.apple.print.PrintingPrefs", "DefaultPaperID", "-string", id],
+    ["-g", "AppleLocale", "-string", locale],
+    ["-g", "AppleMetricUnits", "-bool", metric],
+  ]) {
+    await run("defaults", ["write", ...words], { timeout: 10_000 });
+  }
+};
+const printDocumentItself = async (paper) => {
+  await setPaper(paper);
+  await control("candidate");
+  await control("help-leave-keys");
+  say(`${paper}: the document's own Print starts, canvas helped`);
+  await openPlainSafari(`${WEB}/safari-runner/open`);
+  await wait(5000);
+  tell("resized", await resizeWindow(900, 640));
+  let open = false;
+  for (let attempt = 0; attempt < 15 && !open; attempt += 1) {
+    await wait(3000);
+    open = (await control("seen")).includes("documentOpen");
+  }
+  say(`${paper}: document on the page: ${open}`);
+  tell("click", await clickAt(510, 450));
+  await wait(5000);
+  await screen(`word-${paper}-before`);
+  tell("Cmd+P", await pressKey("p", " using command down"));
+  await wait(20_000);
+  await screen(`word-${paper}-print`);
+  tell("windows", await windowsOfSafari());
+  tell("Escape", await pressEscape());
+  await wait(3000);
+  await screen(`word-${paper}-after`);
+  for (const note of JSON.parse(await control("seen"))) {
+    if (!note.includes('"counts"')) {
+      say(`note ${note.slice(0, 500)}`);
+    }
+  }
+};
+const papers = (process.env.PAPERS ?? "").split(",").filter(Boolean);
+for (const paper of papers) {
+  await printDocumentItself(paper);
+  tell("quit", await quitPlainSafari());
+  await wait(2000);
+}
+const builds =
+  papers.length > 0 ? "" : (process.env.BUILDS ?? "candidate,second");
+for (const build of builds.split(",").filter(Boolean)) {
   await printOn(build);
   tell("quit", await quitPlainSafari());
   await wait(2000);

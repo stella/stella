@@ -198,6 +198,15 @@ jobs:
           BUILDS: candidate
         run: bun scripts/safari-runner/print-row.mjs
 
+      - name: Print the open document itself on two papers
+        if: always() && env.PART == 'word-print'
+        timeout-minutes: 8
+        env:
+          OUT_DIR: ${{ runner.temp }}/out
+          OPEN_PAGE: ${{ runner.temp }}/open.html
+          PAPERS: Letter,A4
+        run: bun scripts/safari-runner/print-row.mjs
+
       - name: Print seven pages five ways without the app
         if: always() && env.PART == 'print'
         timeout-minutes: 8

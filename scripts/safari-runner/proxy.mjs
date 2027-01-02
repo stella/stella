@@ -51,6 +51,7 @@ let cut = false;
 let webPort = 3000;
 let recording = false;
 let helping = false;
+let leavesKeys = false;
 let notes = [];
 // The last answers of the API: method, path without ids, status.
 const answers = [];
@@ -185,7 +186,7 @@ const forward = (door, ownPort) => (request, response) => {
             .pipe(
               withScripts(
                 answer.headers["content-security-policy"],
-                `${recording ? RECORDER : ""}${helping ? HELP : ""}`,
+                `${recording ? RECORDER : ""}${leavesKeys ? "window.safariRunnerLeavesKeys = true;" : ""}${helping ? HELP : ""}`,
               ),
             )
             .pipe(response);
@@ -259,7 +260,8 @@ serve("api", API_PORT, 3001);
 // /cut closes the lines to the API and storage, /join lets them in again,
 // /open tells what kinds of requests have no whole answer yet, /second and
 // /candidate choose the web build behind the same address, /record puts the
-// recorder into pages and /help also a white pixel; /notes ends the recorder,
+// recorder into pages and /help also a white pixel, /help-leave-keys without
+// pressing anything itself; /notes ends the recorder,
 // not the help, and gives what it told; /answers gives the API's last answers;
 // /seen gives what was told so far, /edits every call of an edit and /saved the
 // bytes of the last save.
@@ -285,9 +287,10 @@ createServer((request, response) => {
     response.end(answers.join("\n"));
     return;
   }
-  if (request.url === "/record" || request.url === "/help") {
+  if (["/record", "/help", "/help-leave-keys"].includes(request.url)) {
     recording = true;
-    helping = request.url === "/help";
+    helping = request.url !== "/record";
+    leavesKeys = request.url === "/help-leave-keys";
     notes = [];
     response.end("ok");
     return;

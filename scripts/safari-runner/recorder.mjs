@@ -117,7 +117,7 @@ export const HELP = `(() => {
       node.dispatchEvent(new Kind(type, { bubbles: true, cancelable: true, button: 0, detail: 1, pointerType: "mouse" }));
     }
   };
-  let next = "actions";
+  let next = window.safariRunnerLeavesKeys ? "none" : "actions";
   setInterval(() => {
     if (!(document.body?.innerText ?? "").includes("Article 1 (test document")) return;
     const node = next === "actions"
@@ -175,6 +175,7 @@ export const HELP = `(() => {
     for (const { addedNodes } of changes) for (const node of addedNodes) if (node instanceof HTMLIFrameElement) {
       tell({ frame: "added", hidden: node.style.display });
       for (const type of ["load", "error"]) node.addEventListener(type, () => tell({ frame: type }));
+      if (!node.src) for (const type of ["beforeprint", "afterprint"]) node.contentWindow?.addEventListener(type, () => tell({ print: type, sheets: node.contentDocument.querySelectorAll(".layout-page").length, sheetHeight: node.contentDocument.querySelector(".layout-page")?.getBoundingClientRect().height }));
     }
   }).observe(document, { childList: true, subtree: true });
   let said = "";
