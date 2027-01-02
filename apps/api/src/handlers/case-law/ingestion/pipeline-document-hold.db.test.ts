@@ -1,5 +1,12 @@
 import { panic, Result } from "better-result";
-import { beforeAll, describe, expect, setSystemTime, test } from "bun:test";
+import {
+  beforeAll,
+  describe,
+  expect,
+  setSystemTime,
+  spyOn,
+  test,
+} from "bun:test";
 import { eq, sql } from "drizzle-orm";
 
 import { readPublisherCooldown } from "@stll/case-law-adapters/publisher-policy";
@@ -94,6 +101,7 @@ import {
   selectDueReconciliationItems,
 } from "@/api/lib/legal-search/reconciliation-store";
 import { readStoredRawFromS3 } from "@/api/lib/legal-search/stored-raw";
+import { logger } from "@/api/lib/observability/logger";
 import { isRecord } from "@/api/lib/type-guards";
 import { EU_ECJ_BINDING } from "@/api/tests/helpers/case-law-enrolled-fixtures";
 import { DAMAGED_PAYLOADS } from "@/api/tests/helpers/damaged-payload";
@@ -1932,31 +1940,46 @@ describe("the stored canary of a held document", () => {
         .where(eq(caseLawDecisions.id, rowId));
       const store = cycles.sourceObjects();
       store.put(envBase.S3_BUCKET, key, damage(intact));
-      expect(
-        await probeHeldCanaryPart({
-          adapterKey,
-          sourceId,
-          scopedDb,
-          signal: new AbortController().signal,
-          state: {
-            documentId,
-            canaryPart: "formex",
-            marker: {
-              type: "document-held",
-              scope: "document",
-              stopKind: "source_unreachable",
-              consecutiveCycles: 3,
-              reason: "Document request unavailable",
+      const warned: unknown[] = [];
+      const warnSpy = spyOn(logger, "warn").mockImplementation(
+        (event, attributes) => {
+          warned.push({ event, ...attributes });
+        },
+      );
+      try {
+        expect(
+          await probeHeldCanaryPart({
+            adapterKey,
+            sourceId,
+            scopedDb,
+            signal: new AbortController().signal,
+            state: {
+              documentId,
+              canaryPart: "formex",
+              marker: {
+                type: "document-held",
+                scope: "document",
+                stopKind: "source_unreachable",
+                consecutiveCycles: 3,
+                reason: "Document request unavailable",
+              },
             },
-          },
-        }),
-      ).toEqual({ type: "served" });
+          }),
+        ).toEqual({ type: "served" });
+      } finally {
+        warnSpy.mockRestore();
+      }
       expect(
         store.requests.filter((request) => request.key === key),
       ).toHaveLength(1);
       // An address is never taken from bytes the key does not vouch for.
       expect(read).toEqual(form === "intact" ? [payload] : []);
       expect(probed).toEqual([form === "intact" ? named : fallback]);
+      if (form === "intact") {
+        expect(warned).toEqual([]);
+      } else {
+        expect(warned).toContainEqual(expect.objectContaining({ key }));
+      }
     },
   );
 

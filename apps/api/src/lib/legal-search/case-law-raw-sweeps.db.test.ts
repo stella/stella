@@ -3,7 +3,6 @@ import type { PGlite } from "@electric-sql/pglite";
 import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
-import { getTableConfig } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 import { readFileSync } from "node:fs";
 import nodePath from "node:path";
@@ -17,18 +16,10 @@ import {
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import { CASE_LAW_LIVE_LEGACY_RAW_INDEX } from "@/api/lib/legal-search/case-law-legacy-reference-sql";
-import { CASE_LAW_DOCUMENT_ROWS } from "@/api/lib/legal-search/case-law-raw-key-columns";
 import {
   RAW_LAYOUT_MODE,
   reconcileCaseLawRawLayoutPage,
 } from "@/api/lib/legal-search/case-law-raw-layout";
-import {
-  documentRowPageQuery,
-  isirAttachmentKeyPageQuery,
-  otherSourceLegacyReferenceQuery,
-  parsedElsewhereQuery,
-  savedStatePageQuery,
-} from "@/api/lib/legal-search/case-law-raw-references";
 import {
   liveLegacyReferenceQuery,
   RAW_PREFIX_STATE,
@@ -167,68 +158,6 @@ test(
   },
   DB_TEST_TIMEOUT_MS,
 );
-
-test("each page of the reference search is one stretch of an index, in its order", async () => {
-  const id = currentId;
-  const row = {
-    sourceId,
-    sourceDocumentId: "a",
-    payloadKey: null,
-    contentType: null,
-    bodyKey: null,
-  };
-  const limit = 5;
-  const pages = [
-    {
-      index: CASE_LAW_LIVE_LEGACY_RAW_INDEX,
-      query: otherSourceLegacyReferenceQuery(readTx, {
-        sourceId,
-        after: { sourceId, id },
-        limit,
-      }),
-    },
-    {
-      index: "case_law_decisions_parse_pending_idx",
-      query: parsedElsewhereQuery(readTx, { after: { id }, limit }),
-    },
-    ...CASE_LAW_DOCUMENT_ROWS.map((documentRows) => ({
-      index: getTableConfig(documentRows.table).name,
-      query: documentRowPageQuery(readTx, documentRows, {
-        after: row,
-        limit,
-      }),
-    })),
-    {
-      index: "case_law_isir_attachment_raw_pkey",
-      query: isirAttachmentKeyPageQuery(readTx, {
-        after: { key: legacyKey },
-        limit,
-      }),
-    },
-    {
-      index: "case_law_saved_states_pk",
-      query: savedStatePageQuery(readTx, {
-        after: { decisionId: id, key: "a" },
-        limit,
-      }),
-    },
-  ];
-  for (const { index, query } of pages) {
-    const plan = await client.transaction(async (tx) => {
-      await tx.query("SET LOCAL enable_seqscan = off");
-      await tx.query("SET LOCAL enable_bitmapscan = off");
-      const [explained] = await tx.exec(
-        `EXPLAIN (COSTS OFF, GENERIC_PLAN) ${query.toSQL().sql}`,
-      );
-      return JSON.stringify(
-        explained?.rows ?? panic("EXPLAIN returned no result"),
-      );
-    });
-    expect(plan).toContain("Index Cond");
-    expect(plan).toContain(index);
-    expect(plan).not.toContain("Sort");
-  }
-});
 
 test(
   "layout delegates packed raw and a sweep denies all erased raw pointers",

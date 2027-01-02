@@ -42,6 +42,7 @@ import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { storedObservationIsListingOnly } from "@/api/lib/legal-search/partial-observation-sql";
+import { logger } from "@/api/lib/observability/logger";
 import {
   fenceCaseLawSourceTransactions,
   maintenanceRawUploadAdmission,
@@ -346,6 +347,11 @@ const readQuarantineRaw = async (
   );
   signal.throwIfAborted();
   if (raw.isErr() && isStoredPayloadMismatch(raw.error)) {
+    logger.warn("case_law.eu_ecj_quarantine.payload_mismatched", {
+      decisionId: row.id,
+      sourceDocumentId: row.sourceDocumentId,
+      key: sourceRawS3Key,
+    });
     return Result.err("payload-mismatch");
   }
   if (raw.isErr()) {

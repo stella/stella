@@ -58,9 +58,9 @@ import {
 } from "@/api/tests/pglite-test-db";
 
 /**
- * Both backfills add a part the publisher serves to the payload already
- * stored and write the whole back under a key made from it, so a damaged
- * payload would come out of them as one its key vouches for.
+ * Both backfills extend a stored payload with a publisher part and store the
+ * combined envelope under its new digest, so each reads through the shared
+ * payload check before writing.
  */
 
 const testFetchState = createTestFetch();

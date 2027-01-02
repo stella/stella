@@ -26,9 +26,10 @@ import {
   enqueueCaseLawRawSweepTx,
   rawSweepSettleAfter,
 } from "@/api/lib/legal-search/case-law-raw-sweeps";
-import type {
-  RawSourceWriteFailure,
-  RawSourceWriteWindow,
+import {
+  rawCopyTargetMismatchKey,
+  type RawSourceWriteFailure,
+  type RawSourceWriteWindow,
 } from "@/api/lib/legal-search/raw-source-storage";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -252,6 +253,18 @@ export const acquireSourceRawArtifact = async ({
     const written = await writeRaw();
     signal?.throwIfAborted();
     if (Result.isError(written)) {
+      const targetMismatchKey = rawCopyTargetMismatchKey(written);
+      if (targetMismatchKey !== null) {
+        logger.warn("case_law.ingestion.source_raw_target_mismatch", {
+          sourceId,
+          decisionId,
+          key: targetMismatchKey,
+          storedKey: existing?.sourceRawS3Key ?? null,
+        });
+        if (existing !== undefined && existing.sourceRawS3Key !== null) {
+          return { type: "target-mismatch" } as const;
+        }
+      }
       return rawWriteFailed(written.error, written.error._tag);
     }
     return written.value === undefined
@@ -301,6 +314,9 @@ export const archivePreservedObservationRaw = async ({
   });
   // The retry a failed write answers with, carrying why it did not land.
   let retry: ProcessResult;
+  if (archived.type === "target-mismatch") {
+    return null;
+  }
   if (archived.type === "retry") {
     retry = archived.outcome;
   } else if (archived.artifact.s3UploadFailed) {

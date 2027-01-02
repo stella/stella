@@ -50,7 +50,10 @@ import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestio
 import { withPublisherPartProbe } from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
 import { publisherPartRecoveryFor } from "@/api/handlers/case-law/ingestion/pipeline/publisher-part-recovery";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
-import { checkedPayloadReader } from "@/api/lib/case-law/checked-payload-reader";
+import {
+  checkedPayloadReader,
+  isStoredPayloadMismatch,
+} from "@/api/lib/case-law/checked-payload-reader";
 import {
   decisionTextAvailabilitySelection,
   decisionTextReadableSql,
@@ -81,6 +84,7 @@ import {
 } from "@/api/lib/legal-search/corpus-tombstones";
 import { reconciliationOwnsPart } from "@/api/lib/legal-search/reconciliation-store";
 import { failureSink } from "@/api/lib/observability/failure";
+import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
@@ -1119,7 +1123,19 @@ const retainedPartProbeTarget = async ({
         signal,
       ),
   );
-  if (read.status === "error" || read.value === null) {
+  if (read.status === "error") {
+    if (isStoredPayloadMismatch(read.error)) {
+      logger.warn("case_law.document_canary.payload_mismatched", {
+        sourceId,
+        decisionId: stored.id,
+        documentId: state.documentId,
+        part,
+        key,
+      });
+    }
+    return undefined;
+  }
+  if (read.value === null) {
     return undefined;
   }
   const bytes = read.value;

@@ -167,6 +167,7 @@ import { writeDeferredDocumentState } from "@/api/lib/legal-search/deferred-docu
 import { readSourceRefusalHold } from "@/api/lib/legal-search/publisher-refusal-hold-read";
 import {
   openRawSourceWriteWindow,
+  rawCopyTargetMismatchKey,
   type RawSourceWriteWindow,
 } from "@/api/lib/legal-search/raw-source-storage";
 import { restrictSkCourtDocumentUrl } from "@/api/lib/legal-search/sk-court-document-url";
@@ -2253,17 +2254,27 @@ const processClaimedDocument = async ({
         })
       : Result.ok(undefined);
   if (Result.isError(capture)) {
-    if (!isStoredPayloadMismatch(capture.error)) {
+    const targetMismatchKey = rawCopyTargetMismatchKey(capture);
+    if (!isStoredPayloadMismatch(capture.error) && targetMismatchKey === null) {
       return capture;
     }
     // Every attempt would download the document again and find the same
-    // envelope, so the decision leaves the walk until that is repaired.
+    // mismatch, so the decision leaves the walk until that is repaired.
     const parked = await parkDocumentFetchOwned({ decision, fence });
-    logger.warn("case_law.ingestion.sk_document_envelope_mismatched", {
-      decisionId: decision.id,
-      outcome: parked,
-      key: decision.sourceRawS3Key,
-    });
+    if (targetMismatchKey !== null) {
+      logger.warn("case_law.ingestion.sk_document_target_mismatched", {
+        decisionId: decision.id,
+        outcome: parked,
+        key: targetMismatchKey,
+        storedKey: decision.sourceRawS3Key,
+      });
+    } else {
+      logger.warn("case_law.ingestion.sk_document_envelope_mismatched", {
+        decisionId: decision.id,
+        outcome: parked,
+        key: decision.sourceRawS3Key,
+      });
+    }
     return Result.ok(
       parked === "parked"
         ? {

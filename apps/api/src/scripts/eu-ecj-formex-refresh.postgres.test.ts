@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -33,6 +33,7 @@ import {
   StoredCorpusValidationError,
 } from "@/api/lib/errors/tagged-errors";
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import { logger } from "@/api/lib/observability/logger";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import {
   parseEcjFormexRefreshIds,
@@ -628,22 +629,36 @@ if (!databaseUrl || !runPostgresTests) {
       );
       const asked: string[] = [];
       for (const { form, damage } of DAMAGED_PAYLOADS) {
-        // db-await-in-loop: one dry run per damaged form
-        const results = await runEcjFormexRefresh({
-          ...options,
-          apply: false,
-          resultsOut: `${options.resultsOut}.${form.replaceAll(" ", "-")}`,
-          readStoredRaw: async (read) =>
-            await Promise.resolve(
-              Result.ok(
-                read === key ? damage(intact) : new TextEncoder().encode(read),
-              ),
-            ),
-          refreshStoredFormex: async ({ stored }) => {
-            asked.push(stored.sourceDocumentId ?? "");
-            return await Promise.resolve({ type: "notice-missing" });
+        const warned: unknown[] = [];
+        const warnSpy = spyOn(logger, "warn").mockImplementation(
+          (event, attributes) => {
+            warned.push({ event, ...attributes });
           },
-        });
+        );
+        let results: Awaited<ReturnType<typeof runEcjFormexRefresh>>;
+        try {
+          // db-await-in-loop: one dry run per damaged form
+          results = await runEcjFormexRefresh({
+            ...options,
+            apply: false,
+            resultsOut: `${options.resultsOut}.${form.replaceAll(" ", "-")}`,
+            readStoredRaw: async (read) =>
+              await Promise.resolve(
+                Result.ok(
+                  read === key
+                    ? damage(intact)
+                    : new TextEncoder().encode(read),
+                ),
+              ),
+            refreshStoredFormex: async ({ stored }) => {
+              asked.push(stored.sourceDocumentId ?? "");
+              return await Promise.resolve({ type: "notice-missing" });
+            },
+          });
+        } finally {
+          warnSpy.mockRestore();
+        }
+        expect(warned).toContainEqual(expect.objectContaining({ key }));
         expect(results.map(({ id }) => id)).toEqual(ids);
         expect(results.at(0)?.outcome).toBe("would-payload-mismatch");
         expect(results.at(1)?.outcome).toBe("would-notice-missing");

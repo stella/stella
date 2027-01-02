@@ -1,9 +1,11 @@
 import { Result } from "better-result";
+import { and, eq, ne } from "drizzle-orm";
 
 import { mapWithConcurrency } from "@stll/concurrency";
 import { sanitizeErrorForOutput } from "@stll/errors";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
+import { caseLawDecisions, caseLawDecisionSupplements } from "@/api/db/schema";
 import { wrappedErrorDetail } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import {
   absorbStandaloneSupplementRow,
@@ -13,6 +15,11 @@ import type { StoredSupplement } from "@/api/handlers/case-law/ingestion/supplem
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { errorSystemFields } from "@/api/lib/errors/utils";
+import {
+  classifyCaseLawRawKey,
+  RAW_KEY_OWNERSHIP,
+  rawCopyTargetMismatchKey,
+} from "@/api/lib/legal-search/raw-source-storage";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
 
@@ -68,22 +75,72 @@ export const absorbComposedSupplementRows = async ({
           }),
         catch: (cause) => cause,
       });
-      const rehomeError = ((): unknown => {
-        if (Result.isError(rehomed)) {
-          return rehomed.error;
+      const rehomeOutcome = rehomed.andThen((value) => value);
+      if (Result.isError(rehomeOutcome)) {
+        const targetMismatchKey = rawCopyTargetMismatchKey(rehomeOutcome);
+        if (targetMismatchKey !== null) {
+          logger.warn("case_law.ingestion.source_raw_target_mismatch", {
+            sourceId,
+            judgmentId,
+            sourceDocumentId,
+            key: targetMismatchKey,
+          });
+          // Leave the standalone row alone if its prefix holds the intact copy;
+          // otherwise absorption does not touch the intact copy and can proceed.
+          const standaloneHoldsIntactCopy = await scopedDb(async (tx) => {
+            const supplementKey = (
+              await tx
+                .select({ key: caseLawDecisionSupplements.sourceRawS3Key })
+                .from(caseLawDecisionSupplements)
+                .where(
+                  and(
+                    eq(caseLawDecisionSupplements.sourceId, sourceId),
+                    eq(
+                      caseLawDecisionSupplements.sourceDocumentId,
+                      sourceDocumentId,
+                    ),
+                  ),
+                )
+                .limit(1)
+            ).at(0)?.key;
+            if (supplementKey === null || supplementKey === undefined) {
+              return false;
+            }
+            const standaloneId = (
+              await tx
+                .select({ id: caseLawDecisions.id })
+                .from(caseLawDecisions)
+                .where(
+                  and(
+                    eq(caseLawDecisions.sourceId, sourceId),
+                    eq(caseLawDecisions.sourceDocumentId, sourceDocumentId),
+                    ne(caseLawDecisions.id, judgmentId),
+                  ),
+                )
+                .limit(1)
+            ).at(0)?.id;
+            return (
+              standaloneId !== undefined &&
+              classifyCaseLawRawKey(supplementKey, {
+                sourceId,
+                documentId: standaloneId,
+              }) === RAW_KEY_OWNERSHIP.OWN
+            );
+          });
+          if (standaloneHoldsIntactCopy) {
+            return [];
+          }
+        } else {
+          const safeError = sanitizeErrorForOutput(rehomeOutcome.error);
+          logger.error(SUPPLEMENT_ABSORB_FAILED, {
+            sourceId,
+            judgmentId,
+            sourceDocumentId,
+            ...errorSystemFields(rehomeOutcome.error),
+            "error.detail": wrappedErrorDetail(safeError),
+          });
+          return [sourceDocumentId];
         }
-        return Result.isError(rehomed.value) ? rehomed.value.error : null;
-      })();
-      if (rehomeError !== null) {
-        const safeError = sanitizeErrorForOutput(rehomeError);
-        logger.error(SUPPLEMENT_ABSORB_FAILED, {
-          sourceId,
-          judgmentId,
-          sourceDocumentId,
-          ...errorSystemFields(rehomeError),
-          "error.detail": wrappedErrorDetail(safeError),
-        });
-        return [sourceDocumentId];
       }
       const absorbed = await absorb({
         scopedDb,

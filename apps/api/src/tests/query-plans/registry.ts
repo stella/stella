@@ -99,11 +99,6 @@ import {
 } from "@/api/lib/db/aggregate-lock/corpus-projection";
 import { boundedReadLimit } from "@/api/lib/db/read-bounded";
 import { isTimestampCasToken } from "@/api/lib/db/timestamp-cas";
-import {
-  otherSourceLegacyReferenceQuery,
-  parsedElsewhereQuery,
-  REFERENCE_PAGE_ROWS,
-} from "@/api/lib/legal-search/case-law-raw-references";
 import { liveLegacyReferenceQuery } from "@/api/lib/legal-search/case-law-raw-sweeps";
 import {
   CORPUS_ADDRESS_HOLDS_COUNTED,
@@ -406,8 +401,8 @@ export const QUERY_PLAN_REGISTRY = [
     contract: planContracts["case-law.refused-copy-decisions"],
   },
   {
-    // The legacy raw sweep's refusal probe: one source's live pointers that
-    // name neither the row's own prefix nor a pack.
+    // The legacy raw dry run's probe: one source's live pointers that name
+    // neither the row's own prefix nor a pack.
     id: "case-law.live-legacy-raw-probe",
     class: "point",
     role: "root",
@@ -418,35 +413,6 @@ export const QUERY_PLAN_REGISTRY = [
       }),
     seed: "case-law",
     contract: planContracts["case-law.live-legacy-raw-probe"],
-  },
-  {
-    // The same pointers of every other source, which may name this one's keys.
-    id: "case-law.other-source-legacy-raw-page",
-    class: "page",
-    role: "root",
-    build: (tx) =>
-      otherSourceLegacyReferenceQuery(tx, {
-        sourceId: QUERY_PLAN_SAMPLE.caseLaw.sourceId,
-        after: {
-          sourceId: QUERY_PLAN_SAMPLE.caseLaw.sourceId,
-          id: QUERY_PLAN_SAMPLE.caseLaw.decisionId,
-        },
-        limit: REFERENCE_PAGE_ROWS,
-      }),
-    seed: "case-law",
-    contract: planContracts["case-law.other-source-legacy-raw-page"],
-  },
-  {
-    id: "case-law.parsed-elsewhere-page",
-    class: "page",
-    role: "root",
-    build: (tx) =>
-      parsedElsewhereQuery(tx, {
-        after: { id: QUERY_PLAN_SAMPLE.caseLaw.decisionId },
-        limit: REFERENCE_PAGE_ROWS,
-      }),
-    seed: "case-law",
-    contract: planContracts["case-law.parsed-elsewhere-page"],
   },
   {
     // A search hit counts the citations that name rows absorbed into it:

@@ -6,6 +6,7 @@ import {
   beforeEach,
   describe,
   expect,
+  spyOn,
   test,
 } from "bun:test";
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -1666,7 +1667,7 @@ describe("the reasons' stored payload", () => {
     expect(fake.objects.has(`${envBase.S3_BUCKET}/${sourceWide}`)).toBe(true);
   });
 
-  test("other bytes at the address a supplement would move to hold up no crawl", async () => {
+  test("other bytes at the address a supplement would move to keep the intact pointer, log the key, and hold up no crawl", async () => {
     const fixture = await newSource();
     await ingestDecision(fixture, decisionOf(RULING));
     await ingestSupplement(fixture, supplementOf(REASONS));
@@ -1677,8 +1678,9 @@ describe("the reasons' stored payload", () => {
       fake.objects.get(`${envBase.S3_BUCKET}/${target}`) ??
       panic("no stored payload");
     const sourceWide = `case-law/raw/${fixture.sourceId}/${target.slice(target.lastIndexOf("/") + 1)}`;
+    const corrupted = bytes.slice(1);
     fake.put(envBase.S3_BUCKET, sourceWide, bytes);
-    fake.put(envBase.S3_BUCKET, target, bytes.slice(1));
+    fake.put(envBase.S3_BUCKET, target, corrupted);
     await db
       .update(caseLawDecisionSupplements)
       .set({ sourceRawS3Key: sourceWide })
@@ -1689,13 +1691,41 @@ describe("the reasons' stored payload", () => {
         ),
       );
 
-    // A step that is not complete makes the crawl read the page again.
-    await ingestDecision(fixture, decisionOf(RULING));
+    const warned: unknown[] = [];
+    const warnSpy = spyOn(logger, "warn").mockImplementation(
+      (event, attributes) => {
+        warned.push({ event, ...attributes });
+      },
+    );
+    try {
+      // A step that is not complete makes the crawl read the page again.
+      expect(await ingestDecision(fixture, decisionOf(RULING))).toMatchObject({
+        status: PROCESS_DECISION_STATUS.COMPLETE,
+      });
+      expect(
+        (await supplementRow(fixture.sourceId, "339001")).sourceRawS3Key,
+      ).toBe(sourceWide);
+      expect(
+        await ingestSupplement(fixture, supplementOf(REASONS)),
+      ).toMatchObject({ status: PROCESS_DECISION_STATUS.COMPLETE });
+    } finally {
+      warnSpy.mockRestore();
+    }
+    // The pointer stays on the intact object; the target is not overwritten.
     expect(
-      await ingestSupplement(fixture, supplementOf(REASONS)),
-    ).toMatchObject({ status: PROCESS_DECISION_STATUS.COMPLETE });
-    // The intact copy stays, whichever address the row names.
+      (await supplementRow(fixture.sourceId, "339001")).sourceRawS3Key,
+    ).toBe(sourceWide);
     expect(fake.objects.has(`${envBase.S3_BUCKET}/${sourceWide}`)).toBe(true);
+    expect(
+      Buffer.from(
+        fake.objects.get(`${envBase.S3_BUCKET}/${target}`)?.bytes ?? [],
+      ).equals(corrupted),
+    ).toBe(true);
+    expect(warned).toContainEqual(
+      expect.objectContaining({
+        key: target,
+      }),
+    );
   });
 
   test("stands under their own row while they stand alone", async () => {

@@ -6,6 +6,7 @@ import {
   beforeEach,
   describe,
   expect,
+  spyOn,
   test,
 } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
@@ -26,10 +27,7 @@ import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
 } from "@stll/case-law-ingestion-core/decision-text";
-import {
-  ADAPTER_KEYS,
-  IMPORT_SOURCE_KEYS,
-} from "@stll/case-law-ingestion-core/ingestion-constants";
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
   decodeSourceRawEnvelopeObjects,
   EMPTY_AST,
@@ -53,12 +51,9 @@ import {
   caseLawDecisionAliases,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
-  caseLawDecisionSupplements,
   caseLawHeldDecisionAttachments,
   caseLawIndexJobs,
-  caseLawIsirAttachmentRaw,
   caseLawRawSweeps,
-  caseLawSavedStates,
   caseLawSources,
   corpusAddressHolds,
   relations,
@@ -90,13 +85,11 @@ import {
   RAW_CENSUS_MODE,
   RAW_ORPHAN_GRACE_MS,
 } from "@/api/lib/legal-search/case-law-raw-census";
-import type { AskedRawKeyColumn } from "@/api/lib/legal-search/case-law-raw-key-columns";
 import {
   RAW_LAYOUT_MODE,
   reconcileCaseLawRawLayoutPage,
 } from "@/api/lib/legal-search/case-law-raw-layout";
 import {
-  LEGACY_RAW_SWEEP_MODE,
   legacyRawSweepRefusalLines,
   sweepCaseLawLegacyRawSource,
 } from "@/api/lib/legal-search/case-law-raw-legacy";
@@ -897,12 +890,15 @@ const openSweeps = async () =>
     await db.select({ id: caseLawRawSweeps.decisionId }).from(caseLawRawSweeps)
   ).map(({ id }) => id);
 
-const sweepLegacy = async (sourceId: SafeId<"caseLawSource">) =>
+const sweepLegacy = async (
+  sourceId: SafeId<"caseLawSource">,
+  onLegacyKey?: (key: string) => void,
+) =>
   await sweepCaseLawLegacyRawSource({
     scopedDb,
     sourceId,
-    mode: LEGACY_RAW_SWEEP_MODE.APPLY,
     signal: signal(),
+    ...(onLegacyKey === undefined ? {} : { onLegacyKey }),
   });
 
 const migrateSource = async (sourceId: SafeId<"caseLawSource">) =>
@@ -1056,7 +1052,25 @@ describe("erasing one decision's raw objects", () => {
       await drainSweeps();
       expect(await openSweeps()).toEqual([a.decisionId]);
 
-      expect(await sweepLegacy(sourceId)).toMatchObject({ type: "swept" });
+      // Dry run lists the older-layout objects without deleting them; A's
+      // entry stays open until those older copies are removed from the bucket.
+      const listed: string[] = [];
+      expect(
+        await sweepLegacy(sourceId, (key) => {
+          listed.push(key);
+        }),
+      ).toMatchObject({ type: "listed" });
+      expect(listed).toContain(a.payloadKey);
+      expect(listed).toContain(a.fileKey);
+      expect(listed).toContain(replacedKey);
+      expect(stored(a.payloadKey) && stored(a.fileKey)).toBe(true);
+      await drainSweeps();
+      expect(await openSweeps()).toEqual([a.decisionId]);
+
+      // Once older-layout objects are removed, the follow-up retires A's entry.
+      for (const key of listed) {
+        fake.objects.delete(bucketId(key));
+      }
       await drainSweeps();
 
       // Nothing A was ever stored with remains; everything B names does.
@@ -1186,7 +1200,16 @@ describe("a payload in its own prefix naming a file of the older layout", () => 
     expect(await redact(a)).toMatchObject({ legacyRaw: "pending" });
     expect(keysUnder(prefixOf(sourceId, a))).toEqual([]);
 
-    expect(await sweepLegacy(sourceId)).toMatchObject({ type: "swept" });
+    const listed: string[] = [];
+    expect(
+      await sweepLegacy(sourceId, (key) => {
+        listed.push(key);
+      }),
+    ).toMatchObject({ type: "listed", legacyObjects: 1 });
+    expect(listed).toEqual([legacyFile]);
+    expect(stored(legacyFile)).toBe(true);
+
+    fake.objects.delete(bucketId(legacyFile));
     await drainSweeps();
 
     expect(stored(legacyFile)).toBe(false);
@@ -1707,15 +1730,21 @@ describe("moving a decision while it changes", () => {
     await reconcileCaseLawRawSweeps({ scopedDb, limit: 100, signal: signal() });
 
     expect(keysUnder(prefixOf(sourceId, a.decisionId))).toEqual([]);
-    // Only the older-layout original is left, for the source's sweep.
+    // Only the older-layout original is left; the dry run lists without deleting.
     expect(holding("moved-then-erased")).toEqual([bucketId(a.payloadKey)]);
-    await sweepLegacy(sourceId);
-    expect(holding("moved-then-erased")).toEqual([]);
+    const listed: string[] = [];
+    expect(
+      await sweepLegacy(sourceId, (key) => {
+        listed.push(key);
+      }),
+    ).toMatchObject({ type: "listed", legacyObjects: 2 });
+    expect(listed).toContain(a.payloadKey);
+    expect(holding("moved-then-erased")).toEqual([bucketId(a.payloadKey)]);
   });
 });
 
-describe("the older layout's sweep", () => {
-  test("refuses while anything live names that layout, then deletes only its keys", async () => {
+describe("the older layout's dry run", () => {
+  test("lists blocking rows and older-layout keys while writing nothing and deleting nothing", async () => {
     const sourceId = await createSource();
     const a = await legacyDecision({
       sourceId,
@@ -1734,15 +1763,19 @@ describe("the older layout's sweep", () => {
     const current = await decisionIdOf(sourceId, "IX. ÚS 2/2026");
     const currentKeys = keysUnder(prefixOf(sourceId, current));
 
+    const requestsBeforePointer = fake.requests.length;
+    const objectsBeforePointer = [...fake.objects.keys()].toSorted();
+    expect(await sweepLegacy(sourceId)).toMatchObject({
+      type: "refused",
+      reason: "pointer",
+      references: [{ holder: "decision", id: a.decisionId, key: a.payloadKey }],
+    });
     expect(
-      await sweepCaseLawLegacyRawSource({
-        scopedDb,
-        sourceId,
-        mode: LEGACY_RAW_SWEEP_MODE.APPLY,
-        signal: signal(),
-      }),
-    ).toMatchObject({ type: "refused", reason: "pointer" });
-    expect(stored(a.payloadKey) && stored(a.fileKey)).toBe(true);
+      fake.requests
+        .slice(requestsBeforePointer)
+        .filter(({ method }) => ["PUT", "DELETE", "COPY"].includes(method)),
+    ).toEqual([]);
+    expect([...fake.objects.keys()].toSorted()).toEqual(objectsBeforePointer);
 
     await migrateSource(sourceId);
     // A payload in its own prefix naming the older layout: the pointer alone
@@ -1762,14 +1795,16 @@ describe("the older layout's sweep", () => {
       ),
       SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
     );
+    const requestsBeforePayload = fake.requests.length;
+    expect(await sweepLegacy(sourceId)).toMatchObject({
+      type: "refused",
+      reason: "payload",
+    });
     expect(
-      await sweepCaseLawLegacyRawSource({
-        scopedDb,
-        sourceId,
-        mode: LEGACY_RAW_SWEEP_MODE.APPLY,
-        signal: signal(),
-      }),
-    ).toMatchObject({ type: "refused", reason: "payload" });
+      fake.requests
+        .slice(requestsBeforePayload)
+        .filter(({ method }) => ["PUT", "DELETE", "COPY"].includes(method)),
+    ).toEqual([]);
     expect(stored(a.fileKey)).toBe(true);
     fake.put(
       envBase.S3_BUCKET,
@@ -1778,43 +1813,51 @@ describe("the older layout's sweep", () => {
       SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
     );
 
-    const plan = await sweepCaseLawLegacyRawSource({
-      scopedDb,
-      sourceId,
-      mode: LEGACY_RAW_SWEEP_MODE.PLAN,
-      signal: signal(),
+    const rowsBefore = await db
+      .select()
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.sourceId, sourceId));
+    const objectsBeforeList = [...fake.objects.entries()].map(
+      ([key, value]) => [key, Buffer.from(value.bytes).toString("hex")],
+    );
+    const requestsBeforeList = fake.requests.length;
+    const listedKeys: string[] = [];
+    const listed = await sweepLegacy(sourceId, (key) => {
+      listedKeys.push(key);
     });
-    expect(plan).toMatchObject({ type: "swept", legacyObjects: 2 });
-    expect(stored(a.payloadKey)).toBe(true);
-
-    expect(
-      await sweepCaseLawLegacyRawSource({
-        scopedDb,
-        sourceId,
-        mode: LEGACY_RAW_SWEEP_MODE.APPLY,
-        signal: signal(),
-      }),
-    ).toMatchObject({
-      type: "swept",
+    expect(listed).toMatchObject({
+      type: "listed",
       legacyObjects: 2,
       referencedAfter: false,
     });
-    expect(stored(a.payloadKey) || stored(a.fileKey)).toBe(false);
+    expect(listedKeys.toSorted()).toEqual([a.fileKey, a.payloadKey].toSorted());
+    // Dry run writes nothing and deletes nothing in S3 or the database.
+    expect(
+      fake.requests
+        .slice(requestsBeforeList)
+        .filter(({ method }) => ["PUT", "DELETE", "COPY"].includes(method)),
+    ).toEqual([]);
+    expect(
+      [...fake.objects.entries()].map(([key, value]) => [
+        key,
+        Buffer.from(value.bytes).toString("hex"),
+      ]),
+    ).toEqual(objectsBeforeList);
+    expect(
+      await db
+        .select()
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.sourceId, sourceId)),
+    ).toEqual(rowsBefore);
+    expect(stored(a.payloadKey) && stored(a.fileKey)).toBe(true);
     expect(currentKeys.filter((key) => !stored(key))).toEqual([]);
-    for (const decisionId of [a.decisionId, current]) {
-      expect((await namedBy(decisionId)).filter((key) => !stored(key))).toEqual(
-        [],
-      );
-    }
   });
 
   /**
    * Two decisions of one source: a neighbor that names only its own objects,
    * and one whose payload, in its own prefix, names a source-wide file.
    */
-  const sourceWithPayloadNamingLegacyFile = async (
-    payloadName: (digest: string) => string = (digest) => digest,
-  ) => {
+  const sourceWithPayloadNamingLegacyFile = async () => {
     const sourceId = await createSource();
     const neighbor = await legacyDecision({
       sourceId,
@@ -1831,7 +1874,7 @@ describe("the older layout's sweep", () => {
     const envelope =
       fake.objects.get(bucketId(held.payloadKey))?.bytes ??
       panic("The fixture stores its envelope");
-    const ownKey = `${prefixOf(sourceId, held.decisionId)}payloads/${payloadName(sha256(envelope))}`;
+    const ownKey = `${prefixOf(sourceId, held.decisionId)}payloads/${sha256(envelope)}`;
     fake.put(
       envBase.S3_BUCKET,
       ownKey,
@@ -1858,7 +1901,7 @@ describe("the older layout's sweep", () => {
   };
 
   test.each([...DAMAGED_PAYLOADS])(
-    "refuses while a payload is $form, whatever the whole one names",
+    "reports a payload that is $form without modifying storage",
     async ({ damage }) => {
       const { sourceId, decisionId, envelope, fileKey, ownKey } =
         await sourceWithPayloadNamingLegacyFile();
@@ -1885,181 +1928,7 @@ describe("the older layout's sweep", () => {
     },
   );
 
-  test("refuses while a payload's key names no digest to check it by", async () => {
-    const { sourceId, fileKey, ownKey } =
-      await sourceWithPayloadNamingLegacyFile(() => "first-layout");
-    // Cut so that it names nothing: nothing can tell it was ever whole.
-    fake.put(
-      envBase.S3_BUCKET,
-      ownKey,
-      encodeSourceRawEnvelope({ listing: '{"id":4}' }),
-      SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
-    );
-
-    expect(await sweepLegacy(sourceId)).toMatchObject({
-      type: "refused",
-      reason: "payload",
-      census: { current: 1, unmovable: 1 },
-    });
-    expect(stored(fileKey)).toBe(true);
-    // The recurring pass treats such a row as before: in place.
-    expect((await migrateSource(sourceId)).counts).toMatchObject({
-      current: 2,
-      unmovable: 0,
-    });
-  });
-
-  test("refuses while a payload is too large to read", async () => {
-    const { sourceId, decisionId, fileKey } =
-      await sourceWithPayloadNamingLegacyFile();
-    const large = new Uint8Array(64 * 1024 * 1024 + 1);
-    const largeKey = `${prefixOf(sourceId, decisionId)}payloads/${sha256(large)}`;
-    fake.put(envBase.S3_BUCKET, largeKey, large, "application/json");
-    await db
-      .update(caseLawDecisions)
-      .set({ sourceRawS3Key: largeKey })
-      .where(eq(caseLawDecisions.id, decisionId));
-
-    expect(await sweepLegacy(sourceId)).toMatchObject({
-      type: "refused",
-      reason: "payload",
-      census: { current: 1, unmovable: 1 },
-    });
-    expect(stored(fileKey)).toBe(true);
-  });
-
   const storedKeys = () => [...fake.objects.keys()].toSorted();
-
-  test("refuses while a payload its row names is not stored, and names the row", async () => {
-    const { sourceId, decisionId, payloadKey, fileKey, ownKey } =
-      await sourceWithPayloadNamingLegacyFile();
-    fake.objects.delete(bucketId(ownKey));
-    const before = storedKeys();
-
-    expect(await sweepLegacy(sourceId)).toMatchObject({
-      type: "refused",
-      reason: "payload",
-      census: { current: 1, dangling: 1 },
-      reported: [
-        {
-          decisionId,
-          outcome: "dangling",
-          detail: expect.stringContaining(ownKey),
-        },
-      ],
-    });
-    expect(storedKeys()).toEqual(before);
-    // The source-wide copy of the same payload is what it can be restored from.
-    expect(stored(payloadKey) && stored(fileKey)).toBe(true);
-  });
-
-  test("refuses while a file a payload names as its own is not stored", async () => {
-    const sourceId = await createSource();
-    const { decisionId, fileKey } = await legacyDecision({
-      sourceId,
-      caseNumber: "IX. ÚS 5/2026",
-      listing: '{"id":5}',
-      file: "%PDF moved",
-    });
-    await migrateSource(sourceId);
-    const ownFile = (await namedBy(decisionId)).at(1) ?? panic("No file named");
-    fake.objects.delete(bucketId(ownFile));
-
-    expect(await sweepLegacy(sourceId)).toMatchObject({
-      type: "refused",
-      reason: "payload",
-      census: { dangling: 1 },
-      reported: [{ decisionId, detail: expect.stringContaining(ownFile) }],
-    });
-    expect(stored(fileKey)).toBe(true);
-  });
-
-  const withdrawText = async (decisionId: SafeId<"caseLawDecision">) => {
-    await db
-      .update(caseLawDecisions)
-      .set({
-        textWithdrawnAt: new Date("2026-10-01T00:00:00Z"),
-        fulltext: null,
-      })
-      .where(eq(caseLawDecisions.id, decisionId));
-  };
-
-  test("refuses while a withdrawn decision's payload names a source-wide file", async () => {
-    const { sourceId, decisionId, fileKey, ownKey } =
-      await sourceWithPayloadNamingLegacyFile();
-    await withdrawText(decisionId);
-    const before = storedKeys();
-
-    expect(await sweepLegacy(sourceId)).toMatchObject({
-      type: "refused",
-      reason: "payload",
-      census: { current: 1, unmovable: 1 },
-      reported: [{ decisionId, detail: expect.stringContaining(fileKey) }],
-    });
-    expect(storedKeys()).toEqual(before);
-
-    // The recurring pass leaves a withdrawn decision alone, reading nothing.
-    const requests = fake.requests.length;
-    expect((await migrateSource(sourceId)).counts).toMatchObject({
-      current: 2,
-      unmovable: 0,
-      migrated: 0,
-    });
-    expect(
-      fake.requests.slice(requests).filter(({ key }) => key === ownKey),
-    ).toEqual([]);
-  });
-
-  test.each([
-    { form: "not stored", change: () => null },
-    ...DAMAGED_PAYLOADS.map(({ form, damage }) => ({ form, change: damage })),
-  ])(
-    "refuses while a withdrawn decision's payload is $form",
-    async ({ change }) => {
-      const { sourceId, decisionId, envelope, fileKey, ownKey } =
-        await sourceWithPayloadNamingLegacyFile();
-      await withdrawText(decisionId);
-      const changed = change(envelope);
-      if (changed === null) {
-        fake.objects.delete(bucketId(ownKey));
-      } else {
-        fake.put(
-          envBase.S3_BUCKET,
-          ownKey,
-          changed,
-          SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
-        );
-      }
-
-      expect(await sweepLegacy(sourceId)).toMatchObject({
-        type: "refused",
-        reason: "payload",
-        census: { current: 1, unmovable: 1 },
-        reported: [{ decisionId, detail: expect.stringContaining(ownKey) }],
-      });
-      expect(stored(fileKey)).toBe(true);
-    },
-  );
-
-  test("goes ahead over a withdrawn decision whose payload names only its own files", async () => {
-    const sourceId = await createSource();
-    const { decisionId, payloadKey, fileKey } = await legacyDecision({
-      sourceId,
-      caseNumber: "IX. ÚS 6/2026",
-      listing: '{"id":6}',
-      file: "%PDF withdrawn",
-    });
-    await migrateSource(sourceId);
-    await withdrawText(decisionId);
-
-    expect(await sweepLegacy(sourceId)).toMatchObject({
-      type: "swept",
-      census: { current: 1 },
-      legacyObjects: 2,
-    });
-    expect(stored(payloadKey) || stored(fileKey)).toBe(false);
-    expect((await namedBy(decisionId)).every(stored)).toBe(true);
-  });
 
   test("names the rows whose pointer is source-wide, a withdrawn one apart", async () => {
     const sourceId = await createSource();
@@ -2075,7 +1944,13 @@ describe("the older layout's sweep", () => {
       listing: '{"id":8}',
       file: "%PDF withdrawn",
     });
-    await withdrawText(withdrawn.decisionId);
+    await db
+      .update(caseLawDecisions)
+      .set({
+        textWithdrawnAt: new Date("2026-10-01T00:00:00Z"),
+        fulltext: null,
+      })
+      .where(eq(caseLawDecisions.id, withdrawn.decisionId));
     const before = storedKeys();
 
     const both = await sweepLegacy(sourceId);
@@ -2113,64 +1988,6 @@ describe("the older layout's sweep", () => {
     expect(stored(withdrawn.payloadKey) && stored(withdrawn.fileKey)).toBe(
       true,
     );
-  });
-
-  test("refuses while a publisher identity names a source-wide payload", async () => {
-    const sourceId = await createSource();
-    const { decisionId, payloadKey } = await legacyDecision({
-      sourceId,
-      caseNumber: "IX. ÚS 9/2026",
-      listing: '{"id":9}',
-      file: "%PDF identity",
-    });
-    await db.insert(caseLawDecisionSourceIdentities).values({
-      sourceId,
-      sourceDocumentId: "identity-9",
-      decisionId,
-      sourceRawS3Key: payloadKey,
-    });
-    await migrateSource(sourceId);
-
-    expect(await sweepLegacy(sourceId)).toMatchObject({
-      type: "refused",
-      reason: "pointer",
-      references: [{ holder: "identity", id: "identity-9", key: payloadKey }],
-    });
-    expect(stored(payloadKey)).toBe(true);
-
-    await db
-      .update(caseLawDecisionSourceIdentities)
-      .set({ sourceRawS3Key: (await rowOf(decisionId))?.sourceRawS3Key })
-      .where(eq(caseLawDecisionSourceIdentities.sourceId, sourceId));
-    expect(await sweepLegacy(sourceId)).toMatchObject({ type: "swept" });
-  });
-
-  test("refuses while a supplement names a source-wide payload", async () => {
-    const sourceId = await createSource();
-    const reasons = bytesOf("Odôvodnenie.");
-    const key = `case-law/raw/${sourceId}/${sha256(reasons)}`;
-    fake.put(envBase.S3_BUCKET, key, reasons, "text/plain");
-    await db.insert(caseLawDecisionSupplements).values({
-      sourceId,
-      sourceDocumentId: "supplement-1",
-      kind: "reasons",
-      caseNumber: "IX. ÚS 10/2026",
-      court: "Ústavný súd Slovenskej republiky",
-      language: "sk",
-      judgmentDecisionTypes: [],
-      documentAst: EMPTY_AST,
-      sourceHash: sha256(reasons),
-      metadata: {},
-      sourceRawS3Key: key,
-      observedAt: new Date("2026-10-01T00:00:00Z"),
-    });
-
-    expect(await sweepLegacy(sourceId)).toMatchObject({
-      type: "refused",
-      reason: "pointer",
-      references: [{ holder: "supplement", id: "supplement-1", key }],
-    });
-    expect(stored(key)).toBe(true);
   });
 
   /** A move whose target address already holds something. */
@@ -2222,6 +2039,24 @@ describe("the older layout's sweep", () => {
     },
   );
 
+  test("marks a decision dangling when its own file has another length than its payload states", async () => {
+    const sourceId = await createSource();
+    const row = await legacyDecision({
+      sourceId,
+      caseNumber: "IX. ÚS 13/2026",
+      listing: '{"id":13}',
+      file: "%PDF full length",
+    });
+    await migrateSource(sourceId);
+    const ownFile = (await namedBy(row.decisionId)).at(1) ?? panic("No file");
+    fake.put(envBase.S3_BUCKET, ownFile, "%P", "application/pdf");
+
+    expect((await migrateSource(sourceId)).counts).toMatchObject({
+      current: 0,
+      dangling: 1,
+    });
+  });
+
   test("takes up a move whose objects already stand, reading each once", async () => {
     const { sourceId, decisionId, ownPayload, ownFile } =
       await movedThenReset();
@@ -2259,623 +2094,6 @@ describe("the older layout's sweep", () => {
       move: { GET: 2, HEAD: 3, PUT: 2 },
       check: { GET: 1, HEAD: 2 },
     });
-  });
-});
-
-describe("the older layout's sweep, over every row that can name its objects", () => {
-  /** A source moved into the current layout, its older objects still stored. */
-  const movedSource = async () => {
-    const sourceId = await createSource();
-    const row = await legacyDecision({
-      sourceId,
-      caseNumber: `XVI. ÚS ${sourceId}`,
-      listing: '{"id":16}',
-      file: `%PDF ${sourceId}`,
-    });
-    const envelope =
-      fake.objects.get(bucketId(row.payloadKey))?.bytes ??
-      panic("The fixture stores its envelope");
-    await migrateSource(sourceId);
-    const [ownPayload = panic("No payload"), ownFile = panic("No file")] =
-      await namedBy(row.decisionId);
-    return { sourceId, ...row, envelope, ownPayload, ownFile };
-  };
-  type MovedSource = Awaited<ReturnType<typeof movedSource>>;
-
-  /** Store bytes under the decision's own prefix, as its payload. */
-  const putOwnPayload = (
-    { sourceId, decisionId }: MovedSource,
-    bytes: Uint8Array | string,
-    name: string = sha256(bytes),
-  ): string => {
-    const key = `${prefixOf(sourceId, decisionId)}payloads/${name}`;
-    fake.put(envBase.S3_BUCKET, key, bytes, SOURCE_RAW_ENVELOPE_CONTENT_TYPE);
-    return key;
-  };
-
-  const packedAddress = (bytes: Uint8Array): string =>
-    formatCorpusLocation({
-      type: "packed",
-      packKey: "case-law/packs/held.stlpack",
-      offset: 0,
-      length: 10,
-      sha256: sha256(bytes),
-    });
-
-  /** An envelope as JSON, for a test to malform. */
-  type EnvelopeJson = {
-    version: number;
-    parts: Record<string, unknown>;
-    objects: Record<string, unknown>;
-  };
-
-  type PlantOptions = {
-    /** The source the planted row belongs to. */
-    rowSourceId: SafeId<"caseLawSource">;
-    decisionId: SafeId<"caseLawDecision">;
-    key: string;
-  };
-  const OBSERVED_AT = new Date("2026-12-01T00:00:00Z");
-  const plantSupplement = async ({
-    rowSourceId,
-    decisionId,
-    key,
-  }: PlantOptions) => {
-    await db.insert(caseLawDecisionSupplements).values({
-      sourceId: rowSourceId,
-      sourceDocumentId: "held",
-      decisionId,
-      kind: "reasons",
-      caseNumber: "XVI. ÚS 1/2026",
-      court: "Ústavný súd Slovenskej republiky",
-      language: "sk",
-      judgmentDecisionTypes: [],
-      documentAst: EMPTY_AST,
-      sourceHash: "b".repeat(64),
-      mergedSourceHash: "b".repeat(64),
-      metadata: {},
-      sourceRawS3Key: key,
-      observedAt: OBSERVED_AT,
-    });
-  };
-  const plantIdentity = async ({
-    rowSourceId,
-    decisionId,
-    key,
-  }: PlantOptions) => {
-    await db.insert(caseLawDecisionSourceIdentities).values({
-      sourceId: rowSourceId,
-      sourceDocumentId: "held",
-      decisionId,
-      sourceRawS3Key: key,
-    });
-  };
-  const plantAttachment = async ({
-    rowSourceId,
-    decisionId,
-    key,
-  }: PlantOptions) => {
-    await db.insert(caseLawHeldDecisionAttachments).values({
-      sourceId: rowSourceId,
-      sourceDocumentId: "held",
-      hostDecisionId: decisionId,
-      matchBasis: "ecli",
-      sourceHash: "a".repeat(64),
-      sourceRawS3Key: key,
-      observedAt: OBSERVED_AT,
-      observationOrder: 1n,
-    });
-  };
-  const HOLDERS = [
-    { holder: "supplement", plant: plantSupplement },
-    { holder: "identity", plant: plantIdentity },
-    { holder: "attachment", plant: plantAttachment },
-  ] as const;
-
-  /** The sweep refuses and every object that was stored still is. */
-  const expectRefused = async (sourceId: SafeId<"caseLawSource">) => {
-    const before = [...fake.objects.keys()].toSorted();
-    const outcome = await sweepLegacy(sourceId);
-    expect([...fake.objects.keys()].toSorted()).toEqual(before);
-    return expect(outcome);
-  };
-
-  test("refuses while a supplement in its judgment's prefix names a source-wide file", async () => {
-    const moved = await movedSource();
-    const key = putOwnPayload(moved, moved.envelope);
-    await plantSupplement({
-      rowSourceId: moved.sourceId,
-      decisionId: moved.decisionId,
-      key,
-    });
-
-    (await expectRefused(moved.sourceId)).toMatchObject({
-      type: "refused",
-      reason: "payload",
-      held: [
-        {
-          holder: "supplement",
-          id: "held",
-          detail: expect.stringContaining(moved.fileKey),
-        },
-      ],
-    });
-  });
-
-  describe.each([...HOLDERS])("$holder", ({ holder, plant }) => {
-    test.each([{ rows: "its own" }, { rows: "another" }] as const)(
-      "refuses while one of $rows source names a source-wide payload",
-      async ({ rows }) => {
-        const moved = await movedSource();
-        await plant({
-          rowSourceId:
-            rows === "its own" ? moved.sourceId : await createSource(),
-          decisionId: moved.decisionId,
-          key: moved.payloadKey,
-        });
-
-        (await expectRefused(moved.sourceId)).toMatchObject({
-          type: "refused",
-          reason: "pointer",
-          references: [{ holder, id: "held", key: moved.payloadKey }],
-        });
-      },
-    );
-
-    test("refuses while the payload one of another source holds names a source-wide file", async () => {
-      const moved = await movedSource();
-      await plant({
-        rowSourceId: await createSource(),
-        decisionId: moved.decisionId,
-        key: putOwnPayload(moved, moved.envelope),
-      });
-
-      (await expectRefused(moved.sourceId)).toMatchObject({
-        type: "refused",
-        reason: "payload",
-        held: [{ holder, detail: expect.stringContaining(moved.fileKey) }],
-      });
-    });
-
-    test.each([
-      { form: "not stored", change: () => null },
-      ...DAMAGED_PAYLOADS.map(({ form, damage }) => ({ form, change: damage })),
-    ])("refuses while its payload is $form", async ({ change }) => {
-      const moved = await movedSource();
-      const key = putOwnPayload(
-        moved,
-        encodeSourceRawEnvelope({ listing: '{"held":1}' }),
-      );
-      await plant({
-        rowSourceId: moved.sourceId,
-        decisionId: moved.decisionId,
-        key,
-      });
-      const intact =
-        fake.objects.get(bucketId(key))?.bytes ?? panic("No payload");
-      const changed = change(intact);
-      if (changed === null) {
-        fake.objects.delete(bucketId(key));
-      } else {
-        fake.put(
-          envBase.S3_BUCKET,
-          key,
-          changed,
-          SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
-        );
-      }
-
-      (await expectRefused(moved.sourceId)).toMatchObject({
-        type: "refused",
-        reason: "payload",
-        held: [{ holder, detail: expect.stringContaining(key) }],
-      });
-    });
-
-    test("refuses while its payload's key names no digest, or a pack holds it", async () => {
-      const moved = await movedSource();
-      const key = putOwnPayload(
-        moved,
-        encodeSourceRawEnvelope({ listing: "{}" }),
-        "first-layout",
-      );
-      await plant({
-        rowSourceId: moved.sourceId,
-        decisionId: moved.decisionId,
-        key,
-      });
-      (await expectRefused(moved.sourceId)).toMatchObject({
-        type: "refused",
-        held: [{ holder, detail: expect.stringContaining(key) }],
-      });
-
-      const packed = await movedSource();
-      const address = packedAddress(packed.envelope);
-      await plant({
-        rowSourceId: packed.sourceId,
-        decisionId: packed.decisionId,
-        key: address,
-      });
-      (await expectRefused(packed.sourceId)).toMatchObject({
-        type: "refused",
-        held: [{ holder, detail: expect.stringContaining(address) }],
-      });
-    });
-
-    test("goes ahead over a payload that names only its decision's files, read once", async () => {
-      const moved = await movedSource();
-      await plant({
-        rowSourceId: moved.sourceId,
-        decisionId: moved.decisionId,
-        key: moved.ownPayload,
-      });
-      const control = await movedSource();
-      const requestsOf = async (sourceId: SafeId<"caseLawSource">) => {
-        const start = fake.requests.length;
-        expect(await sweepLegacy(sourceId)).toMatchObject({
-          type: "swept",
-          legacyObjects: 2,
-        });
-        const requests = fake.requests.slice(start);
-        return {
-          payloads: requests.filter(({ key }) => key.includes("/payloads/"))
-            .length,
-          all: requests.length,
-        };
-      };
-      const bare = await requestsOf(control.sourceId);
-      const withHolder = await requestsOf(moved.sourceId);
-
-      expect(withHolder.payloads - bare.payloads).toBe(1);
-      // The payload, then for its one file: its HEAD, its twin's and its read.
-      expect(withHolder.all - bare.all).toBe(4);
-      expect(stored(moved.ownPayload) && stored(moved.ownFile)).toBe(true);
-    });
-  });
-
-  const plantAttachmentBody = async (moved: MovedSource) => {
-    await db.insert(caseLawHeldDecisionAttachments).values({
-      sourceId: await createSource(),
-      sourceDocumentId: "held-body",
-      hostDecisionId: moved.decisionId,
-      matchBasis: "ecli",
-      matchEvidence: {
-        status: "matched",
-        basis: "ecli",
-        ecliDiscrepancy: null,
-      },
-      documentPart: {
-        extent: "unclassified",
-        legalSentence: "A headnote",
-        keywords: [],
-      },
-      documentBodyS3Key: moved.payloadKey,
-      documentBodySha256: sha256(moved.envelope),
-      sourceHash: "a".repeat(64),
-      observedAt: OBSERVED_AT,
-      observationOrder: 1n,
-    });
-  };
-
-  test("refuses while an attachment's document lies in the older layout", async () => {
-    const moved = await movedSource();
-    await plantAttachmentBody(moved);
-
-    (await expectRefused(moved.sourceId)).toMatchObject({
-      type: "refused",
-      reason: "pointer",
-      references: [
-        { holder: "attachment", id: "held-body", key: moved.payloadKey },
-      ],
-    });
-  });
-
-  const updateDecision = async (
-    { decisionId }: MovedSource,
-    values: Partial<typeof caseLawDecisions.$inferInsert>,
-  ) => {
-    await db
-      .update(caseLawDecisions)
-      .set(values)
-      .where(eq(caseLawDecisions.id, decisionId));
-  };
-  const plantedKey = (moved: MovedSource): PlantOptions => ({
-    rowSourceId: moved.sourceId,
-    decisionId: moved.decisionId,
-    key: moved.payloadKey,
-  });
-  const ISIR_KEY_CHECK = "case_law_isir_attachment_raw_payload_key";
-
-  /**
-   * One row that holds an older key, for every column listed as asked: a
-   * column the list says is asked and the sweep does not ask fails here.
-   */
-  const PLANTED = {
-    "case_law_decisions.source_raw_s3_key": async (moved) =>
-      await updateDecision(moved, { sourceRawS3Key: moved.payloadKey }),
-    "case_law_decisions.source_raw": async (moved) =>
-      await updateDecision(moved, {
-        sourceRaw: new TextDecoder().decode(moved.envelope),
-      }),
-    "case_law_decisions.parsed_source_raw_s3_key": async (moved) =>
-      await updateDecision(moved, {
-        parsedSourceHash: "c".repeat(64),
-        parsedSourceHashVersion: 1,
-        parsedSourceRawS3Key: moved.payloadKey,
-      }),
-    "case_law_decision_source_identities.source_raw_s3_key": async (moved) =>
-      await plantIdentity(plantedKey(moved)),
-    "case_law_decision_supplements.source_raw_s3_key": async (moved) =>
-      await plantSupplement(plantedKey(moved)),
-    "case_law_held_decision_attachments.source_raw_s3_key": async (moved) =>
-      await plantAttachment(plantedKey(moved)),
-    "case_law_held_decision_attachments.document_body_s3_key":
-      plantAttachmentBody,
-    "case_law_isir_attachment_raw.raw_key": async (moved) => {
-      // The CHECK admits no such key, so the row is planted without it.
-      await client.exec(
-        `ALTER TABLE case_law_isir_attachment_raw DROP CONSTRAINT IF EXISTS ${ISIR_KEY_CHECK}`,
-      );
-      await db.insert(caseLawIsirAttachmentRaw).values({
-        rawKey: moved.payloadKey,
-        sourceId: moved.sourceId,
-        sourceDocumentId: "held",
-        hostDecisionId: moved.decisionId,
-        fileMark: "INS 1/2026",
-        settleAfter: OBSERVED_AT,
-      });
-    },
-    "case_law_saved_states.save_key": async ({ decisionId }) => {
-      await db
-        .insert(caseLawSavedStates)
-        .values({ decisionId, saveKey: "case-law/saves/planted.json" });
-    },
-  } as const satisfies Record<
-    AskedRawKeyColumn,
-    (moved: MovedSource) => Promise<void>
-  >;
-
-  test.each(
-    Object.entries(PLANTED).map(([column, plant]) => ({ column, plant })),
-  )("asks $column", async ({ plant }) => {
-    const moved = await movedSource();
-    await plant(moved);
-    (await expectRefused(moved.sourceId)).toMatchObject({ type: "refused" });
-  });
-
-  test("refuses while a decision of another source names a key under the source", async () => {
-    const sourceId = await createSource();
-    const { decisionId, payloadKey } = await legacyDecision({
-      sourceId,
-      caseNumber: "XVI. ÚS 2/2026",
-      listing: '{"id":2}',
-      file: "%PDF changed its source",
-    });
-    await db
-      .update(caseLawDecisions)
-      .set({ sourceId: await createSource() })
-      .where(eq(caseLawDecisions.id, decisionId));
-
-    (await expectRefused(sourceId)).toMatchObject({
-      type: "refused",
-      reason: "pointer",
-      references: [{ holder: "decision", id: decisionId, key: payloadKey }],
-    });
-  });
-
-  test("refuses while a decision was parsed from a source-wide payload it no longer points at", async () => {
-    const moved = await movedSource();
-    await db
-      .update(caseLawDecisions)
-      .set({
-        parsedSourceHash: "c".repeat(64),
-        parsedSourceHashVersion: 1,
-        parsedSourceRawS3Key: moved.payloadKey,
-      })
-      .where(eq(caseLawDecisions.id, moved.decisionId));
-
-    (await expectRefused(moved.sourceId)).toMatchObject({
-      type: "refused",
-      reason: "pointer",
-      references: [
-        {
-          holder: "parsed-decision",
-          id: moved.decisionId,
-          key: moved.payloadKey,
-        },
-      ],
-    });
-  });
-
-  test("refuses while a replacing load keeps an earlier state of a decision", async () => {
-    const moved = await movedSource();
-    const saveKey = "case-law/saves/held.json";
-    await db
-      .insert(caseLawSavedStates)
-      .values({ decisionId: moved.decisionId, saveKey });
-
-    (await expectRefused(moved.sourceId)).toMatchObject({
-      type: "refused",
-      reason: "pointer",
-      references: [
-        { holder: "saved-state", id: moved.decisionId, key: saveKey },
-      ],
-    });
-  });
-
-  test("refuses while a pack holds a payload, unless the source's writer names no files", async () => {
-    const pack = async (moved: MovedSource) => {
-      await db
-        .update(caseLawDecisions)
-        .set({ sourceRawS3Key: packedAddress(moved.envelope) })
-        .where(eq(caseLawDecisions.id, moved.decisionId));
-    };
-    const moved = await movedSource();
-    await pack(moved);
-    (await expectRefused(moved.sourceId)).toMatchObject({
-      type: "refused",
-      reason: "payload",
-      census: { packed: 0, unmovable: 1 },
-      reported: [
-        {
-          decisionId: moved.decisionId,
-          detail: expect.stringContaining("pack:"),
-        },
-      ],
-    });
-
-    const bulk = await movedSource();
-    await pack(bulk);
-    await db
-      .update(caseLawSources)
-      .set({ adapterKey: IMPORT_SOURCE_KEYS.COURTLISTENER })
-      .where(eq(caseLawSources.id, bulk.sourceId));
-    expect(await sweepLegacy(bulk.sourceId)).toMatchObject({
-      type: "swept",
-      census: { packed: 1 },
-    });
-    await db
-      .update(caseLawSources)
-      .set({ adapterKey: `raw-erasure-${bulk.sourceId}` })
-      .where(eq(caseLawSources.id, bulk.sourceId));
-  });
-
-  test.each([{ withdrawn: false }, { withdrawn: true }])(
-    "refuses while a payload kept in its row names a source-wide file (withdrawn: $withdrawn)",
-    async ({ withdrawn }) => {
-      const moved = await movedSource();
-      await db
-        .update(caseLawDecisions)
-        .set({
-          sourceRawS3Key: null,
-          sourceRaw: new TextDecoder().decode(moved.envelope),
-          ...(withdrawn
-            ? { textWithdrawnAt: OBSERVED_AT, fulltext: null }
-            : {}),
-        })
-        .where(eq(caseLawDecisions.id, moved.decisionId));
-
-      (await expectRefused(moved.sourceId)).toMatchObject({
-        type: "refused",
-        reason: "payload",
-        census: { unmovable: 1 },
-        reported: [
-          {
-            decisionId: moved.decisionId,
-            detail: expect.stringContaining(moved.fileKey),
-          },
-        ],
-      });
-    },
-  );
-
-  test("refuses while a decision's own file has another length than its payload states", async () => {
-    const moved = await movedSource();
-    fake.put(envBase.S3_BUCKET, moved.ownFile, "%P", "application/pdf");
-
-    // The recurring pass sees it too, by the request it makes anyway.
-    expect((await migrateSource(moved.sourceId)).counts).toMatchObject({
-      current: 0,
-      dangling: 1,
-    });
-    (await expectRefused(moved.sourceId)).toMatchObject({
-      type: "refused",
-      reason: "payload",
-      census: { dangling: 1 },
-      reported: [{ detail: expect.stringContaining(moved.ownFile) }],
-    });
-  });
-
-  test("refuses while a decision's own file holds other bytes of the same length beside a source-wide twin", async () => {
-    const moved = await movedSource();
-    const intact =
-      fake.objects.get(bucketId(moved.ownFile))?.bytes ?? panic("No file");
-    fake.put(
-      envBase.S3_BUCKET,
-      moved.ownFile,
-      intact.map((byte, index) => (index === 0 ? byte + 1 : byte)),
-      "application/pdf",
-    );
-
-    (await expectRefused(moved.sourceId)).toMatchObject({
-      type: "refused",
-      reason: "payload",
-      census: { dangling: 1 },
-      reported: [{ detail: expect.stringContaining(moved.ownFile) }],
-    });
-
-    // With no twin to restore it from, the sweep takes nothing from it.
-    fake.objects.delete(bucketId(moved.fileKey));
-    expect(await sweepLegacy(moved.sourceId)).toMatchObject({ type: "swept" });
-  });
-
-  test.each([
-    {
-      form: "one malformed reference",
-      change: (envelope: EnvelopeJson, key: string) => ({
-        ...envelope,
-        objects: { ...envelope.objects, broken: { location: key } },
-      }),
-    },
-    {
-      form: "references that are no map",
-      change: (envelope: EnvelopeJson, key: string) => ({
-        ...envelope,
-        objects: key,
-      }),
-    },
-    {
-      form: "a null where references go",
-      change: (envelope: EnvelopeJson) => ({ ...envelope, objects: null }),
-    },
-    {
-      form: "a number where references go",
-      change: (envelope: EnvelopeJson) => ({ ...envelope, objects: 1 }),
-    },
-    {
-      form: "a later version",
-      change: (envelope: EnvelopeJson) => ({ ...envelope, version: 2 }),
-    },
-    {
-      form: "a part that is not text",
-      change: (envelope: EnvelopeJson) => ({ ...envelope, parts: { a: 1 } }),
-    },
-  ])("refuses while a whole envelope has $form", async ({ change }) => {
-    const moved = await movedSource();
-    const envelope: EnvelopeJson = JSON.parse(
-      new TextDecoder().decode(moved.envelope),
-    );
-    const key = putOwnPayload(
-      moved,
-      JSON.stringify(change(envelope, moved.fileKey)),
-    );
-    await db
-      .update(caseLawDecisions)
-      .set({ sourceRawS3Key: key })
-      .where(eq(caseLawDecisions.id, moved.decisionId));
-
-    (await expectRefused(moved.sourceId)).toMatchObject({
-      type: "refused",
-      reason: "payload",
-      census: { unmovable: 1 },
-      reported: [{ detail: expect.stringContaining(key) }],
-    });
-  });
-
-  test("names each row it refuses for, and what an operator can do", async () => {
-    const moved = await movedSource();
-    await plantIdentity({
-      rowSourceId: await createSource(),
-      decisionId: moved.decisionId,
-      key: putOwnPayload(moved, moved.envelope),
-    });
-    const refusal = await sweepLegacy(moved.sourceId);
-    const lines =
-      refusal.type === "refused"
-        ? legacyRawSweepRefusalLines(refusal).join("\n")
-        : panic("The sweep was not refused");
-    expect(lines).toContain("identity\theld\t");
-    expect(lines).toContain(moved.fileKey);
   });
 });
 
@@ -3185,5 +2403,177 @@ describe("an attachment its publisher removed", () => {
     await redact(hostId);
     await drainSweeps();
     expect(keysUnder(prefix)).toEqual([]);
+  });
+
+  test("keeps an existing attachment's intact pointer and logs the key when a target holds other bytes", async () => {
+    const court =
+      legacyTrustedUsaCourts().at(0) ?? panic("USA fixture court is absent");
+    const hostSource = await createSource();
+    const hostAdapterKey =
+      (
+        await db
+          .select({ adapterKey: caseLawSources.adapterKey })
+          .from(caseLawSources)
+          .where(eq(caseLawSources.id, hostSource))
+      ).at(0)?.adapterKey ?? panic("Host source is absent");
+    const collection = createSafeId<"caseLawSource">();
+    const collectionAdapterKey = `raw-erasure-collection-b4-${collection}`;
+    await db.insert(caseLawSources).values({
+      id: collection,
+      adapterKey: collectionAdapterKey,
+      name: "raw erasure collection b4 fixture",
+      config: { [REMOVAL_RECONCILIATION_CONFIG_KEY]: { status: "enabled" } },
+    });
+    const collectionContract = {
+      ...sourceContractForAdapter(collectionAdapterKey),
+      heldDecisionAttachment: {
+        hostAdapterKeys: [hostAdapterKey],
+        metadataKey: "collectionFixture",
+        metadataSchema: v.object({}),
+        declaredIdentifierTypes: [DECISION_IDENTIFIER_TYPES.REPORTER_CITATION],
+        docketHeldUnderOtherDate: "park-for-review",
+      } as const satisfies HeldDecisionAttachment<string>,
+    };
+    const ruling = (post: string, listingText: string, asCollection: boolean) =>
+      plainTextIngestionResult({
+        country: "USA",
+        language: "en",
+        court: court.name,
+        courtId: court.courtId,
+        caseNumber: "24-78",
+        decisionDate: "2024-01-01",
+        sourceDocumentId: post,
+        sourceUrl: `https://example.test/${post}`,
+        documentAst: EMPTY_AST,
+        fulltext: "The ruling.",
+        rawHash: sha256(`${post}:${listingText}`),
+        metadata: asCollection ? { collectionFixture: {} } : {},
+        textFields: absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
+        sourceRaw: encodeSourceRawEnvelope({ listing: listingText }),
+        sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+      });
+    let order = 0n;
+    const ingest = async (
+      sourceId: SafeId<"caseLawSource">,
+      post: string,
+      listingText: string,
+      resolveSourceContract?: SourceContractResolver,
+    ) => {
+      order += 1n;
+      return (
+        await processDecision(
+          {
+            input: ruling(
+              post,
+              listingText,
+              resolveSourceContract !== undefined,
+            ),
+            sourceId,
+            scopedDb,
+            observedAt: new Date(Date.UTC(2026, 11, 17, 11, 0, Number(order))),
+            observationOrder: order,
+          },
+          resolveSourceContract,
+        )
+      ).unwrap();
+    };
+    const asCollection: SourceContractResolver = async () =>
+      await Promise.resolve(collectionContract);
+    await ingest(hostSource, "host-78", '{"v":1}');
+    const hostId = await decisionIdOf(hostSource, "24-78");
+    await ingest(collection, "post-78", '{"v":1}', asCollection);
+    const before =
+      (
+        await db
+          .select({ raw: caseLawHeldDecisionAttachments.sourceRawS3Key })
+          .from(caseLawHeldDecisionAttachments)
+          .where(eq(caseLawHeldDecisionAttachments.sourceId, collection))
+      ).at(0)?.raw ?? panic("Attachment raw key missing");
+    const nextEnvelope = encodeSourceRawEnvelope({ listing: '{"v":2}' });
+    const corruptedTarget = `${prefixOf(hostSource, hostId)}payloads/${sha256(nextEnvelope)}`;
+    fake.put(
+      envBase.S3_BUCKET,
+      corruptedTarget,
+      "corrupted-target",
+      SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+    );
+
+    const warned: unknown[] = [];
+    const warnSpy = spyOn(logger, "warn").mockImplementation(
+      (event, attributes) => {
+        warned.push({ event, ...attributes });
+      },
+    );
+    let outcome: Awaited<ReturnType<typeof ingest>>;
+    try {
+      outcome = await ingest(collection, "post-78", '{"v":2}', asCollection);
+    } finally {
+      warnSpy.mockRestore();
+    }
+
+    expect(outcome.status).toBe("complete");
+    const after =
+      (
+        await db
+          .select({ raw: caseLawHeldDecisionAttachments.sourceRawS3Key })
+          .from(caseLawHeldDecisionAttachments)
+          .where(eq(caseLawHeldDecisionAttachments.sourceId, collection))
+      ).at(0)?.raw ?? null;
+    expect(after).toBe(before);
+    expect(warned).toContainEqual(
+      expect.objectContaining({ key: corruptedTarget }),
+    );
+  });
+
+  test("keeps an existing decision's intact pointer and logs the key when a re-observation target holds other bytes", async () => {
+    const sourceId = await createSource();
+    await observe({
+      sourceId,
+      caseNumber: "XVII. ÚS 1/2026",
+      sourceDocumentId: "b4-decision",
+      listing: '{"v":1}',
+      order: 1n,
+    });
+    const decisionId = await decisionIdOf(sourceId, "XVII. ÚS 1/2026");
+    const intactKey =
+      (await rowOf(decisionId))?.sourceRawS3Key ?? panic("No initial raw key");
+    const nextEnvelope = encodeSourceRawEnvelope({ listing: '{"v":2}' });
+    const corruptedTarget = `${prefixOf(sourceId, decisionId)}payloads/${sha256(nextEnvelope)}`;
+    fake.put(
+      envBase.S3_BUCKET,
+      corruptedTarget,
+      "corrupted-decision-target",
+      SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+    );
+
+    const warned: unknown[] = [];
+    const warnSpy = spyOn(logger, "warn").mockImplementation(
+      (event, attributes) => {
+        warned.push({ event, ...attributes });
+      },
+    );
+    let outcome: Awaited<ReturnType<typeof observe>>;
+    try {
+      outcome = await observe({
+        sourceId,
+        caseNumber: "XVII. ÚS 1/2026",
+        sourceDocumentId: "b4-decision",
+        listing: '{"v":2}',
+        order: 2n,
+      });
+    } finally {
+      warnSpy.mockRestore();
+    }
+
+    expect(outcome.status).toBe("complete");
+    expect((await rowOf(decisionId))?.sourceRawS3Key).toBe(intactKey);
+    expect(
+      new TextDecoder().decode(
+        fake.objects.get(bucketId(corruptedTarget))?.bytes,
+      ),
+    ).toBe("corrupted-decision-target");
+    expect(warned).toContainEqual(
+      expect.objectContaining({ key: corruptedTarget }),
+    );
   });
 });

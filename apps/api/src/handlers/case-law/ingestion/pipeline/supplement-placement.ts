@@ -52,6 +52,7 @@ import {
   deleteRawKeys,
   RAW_KEY_OWNERSHIP,
   RAW_SOURCE_FAMILY,
+  rawCopyTargetMismatchKey,
 } from "@/api/lib/legal-search/raw-source-storage";
 import type { RawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -426,10 +427,24 @@ export const judgmentOwnsSupplementRaw = async (
   if (Result.isError(written)) {
     return supplementRawWriteFailed(placement, written.error);
   }
-  if (Result.isError(written.value)) {
-    return supplementRawWriteFailed(placement, written.value.error);
+  const writtenResult = written.value;
+  if (Result.isError(writtenResult)) {
+    const targetMismatchKey = rawCopyTargetMismatchKey(writtenResult);
+    if (targetMismatchKey !== null) {
+      logger.warn("case_law.ingestion.source_raw_target_mismatch", {
+        sourceId,
+        judgmentId,
+        sourceDocumentId,
+        key: targetMismatchKey,
+        storedKey: stored?.key ?? null,
+      });
+      if (stored !== undefined && stored.key !== null) {
+        return null;
+      }
+    }
+    return supplementRawWriteFailed(placement, writtenResult.error);
   }
-  const writtenKey = written.value.value;
+  const writtenKey = writtenResult.value;
   if (writtenKey === undefined) {
     return null;
   }

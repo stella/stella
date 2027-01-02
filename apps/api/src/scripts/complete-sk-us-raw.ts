@@ -29,6 +29,7 @@ import { recordCorpusPackRefsTx } from "@/api/lib/legal-search/case-law-corpus-u
 import {
   openRawSourceWriteWindow,
   RAW_SOURCE_FAMILY,
+  rawCopyTargetMismatchKey,
   writeCaseLawRawPayload,
   writeSourceBinary,
 } from "@/api/lib/legal-search/raw-source-storage";
@@ -126,6 +127,95 @@ const readCurrentRaws = async (ids: readonly SkUsRawCursor["id"][]) =>
     ),
   );
 
+const writeSkUsRawCompletion = async ({
+  completion,
+  cursor,
+  oldKey,
+  row,
+  window,
+}: {
+  completion: Parameters<
+    Parameters<typeof completeSkUsRawObservation>[0]["writeCompletion"]
+  >[0];
+  cursor: SkUsRawCursor;
+  oldKey: string;
+  row: {
+    id: string;
+    source_raw_content_type: string | null;
+  };
+  window: ReturnType<typeof openRawSourceWriteWindow>;
+}): Promise<"completed" | "concurrent_write" | "retry_later"> => {
+  const owner = {
+    family: RAW_SOURCE_FAMILY.CASE_LAW,
+    sourceId,
+    documentId: row.id,
+  } as const;
+  if (completion.file !== null) {
+    const binary = await writeSourceBinary({
+      ...owner,
+      bytes: completion.file,
+      contentType: "application/pdf",
+      window,
+    });
+    if (Result.isError(binary)) {
+      const mismatched = rawCopyTargetMismatchKey(binary);
+      if (mismatched !== null) {
+        console.info(
+          JSON.stringify({
+            id: row.id,
+            outcome: "retry_later",
+            error: errorTag(binary.error),
+            mismatched,
+          }),
+        );
+      }
+      return "retry_later";
+    }
+    completion.objects = {
+      ...completion.objects,
+      "document-file": binary.value,
+    };
+  }
+  const written = await writeCaseLawRawPayload({
+    owner,
+    window,
+    data: completedSkUsRawEnvelope(completion),
+    contentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+    storedKey: oldKey,
+    storedContentType: row.source_raw_content_type,
+  });
+  if (Result.isError(written)) {
+    const mismatched = rawCopyTargetMismatchKey(written);
+    if (mismatched !== null) {
+      console.info(
+        JSON.stringify({
+          id: row.id,
+          outcome: "retry_later",
+          error: errorTag(written.error),
+          mismatched,
+        }),
+      );
+    }
+    return "retry_later";
+  }
+  const changed = await ingestionDb(async (tx) => {
+    await setSharedStatementTimeout(tx, STATEMENT_TIMEOUT_MS);
+    await tx.execute(sql`SET LOCAL max_parallel_workers_per_gather = 0`);
+    return await completeSkUsRawTx(
+      tx,
+      {
+        sourceId,
+        id: cursor.id,
+        oldKey,
+        oldContentType: row.source_raw_content_type,
+        newKey: written.value,
+      },
+      recordCorpusPackRefsTx,
+    );
+  });
+  return changed.length === 1 ? "completed" : "concurrent_write";
+};
+
 await runScriptWithErrorOutput(async () => {
   const after = await readSkUsRawCheckpoint({ checkpointPath, sourceId });
   const persistCheckpoint = async (
@@ -182,55 +272,14 @@ await runScriptWithErrorOutput(async () => {
       caseNumber: row.case_number,
       fetchListing: async (identity) => await fetchSkUsListing(identity),
       mode: operation,
-      writeCompletion: async (completion) => {
-        const owner = {
-          family: RAW_SOURCE_FAMILY.CASE_LAW,
-          sourceId,
-          documentId: row.id,
-        } as const;
-        if (completion.file !== null) {
-          const binary = await writeSourceBinary({
-            ...owner,
-            bytes: completion.file,
-            contentType: "application/pdf",
-            window,
-          });
-          if (Result.isError(binary)) {
-            return "retry_later";
-          }
-          completion.objects = {
-            ...completion.objects,
-            "document-file": binary.value,
-          };
-        }
-        const written = await writeCaseLawRawPayload({
-          owner,
+      writeCompletion: async (completion) =>
+        await writeSkUsRawCompletion({
+          completion,
+          cursor,
+          oldKey,
+          row,
           window,
-          data: completedSkUsRawEnvelope(completion),
-          contentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
-          storedKey: oldKey,
-          storedContentType: row.source_raw_content_type,
-        });
-        if (Result.isError(written)) {
-          return "retry_later";
-        }
-        const changed = await ingestionDb(async (tx) => {
-          await setSharedStatementTimeout(tx, STATEMENT_TIMEOUT_MS);
-          await tx.execute(sql`SET LOCAL max_parallel_workers_per_gather = 0`);
-          return await completeSkUsRawTx(
-            tx,
-            {
-              sourceId,
-              id: cursor.id,
-              oldKey,
-              oldContentType: row.source_raw_content_type,
-              newKey: written.value,
-            },
-            recordCorpusPackRefsTx,
-          );
-        });
-        return changed.length === 1 ? "completed" : "concurrent_write";
-      },
+        }),
     });
     if (Result.isError(raw)) {
       const error = errorTag(raw.error);

@@ -108,7 +108,10 @@ import {
   type HeldDecisionReview,
 } from "@/api/lib/legal-search/held-decision-attachment-values";
 import { resolveHeldDecisionCandidates } from "@/api/lib/legal-search/held-decision-candidates";
-import type { RawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
+import {
+  rawCopyTargetMismatchKey,
+  type RawSourceWriteWindow,
+} from "@/api/lib/legal-search/raw-source-storage";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -1549,6 +1552,14 @@ export const stageOwnCollectionPart = async ({
   const stored = attempted.andThen((result) => result);
   if (Result.isError(stored)) {
     signal?.throwIfAborted();
+    const targetMismatchKey = rawCopyTargetMismatchKey(stored);
+    if (targetMismatchKey !== null) {
+      logger.warn("case_law.ingestion.source_raw_target_mismatch", {
+        sourceId,
+        decisionId,
+        key: targetMismatchKey,
+      });
+    }
     observeFailure(stored.error, {
       sink: heldDecisionRawWriteFailed,
       ctx: { source: sourceId, decisionId, step: "stageOwnCollectionPart" },
@@ -1892,6 +1903,23 @@ export const attachToHeldDecision = async (
     signal?.throwIfAborted();
     if (isIsirProceedingWithdrawal(raw.error)) {
       return Result.ok(settled(null, TAKEN_DOWN));
+    }
+    const targetMismatchKey = rawCopyTargetMismatchKey(raw);
+    if (targetMismatchKey !== null) {
+      logger.warn("case_law.ingestion.source_raw_target_mismatch", {
+        sourceId,
+        hostDecisionId: host.id,
+        sourceDocumentId,
+        key: targetMismatchKey,
+        storedKey: stored?.sourceRawS3Key ?? null,
+      });
+      if (stored !== undefined) {
+        return Result.ok(
+          writeRoute === "own-row"
+            ? { type: "own-row" }
+            : settled({ type: "unchanged", hostDecisionId: host.id }),
+        );
+      }
     }
     // Retryable: the record is not held yet, so the cursor holds it.
     observeFailure(raw.error, {

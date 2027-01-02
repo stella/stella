@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { expect, mock, test } from "bun:test";
+import { expect, mock, spyOn, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -38,6 +38,7 @@ import {
   createStoredRawS3Reader,
   type readStoredRawFromS3,
 } from "@/api/lib/legal-search/stored-raw";
+import { logger } from "@/api/lib/observability/logger";
 import {
   createS3CredentialGuard,
   type S3CredentialRefreshOptions,
@@ -877,21 +878,32 @@ test("a hung raw credential refresh or a mismatched payload fails its own row an
       const readStoredRaw = async () =>
         await Promise.resolve(Result.ok(damage(bytes)));
       shared.journal.mockClear();
-      // db-await-in-loop: one plan and one replay per damaged form
-      expect(
-        await runQuarantineReplay({ ...shared, mode: "plan", readStoredRaw }),
-      ).toMatchObject({
-        type: "quarantine-plan-incomplete",
-        attempted: 1,
-        failures: [{ identity: `${celex}:en`, reason: "payload-mismatch" }],
-      });
-      // db-await-in-loop: one plan and one replay per damaged form
-      expect(await fixture.apply(plan, { readStoredRaw })).toMatchObject({
-        type: "quarantine-remaining",
-        promotedThisRun: 0,
-        failed: 1,
-        remaining: 1,
-      });
+      const warned: unknown[] = [];
+      const warnSpy = spyOn(logger, "warn").mockImplementation(
+        (event, attributes) => {
+          warned.push({ event, ...attributes });
+        },
+      );
+      try {
+        // db-await-in-loop: one plan and one replay per damaged form
+        expect(
+          await runQuarantineReplay({ ...shared, mode: "plan", readStoredRaw }),
+        ).toMatchObject({
+          type: "quarantine-plan-incomplete",
+          attempted: 1,
+          failures: [{ identity: `${celex}:en`, reason: "payload-mismatch" }],
+        });
+        // db-await-in-loop: one plan and one replay per damaged form
+        expect(await fixture.apply(plan, { readStoredRaw })).toMatchObject({
+          type: "quarantine-remaining",
+          promotedThisRun: 0,
+          failed: 1,
+          remaining: 1,
+        });
+      } finally {
+        warnSpy.mockRestore();
+      }
+      expect(warned).toContainEqual(expect.objectContaining({ key }));
       expect(shared.journal).toHaveBeenCalledWith({
         type: "quarantine-candidate",
         identity: `${celex}:en`,
