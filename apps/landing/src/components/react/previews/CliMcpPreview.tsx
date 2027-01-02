@@ -7,6 +7,8 @@ import {
   useState,
 } from "react";
 
+import { OpenAILogoIcon } from "@stll/ui/brand-icons";
+import { DocumentMark } from "@stll/ui/document-mark";
 import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
 import { StellaMark } from "@stll/ui/stella-mark";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -25,10 +27,9 @@ import { RecordedStellaScene } from "../product-story/RecordedStellaScene";
 
 export const CliMcpPreview = ({
   backdrop = "wash",
-  discover,
+  openingScene,
   initialScenarioId = "search",
   includeStyles = true,
-  revealSideWindowsOnScroll = false,
   sceneId,
   showCompanions = true,
   sideWindows = true,
@@ -41,6 +42,7 @@ export const CliMcpPreview = ({
   const [positions, setPositions] = useState<
     Record<DraggableWindow, { x: number; y: number }>
   >(() => ({
+    chatgpt: { x: 0, y: 0 },
     client: { x: 0, y: 0 },
     source: { x: 0, y: 0 },
     terminal: { x: 0, y: 0 },
@@ -72,13 +74,13 @@ export const CliMcpPreview = ({
       ? DISCOVER_SCENE_SLUGS[activeSceneId]
       : DISCOVER_WINDOW_SLUGS[window];
   const discoverFor = (window: PreviewWindow) => {
-    if (!discover) {
+    if (!openingScene) {
       return undefined;
     }
     const slug = slugForWindow(window);
     return {
-      href: discover.productHrefs[slug],
-      label: discover.productLabels[slug],
+      href: openingScene.productHrefs[slug],
+      label: openingScene.productLabels[slug],
     };
   };
   const focusedWindow = getFocusedWindow({
@@ -287,6 +289,52 @@ export const CliMcpPreview = ({
     drag.current = null;
   };
 
+  const chatWindow = (
+    target: "chatgpt" | "client",
+    {
+      className,
+      icon,
+      label,
+      children,
+    }: WindowChromeProps & { className: string; children: ReactNode },
+  ) => (
+    <div
+      className={cn(
+        className,
+        "mac-window group bg-card absolute hidden min-w-0 overflow-hidden border p-0 text-start shadow-[0_28px_70px_-42px_rgba(15,23,42,.42)] sm:block",
+        openingScene && selection?.window === target && "cli-selected",
+      )}
+      onPointerDown={() => activateWindow(target)}
+      onPointerEnter={(event) => selectWindow(target, event.currentTarget)}
+      onPointerLeave={() => scheduleSelectionClear(target)}
+      style={{
+        borderColor: "color-mix(in srgb, var(--foreground) 11%, transparent)",
+        translate: `${positions[target].x}px ${positions[target].y}px`,
+        zIndex: getWindowZIndex({
+          focusedWindow,
+          hasManualWindowFocus,
+          window: target,
+        }),
+      }}
+    >
+      <div
+        className="shrink-0 cursor-grab touch-none active:cursor-grabbing"
+        onPointerDown={(event) => handleDragPointerDown(target, event)}
+        onPointerMove={handleDragPointerMove}
+        onPointerUp={handleDragPointerUp}
+      >
+        <WindowChrome icon={icon} label={label} prominent />
+      </div>
+      <WindowBodyLink
+        discover={discoverFor(target)}
+        onBlur={() => scheduleSelectionClear(target)}
+        onFocus={(event) => selectWindow(target, event.currentTarget)}
+      >
+        {children}
+      </WindowBodyLink>
+    </div>
+  );
+
   return (
     <div
       ref={story}
@@ -298,7 +346,7 @@ export const CliMcpPreview = ({
         backdrop === "wash" && "bg-background",
         backdrop === "transparent" && "cli-story-transparent",
         isAutoPlaying && "cli-story-auto",
-        revealSideWindowsOnScroll && "cli-story-with-scroll-reveal",
+        openingScene && "cli-story-with-scroll-reveal",
         !showCompanions && "cli-story-scene-only",
         showCompanions && !sideWindows && "cli-story-two-window",
       )}
@@ -312,63 +360,37 @@ export const CliMcpPreview = ({
         className="cli-story-reflection absolute inset-0"
       />
 
-      {/* Companion box model: text inside the windows uses clamp() with
-          absolute rem floors (readability), so the boxes must not shrink as
-          pure scene percentages. Widths are clamp(rem floor, scene %, rem
-          cap); the Teams card has no recording aspect to preserve, so its
-          height is content-driven and can never clip the exchange. */}
-      {showCompanions && sideWindows && (
-        <div
-          className={cn(
-            "cli-client mac-window group bg-card absolute start-[2.5%] top-[8%] hidden w-[clamp(11rem,15.5%,18.5rem)] min-w-0 overflow-hidden border p-0 text-start shadow-[0_28px_70px_-42px_rgba(15,23,42,.42)] sm:block",
-            discover && selection?.window === "client" && "cli-selected",
-          )}
-          onPointerDown={() => activateWindow("client")}
-          onPointerEnter={(event) =>
-            selectWindow("client", event.currentTarget)
-          }
-          onPointerLeave={() => scheduleSelectionClear("client")}
-          style={{
-            borderColor:
-              "color-mix(in srgb, var(--foreground) 11%, transparent)",
-            translate: `${positions.client.x}px ${positions.client.y}px`,
-            zIndex: getWindowZIndex({
-              focusedWindow,
-              hasManualWindowFocus,
-              window: "client",
-            }),
-          }}
-        >
-          <div
-            className="shrink-0 cursor-grab touch-none active:cursor-grabbing"
-            onPointerDown={(event) => handleDragPointerDown("client", event)}
-            onPointerMove={handleDragPointerMove}
-            onPointerUp={handleDragPointerUp}
-          >
-            <WindowChrome
-              icon={<TeamsMark />}
-              label="Microsoft Teams"
-              prominent
-            />
-          </div>
-          <WindowBodyLink
-            discover={discoverFor("client")}
-            onBlur={() => scheduleSelectionClear("client")}
-            onFocus={(event) => selectWindow("client", event.currentTarget)}
-          >
+      {showCompanions &&
+        sideWindows &&
+        openingScene &&
+        chatWindow("chatgpt", {
+          className:
+            "cli-chatgpt start-[2.5%] top-[8%] w-[clamp(14rem,20%,22rem)]",
+          icon: <OpenAILogoIcon className="size-[1.4em]" />,
+          label: "ChatGPT",
+          children: <ChatGptWindow {...openingScene.chatGpt} />,
+        })}
+      {showCompanions &&
+        sideWindows &&
+        chatWindow("client", {
+          className:
+            "cli-client start-[2.5%] top-[8%] w-[clamp(11rem,15.5%,18.5rem)]",
+          icon: <TeamsMark />,
+          label: "Microsoft Teams",
+          children: (
             <TeamsWindow
+              compact={openingScene !== undefined}
               showAnswer={!isAutoPlaying || teamsLoopFrame % 2 === 1}
             />
-          </WindowBodyLink>
-        </div>
-      )}
+          ),
+        })}
 
       <div
         aria-label={windowLabels.workspace}
         aria-pressed={focusedWindow === "workspace"}
         className={cn(
           "cli-main-window mac-window group bg-card absolute start-[18.5%] top-[8%] h-[81%] w-[63%] overflow-hidden border p-0 text-start shadow-(--landing-stage-shadow)",
-          discover && selection?.window === "workspace" && "cli-selected",
+          openingScene && selection?.window === "workspace" && "cli-selected",
         )}
         onPointerDown={() => activateWindow("workspace")}
         onPointerEnter={(event) =>
@@ -411,7 +433,7 @@ export const CliMcpPreview = ({
           aria-pressed={focusedWindow === "source"}
           className={cn(
             "cli-response mac-window group bg-card absolute end-[2%] top-[15%] hidden h-[calc(var(--cli-editor-width)/0.869_+_var(--mac-titlebar-height))] w-[var(--cli-editor-width)] overflow-hidden border p-0 text-start shadow-[0_34px_88px_-48px_rgba(15,23,42,.5)] [--cli-editor-width:clamp(12rem,16cqw,19.5rem)] sm:block",
-            discover && selection?.window === "source" && "cli-selected",
+            openingScene && selection?.window === "source" && "cli-selected",
           )}
           key={activeScenario.id}
           onPointerDown={() => activateWindow("source")}
@@ -468,7 +490,7 @@ export const CliMcpPreview = ({
           aria-pressed={focusedWindow === "terminal"}
           className={cn(
             "cli-window mac-window group absolute start-[5%] bottom-[4%] flex h-[76%] w-[90%] min-w-0 flex-col overflow-hidden border p-0 text-start shadow-[0_42px_100px_-38px_rgba(0,0,0,.8)] sm:start-[4.5%] sm:bottom-[14%] sm:h-[31%] sm:min-h-[17rem] sm:w-[clamp(12rem,14%,17.5rem)]",
-            discover && selection?.window === "terminal" && "cli-selected",
+            openingScene && selection?.window === "terminal" && "cli-selected",
           )}
           onPointerDown={() => activateWindow("terminal")}
           onPointerEnter={(event) =>
@@ -614,15 +636,15 @@ export const CliMcpPreview = ({
         </div>
       )}
 
-      {discover && selection && (
+      {openingScene && selection && (
         <DiscoverTag
           dragOffset={
             selection.window === "workspace"
               ? undefined
               : positions[selection.window]
           }
-          href={discover.productHrefs[slugForWindow(selection.window)]}
-          label={discover.productLabels[slugForWindow(selection.window)]}
+          href={openingScene.productHrefs[slugForWindow(selection.window)]}
+          label={openingScene.productLabels[slugForWindow(selection.window)]}
           onPointerEnter={cancelSelectionClear}
           onPointerLeave={() => scheduleSelectionClear(selection.window)}
           position={selection.tag}
@@ -632,29 +654,76 @@ export const CliMcpPreview = ({
   );
 };
 
+type ChatGptWindowProps = {
+  prompt: string;
+  document: string;
+  notice: string;
+};
+
+const ChatGptWindow = ({ prompt, document, notice }: ChatGptWindowProps) => (
+  <div
+    className="text-foreground space-y-[1em] p-[1.2em] text-[clamp(.625rem,.84cqw,.9rem)] leading-snug"
+    dir="auto"
+  >
+    <p className="bg-muted ms-auto w-fit max-w-[88%] rounded-[1.3em] px-[1em] py-[.65em]">
+      {prompt}
+    </p>
+    <div
+      className="text-3xs xl:text-2xs flex items-center gap-1 2xl:text-xs"
+      dir="ltr"
+    >
+      <StellaMark className="size-[1.3em] shrink-0" />
+      <span className="font-semibold">stella</span>
+      <span className="text-muted-foreground">MCP</span>
+      <span className="text-muted-foreground text-3xs 2xl:text-2xs font-mono">
+        {CLI_DEMO_TOOLS.searchAcrossMatters}
+      </span>
+    </div>
+    <div className="border-border flex items-center gap-[.65em] rounded-lg border p-[.7em]">
+      <DocumentMark kind="word" className="size-[1.7em] shrink-0" />
+      <p className="min-w-0 font-medium">
+        {document}
+        <br />
+        <bdi className="text-muted-foreground text-3xs xl:text-2xs 2xl:text-xs">
+          § 12.4
+        </bdi>
+      </p>
+      <span className="ms-auto shrink-0 font-semibold">{notice}</span>
+    </div>
+  </div>
+);
+
 // The Teams chrome lives in the parent (wrapped in the drag handle); this is
 // only the window body.
-const TeamsWindow = ({ showAnswer }: { showAnswer: boolean }) => (
+const TeamsWindow = ({
+  showAnswer,
+  compact,
+}: {
+  showAnswer: boolean;
+  compact: boolean;
+}) => (
   <>
-    <div
-      className="border-b px-[clamp(.5rem,.9cqw,.8rem)] py-[clamp(.25rem,.5cqw,.45rem)]"
-      style={{
-        borderColor: "color-mix(in srgb, var(--foreground) 8%, transparent)",
-      }}
-    >
-      <TruncatedText
-        className="text-foreground text-[clamp(.5rem,.85cqw,.8rem)] font-semibold"
-        render={<p />}
+    {!compact && (
+      <div
+        className="border-b px-[clamp(.5rem,.9cqw,.8rem)] py-[clamp(.25rem,.5cqw,.45rem)]"
+        style={{
+          borderColor: "color-mix(in srgb, var(--foreground) 8%, transparent)",
+        }}
       >
-        {storyTeamsExchange.channel}
-      </TruncatedText>
-      <TruncatedText
-        className="text-muted-foreground text-[clamp(.42rem,.68cqw,.62rem)]"
-        render={<p />}
-      >
-        {storyTeamsExchange.context}
-      </TruncatedText>
-    </div>
+        <TruncatedText
+          className="text-foreground text-[clamp(.5rem,.85cqw,.8rem)] font-semibold"
+          render={<p />}
+        >
+          {storyTeamsExchange.channel}
+        </TruncatedText>
+        <TruncatedText
+          className="text-muted-foreground text-[clamp(.42rem,.68cqw,.62rem)]"
+          render={<p />}
+        >
+          {storyTeamsExchange.context}
+        </TruncatedText>
+      </div>
+    )}
     <div className="space-y-[clamp(.42rem,.8cqw,.7rem)] p-[clamp(.5rem,.9cqw,.8rem)] text-[clamp(.45rem,.7cqw,.66rem)] leading-snug">
       <div className="story-step story-step-visible flex gap-2">
         <span className="bg-muted text-foreground flex h-[clamp(1.25rem,2.3cqw,1.9rem)] w-[clamp(1.25rem,2.3cqw,1.9rem)] shrink-0 items-center justify-center rounded-full font-semibold">
@@ -820,7 +889,7 @@ type CliMcpPreviewProps = {
    */
   backdrop?: "wash" | "transparent";
   /**
-   * Discover chips: when set, each window shows a hover/focus chip linking to
+   * The homepage stages its chat windows on scroll. In this scene, each window shows a hover/focus chip linking to
    * its product page (the main window follows the active scene). Omitted in
    * embeds that have their own product links. The label, the product names,
    * and the product URLs arrive together because this island has neither a
@@ -828,13 +897,13 @@ type CliMcpPreviewProps = {
    * supply a translated verb and leave the product name English, or send a
    * reader on /cs/ to the English page.
    */
-  discover?: {
+  openingScene?: {
+    chatGpt: ChatGptWindowProps;
     productLabels: Record<ProductSlug, string>;
     productHrefs: Record<ProductSlug, string>;
   };
   includeStyles?: boolean;
   initialScenarioId?: CliScenarioId;
-  revealSideWindowsOnScroll?: boolean;
   sceneId?: ProductStorySceneId;
   showCompanions?: boolean;
   /**
@@ -845,8 +914,7 @@ type CliMcpPreviewProps = {
    */
   windowLabels: Record<SceneWindowId, string>;
   /**
-   * The Teams and Editor side companions. Default true (the homepage opening
-   * story's full four-window scene). Set false to slim to just the CLI
+   * The chat and Editor side companions. Set false to slim to just the CLI
    * terminal + the main stella window — a clean "CLI → stella" two-window
    * scene for the cli-mcp page.
    */
@@ -856,6 +924,7 @@ type CliMcpPreviewProps = {
 type CliScenarioId = "search" | "template" | "case-law";
 
 const PREVIEW_WINDOW_Z_INDEX = {
+  chatgpt: 5,
   client: 1,
   workspace: 3,
   source: 2,
@@ -966,7 +1035,7 @@ const getInitialActiveWindow = (): PreviewWindow => "terminal";
 
 // Product destination per scene for the main window's discover chip; the
 // companion windows have fixed products. Slugs only: both the URL and the
-// product name come from the `discover` prop (localized by the mounting Astro
+// product name come from the `openingScene` prop (localized by the mounting Astro
 // page), so the scene cannot drift from the nav menus, hold an English name on
 // a localized page, or link out of the reader's locale.
 const DISCOVER_SCENE_SLUGS = {
@@ -989,6 +1058,7 @@ const DISCOVER_TAG_GAP_PX = 9;
 // Companion windows map to fixed products; the main window's product
 // follows the active scene via DISCOVER_SCENE_SLUGS.
 const DISCOVER_WINDOW_SLUGS = {
+  chatgpt: "cli-mcp",
   client: "agent",
   source: "editor",
   terminal: "cli-mcp",
@@ -1363,12 +1433,12 @@ const CLI_STYLES = `
     55% { opacity: 0; filter: blur(4px); }
     to { opacity: 1; filter: blur(0); transform: translate3d(0, 0, 0) scale(1); }
   }
-  /* Leave room for the terminal's 17rem content floor below Teams. */
+  /* Leave room for the terminal's 17rem content floor below ChatGPT. */
   @media (width < 75rem) {
     .cli-story-with-scroll-reveal .cli-window { display: none; }
   }
   @media (640px <= width < 58rem) {
-    .cli-story-with-scroll-reveal :is(.cli-client, .cli-response) { display: none; }
+    .cli-story-with-scroll-reveal :is(.cli-chatgpt, .cli-client, .cli-response) { display: none; }
     .cli-story-with-scroll-reveal .cli-main-window {
       inset-inline-start: 10%;
       width: 80%;
@@ -1385,12 +1455,12 @@ const CLI_STYLES = `
       box-shadow: 0 18px 48px -20px var(--preview-window-shadow), 0 2px 6px rgb(0 0 0 / 5%);
     }
     .cli-story-with-scroll-reveal .cli-client {
-      top: 10%;
-      width: max(11rem, 17%);
+      inset: auto 3.5% 12% auto;
+      width: clamp(11.5rem, 16%, 18rem);
     }
     .cli-story-with-scroll-reveal .cli-response {
       --cli-editor-width: max(12rem, 17cqw);
-      top: 20%;
+      top: 9%;
     }
     .cli-story-with-scroll-reveal .cli-window {
       width: 19%;
@@ -1403,7 +1473,7 @@ const CLI_STYLES = `
     opacity: 0;
   }
   .cli-window { animation: cli-window-enter 800ms var(--ease-out) 120ms backwards; }
-  .cli-client { animation: cli-side-start-reveal 760ms var(--ease-out) 280ms backwards; }
+  .cli-chatgpt, .cli-client { animation: cli-side-start-reveal 760ms var(--ease-out) 280ms backwards; }
   .cli-command-character {
     opacity: 0;
     animation: cli-character-enter 1ms steps(1, start) forwards;
@@ -1430,7 +1500,7 @@ const CLI_STYLES = `
         animation-timeline: scroll(root);
         animation-range: 0px 420px;
       }
-      .cli-story-with-scroll-reveal .cli-client {
+      .cli-story-with-scroll-reveal .cli-chatgpt {
         --entry-x: -12%;
         animation-range: 100px 320px;
       }
@@ -1438,11 +1508,15 @@ const CLI_STYLES = `
         --entry-x: 12%;
         animation-range: 150px 390px;
       }
+      .cli-story-with-scroll-reveal .cli-client {
+        --entry-x: 10%;
+        animation-range: 190px 450px;
+      }
       .cli-story-with-scroll-reveal .cli-window {
         --entry-x: -5%;
         animation-range: 190px 450px;
       }
-      .cli-story-with-scroll-reveal :is(.cli-client, .cli-response, .cli-window) {
+      .cli-story-with-scroll-reveal :is(.cli-chatgpt, .cli-client, .cli-response, .cli-window) {
         animation-name: cli-companion-reveal;
         animation-duration: auto;
         animation-delay: 0s;
@@ -1538,6 +1612,7 @@ const CLI_STYLES = `
     .cli-result,
     .cli-response,
     .cli-client,
+    .cli-chatgpt,
     .cli-main-window,
     .cli-cursor { animation: none; }
     .cli-command-character { opacity: 1; }

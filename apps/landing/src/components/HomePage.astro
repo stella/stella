@@ -193,9 +193,13 @@ const subtitle = requireLinkedSegment("hero.subtitle", t("hero.subtitle"));
         <div class="relative aspect-[5/4] w-full sm:aspect-[2.03]">
           <CliMcpPreview
             client:load
-            revealSideWindowsOnScroll
             backdrop="transparent"
-            discover={{
+            openingScene={{
+              chatGpt: {
+                prompt: t("apps.codexPrompt"),
+                document: t("apps.distribution"),
+                notice: t("apps.days"),
+              },
               productHrefs: resolveProductHrefs(locale),
               productLabels: resolveProductDiscoverLabels(t),
             }}

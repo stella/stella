@@ -73,6 +73,10 @@ const expectHealthyOpeningScene = async (page: Page) => {
   await expect(story.locator(".cli-story")).toBeVisible();
   await expect(story.locator(".cli-main-window")).toBeVisible();
   await expect(story.locator(".cli-client")).toBeVisible();
+  await expect(story.locator(".cli-chatgpt a")).toHaveAttribute(
+    "href",
+    /\/product\/cli-mcp\//u,
+  );
   await expect(story.locator(".cli-response")).toBeVisible();
   await expect(story.locator(".cli-window")).toBeVisible();
 
@@ -110,6 +114,11 @@ type CardFitCheck = {
 
 const CARD_FIT_CHECKS: readonly CardFitCheck[] = [
   {
+    name: "chatgpt",
+    selector: ".cli-chatgpt",
+    text: { selector: "p", minFontPx: 9.95 },
+  },
+  {
     name: "teams",
     selector: ".cli-client",
     text: { selector: ".story-step p", minFontPx: 7.15 },
@@ -136,6 +145,23 @@ const readCompanionCardFit = (checks: readonly CardFitCheck[]): string[] => {
   const scene = document.querySelector("#opening-product-story .cli-story");
   if (!scene) {
     return ["opening scene not found"];
+  }
+  const chat = scene.querySelector(".cli-chatgpt")?.getBoundingClientRect();
+  const teams = scene.querySelector(".cli-client")?.getBoundingClientRect();
+  const editor = scene.querySelector(".cli-response")?.getBoundingClientRect();
+  const terminal = scene.querySelector(".cli-window")?.getBoundingClientRect();
+  if (
+    chat &&
+    teams &&
+    editor &&
+    terminal &&
+    (chat.right > teams.left ||
+      chat.bottom > terminal.top ||
+      editor.bottom > teams.top)
+  ) {
+    issues.push(
+      "ChatGPT and Teams must fit above the terminal and below the editor respectively",
+    );
   }
   for (const check of checks) {
     const card = scene.querySelector(check.selector);
