@@ -46,7 +46,6 @@
     "@stll/portable-path": "workspace:*",
     "@stll/time": "0.5.3",
     "@stll/ui": "workspace:*",
-    "@stll/workspace-ui": "workspace:*",
     "@tailwindcss/vite": "catalog:",
     "astro": "^7.5.3",
     "better-result": "catalog:",

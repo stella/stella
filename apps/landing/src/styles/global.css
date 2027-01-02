@@ -6,7 +6,6 @@
 
 @source "../**/*.{astro,html,js,jsx,md,mdx,ts,tsx}";
 @source "../../../../packages/ui/src/**/*.{ts,tsx}";
-@source "../../../../packages/workspace-ui/src/**/*.{ts,tsx}";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -148,10 +147,8 @@
   --press-tile-dark: #0c0a09;
 }
 
-/* Tokens the @stll/workspace-ui feature previews (the Product menu's scenes)
-   draw with beyond the landing's own set, valued as in @stll/ui/theme.css.
-   The landing does not import that theme: its base layer and surface tokens
-   would restyle the whole site. */
+/* The landing shares preview tokens with @stll/ui without importing its
+   base layer, which would restyle the whole site. */
 @theme inline {
   --color-destructive: var(--destructive);
   --color-info: var(--info);
