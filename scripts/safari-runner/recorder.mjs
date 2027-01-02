@@ -118,6 +118,22 @@ export const HELP = `(() => {
     }
   };
   let next = window.safariRunnerLeavesKeys ? "none" : "actions";
+  // The document's own shortcut acts only on a key pressed inside the editor.
+  if (window.safariRunnerLeavesKeys) {
+    const place = setInterval(() => {
+      const editor = document.querySelector(".ProseMirror");
+      if (!editor || !(document.body?.innerText ?? "").includes("Article 1 (test document")) return;
+      if (!editor.isContentEditable) editor.tabIndex = -1;
+      editor.focus({ preventScroll: true });
+      if (!editor.contains(document.activeElement)) return;
+      clearInterval(place);
+      tell({ focus: "in the editor", editable: editor.isContentEditable, page: document.hasFocus() });
+    }, 1000);
+    addEventListener("keydown", (event) => {
+      if (event.key !== "p") return;
+      tell({ key: "p", command: event.metaKey, trusted: event.isTrusted, inEditor: document.querySelector(".ProseMirror")?.contains(event.target) ?? false, taken: event.defaultPrevented });
+    });
+  }
   setInterval(() => {
     if (!(document.body?.innerText ?? "").includes("Article 1 (test document")) return;
     const node = next === "actions"

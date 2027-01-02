@@ -14,7 +14,6 @@ import { apiUploadDocx } from "../../apps/web/e2e/helpers/api";
 import { createTestWorkspace } from "../../apps/web/e2e/helpers/workspace";
 import { openApi } from "./api.mjs";
 import {
-  clickAt,
   openPlainSafari,
   pressEscape,
   pressKey,
@@ -174,13 +173,18 @@ const printDocumentItself = async (paper) => {
     open = (await control("seen")).includes("documentOpen");
   }
   say(`${paper}: document on the page: ${open}`);
-  tell("click", await clickAt(510, 450));
-  await wait(5000);
+  let focused = false;
+  for (let attempt = 0; attempt < 15 && !focused; attempt += 1) {
+    await wait(2000);
+    focused = (await control("seen")).includes("in the editor");
+  }
+  say(`${paper}: the editor has the focus: ${focused}`);
   await screen(`word-${paper}-before`);
   tell("Cmd+P", await pressKey("p", " using command down"));
   await wait(20_000);
   await screen(`word-${paper}-print`);
   tell("windows", await windowsOfSafari());
+  tell("print window", await textsOfPrintWindow());
   tell("Escape", await pressEscape());
   await wait(3000);
   await screen(`word-${paper}-after`);
