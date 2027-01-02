@@ -851,7 +851,7 @@ mod tests {
   fn oversized_text_and_json_escaping_preserve_remote_data_and_report_the_limit() {
     for text in [
       "a".repeat(MAX_ITEM_TEXT_BYTES),
-      r#"""#.repeat(MAX_ITEM_TEXT_BYTES / 2),
+      "\"".repeat(MAX_ITEM_TEXT_BYTES / 2),
     ] {
       let mut a = desktop();
       let mut cloud = Vec::new();
