@@ -27,6 +27,7 @@ import {
   caseLawSources,
 } from "@/api/db/schema";
 import { createIngestionDb, markRlsDatabase } from "@/api/db/scoped";
+import { readCaseLawCoverageSourcesQuery } from "@/api/handlers/case-law/decisions/coverage";
 import { czNsAdapter } from "@/api/handlers/case-law/ingestion/adapters/cz-ns";
 import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
 import {
@@ -37,11 +38,13 @@ import {
   verifyCaseLawLoadDatabaseLoginPosture,
 } from "@/api/handlers/case-law/ingestion/pipeline/load-safety";
 import { createSafeId } from "@/api/lib/branded-types";
+import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import { readCaseLawFreshnessReportTx } from "@/api/lib/observability/case-law-freshness-metrics";
 import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
 import { schedulerBackfillConfig } from "@/api/lib/scheduler/backfill-config";
 import { isRecord } from "@/api/lib/type-guards";
@@ -49,6 +52,7 @@ import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { withIsolatedPostgresCluster } from "@/api/tests/isolated-postgres-cluster";
 
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -443,11 +447,84 @@ if (!runPostgresTests) {
       ].filter((id): id is string => id !== undefined);
       expect(docIds).toHaveLength(3);
 
-      const priorSource = await rootDb.query.caseLawSources.findFirst({
-        where: { adapterKey: ADAPTER_KEYS.AT_COURTS },
-      });
-      const seededSourceId =
-        priorSource === undefined ? createSafeId<"caseLawSource">() : null;
+      const risKeys = [
+        ADAPTER_KEYS.AT_ASYLGH,
+        ADAPTER_KEYS.AT_BKS,
+        ADAPTER_KEYS.AT_BVWG,
+        ADAPTER_KEYS.AT_COURTS,
+        ADAPTER_KEYS.AT_LVWG,
+        ADAPTER_KEYS.AT_UBAS,
+        ADAPTER_KEYS.AT_UMSE,
+        ADAPTER_KEYS.AT_UVS,
+        ADAPTER_KEYS.AT_VERG,
+        ADAPTER_KEYS.AT_VFGH,
+        ADAPTER_KEYS.AT_VWGH,
+      ] as const;
+      const migratedAtRows = await rootDb
+        .select()
+        .from(caseLawSources)
+        .where(
+          inArray(caseLawSources.adapterKey, [
+            ...risKeys,
+            ADAPTER_KEYS.AT_FINDOK,
+          ]),
+        );
+      expect(migratedAtRows).toHaveLength(11);
+      expect(
+        new Set(migratedAtRows.map(({ adapterKey }) => adapterKey)),
+      ).toEqual(new Set(risKeys));
+      for (const row of migratedAtRows) {
+        const expectedKey = risKeys.find((key) => key === row.adapterKey);
+        expect(expectedKey).toBeDefined();
+        if (expectedKey !== undefined) {
+          expect(row.name).toBe(ADAPTER_MANIFESTS[expectedKey].name);
+        }
+        expect(row.enabled).toBe(false);
+        expect(row.syncCursor).toBeNull();
+        expect(row.config).toEqual({});
+        expect(row.descriptor).toEqual({
+          license: "official-open-data",
+          attribution: null,
+          allowsRedistribution: false,
+          allowsDerivedAi: false,
+        });
+      }
+
+      // 2c proof on migrated Postgres: switched-off, closed RIS rows do not
+      // enter coverage sources or freshness stall metrics.
+      const coverageRows = await rootDb.transaction(
+        async (tx) =>
+          await readCaseLawCoverageSourcesQuery(
+            asTestRaw<CaseLawPublicReadTransaction>(tx),
+            [],
+          ),
+      );
+      expect(
+        coverageRows.filter(({ adapterKey }) => adapterKey.startsWith("at-")),
+      ).toEqual([]);
+      const freshness = await rootDb.transaction(
+        async (tx) => await readCaseLawFreshnessReportTx(tx),
+      );
+      expect(
+        freshness.sourceAges.filter(({ source }) => source.startsWith("at-")),
+      ).toEqual([]);
+
+      const priorSource =
+        migratedAtRows.find(
+          ({ adapterKey }) => adapterKey === ADAPTER_KEYS.AT_COURTS,
+        ) ?? panic("expected migrated at-courts source row");
+
+      // Re-inserting with ON CONFLICT DO NOTHING leaves the existing row untouched.
+      await rootDb
+        .insert(caseLawSources)
+        .values({
+          id: createSafeId<"caseLawSource">(),
+          adapterKey: ADAPTER_KEYS.AT_COURTS,
+          name: "Should Not Overwrite",
+          syncCursor: "should-not-overwrite",
+          config: {},
+        })
+        .onConflictDoNothing({ target: caseLawSources.adapterKey });
 
       await rootDb.execute(
         sql.raw(
@@ -460,7 +537,7 @@ if (!runPostgresTests) {
         ),
       );
 
-      let activeSourceId = priorSource?.id ?? seededSourceId;
+      const sourceId = priorSource.id;
       try {
         const workerUrl = new URL(baseUrl);
         workerUrl.username = noinheritRole;
@@ -500,53 +577,18 @@ if (!runPostgresTests) {
             );
           }
 
-          if (priorSource === undefined) {
-            const missing = await workerIngestionDb(
-              async (tx) =>
-                await tx.query.caseLawSources.findFirst({
-                  where: { adapterKey: ADAPTER_KEYS.AT_COURTS },
-                }),
-            );
-            expect(missing).toBeUndefined();
-          }
-
-          // Seed at-courts with ON CONFLICT DO NOTHING using createCaseLawSource values.
-          if (seededSourceId !== null) {
-            await rootDb
-              .insert(caseLawSources)
-              .values({
-                id: seededSourceId,
-                adapterKey: ADAPTER_KEYS.AT_COURTS,
-                name: ADAPTER_MANIFESTS[ADAPTER_KEYS.AT_COURTS].name,
-                syncCursor: null,
-                config: {},
-              })
-              .onConflictDoNothing({ target: caseLawSources.adapterKey });
-            // Second insert with a different name leaves the existing row untouched.
-            await rootDb
-              .insert(caseLawSources)
-              .values({
-                id: createSafeId<"caseLawSource">(),
-                adapterKey: ADAPTER_KEYS.AT_COURTS,
-                name: "Should Not Overwrite",
-                syncCursor: "should-not-overwrite",
-                config: {},
-              })
-              .onConflictDoNothing({ target: caseLawSources.adapterKey });
-          }
-
           const found = await workerIngestionDb(
             async (tx) =>
               await tx.query.caseLawSources.findFirst({
                 where: { adapterKey: ADAPTER_KEYS.AT_COURTS },
               }),
           );
-          expect(found).toBeDefined();
+          expect(found?.id).toBe(sourceId);
           expect(found?.name).toBe(
             ADAPTER_MANIFESTS[ADAPTER_KEYS.AT_COURTS].name,
           );
-          const sourceId = found?.id ?? panic("expected at-courts source row");
-          activeSourceId = sourceId;
+          expect(found?.enabled).toBe(false);
+          expect(found?.descriptor?.allowsRedistribution).toBe(false);
 
           const page2Cursor = `at-courts-page-2-${suffix}`;
           const seenCursors: (string | null)[] = [];
@@ -651,6 +693,7 @@ if (!runPostgresTests) {
                   sourceDocumentId: caseLawDecisions.sourceDocumentId,
                   caseNumber: caseLawDecisions.caseNumber,
                   country: caseLawDecisions.country,
+                  sourceRedistribution: caseLawDecisions.sourceRedistribution,
                 })
                 .from(caseLawDecisions)
                 .where(eq(caseLawDecisions.sourceId, sourceId)),
@@ -660,6 +703,7 @@ if (!runPostgresTests) {
               sourceDocumentId: firstDecision.sourceDocumentId ?? "",
               caseNumber: firstDecision.caseNumber,
               country: "AUT",
+              sourceRedistribution: "withheld",
             },
           ]);
 
@@ -706,40 +750,31 @@ if (!runPostgresTests) {
         fakeS3.stop();
         atCourtsAdapter.fetchPage = originalFetchPage;
         atCourtsAdapter.minRequestIntervalMs = originalMinInterval;
-        if (activeSourceId !== null) {
-          await rootDb
-            .delete(caseLawDecisionSourceIdentities)
-            .where(
-              and(
-                eq(caseLawDecisionSourceIdentities.sourceId, activeSourceId),
-                inArray(
-                  caseLawDecisionSourceIdentities.sourceDocumentId,
-                  docIds,
-                ),
-              ),
-            );
-          await rootDb
-            .delete(caseLawDecisions)
-            .where(
-              and(
-                eq(caseLawDecisions.sourceId, activeSourceId),
-                inArray(caseLawDecisions.sourceDocumentId, docIds),
-              ),
-            );
-          if (seededSourceId !== null) {
-            await rootDb
-              .delete(caseLawIngestionEvents)
-              .where(eq(caseLawIngestionEvents.sourceId, seededSourceId));
-            await rootDb
-              .delete(caseLawSources)
-              .where(eq(caseLawSources.id, seededSourceId));
-          } else if (priorSource !== undefined) {
-            await rootDb
-              .update(caseLawSources)
-              .set({ syncCursor: priorSource.syncCursor })
-              .where(eq(caseLawSources.id, priorSource.id));
-          }
-        }
+        await rootDb
+          .delete(caseLawDecisionSourceIdentities)
+          .where(
+            and(
+              eq(caseLawDecisionSourceIdentities.sourceId, sourceId),
+              inArray(caseLawDecisionSourceIdentities.sourceDocumentId, docIds),
+            ),
+          );
+        await rootDb
+          .delete(caseLawDecisions)
+          .where(
+            and(
+              eq(caseLawDecisions.sourceId, sourceId),
+              inArray(caseLawDecisions.sourceDocumentId, docIds),
+            ),
+          );
+        await rootDb
+          .update(caseLawSources)
+          .set({
+            syncCursor: priorSource.syncCursor,
+            lastSyncAt: priorSource.lastSyncAt,
+            observationOrder: sql`${caseLawSources.observationOrder} + 1`,
+            checkpointObservationOrder: sql`${caseLawSources.observationOrder} + 1`,
+          })
+          .where(eq(caseLawSources.id, sourceId));
         await rootDb.execute(sql.raw(`DROP ROLE IF EXISTS ${noinheritRole}`));
       }
     });

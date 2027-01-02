@@ -1449,24 +1449,60 @@ if (!databaseUrl || !runPostgresTests) {
     );
 
     test("removal reads a permanent pause and its sibling's shared deadline", async () => {
-      const owner = createSafeId<"caseLawSource">();
-      const sibling = createSafeId<"caseLawSource">();
+      const priorOwner = (
+        await db
+          .select()
+          .from(caseLawSources)
+          .where(eq(caseLawSources.adapterKey, ADAPTER_KEYS.AT_COURTS))
+          .limit(1)
+      ).at(0);
+      const priorSibling = (
+        await db
+          .select()
+          .from(caseLawSources)
+          .where(eq(caseLawSources.adapterKey, ADAPTER_KEYS.AT_VWGH))
+          .limit(1)
+      ).at(0);
+      const owner = priorOwner?.id ?? createSafeId<"caseLawSource">();
+      const sibling = priorSibling?.id ?? createSafeId<"caseLawSource">();
       const id = createSafeId<"caseLawDecision">();
-      await db.insert(caseLawSources).values([
-        caseLawSourceRow({
-          id: owner,
-          adapterKey: ADAPTER_KEYS.AT_COURTS,
-          name: "Rulings",
-          config: enabledRemovalConfig,
-          removalCheckpoint: { status: "running", cursor: null, ceiling: id },
-        }),
-        caseLawSourceRow({
-          id: sibling,
-          adapterKey: ADAPTER_KEYS.AT_VWGH,
-          name: "Administrative rulings",
-          config: enabledRemovalConfig,
-        }),
-      ]);
+      if (priorOwner === undefined) {
+        await db.insert(caseLawSources).values(
+          caseLawSourceRow({
+            id: owner,
+            adapterKey: ADAPTER_KEYS.AT_COURTS,
+            name: "Rulings",
+            config: enabledRemovalConfig,
+            removalCheckpoint: { status: "running", cursor: null, ceiling: id },
+          }),
+        );
+      } else {
+        await db
+          .update(caseLawSources)
+          .set({
+            config: enabledRemovalConfig,
+            removalCheckpoint: { status: "running", cursor: null, ceiling: id },
+          })
+          .where(eq(caseLawSources.id, owner));
+      }
+      if (priorSibling === undefined) {
+        await db.insert(caseLawSources).values(
+          caseLawSourceRow({
+            id: sibling,
+            adapterKey: ADAPTER_KEYS.AT_VWGH,
+            name: "Administrative rulings",
+            config: enabledRemovalConfig,
+          }),
+        );
+      } else {
+        await db
+          .update(caseLawSources)
+          .set({
+            config: enabledRemovalConfig,
+            removalCheckpoint: null,
+          })
+          .where(eq(caseLawSources.id, sibling));
+      }
       await db.insert(caseLawDecisions).values({
         id,
         sourceId: owner,
@@ -1527,9 +1563,28 @@ if (!databaseUrl || !runPostgresTests) {
         expect(probes).toBe(1);
       } finally {
         await db.delete(caseLawDecisions).where(eq(caseLawDecisions.id, id));
-        await db
-          .delete(caseLawSources)
-          .where(inArray(caseLawSources.id, [owner, sibling]));
+        if (priorOwner === undefined) {
+          await db.delete(caseLawSources).where(eq(caseLawSources.id, owner));
+        } else {
+          await db
+            .update(caseLawSources)
+            .set({
+              config: priorOwner.config,
+              removalCheckpoint: priorOwner.removalCheckpoint,
+            })
+            .where(eq(caseLawSources.id, owner));
+        }
+        if (priorSibling === undefined) {
+          await db.delete(caseLawSources).where(eq(caseLawSources.id, sibling));
+        } else {
+          await db
+            .update(caseLawSources)
+            .set({
+              config: priorSibling.config,
+              removalCheckpoint: priorSibling.removalCheckpoint,
+            })
+            .where(eq(caseLawSources.id, sibling));
+        }
       }
     });
 
