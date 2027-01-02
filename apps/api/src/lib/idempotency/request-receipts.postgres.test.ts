@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -8,13 +8,26 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import { member, organization, user } from "@/api/db/auth-schema";
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import type { ScopedDb } from "@/api/db/safe-db";
-import { contacts } from "@/api/db/schema";
-import { createScopedDb, markRlsDatabase } from "@/api/db/scoped";
+import {
+  contacts,
+  properties,
+  workspaceMembers,
+  workspaces,
+} from "@/api/db/schema";
+import {
+  createMembershipSafeDb,
+  createSafeDb,
+  createScopedDb,
+  markRlsDatabase,
+  readInSnapshot,
+} from "@/api/db/scoped";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import { createSafeId } from "@/api/lib/branded-types";
+import { executedRows } from "@/api/lib/db/executed-rows";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   claimRequestReceipt,
+  completeHandlerReceipt,
   completeRequestReceipt,
   fingerprintRequest,
   REQUEST_RECEIPT_RETENTION_STATEMENT_BUDGET_MS,
@@ -22,6 +35,7 @@ import {
   sweepExpiredRequestReceipts,
 } from "@/api/lib/idempotency/request-receipts";
 import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
+import { isRecord } from "@/api/lib/type-guards";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import {
@@ -79,6 +93,11 @@ const withFixture = async (
     }
   });
 };
+
+const pidOf = (row: unknown) =>
+  isRecord(row) && typeof row["pid"] === "number"
+    ? row["pid"]
+    : panic("The session has no process");
 
 type SubmitOptions = { status?: number; now?: Date };
 
@@ -439,6 +458,267 @@ describe.skipIf(!enabled)("request receipt state machine (postgres)", () => {
       const replay = await invoke();
       expect(replay).toBeInstanceOf(Response);
       expect(attempts).toBe(2);
+    });
+  });
+
+  const snapshotConfig = {
+    effect: "read",
+    contract: "patch",
+    accountAccess: ACCOUNT_ACCESS.sandbox,
+    mcp: { type: "internal", reason: "health_infra" },
+  } as const;
+
+  test("a handler that commits its own receipt reads in a snapshot that is over before the receipt is written", async () => {
+    await withFixture(async ({ db, scopedDb, organizationId, userId }) => {
+      const transaction = sql`SELECT pg_backend_pid() AS pid,
+        current_setting('transaction_isolation') AS isolation,
+        current_setting('transaction_read_only') AS read_only`;
+      const contact = () => ({
+        id: createSafeId<"contact">(),
+        organizationId,
+        type: "person" as const,
+        displayName: "Snapshot handler",
+      });
+      const endpoint = createSafeRootHandler(
+        {
+          ...snapshotConfig,
+          permissions: { contact: ["create"] },
+          idempotency: { type: "replay", commit: "handler" },
+        },
+        async function* ({ safeDb, requestReceipt }) {
+          const refusedWrite = await readInSnapshot(
+            safeDb,
+            async (tx) => await tx.insert(contacts).values(contact()),
+          );
+          const snapshot = yield* Result.await(
+            readInSnapshot(safeDb, async (tx) =>
+              executedRows(await tx.execute(transaction)).at(0),
+            ),
+          );
+          const body = yield* Result.await(
+            safeDb(async (tx) => {
+              const write = executedRows(await tx.execute(transaction)).at(0);
+              await tx.insert(contacts).values(contact());
+              const open = executedRows(
+                await db.execute(sql`SELECT pid FROM pg_stat_activity
+                  WHERE state = 'idle in transaction'
+                    AND pid IN (${pidOf(snapshot)}, ${pidOf(write)})`),
+              );
+              const answer = {
+                writeInSnapshot: refusedWrite.isErr()
+                  ? getPgErrorCode(refusedWrite.error.cause)
+                  : "written",
+                snapshot,
+                write,
+                onlyTheWriteIsOpen:
+                  open.length === 1 && pidOf(open.at(0)) === pidOf(write),
+              };
+              (
+                await completeHandlerReceipt(tx, {
+                  requestReceipt,
+                  body: answer,
+                })
+              ).unwrap();
+              return answer;
+            }),
+          );
+          return Result.ok(body);
+        },
+        { authorize: async () => Result.ok(undefined) },
+      );
+      const invoke = async () =>
+        await endpoint.handler(
+          createTestHandlerContext<Parameters<typeof endpoint.handler>[0]>({
+            audit: NO_AUDIT,
+            scopedDb,
+            safeDb: createSafeDb(
+              markRlsDatabase(db),
+              [],
+              organizationId,
+              userId,
+            ),
+            session: { activeOrganizationId: organizationId },
+            user: { id: userId },
+            request: new Request("https://example.test/test/create", {
+              method: "POST",
+              headers: { "Idempotency-Key": "submit-intent" },
+            }),
+            route: "/test/create",
+            body: ORIGINAL_BODY,
+            params: {},
+            query: {},
+            set: { status: 201, headers: {} },
+          }),
+        );
+
+      expect(await invoke()).toMatchObject({
+        writeInSnapshot: PG_ERROR.READ_ONLY_SQL_TRANSACTION,
+        snapshot: { isolation: "repeatable read", read_only: "on" },
+        write: { isolation: "read committed", read_only: "off" },
+        onlyTheWriteIsOpen: true,
+      });
+      expect(await invoke()).toBeInstanceOf(Response);
+      expect(
+        await scopedDb(
+          async (tx) => await tx.select({ id: contacts.id }).from(contacts),
+        ),
+      ).toHaveLength(1);
+    });
+  });
+
+  test("the snapshot of a handler that commits its own receipt shows only the matters its member may open", async () => {
+    await withFixture(
+      async ({ db, scopedDb, organizationId, otherOrganizationId, userId }) => {
+        const own = createSafeId<"workspace">();
+        const unassigned = createSafeId<"workspace">();
+        const elsewhere = createSafeId<"workspace">();
+        await db.insert(member).values(
+          [organizationId, otherOrganizationId].map((id) => ({
+            id: Bun.randomUUIDv7(),
+            organizationId: id,
+            userId,
+            role: "member",
+            createdAt: new Date("2026-10-15T10:00:00Z"),
+          })),
+        );
+        await db.insert(workspaces).values([
+          { id: own, organizationId, name: "Own", reference: own },
+          {
+            id: unassigned,
+            organizationId,
+            name: "Unassigned",
+            reference: unassigned,
+          },
+          {
+            id: elsewhere,
+            organizationId: otherOrganizationId,
+            name: "Elsewhere",
+            reference: elsewhere,
+          },
+        ]);
+        await db.insert(workspaceMembers).values([
+          { workspaceId: own, userId },
+          { workspaceId: elsewhere, userId },
+        ]);
+        await db.insert(properties).values(
+          [own, unassigned, elsewhere].map((workspaceId) => ({
+            workspaceId,
+            name: "Kind",
+            status: "fresh" as const,
+            content: { version: 1 as const, type: "text" as const },
+            tool: { version: 1 as const, type: "manual-input" as const },
+          })),
+        );
+        const everyMatter = [own, unassigned, elsewhere];
+        expect(
+          await db
+            .select({ id: properties.id })
+            .from(properties)
+            .where(inArray(properties.workspaceId, everyMatter)),
+        ).toHaveLength(3);
+
+        const endpoint = createSafeRootHandler(
+          {
+            ...snapshotConfig,
+            permissions: { contact: ["create"] },
+            idempotency: { type: "replay", commit: "handler" },
+          },
+          async function* ({ safeDb, requestReceipt }) {
+            const body = yield* Result.await(
+              readInSnapshot(safeDb, async (tx) => ({
+                matters: await tx
+                  .select({ id: workspaces.id })
+                  .from(workspaces)
+                  .where(inArray(workspaces.id, everyMatter)),
+                columns: await tx
+                  .select({ matter: properties.workspaceId })
+                  .from(properties)
+                  .where(inArray(properties.workspaceId, everyMatter)),
+              })),
+            );
+            yield* Result.await(
+              safeDb(async (tx) =>
+                (
+                  await completeHandlerReceipt(tx, { requestReceipt, body })
+                ).unwrap(),
+              ),
+            );
+            return Result.ok(body);
+          },
+          { authorize: async () => Result.ok(undefined) },
+        );
+        expect(
+          await endpoint.handler(
+            createTestHandlerContext<Parameters<typeof endpoint.handler>[0]>({
+              audit: NO_AUDIT,
+              scopedDb,
+              safeDb: createMembershipSafeDb(markRlsDatabase(db), {
+                organizationId,
+                serverValidatedWorkspaceIds: [],
+                userId,
+              }),
+              session: { activeOrganizationId: organizationId },
+              user: { id: userId },
+              request: new Request("https://example.test/test/create", {
+                method: "POST",
+                headers: { "Idempotency-Key": "submit-intent" },
+              }),
+              route: "/test/create",
+              body: ORIGINAL_BODY,
+              params: {},
+              query: {},
+              set: { status: 201, headers: {} },
+            }),
+          ),
+        ).toEqual({ matters: [{ id: own }], columns: [{ matter: own }] });
+      },
+    );
+  });
+
+  test("a handler inside its receipt's transaction gets no snapshot", async () => {
+    await withFixture(async ({ db, scopedDb, organizationId, userId }) => {
+      const refusals: unknown[] = [];
+      const endpoint = createSafeRootHandler(
+        {
+          ...snapshotConfig,
+          permissions: { contact: ["create"] },
+          idempotency: { type: "replay" },
+        },
+        async function* ({ safeDb }) {
+          refusals.push(
+            await rejectionOf(
+              Promise.resolve().then(
+                async () => await readInSnapshot(safeDb, async () => null),
+              ),
+            ),
+          );
+          return Result.ok({ id: "created" });
+        },
+        { authorize: async () => Result.ok(undefined) },
+      );
+      await endpoint.handler(
+        createTestHandlerContext<Parameters<typeof endpoint.handler>[0]>({
+          audit: NO_AUDIT,
+          scopedDb,
+          safeDb: createSafeDb(markRlsDatabase(db), [], organizationId, userId),
+          session: { activeOrganizationId: organizationId },
+          user: { id: userId },
+          request: new Request("https://example.test/test/create", {
+            method: "POST",
+            headers: { "Idempotency-Key": "submit-intent" },
+          }),
+          route: "/test/create",
+          body: ORIGINAL_BODY,
+          params: {},
+          query: {},
+          set: { status: 201, headers: {} },
+        }),
+      );
+      expect(refusals).toMatchObject([
+        {
+          message: "A write inside its request receipt cannot open a snapshot",
+        },
+      ]);
     });
   });
 

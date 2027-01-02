@@ -17,7 +17,10 @@ import type {
   RawWriteFailureKind,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { storedArtifactPartPresence } from "@/api/handlers/case-law/ingestion/pipeline/raw-part-presence";
-import { writeOwnedRawPayload } from "@/api/handlers/case-law/ingestion/pipeline/raw-payload";
+import {
+  RawSourceRecordError,
+  writeOwnedRawPayload,
+} from "@/api/handlers/case-law/ingestion/pipeline/raw-payload";
 import type { ProcessDecisionAttemptOptions } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -26,9 +29,10 @@ import {
   enqueueCaseLawRawSweepTx,
   rawSweepSettleAfter,
 } from "@/api/lib/legal-search/case-law-raw-sweeps";
-import type {
-  RawSourceWriteFailure,
-  RawSourceWriteWindow,
+import {
+  rawCopyTargetMismatchKey,
+  type RawSourceWriteFailure,
+  type RawSourceWriteWindow,
 } from "@/api/lib/legal-search/raw-source-storage";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -252,6 +256,25 @@ export const acquireSourceRawArtifact = async ({
     const written = await writeRaw();
     signal?.throwIfAborted();
     if (Result.isError(written)) {
+      const targetMismatchKey = rawCopyTargetMismatchKey(written);
+      if (targetMismatchKey !== null) {
+        logger.warn("case_law.ingestion.source_raw_target_mismatch", {
+          sourceId,
+          decisionId,
+          key: targetMismatchKey,
+          storedKey: existing?.sourceRawS3Key ?? null,
+        });
+        if (existing !== undefined && existing.sourceRawS3Key !== null) {
+          return { type: "target-mismatch" } as const;
+        }
+      }
+      const refusal = RawSourceRecordError.fromWrite(
+        written.error,
+        existing === undefined ? decisionId : undefined,
+      );
+      if (refusal !== null) {
+        return { type: "rejected", error: refusal } as const;
+      }
       return rawWriteFailed(written.error, written.error._tag);
     }
     return written.value === undefined
@@ -285,7 +308,9 @@ export const archivePreservedObservationRaw = async ({
   preservesExistingDetail,
   scopedDb,
   ...rawOptions
-}: ArchivePreservedObservationRawOptions): Promise<ProcessResult | null> => {
+}: ArchivePreservedObservationRawOptions): Promise<
+  ProcessResult | RawSourceRecordError | null
+> => {
   if (
     inputProvenance.type !== "observation" ||
     !preservesExistingDetail ||
@@ -300,8 +325,13 @@ export const archivePreservedObservationRaw = async ({
     preservesExistingDetail: false,
   });
   // The retry a failed write answers with, carrying why it did not land.
-  let retry: ProcessResult;
-  if (archived.type === "retry") {
+  let retry: ProcessResult | RawSourceRecordError;
+  if (archived.type === "target-mismatch") {
+    return null;
+  }
+  if (archived.type === "rejected") {
+    retry = archived.error;
+  } else if (archived.type === "retry") {
     retry = archived.outcome;
   } else if (archived.artifact.s3UploadFailed) {
     retry = {

@@ -38,8 +38,12 @@ const handle = (
   const p = r.page;
   switch (r.op) {
     case "glyphs": {
-      using page = doc.searchPage(p);
-      return { op: r.op, text: page.text, boxes: page.boxes };
+      const page = doc.searchPage(p);
+      try {
+        return { op: r.op, text: page.text, boxes: page.boxes };
+      } finally {
+        page.free();
+      }
     }
     case "geometry":
       return {

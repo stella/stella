@@ -211,13 +211,11 @@ const merged = async (
   judgmentId: SafeId<"caseLawDecision">,
 ) =>
   (await finishMergedMirror(placement, judgmentId)) ??
-  Result.ok(
-    (await judgmentOwnsSupplementRaw(placement, judgmentId)) ??
-      (await absorbSupplementIntoJudgment(placement, judgmentId, {
-        type: "merged",
-        judgmentId,
-      })),
-  );
+  (await judgmentOwnsSupplementRaw(placement, judgmentId)) ??
+  (await absorbSupplementIntoJudgment(placement, judgmentId, {
+    type: "merged",
+    judgmentId,
+  }));
 
 const resolvePlacement = async (
   placement: SupplementPlacement,
@@ -361,12 +359,10 @@ export const processSupplement = async (
   }
 
   if (judgment.redacted) {
-    return Result.ok(
-      await absorbSupplementIntoJudgment(placement, judgment.id, {
-        type: "withheld",
-        judgmentId: judgment.id,
-      }),
-    );
+    return await absorbSupplementIntoJudgment(placement, judgment.id, {
+      type: "withheld",
+      judgmentId: judgment.id,
+    });
   }
 
   const existing = await resolvePlacement(placement, judgment.id, row);

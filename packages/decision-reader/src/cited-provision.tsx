@@ -56,6 +56,7 @@ import {
 import type { PeekActionPresence, PeekMetaPart } from "./reference-peek";
 import type { ReferencePeekTarget } from "./reference-peek.logic";
 import { SourceLinkPolicyProvider } from "./source-link-policy";
+import { GapsAroundLines } from "./text-gap-sentence";
 
 /** The card a revealed header action belongs to (`PEEK_ACTION_PRESENCE`). */
 const PROVISION_CARD_GROUP = "group/provision-card";
@@ -230,6 +231,7 @@ const NO_STATUTE_URLS: readonly string[] = [];
 
 type ProvisionWordingProps = {
   blocks: ProvisionPreviewData["blocks"];
+  gapsAround: Extract<ProvisionCardPassage, { type: "passage" }>["gapsAround"];
   /** Blocks a citation of a part names, marked beside the rest. */
   cited: ReadonlySet<string>;
   dates: ReadonlyMap<string, PrintedWordingDate>;
@@ -250,6 +252,7 @@ const ProvisionWording = ({
   cited,
   dates,
   extent,
+  gapsAround,
   language,
   placement,
   statuteAnchors,
@@ -263,6 +266,9 @@ const ProvisionWording = ({
     data-slot="provision-card-wording"
     lang={language ?? undefined}
   >
+    <SourceLinkPolicyProvider urls={NO_STATUTE_URLS}>
+      <GapsAroundLines gaps={gapsAround} />
+    </SourceLinkPolicyProvider>
     <ReaderDocumentTargets value={documentTargets(blocks)}>
       {provisionWordingRuns(
         extent === "glimpse" ? blocks.slice(0, 1) : blocks,
@@ -323,6 +329,7 @@ const PassageBody = ({
             cited={passage.cited}
             dates={passage.dates}
             extent={extent}
+            gapsAround={passage.gapsAround}
             language={passage.language}
             placement={placement}
             statuteAnchors={statuteAnchors}

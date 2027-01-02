@@ -72,6 +72,7 @@ import {
 } from "@stll/api-contract/library";
 import { resolveEmailMimeType } from "@stll/api-contract/mime-types";
 import { SUBAGENT_TITLE_MAX_CHARS } from "@stll/api-contract/spawn-subagents";
+import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
 import {
   closingDayOf,
   lastCoveredDay,
@@ -4736,6 +4737,7 @@ export const buildActiveStatuteSection = async ({
                 annotatedAnchorIds,
                 blocks,
                 maxChars: textChars,
+                scheme: statuteAnchorSchemeFor(version.country),
               }),
               sourceUrl: version.sourceUrl,
               status: version.status,

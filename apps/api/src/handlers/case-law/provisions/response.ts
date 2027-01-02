@@ -1,5 +1,9 @@
 import type { ProvisionPreview } from "@/api/lib/legal-search/legislation-provision-preview";
-import { projectTextGaps } from "@/api/lib/legal-search/text-gap-response";
+import {
+  projectOtherGaps,
+  projectTextGaps,
+} from "@/api/lib/legal-search/text-gap-response";
+import { LIMITS } from "@/api/lib/limits";
 import { projectResponseText } from "@/api/lib/search/project-response-text";
 import { truncateTextBytes } from "@/api/lib/search/response-text-bounds";
 
@@ -26,7 +30,10 @@ const withServedGaps = <Part extends ProvisionPreview["blocks"][number]>({
 });
 
 // The hover card is a preview: tell the caller when its display window ends.
-export const projectProvisionPreview = (preview: KeyedPreview) => {
+export const projectProvisionPreview = ({
+  otherGaps,
+  ...preview
+}: KeyedPreview) => {
   const schema = decisionProvisionsSuccessResponseSchema.entries.previews.item;
   const bounded = projectResponseText(
     {
@@ -37,6 +44,7 @@ export const projectProvisionPreview = (preview: KeyedPreview) => {
       blocks: preview.blocks
         .slice(0, PROVISION_PREVIEW_BLOCKS_MAX)
         .map(withServedGaps),
+      ...projectOtherGaps(otherGaps, LIMITS.legislationOtherTextGapsMax),
       truncated: false,
     },
     schema,

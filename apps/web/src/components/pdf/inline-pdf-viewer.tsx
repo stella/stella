@@ -109,6 +109,8 @@ export type InlinePdfEditorHandle = {
 };
 export type InlinePdfBindings = Parameters<typeof useInlinePdfSave>[0] & {
   resume?: ContentHistory | undefined;
+  /** Takes no edits while true. What is unsaved stays unsaved. */
+  held?: boolean;
   editorRef?: Ref<InlinePdfEditorHandle> | undefined;
   onDirtyChange?: (dirty: boolean) => void;
   onAvailabilityChange?: (available: boolean) => void;
@@ -123,6 +125,7 @@ type InlinePdfViewerProps = InlinePdfBindings &
 const useInlineEditor = ({
   buffer,
   resume,
+  held: heldByOwner = false,
   editorRef,
   onDirtyChange,
   ...bindings
@@ -173,7 +176,8 @@ const useInlineEditor = ({
   };
   const formatsText = tool === "text" || draft !== null;
   const switching = visible !== rendered;
-  const busy = publication.held || pending || switching;
+  const held = publication.held || heldByOwner;
+  const busy = held || pending || switching;
   const locked = busy || draft !== null;
   const apply = () => {
     if (!draft || busy) {
@@ -343,7 +347,7 @@ const useInlineEditor = ({
   });
   return {
     surface,
-    held: publication.held,
+    held,
     label,
     dirty,
     session,

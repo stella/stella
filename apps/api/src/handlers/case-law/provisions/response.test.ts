@@ -128,6 +128,7 @@ test("public decision provision previews bound serialized Unicode and disclose d
           { length: PROVISION_PREVIEW_BLOCKS_MAX + 1 },
           () => ({ id: text, anchorId: text, text }),
         ),
+        otherGaps: [],
       });
       const input = {
         items: [{ ...provisionItem(text), previewKey: "preview" }],
@@ -181,6 +182,7 @@ test("a preview cut before its missing words still says that words are missing",
       block("whole", `${before}${OBJECT_SIGN} of the fee.`),
       block("cut", `${long}${OBJECT_SIGN}`),
     ],
+    otherGaps: [],
   });
 
   const [, cutText] = preview.blocks.map(({ text }) => text);

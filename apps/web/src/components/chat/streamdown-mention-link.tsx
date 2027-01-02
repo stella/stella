@@ -530,7 +530,7 @@ const SourceCitationChip = ({
             }
           : undefined
       }
-      truncate
+      truncate={target.type !== "pdf-passage"}
     >
       {visibleText ? children : fallbackLabel}
     </InlinePill>

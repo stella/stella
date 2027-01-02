@@ -48,7 +48,11 @@ import {
   hasReadableAst,
   resolveDocumentHeadingAnchor,
 } from "@stll/legal-ast/document-ast";
-import { provisionHeadingChain } from "@stll/legal-ast/provision-preview";
+import {
+  provisionAbsence,
+  provisionHeadingChain,
+} from "@stll/legal-ast/provision-preview";
+import type { ProvisionAbsence } from "@stll/legal-ast/provision-preview";
 import {
   annexDesignator,
   requestedAnnexDesignator,
@@ -57,7 +61,8 @@ import type {
   StatuteAnchorScheme,
   StatuteBlocks,
 } from "@stll/legal-ast/statute-anchor-scheme";
-import { blockGaps, placeGaps } from "@stll/legal-ast/text-gap";
+import { placeGaps } from "@stll/legal-ast/text-gap";
+import type { GapElsewhere } from "@stll/legal-ast/text-gap";
 import { anchorProvisionCitation } from "@stll/legal-atlas/provision-citation-resolve";
 import { corpusTokens } from "@stll/legal-morphology/corpus-tokens";
 import { STATUTE_TIMELINE_RESOURCE_URI } from "@stll/mcp-apps/resource-uri";
@@ -68,6 +73,7 @@ import {
 } from "@/api/handlers/legislation/by-eli";
 import type { readProvisionHistoryHandler } from "@/api/handlers/legislation/provision-history";
 import {
+  otherGapList,
   readProvision,
   readProvisionBlocks,
 } from "@/api/handlers/legislation/provision-text";
@@ -88,6 +94,8 @@ import {
 import { CORPUS_SEARCH_CURSOR_WITH_PHASE_MAX_LENGTH } from "@/api/lib/legal-search/corpus-search-cursor";
 import { derivedTextAnswer } from "@/api/lib/legal-search/derived-text-answer";
 import {
+  PROVISION_NOT_SETTLED,
+  provisionAbsenceAnswer,
   requestBasis,
   structureMiss,
   undeterminedWordingMessage,
@@ -415,8 +423,8 @@ const LEGISLATION_TOOL_DEFINITIONS = [
       "document type, status, language, and an effective-date range (ISO " +
       "YYYY-MM-DD). `as_of` selects stored wording by date. Undated hits carry date_unchecked. " +
       "No facets are returned; `total` is not counted, so page with nextCursor. " +
-      "A hit is metadata only: pass its `eli` to read_statute for the " +
-      "text, the outline of anchors and the consolidated versions. " +
+      "Snippets are excerpts: before quoting or using one, read " +
+      "the provision (`eli` to read_statute: text, anchors, versions). " +
       `${EXCLUSIVE_END_NOTE} ` +
       "Use `url` for the stella reader when served, otherwise the publisher; `source_url` is the publisher source.",
     inputSchema: searchLegislationArgsSchema,
@@ -633,26 +641,22 @@ const missingText = ({
   scope,
   sourceDocument,
   asOf,
-  read,
 }: {
   scope: string;
   sourceDocument: string;
   asOf: string | null;
-  /** `provision`: every structure the answer speaks for was read. */
-  read: "document" | "provision";
 }) =>
   legalNotFound({
-    message:
-      read === "document" ? "Legislation not found" : "Provision not found",
-    hint: read === "document" ? FIND_THE_ELI_HINT : PICK_AN_ANCHOR_HINT,
+    message: "Legislation not found",
+    hint: FIND_THE_ELI_HINT,
     legalAnswer: {
-      reason: read === "document" ? "document_unavailable" : "unknown_section",
+      reason: "document_unavailable",
       basis: {
         scope,
         sourceDocument,
         asOf,
-        read,
-        completeness: read === "document" ? "unchecked" : "complete",
+        read: "document",
+        completeness: "unchecked",
       },
     },
   });
@@ -908,7 +912,6 @@ const readStatutePageContext = async ({
   });
   if (!isStatuteVersionsPage(versionsPage)) {
     return missingText({
-      read: "document",
       scope: document.eli,
       sourceDocument: document.id,
       asOf,
@@ -1215,7 +1218,6 @@ const handleReadStatuteTool: TypedMcpToolHandler<
   )(resolved.id, legislationPublicReadDb, "search", { asOf: resolved.asOf });
   if (!isStatuteDocument(document)) {
     return missingText({
-      read: "document",
       scope: eli,
       sourceDocument: resolved.id,
       asOf: resolved.asOf,
@@ -1398,7 +1400,9 @@ const provisionHeadingPathFields = (
 type ServedProvisionWindowOptions = {
   /** Whether the window opens the read: only that one carries the governing text. */
   firstWindow: boolean;
-  reading: Pick<ProvisionReading, "body" | "governing" | "otherGaps">;
+  reading: Pick<ProvisionReading, "body" | "governing"> & {
+    otherGaps: readonly GapElsewhere[];
+  };
   window: { start: number; text: string };
 };
 
@@ -1433,26 +1437,23 @@ const servedProvisionWindow = ({
   };
 };
 
-/**
- * How far an anchor was looked for in vain. An act with missing words may
- * have the provision in what is missing, so the answer names the places and
- * does not call the search complete.
- */
-const absentProvisionBasis = (
-  blocks: readonly Block[],
+/** How an anchor the act does not print is answered, and what is missing. */
+const unprintedProvisionFields = (
+  statute: StatuteBlocks<Block>,
+  anchor: string,
   basis: { scope: string; sourceDocument: string; asOf: string | null },
 ) => {
-  const gaps = blocks.flatMap((block) =>
-    blockGaps(block).map((gap) => ({ ...gap, anchorId: block.anchorId })),
-  );
+  const absence = provisionAbsence(statute, anchor);
+  const { completeness } = provisionAbsenceAnswer(absence);
+  const hints = `${annexAnchorHint(statute, { absence, requested: anchor })}${PICK_AN_ANCHOR_HINT}`;
+  const isAbsent = absence.type === "absent";
   return {
-    ...statuteTextGapFields({ here: [], elsewhere: gaps }),
-    basis: {
-      ...basis,
-      read: "provision" as const,
-      completeness:
-        gaps.length === 0 ? ("complete" as const) : ("partial" as const),
-    },
+    message: `${isAbsent ? "This consolidation carries no such anchor." : PROVISION_NOT_SETTLED} ${hints}`,
+    ...statuteTextGapFields({ here: [], elsewhere: absence.gaps }),
+    basis: { ...basis, read: "provision" as const, completeness },
+    status: isAbsent
+      ? PROVISION_STATUS.provisionNotFound
+      : PROVISION_STATUS.unavailable,
   };
 };
 
@@ -1655,12 +1656,7 @@ const provisionItemResult = ({
           type: "item",
           item: {
             ...subject,
-            message: `This consolidation carries no such anchor. ${annexAnchorHint(
-              statute,
-              item.anchor,
-            )}${PICK_AN_ANCHOR_HINT}`,
-            ...absentProvisionBasis(blocks, basis),
-            status: PROVISION_STATUS.provisionNotFound,
+            ...unprintedProvisionFields(statute, item.anchor, basis),
           },
         };
       }
@@ -1681,7 +1677,7 @@ const provisionItemResult = ({
       const firstWindow = item.text_cursor === undefined;
       const served = servedProvisionWindow({
         firstWindow,
-        reading,
+        reading: { ...reading, otherGaps: otherGapList(reading.otherGaps) },
         window,
       });
       return {
@@ -1738,7 +1734,7 @@ const ANNEX_HINT_MAX = 20;
  */
 const annexAnchorHint = (
   { blocks, scheme }: { blocks: readonly Block[]; scheme: StatuteAnchorScheme },
-  requested: string,
+  { absence, requested }: { absence: ProvisionAbsence; requested: string },
 ): string => {
   if (requestedAnnexDesignator(requested) === null) {
     return "";
@@ -1748,9 +1744,12 @@ const annexAnchorHint = (
       ? [block.anchorId]
       : [],
   );
-  return annexes.length === 0
-    ? "This consolidation carries no annex anchor. "
-    : `Its annex anchors: ${annexes.slice(0, ANNEX_HINT_MAX).join(", ")}. `;
+  if (annexes.length === 0) {
+    return absence.type === "absent"
+      ? "This consolidation carries no annex anchor. "
+      : "";
+  }
+  return `Its annex anchors: ${annexes.slice(0, ANNEX_HINT_MAX).join(", ")}. `;
 };
 
 /** One requested entry: either it parsed, or it is answered on its own. */
@@ -2072,15 +2071,23 @@ const handleReadProvisionHistoryTool: TypedMcpToolHandler<
     if (failure?.message === "Invalid cursor") {
       return invalidCursorError("read_provision_history", cursor ?? "");
     }
-    return failure?.message === "Provision not found"
-      ? missingText({
-          read: "provision",
-          scope: anchor,
-          sourceDocument: resolved.id,
-          asOf: null,
+    const miss = page.response;
+    return "basis" in miss && miss.basis.read === "provision"
+      ? legalNotFound({
+          message: miss.message,
+          hint: PICK_AN_ANCHOR_HINT,
+          legalAnswer: {
+            reason: miss.reason,
+            basis: {
+              scope: miss.basis.scope,
+              sourceDocument: miss.basis.sourceDocument,
+              asOf: miss.basis.asOf,
+              read: miss.basis.read,
+              completeness: miss.basis.completeness,
+            },
+          },
         })
       : missingText({
-          read: "document",
           scope: eli,
           sourceDocument: resolved.id,
           asOf: resolved.asOf,
@@ -2116,15 +2123,21 @@ const handleReadProvisionHistoryTool: TypedMcpToolHandler<
         : { type: "read", text: item },
     );
     switch (answer.type) {
-      case "unavailable":
+      case "unavailable": {
+        const { otherGaps: missing = [] } = item;
         return {
           type: "item" as const,
           item: {
             ...version,
-            message: UNCHECKED_VERSION_MESSAGE,
+            ...statuteTextGapFields({ here: [], elsewhere: missing }),
+            message:
+              missing.length === 0
+                ? UNCHECKED_VERSION_MESSAGE
+                : PROVISION_NOT_SETTLED,
             status: PROVISION_STATUS.unavailable,
           },
         };
+      }
       case "withheld":
         return {
           type: "item" as const,

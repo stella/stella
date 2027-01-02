@@ -10,12 +10,14 @@ import type { LegalToday } from "@stll/api-contract/public-country-legal-day";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
 import { wordingDayOf } from "@stll/api-contract/statute-version";
 import { mapWithConcurrency } from "@stll/concurrency";
-import { blockGaps, concernsWholeAct } from "@stll/legal-ast/text-gap";
+import { provisionAbsence } from "@stll/legal-ast/provision-preview";
+import { isWideGap } from "@stll/legal-ast/text-gap";
 
 import { allOf } from "@/api/db/predicates";
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
 import {
   everyPrintedReading,
+  otherGapList,
   readProvision,
   readProvisionBlocks,
 } from "@/api/handlers/legislation/provision-text";
@@ -35,7 +37,10 @@ import {
   paginationLimitSchema,
   resourceIdSchema,
 } from "@/api/lib/custom-schema";
-import { documentMiss } from "@/api/lib/legal-search/legal-answer-basis";
+import {
+  documentMiss,
+  provisionMiss,
+} from "@/api/lib/legal-search/legal-answer-basis";
 import { legislationDocumentStatusToday } from "@/api/lib/legal-search/legislation-current-version";
 import { legislationExpressionLabelColumns } from "@/api/lib/legal-search/legislation-expression-label";
 import { derivedAiLegislationSource } from "@/api/lib/legal-search/legislation-redistribution";
@@ -267,12 +272,7 @@ export const readProvisionHistoryHandler = async ({
           }),
         };
       }
-      // An act whose text as a whole is missing does not lack the provision.
-      return structure.blocks.some((block) =>
-        blockGaps(block).some(concernsWholeAct),
-      )
-        ? { type: "unavailable" }
-        : { type: "absent" };
+      return provisionAbsence(statute, anchor);
     },
   });
 
@@ -309,9 +309,16 @@ export const readProvisionHistoryHandler = async ({
     switch (reading.type) {
       case "absent":
         return [];
+      // The version is there; only whether it has the provision is not known.
+      case "unknown":
       case "unavailable":
         return [
-          projectProvisionHistoryItem({ ...item, status: "unavailable" }),
+          projectProvisionHistoryItem({
+            ...item,
+            status: "unavailable",
+            otherGaps:
+              reading.type === "unknown" ? reading.gaps.filter(isWideGap) : [],
+          }),
         ];
       case "found":
         return [
@@ -322,7 +329,7 @@ export const readProvisionHistoryHandler = async ({
             text: reading.reading.body.text,
             ...(reading.powerOnLine ? { powerOnLine: true as const } : {}),
             gaps: [...reading.reading.body.gaps],
-            otherGaps: reading.reading.otherGaps,
+            otherGaps: otherGapList(reading.reading.otherGaps),
             governingText: reading.reading.governing.map(
               ({ anchor: unitAnchor, body, position }) => ({
                 anchor: unitAnchor,
@@ -350,7 +357,15 @@ export const readProvisionHistoryHandler = async ({
     items.length === 0 &&
     page.nextCursor === null
   ) {
-    return status(404, documentMiss(documentId, anchor));
+    return status(
+      404,
+      provisionMiss(documentId, anchor, {
+        type: "absent",
+        gaps: readings.flatMap((reading) =>
+          reading.type === "absent" ? reading.gaps : [],
+        ),
+      }),
+    );
   }
 
   return { ...page, items };

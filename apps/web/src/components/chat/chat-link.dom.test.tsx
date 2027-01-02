@@ -5,6 +5,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
 const { cleanup, fireEvent, render } = await import("@testing-library/react");
+const { XLogoIcon } = await import("@stll/ui/brand-icons");
 const { ChatLink, ChatLinkIdScope } = await import("@stll/chat/link");
 const locales = [
   { locale: "en", catalogue: (await import("@/i18n/langs/en.json")).default },
@@ -96,12 +97,14 @@ test("bare link titles use the hostname and only exact brand hosts receive a mar
   expect(
     view.getByRole("link", { name: "github.com" }).getAttribute("href"),
   ).toBe("https://github.com/stella/stella");
+  const xMark = render(<XLogoIcon />).container.querySelector("path");
+  expect(xMark).not.toBeNull();
   expect(
     view
-      .getByRole("link", { name: "X source" })
-      .querySelector("svg")
-      ?.getAttribute("viewBox"),
-  ).toBe("0 0 24 24");
+      .getByRole("link", { name: xLabel })
+      .querySelector("svg path")
+      ?.getAttribute("d"),
+  ).toBe(xMark?.getAttribute("d"));
   expect(
     view
       .getByRole("link", { name: "Other source" })

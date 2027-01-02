@@ -18,15 +18,20 @@ import { queryView } from "@/lib/query-view.logic";
 export const useEffectiveRunTarget = (
   activeOrganizationId: string,
   stored: ChatRunTarget | undefined,
+  permissions: "initial" | "preserve",
 ): ChatRunTarget => {
   const runnersView = queryView(
     useQuery({
       ...localRunnersOptions(activeOrganizationId),
-      enabled: runTargetNeedsCeiling(stored),
+      enabled: permissions === "initial" || runTargetNeedsCeiling(stored),
     }),
   );
   return effectiveRunTarget(
     stored,
-    runnersView.type === "items" ? runnersView.items : undefined,
+    runnersView.type === "items" &&
+      (permissions === "preserve" || !runnersView.refetchError)
+      ? runnersView.items
+      : undefined,
+    permissions,
   );
 };

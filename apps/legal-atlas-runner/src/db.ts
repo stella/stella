@@ -108,15 +108,16 @@ type NewCaseLawSource = {
 };
 
 /**
- * Look up a source by adapter key. Uses the root pool because the
- * ingestion role has only narrow grants on `case_law_sources`.
+ * Look up a source by adapter key under `stella_ingestion` so NOINHERIT
+ * runtime logins with `SET` access to `stella_ingestion` can read existing
+ * source rows without direct grants on the root pool.
  */
 export const findCaseLawSource = async (
   adapterKey: string,
 ): Promise<CaseLawSource | undefined> =>
-  await withTimeout(
-    () => rootDb.query.caseLawSources.findFirst({ where: { adapterKey } }),
-    { label: "case-law-source-lookup", timeoutMs: rootQueryTimeoutMs },
+  await ingestionDb(
+    async (tx) =>
+      await tx.query.caseLawSources.findFirst({ where: { adapterKey } }),
   );
 
 /**
@@ -139,3 +140,22 @@ export const createCaseLawSource = async (
     },
     { label: "case-law-source-create", timeoutMs: rootQueryTimeoutMs },
   );
+
+const ROOT_DB_TIMEOUT_LABEL = {
+  loginPosture: "case-law-login-posture",
+} as const;
+
+type RootDbTimeoutKind = keyof typeof ROOT_DB_TIMEOUT_LABEL;
+
+/**
+ * Execute a bounded read on the root pool so startup login-posture checks
+ * share the sanctioned timeout wrapper without duplicating SQL.
+ */
+export const withRunnerRootDatabase = async <T>(
+  kind: RootDbTimeoutKind,
+  run: (database: Pick<typeof rootDb, "execute">) => Promise<T>,
+): Promise<T> =>
+  await withTimeout(async () => await run(rootDb), {
+    label: ROOT_DB_TIMEOUT_LABEL[kind],
+    timeoutMs: rootQueryTimeoutMs,
+  });

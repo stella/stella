@@ -54,6 +54,18 @@
     "getCli": "Get the CLI",
     "startFree": "Start free"
   },
+  "community": {
+    "decisions": "Court decisions available",
+    "downloads": "npm package downloads",
+    "languages": "Languages supported",
+    "millions": "Millions",
+    "more": "… and many more",
+    "ofDownloads": "of npm downloads",
+    "pause": "Pause",
+    "people": "Community",
+    "play": "Play",
+    "title": "Built and used by lawyers and engineers around the world."
+  },
   "footer": {
     "agent": "AI chat",
     "anonymization": "Anonymization",
@@ -105,20 +117,147 @@
     "changelog": "Changelog",
     "chooseLanguage": "Choose a language",
     "docxEditor": "Standalone DOCX editor",
-    "featurePreviews": {
-      "documents": {
-        "comments": "Comments"
+    "github": "stella on GitHub",
+    "groups": {
+      "contact": "Get in touch",
+      "follow": "Follow stella",
+      "start": "Get started",
+      "trust": "Trust",
+      "updates": "Updates"
+    },
+    "linkScenes": {
+      "addDocuments": "Add documents",
+      "answer": "Try saving it as a template.",
+      "askQuestion": "Ask a question",
+      "body": "We’d like to try stella…",
+      "community": "community",
+      "controls": "Your controls",
+      "createMatter": "Create a matter",
+      "earlier": "Earlier",
+      "edit": "Can edit",
+      "gettingStarted": "Getting started",
+      "handling": "Data handling",
+      "history": "Service history · Example",
+      "message": "New message",
+      "notes": "Notes from the team",
+      "providers": "Model providers",
+      "question": "How do I reuse a draft?",
+      "ready": "Ready",
+      "setup": "Team setup",
+      "starting": "Starting services…",
+      "subject": "Subject",
+      "to": "To",
+      "today": "Today",
+      "view": "View only",
+      "workspace": "Open-source legal workspace"
+    },
+    "menu": {
+      "links": {
+        "Discord": {
+          "caption": "Ask the stella community for advice.",
+          "description": "Ask questions and share ideas",
+          "title": "Join the conversation"
+        },
+        "GitHub": {
+          "caption": "Read the source code, browse issues or contribute a change.",
+          "description": "Explore code and releases",
+          "title": "Explore the repository"
+        },
+        "LinkedIn": {
+          "caption": "Get news and announcements from the team.",
+          "description": "Follow team news",
+          "title": "Follow stella on LinkedIn"
+        },
+        "X": {
+          "caption": "Get short updates as we release new features.",
+          "description": "Catch up on product updates",
+          "title": "Follow stella on X"
+        },
+        "aiFactSheet": {
+          "caption": "Learn about models, data handling and your choices.",
+          "description": "See how stella uses AI",
+          "title": "Understand AI in stella"
+        },
+        "blog": {
+          "caption": "Explore new features and how to use them in practice.",
+          "description": "Read news and guides",
+          "title": "Read the blog"
+        },
+        "contact": {
+          "caption": "Tell us what you’re working on and how we can help.",
+          "description": "Talk to the team",
+          "title": "Email us"
+        },
+        "documentation": {
+          "caption": "Create a matter, add documents and ask a question.",
+          "description": "Learn to use stella",
+          "title": "Start your first matter"
+        },
+        "press": {
+          "caption": "Get the stella wordmark, symbol and press kit.",
+          "description": "Find logos and press materials",
+          "title": "Download brand assets"
+        },
+        "security": {
+          "caption": "See how stella manages access to matter files.",
+          "description": "Explore data protection measures",
+          "title": "Review access controls"
+        },
+        "selfHost": {
+          "caption": "Check the requirements and follow the installation guide.",
+          "description": "Run stella on your servers",
+          "title": "Host stella yourself"
+        },
+        "status": {
+          "caption": "See current availability and past incidents.",
+          "description": "Check service availability",
+          "title": "Check service status"
+        }
       },
-      "matters": {
-        "done": "Done",
-        "inProgress": "In progress",
-        "open": "Open"
-      },
-      "research": {
-        "caseLaw": "Case law"
+      "practice": "In practice",
+      "products": {
+        "agent": {
+          "caption": "Follow a citation back to the source document.",
+          "description": "Ask questions and check sources",
+          "title": "Check an answer"
+        },
+        "anonymization": {
+          "caption": "Hide names and addresses before sharing a file.",
+          "description": "Remove personal details",
+          "title": "Redact a document"
+        },
+        "cli-mcp": {
+          "caption": "Use the command line to work with matter files.",
+          "description": "Connect your tools and AI apps",
+          "title": "Draft from the terminal"
+        },
+        "editor": {
+          "caption": "See what changed in a contract clause.",
+          "description": "Edit and track changes",
+          "title": "Review an agreement"
+        },
+        "public-data": {
+          "caption": "Go straight to the relevant passage in a judgment.",
+          "description": "Search case law and registers",
+          "title": "Find a ruling"
+        },
+        "tabular-review": {
+          "caption": "Compare notice periods and open the clause behind each answer.",
+          "description": "Compare documents in a table",
+          "title": "Review a set of contracts"
+        },
+        "templates": {
+          "caption": "Fill a template with details from the matter.",
+          "description": "Draft from your own templates",
+          "title": "Prepare a draft"
+        },
+        "workspace": {
+          "caption": "Find related files and tasks in one place.",
+          "description": "Organise files by matter",
+          "title": "Open a matter"
+        }
       }
     },
-    "github": "stella on GitHub",
     "openMenu": "Open navigation",
     "pillars": {
       "data": "Data",
@@ -175,6 +314,36 @@
         "eyebrow": "Workspace",
         "title": "Matters, documents, review, and chat in one workspace."
       }
+    },
+    "scenes": {
+      "agreement": "Agreement",
+      "answer": "It ends on 30 June 2027.",
+      "buyer": "Buyer",
+      "contact": "Contact {name} at {address} for a copy of the signed agreement.",
+      "distribution": "Distribution",
+      "draftSaved": "Draft saved to matter",
+      "extract": "Due diligence extract",
+      "fieldsFilled": "12 fields filled",
+      "friday": "Friday",
+      "judgment": "Judgment · ¶ 18",
+      "lease": "Lease.pdf",
+      "notice": "Notice period",
+      "project": "Project Atlas",
+      "question": "When does the lease end?",
+      "review": "Review draft",
+      "ruling": "The {noticePeriod} began when the letter arrived.",
+      "search": "Case law · “notice period”",
+      "searchTerm": "notice period",
+      "services": "Services",
+      "signature": "Send for signature",
+      "sixtyDays": "60 days",
+      "supplier": "Supplier",
+      "supply": "Supply",
+      "template": "This agreement is made between {buyer} and {supplier}.",
+      "termination": "Either party may terminate this agreement with {days} days’ written notice.",
+      "thirtyDays": "30 days",
+      "trackedChanges": "Tracked changes · § 4.2",
+      "tuesday": "Tuesday"
     },
     "security": "Security"
   },

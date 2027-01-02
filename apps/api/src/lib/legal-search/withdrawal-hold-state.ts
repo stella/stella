@@ -53,7 +53,8 @@ export const CANNOT_REBUILD_REASON = {
   NO_REBUILDING_ADAPTER: "no-rebuilding-adapter",
   /**
    * The stored payload is read but does not rebuild this judgment: the parser
-   * rejects it, or it names another decision.
+   * rejects it, it names another decision, or it is not the payload its key
+   * names.
    */
   STORED_PAYLOAD_REJECTED: "stored-payload-rejected",
 } as const;

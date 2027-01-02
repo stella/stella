@@ -54,6 +54,18 @@
     "getCli": "Laadi CLI alla",
     "startFree": "Alusta tasuta"
   },
+  "community": {
+    "decisions": "Kättesaadavad kohtulahendid",
+    "downloads": "npm-pakettide allalaadimised",
+    "languages": "Toetatud keeled",
+    "millions": "Miljoneid",
+    "more": "… ja paljud teised",
+    "ofDownloads": "allalaadimisi npm-ist",
+    "pause": "Peata",
+    "people": "Kogukond",
+    "play": "Esita",
+    "title": "Juristid ja insenerid üle maailma arendavad ja kasutavad rakendust stella."
+  },
   "footer": {
     "agent": "Vestlus tehisintellektiga",
     "anonymization": "Anonüümimine",
@@ -105,20 +117,147 @@
     "changelog": "Muudatuste logi",
     "chooseLanguage": "Vali keel",
     "docxEditor": "Eraldiseisev DOCX-redaktor",
-    "featurePreviews": {
-      "documents": {
-        "comments": "Kommentaarid"
+    "github": "stella GitHubis",
+    "groups": {
+      "contact": "Kontakt",
+      "follow": "Jälgi rakendust stella",
+      "start": "Alustamine",
+      "trust": "Usaldus",
+      "updates": "Uudised"
+    },
+    "linkScenes": {
+      "addDocuments": "Lisa dokumendid",
+      "answer": "Proovi see mallina salvestada.",
+      "askQuestion": "Esita küsimus",
+      "body": "Sooviksime proovida rakendust stella…",
+      "community": "kogukond",
+      "controls": "Sinu seaded",
+      "createMatter": "Loo toimik",
+      "earlier": "Varem",
+      "edit": "Saab muuta",
+      "gettingStarted": "Alustamine",
+      "handling": "Andmetöötlus",
+      "history": "Teenuse ajalugu · näide",
+      "message": "Uus sõnum",
+      "notes": "Uudised tiimilt",
+      "providers": "Mudelite pakkujad",
+      "question": "Kuidas mustandit uuesti kasutada?",
+      "ready": "Valmis",
+      "setup": "Tiimi seadistamine",
+      "starting": "Teenuste käivitamine…",
+      "subject": "Teema",
+      "to": "Saaja",
+      "today": "Täna",
+      "view": "Ainult vaatamine",
+      "workspace": "Avatud lähtekoodiga õigustööruum"
+    },
+    "menu": {
+      "links": {
+        "Discord": {
+          "caption": "Küsi nõu stella kogukonnalt.",
+          "description": "Küsi ja jaga ideid",
+          "title": "Liitu aruteluga"
+        },
+        "GitHub": {
+          "caption": "Sirvi lähtekoodi ja veateateid või paku välja muudatus.",
+          "description": "Kood ja versioonid",
+          "title": "Tutvu koodihoidlaga"
+        },
+        "LinkedIn": {
+          "caption": "Saa tiimilt uudiseid ja teadaandeid.",
+          "description": "Tiimi uudised",
+          "title": "Jälgi stella lehte LinkedInis"
+        },
+        "X": {
+          "caption": "Loe lühiuudiseid uute funktsioonide kohta.",
+          "description": "Tooteuudised",
+          "title": "Jälgi stella kontot X-is"
+        },
+        "aiFactSheet": {
+          "caption": "Tutvu mudelite, andmetöötluse ja oma valikutega.",
+          "description": "Kuidas stella kasutab tehisintellekti",
+          "title": "Tehisintellekt rakenduses stella"
+        },
+        "blog": {
+          "caption": "Tutvu uute funktsioonidega ja vaata, kuidas neid praktikas kasutada.",
+          "description": "Uudised ja juhendid",
+          "title": "Loe blogi"
+        },
+        "contact": {
+          "caption": "Räägi, millega töötad ja kuidas saame aidata.",
+          "description": "Võta tiimiga ühendust",
+          "title": "Kirjuta meile"
+        },
+        "documentation": {
+          "caption": "Loo toimik, lisa dokumendid ja esita küsimus.",
+          "description": "Õpi kasutama rakendust stella",
+          "title": "Loo esimene toimik"
+        },
+        "press": {
+          "caption": "Laadi alla stella sõnamärk, sümbol ja pressimaterjalid.",
+          "description": "Logod ja pressimaterjalid",
+          "title": "Laadi alla kujundusmaterjalid"
+        },
+        "security": {
+          "caption": "Vaata, kuidas stella haldab juurdepääsu toimiku failidele.",
+          "description": "Tutvu andmekaitsemeetmetega",
+          "title": "Vaata üle juurdepääsuõigused"
+        },
+        "selfHost": {
+          "caption": "Kontrolli nõudeid ja järgi paigaldusjuhendit.",
+          "description": "Käivita stella oma serverites",
+          "title": "Majuta rakendust stella ise"
+        },
+        "status": {
+          "caption": "Vaata praegust kättesaadavust ja varasemaid tõrkeid.",
+          "description": "Kontrolli teenuste kättesaadavust",
+          "title": "Vaata teenuste olekut"
+        }
       },
-      "matters": {
-        "done": "Valmis",
-        "inProgress": "Töös",
-        "open": "Avatud"
-      },
-      "research": {
-        "caseLaw": "Kohtupraktika"
+      "practice": "Praktikas",
+      "products": {
+        "agent": {
+          "caption": "Ava viite kaudu algdokument.",
+          "description": "Küsi ja kontrolli allikaid",
+          "title": "Kontrolli vastust"
+        },
+        "anonymization": {
+          "caption": "Peida enne faili jagamist nimed ja aadressid.",
+          "description": "Eemalda isikuandmed",
+          "title": "Anonüümi dokument"
+        },
+        "cli-mcp": {
+          "caption": "Halda toimiku faile käsurealt.",
+          "description": "Ühenda tööriistad ja tehisintellektirakendused",
+          "title": "Koosta mustand terminalis"
+        },
+        "editor": {
+          "caption": "Vaata, mis on lepinguklauslis muutunud.",
+          "description": "Redigeeri ja jälgi muudatusi",
+          "title": "Vaata leping üle"
+        },
+        "public-data": {
+          "caption": "Liigu otse kohtuotsuse asjakohase lõiguni.",
+          "description": "Otsi kohtupraktikast ja registritest",
+          "title": "Leia kohtulahend"
+        },
+        "tabular-review": {
+          "caption": "Võrdle etteteatamistähtaegu ja ava iga vastuse juures viidatud klausel.",
+          "description": "Võrdle dokumente tabelis",
+          "title": "Vaata läbi mitu lepingut"
+        },
+        "templates": {
+          "caption": "Täida mall toimiku andmetega.",
+          "description": "Kasuta oma malle",
+          "title": "Koosta mustand"
+        },
+        "workspace": {
+          "caption": "Leia seotud failid ja ülesanded ühest kohast.",
+          "description": "Korralda failid toimikute kaupa",
+          "title": "Ava toimik"
+        }
       }
     },
-    "github": "stella GitHubis",
     "openMenu": "Ava navigatsioon",
     "pillars": {
       "data": "Andmed",
@@ -175,6 +314,36 @@
         "eyebrow": "Tööruum",
         "title": "Toimikud, dokumendid, ülevaatus ja vestlus ühes kohas."
       }
+    },
+    "scenes": {
+      "agreement": "Leping",
+      "answer": "Üürileping lõpeb 30. juunil 2027.",
+      "buyer": "Ostja",
+      "contact": "Allkirjastatud lepingu koopia saamiseks kirjuta aadressil {name}, {address}.",
+      "distribution": "Turustus",
+      "draftSaved": "Mustand salvestatud toimikusse",
+      "extract": "Väljavõte auditiaruandest",
+      "fieldsFilled": "12 välja täidetud",
+      "friday": "Reede",
+      "judgment": "Kohtuotsus · p 18",
+      "lease": "Üürileping.pdf",
+      "notice": "Etteteatamistähtaeg",
+      "project": "Projekt Atlas",
+      "question": "Millal üürileping lõpeb?",
+      "review": "Vaata mustand üle",
+      "ruling": "Kirja kättesaamisel algas {noticePeriod}.",
+      "search": "Kohtupraktika · „etteteatamistähtaeg“",
+      "searchTerm": "etteteatamistähtaeg",
+      "services": "Teenused",
+      "signature": "Saada allkirjastamiseks",
+      "sixtyDays": "60 päeva",
+      "supplier": "Tarnija",
+      "supply": "Tarne",
+      "template": "Lepingu sõlmivad {buyer} ja {supplier}.",
+      "termination": "Kumbki pool võib lepingu üles öelda, teatades sellest kirjalikult {days} päeva ette.",
+      "thirtyDays": "30 päeva",
+      "trackedChanges": "Jälitatud muudatused · p 4.2",
+      "tuesday": "Teisipäev"
     },
     "security": "Turvalisus"
   },

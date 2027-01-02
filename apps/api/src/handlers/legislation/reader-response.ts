@@ -24,6 +24,7 @@ import {
 import { documentWindowSchema } from "@stll/legal-ast/document-window";
 import { GOVERNING_WORDING_POSITIONS } from "@stll/legal-ast/provision-preview";
 import type { StatuteChangeCounts } from "@stll/legal-ast/statute-compare";
+import type { GapElsewhere } from "@stll/legal-ast/text-gap";
 
 import { PROVISION_WORDING_CHANGES } from "@/api/handlers/legislation/provision-wording-change";
 import type { provisionPreviewOutput } from "@/api/lib/chat/decision-reader-projections";
@@ -641,10 +642,14 @@ const foundProvisionHistoryItemSchema = v.object({
   /** Present when governing wording past the bound was left out. */
   governingTextTruncated: v.optional(v.literal(true)),
 });
-/** A consolidation whose structure could not be read: no wording, no claim. */
+/**
+ * A consolidation that gave no wording and no claim: its structure could not
+ * be read, or `otherGaps` names the missing text the provision may be in.
+ */
 const unavailableProvisionHistoryItemSchema = v.object({
   ...provisionHistoryVersionFields,
   status: v.literal("unavailable"),
+  otherGaps: otherGapsResponse(LIMITS.legislationOtherTextGapsMax),
 });
 const provisionHistoryItemSchema = v.variant("status", [
   foundProvisionHistoryItemSchema,
@@ -695,6 +700,7 @@ const provisionPreviewResponseEntries = {
     ),
     v.maxLength(PREVIEW_BLOCK_MAX),
   ),
+  otherGaps: otherGapsResponse(LIMITS.legislationOtherTextGapsMax),
 } satisfies Record<
   keyof typeof provisionPreviewOutput.entries,
   v.GenericSchema
@@ -788,16 +794,23 @@ type HistoryItem = v.InferOutput<typeof provisionHistoryItemSchema> &
   InlineScriptReading;
 type FoundHistoryItem = v.InferOutput<typeof foundProvisionHistoryItemSchema>;
 type HistoryRow = (
-  | Omit<FoundHistoryItem, "claimCutoff">
+  | Omit<FoundHistoryItem, "claimCutoff" | "otherGaps">
   | Omit<
       v.InferOutput<typeof unavailableProvisionHistoryItemSchema>,
-      "claimCutoff"
+      "claimCutoff" | "otherGaps"
     >
-) & { claimCutoff: string | null } & InlineScriptReading;
+) & {
+  claimCutoff: string | null;
+  otherGaps: readonly GapElsewhere[];
+} & InlineScriptReading;
 export const projectProvisionHistoryItem = (row: HistoryRow): HistoryItem =>
   row.status === "found"
     ? projectFoundProvisionHistoryItem(row)
-    : { ...projectHistoryVersion(row), status: row.status };
+    : {
+        ...projectHistoryVersion(row),
+        status: row.status,
+        ...projectOtherGaps(row.otherGaps, LIMITS.legislationOtherTextGapsMax),
+      };
 
 const projectHistoryVersion = (row: HistoryRow) => ({
   country: truncateTextBytes(row.country, readerTextBytes.country),
@@ -855,6 +868,10 @@ const projectFoundProvisionHistoryItem = (
 type PreviewTransport = v.InferOutput<
   typeof provisionPreviewSuccessResponseSchema
 >;
+/**
+ * A preview as built. The response leaves out an empty list of gaps, for a
+ * reader of an older server; here the list is never left to be forgotten.
+ */
 type PreviewProjectionInput = ProvisionPreview &
   Omit<PreviewTransport, keyof ProvisionPreview>;
 
@@ -902,4 +919,5 @@ export const projectProvisionPreview = (
       anchorId: truncateTextBytes(block.anchorId, readerTextBytes.anchor),
       ...servedPreviewText(block, readerTextBytes.previewText),
     })),
+    ...projectOtherGaps(preview.otherGaps, LIMITS.legislationOtherTextGapsMax),
   }) satisfies PreviewTransport & v.InferInput<typeof provisionPreviewOutput>;

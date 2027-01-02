@@ -25,6 +25,10 @@ import { createSourceContractResolver } from "@/api/handlers/case-law/ingestion/
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import type { DecisionRecoveryFence } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  checkedPayloadReader,
+  isStoredPayloadMismatch,
+} from "@/api/lib/case-law/checked-payload-reader";
 import { loadableDecisionSql } from "@/api/lib/case-law/loadable-decision";
 import type { CaseLawIngestionHandle } from "@/api/lib/case-law/maintenance-lane";
 import {
@@ -38,6 +42,7 @@ import { ConcurrentModificationError } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { storedObservationIsListingOnly } from "@/api/lib/legal-search/partial-observation-sql";
+import { logger } from "@/api/lib/observability/logger";
 import {
   fenceCaseLawSourceTransactions,
   maintenanceRawUploadAdmission,
@@ -335,15 +340,20 @@ const readQuarantineRaw = async (
           sourceRaw === null ? null : new TextEncoder().encode(sourceRaw),
         );
       }
-      return await (readStoredRaw ?? readStoredRawFromS3)(
-        sourceRawS3Key,
-        undefined,
-        signal,
-        policy,
-      );
+      return await checkedPayloadReader(
+        readStoredRaw ?? readStoredRawFromS3,
+      ).read(sourceRawS3Key, undefined, signal, policy);
     },
   );
   signal.throwIfAborted();
+  if (raw.isErr() && isStoredPayloadMismatch(raw.error)) {
+    logger.warn("case_law.eu_ecj_quarantine.payload_mismatched", {
+      decisionId: row.id,
+      sourceDocumentId: row.sourceDocumentId,
+      key: sourceRawS3Key,
+    });
+    return Result.err("payload-mismatch");
+  }
   if (raw.isErr()) {
     return Result.err(
       TimeoutError.is(raw.error.cause) ? "raw-read-timeout" : "raw-read-failed",

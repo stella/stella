@@ -7,6 +7,7 @@ import { panic } from "better-result";
 import { readdir, readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
+import { checkHtmlSize } from "../lib/html-size";
 import { findLinkIssues, type LinkIssue } from "../lib/internal-links";
 
 export const internalLinks = (): AstroIntegration => {
@@ -29,10 +30,13 @@ export const internalLinks = (): AstroIntegration => {
         );
         const documents = new Map(
           await Promise.all(
-            linking.map(
-              async (file) =>
-                [file, await readFile(new URL(file, dir), "utf-8")] as const,
-            ),
+            linking.map(async (file) => {
+              const text = await readFile(new URL(file, dir), "utf-8");
+              if (file.endsWith(".html")) {
+                checkHtmlSize(file, text);
+              }
+              return [file, text] as const;
+            }),
           ),
         );
         const issues = findLinkIssues({

@@ -1,19 +1,26 @@
 import { Result } from "better-result";
 import { expect, test } from "bun:test";
 
+import { encodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/ingestion-types";
 import { rejectionOf } from "@stll/property-testing/rejection";
+import { sha256Hex } from "@stll/sha256/bun";
 
+import { envBase } from "@/api/env-base";
+import { isStoredPayloadMismatch } from "@/api/lib/case-law/checked-payload-reader";
 import { CaseLawPayloadDeniedError } from "@/api/lib/case-law/payload-denied-error";
 import {
   classifyCorpusReadFailure,
   readCorpusPayloadOrFallback,
 } from "@/api/lib/legal-search/corpus-storage";
+import { DAMAGED_PAYLOADS } from "@/api/tests/helpers/damaged-payload";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 
 import {
   bindAdmittedCaseLawEnvelopeObjects,
   caseLawPayloadCacheKey,
   caseLawPayloadOwnerFromRow,
   readAdmittedCaseLawPayload,
+  sourceFingerprintFromStoredRaw,
 } from "./payload-read-admission";
 
 test("malformed UTF-8 cannot authorize an envelope object read", async () => {
@@ -41,6 +48,70 @@ test("malformed UTF-8 cannot authorize an envelope object read", async () => {
   });
   expect(reads).toBe(0);
 });
+
+const storedFile = new TextEncoder().encode("The stored file of a decision.");
+const storedFileKey = `case-law/raw/source/documents/row/files/${sha256Hex(storedFile)}`;
+const storedEnvelope = new TextEncoder().encode(
+  encodeSourceRawEnvelope(
+    { listing: "{}" },
+    {
+      document: {
+        location: storedFileKey,
+        sha256: sha256Hex(storedFile),
+        byteLength: storedFile.byteLength,
+        contentType: "application/pdf",
+      },
+    },
+  ),
+);
+const storedEnvelopeKey = `case-law/raw/source/documents/row/payloads/${sha256Hex(storedEnvelope)}`;
+
+const fingerprintOf = async (damagedKey: string | null, bytes: Uint8Array) => {
+  const fake = startFakeS3();
+  try {
+    fake.put(envBase.S3_BUCKET, storedFileKey, storedFile);
+    fake.put(envBase.S3_BUCKET, storedEnvelopeKey, storedEnvelope);
+    if (damagedKey !== null) {
+      fake.put(envBase.S3_BUCKET, damagedKey, bytes);
+    }
+    const fingerprint = await sourceFingerprintFromStoredRaw(
+      storedEnvelopeKey,
+      caseLawPayloadOwnerFromRow({
+        decisionId: "4 As 52/2022",
+        generation: "1",
+        redactedAt: null,
+        textWithdrawnAt: null,
+      }),
+    );
+    return { fingerprint, reads: fake.requests.map(({ key }) => key) };
+  } finally {
+    fake.stop();
+  }
+};
+
+test("an intact stored payload is fingerprinted with one read of each object", async () => {
+  const { fingerprint, reads } = await fingerprintOf(null, storedFile);
+  expect(fingerprint.isOk()).toBe(true);
+  expect(reads).toEqual([storedEnvelopeKey, storedFileKey]);
+});
+
+test.each(DAMAGED_PAYLOADS)(
+  "a stored payload or file $form has no fingerprint and is named",
+  async ({ damage }) => {
+    for (const [key, intact] of [
+      [storedEnvelopeKey, storedEnvelope],
+      [storedFileKey, storedFile],
+    ] as const) {
+      const { fingerprint } = await fingerprintOf(key, damage(intact));
+      expect(fingerprint).toMatchObject({
+        error: { key, message: expect.stringContaining(key), permanent: true },
+      });
+      expect(
+        fingerprint.isErr() && isStoredPayloadMismatch(fingerprint.error),
+      ).toBe(true);
+    }
+  },
+);
 
 test("a denied owner cannot fall back to a retained Postgres copy", async () => {
   const owner = caseLawPayloadOwnerFromRow({

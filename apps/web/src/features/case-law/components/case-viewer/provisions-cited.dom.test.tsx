@@ -456,3 +456,35 @@ test("invalid EU identities keep the cited reference visible without a source li
     view.unmount();
   }
 });
+
+test("the peek of a cited provision says what its act's text lacks", async () => {
+  globalThis.fetch = Object.assign(
+    async () =>
+      Response.json({
+        anchorId: "s1",
+        blocks: [{ id: "b1", anchorId: "s1", text: "First rule." }],
+        citedAnchorId: null,
+        country: "CZE",
+        documentId: toSafeId<"legislationDocument">(
+          "00000000-0000-4000-8000-000000000003",
+        ),
+        heading: null,
+        headings: [],
+        language: "cs",
+        otherGaps: [{ kind: "most-of-act", anchorId: "act" }],
+        url: null,
+        wordingOnDay: { status: "undated" },
+      } satisfies NonNullable<
+        Awaited<
+          ReturnType<
+            NonNullable<ReturnType<typeof provisionPreviewOptions>["queryFn"]>
+          >
+        >
+      >),
+    { preconnect: originalFetch.preconnect },
+  );
+  mount([civilProvision({ workEli })], true);
+  screen.getByRole("button", { name: /§ 1/u }).focus();
+  await screen.findByText("First rule.");
+  expect(screen.getByText(messages.statutes.textGap.mostOfAct)).toBeTruthy();
+});

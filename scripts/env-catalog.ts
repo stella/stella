@@ -1487,6 +1487,10 @@ export const isActiveExampleEntry = (name: string) =>
 
 export const MANUAL_SCHEMA_KEYS = new Set([
   "CASE_LAW_CITATION_RESOLUTION_ENABLED",
+  "CASE_LAW_INGEST_RUN_ID",
+  "CASE_LAW_LOAD_LOGIN",
+  "CASE_LAW_MIN_FREE_STORAGE_GIB",
+  "CASE_LAW_ONLY_SOURCES",
   "CASE_LAW_RECONCILIATION_ENABLED",
   "CITATION_AUTHORITY_BATCH_SIZE",
   "CITATION_RESOLUTION_BATCH_DELAY_MS",
@@ -2198,6 +2202,7 @@ export const TOOLING_ENV_KEYS = new Set([
   "STELLA_COLD_SEARCH_CONTAINER",
   "STELLA_COLD_SEARCH_DROP_PAGE_CACHE",
   "STELLA_COLD_SEARCH_MODE",
+  "STELLA_COMMUNITY_JSON",
   // The engine container and loopback Postgres metastore of a corpus suite
   // whose engine keeps its metastore in Postgres, and that metastore's image;
   // the image of the previous engine build, and a run's stage in a handover.

@@ -29,6 +29,8 @@ const { FormattingProvider, useFormatter } =
 const { provisionHistoryOptions } =
   await import("@/features/statutes/queries/provision-history");
 const { statuteOptions } = await import("@/features/statutes/queries/statutes");
+const { WebReaderPresentationProvider } =
+  await import("@/components/legal-reader/web-reader-presentation");
 const { ProvisionHistory } = await import("./provision-history");
 const en = (await import("@/i18n/langs/en.json")).default;
 
@@ -130,7 +132,9 @@ const renderHistory = (
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={en} timeZone="UTC">
         <FormattingProvider locale="en" timeZone="UTC">
-          <ProvisionHistory anchorId={ANCHOR} documentId={DOCUMENT_ID} />
+          <WebReaderPresentationProvider>
+            <ProvisionHistory anchorId={ANCHOR} documentId={DOCUMENT_ID} />
+          </WebReaderPresentationProvider>
         </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>,
@@ -156,6 +160,21 @@ test.each([
     });
   },
 );
+
+test("a version that may have lost the provision says what it lacks", () => {
+  const view = renderHistory(null, [
+    {
+      ...STATUTE,
+      documentId: DOCUMENT_ID,
+      documentStatus: "current",
+      status: "unavailable",
+      otherGaps: [{ kind: "most-of-act", anchorId: "act" }],
+    },
+  ]);
+  expect(view.getByRole("listitem").textContent).toContain(
+    en.statutes.textGap.mostOfAct,
+  );
+});
 
 // ProvisionHistory at 1f2518dd8b7, with the original window formatter.
 const MainHistoryLabel = ({ item }: { item: ProvisionHistoryItem }) => {

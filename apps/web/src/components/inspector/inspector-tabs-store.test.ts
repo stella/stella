@@ -16,6 +16,10 @@ import { Temporal } from "@stll/time";
 import { stellaToast } from "@stll/ui/toast";
 
 import {
+  releaseInlinePdfTab,
+  useInlinePdfTabs,
+} from "@/components/inspector/inline-pdf-tabs";
+import {
   holdInspectorRestoreSettle,
   inspectorScopeKey,
   isFileFacet,
@@ -1633,6 +1637,53 @@ describe("Inspector tab broadcast", () => {
     expect(useInspectorTabsStore.getState().tabs.at(0)).toMatchObject({
       id: "field-1",
     });
+  });
+
+  test("opening a file whose PDF has unsaved edits keeps its tab, not an older version's", () => {
+    const file = {
+      entityId: "entity-1",
+      label: "Lease.pdf",
+      fileName: "Lease.pdf",
+      pdfFileId: null,
+      propertyId: "file",
+      workspaceId: "workspace-1",
+    };
+    const edited = {
+      ...file,
+      type: "pdf",
+      id: "edited",
+      renderId: "editor",
+    } as const;
+    useInspectorTabsStore.setState({
+      tabs: [{ ...file, type: "pdf", id: "older", renderId: "reader" }, edited],
+    });
+    useInlinePdfTabs.setState({
+      edited: {
+        dirty: true,
+        source: {
+          workspaceId: file.workspaceId,
+          entityId: file.entityId,
+          fieldId: edited.id,
+          fileName: file.fileName,
+          propertyId: file.propertyId,
+          versionId: "second",
+        },
+        editorRef: { current: null },
+        receipt: null,
+      },
+    });
+    try {
+      useInspectorTabsStore.getState().openFileForEntity({
+        ...file,
+        id: edited.id,
+        metadataLane: "expanded",
+      });
+      const { tabs } = useInspectorTabsStore.getState();
+      expect(tabs).toMatchObject([{ id: "edited", renderId: "editor" }]);
+      expect(tabs.at(0)).not.toMatchObject({ metadataLane: "expanded" });
+    } finally {
+      releaseInlinePdfTab(edited.id);
+    }
   });
 
   test("a shell handoff keeps a tab with unsaved text that another window dropped", () => {

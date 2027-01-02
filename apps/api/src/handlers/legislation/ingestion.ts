@@ -47,6 +47,14 @@ import type {
   LegislationRevisionProjection,
 } from "@/api/handlers/legislation/revision";
 import {
+  textGapRefusal,
+  textGapsRefusedError,
+} from "@/api/handlers/legislation/text-gap-refusal";
+import type {
+  RefusedForTextGaps,
+  TextGapsRefused,
+} from "@/api/handlers/legislation/text-gap-refusal";
+import {
   defectiveJunctions,
   impliedExpressionKind,
   opensBeforeEntryIntoForce,
@@ -116,6 +124,7 @@ import { syncLegislationWorkIdentifiersTx } from "@/api/lib/legal-search/legisla
 import { syncLegislationWorkNamesTx } from "@/api/lib/legal-search/legislation-work-names";
 import {
   RAW_SOURCE_FAMILY,
+  rawCopyTargetMismatchKey,
   rawSourcePayloadKey,
   writeRawSourcePayload,
 } from "@/api/lib/legal-search/raw-source-storage";
@@ -175,6 +184,7 @@ export type ProcessLegislationResult =
    */
   | { type: "corpus-address-busy" }
   | { type: "cutoff-refused"; error: LegislationCutoffRefused }
+  | TextGapsRefused
   | CountryRefreshRefused;
 
 /**
@@ -451,9 +461,11 @@ const storeSourceRaw = async ({
     catch: (cause) => cause,
   });
   if (Result.isError(written)) {
+    const mismatchKey = rawCopyTargetMismatchKey(written);
     logger.error("legislation.ingestion.source_raw_write_failed", {
       sourceId: input.sourceId,
       eli: input.eli,
+      ...(mismatchKey === null ? {} : { key: mismatchKey }),
     });
     captureError(
       written.error,
@@ -1789,7 +1801,8 @@ type ProcessLegislationDocumentOptions = {
    * `served` states that every deployed reader names the places a statute's
    * text marks as missing (`InlineTextGap`). A reader older than the mark
    * shows its bare sign, and the writer cannot see which reader is deployed,
-   * so a document that marks one is refused until its caller states it.
+   * so a document that marks one is refused (`text-gaps-refused`) until its
+   * caller states it.
    */
   textGaps?: "served" | undefined;
 };
@@ -1904,25 +1917,6 @@ const reclaimUnusedUpload = async ({
   }
 };
 
-/** See `ProcessLegislationDocumentOptions.textGaps`; stops before any write. */
-const assertTextGapsServed = (
-  revision: LegislationRevision,
-  textGaps: ProcessLegislationDocumentOptions["textGaps"],
-): void => {
-  if (textGaps !== "served" && revision.marksMissingText) {
-    panic(
-      "A legislation observation marks missing text before its caller states that readers show it",
-      { eli: revision.input.eli },
-    );
-  }
-  if (revision.hasMismatchedTextGapSigns) {
-    panic(
-      "A legislation observation marks missing text whose fulltext sign count does not match its blocks",
-      { eli: revision.input.eli },
-    );
-  }
-};
-
 const confirmCountry = async (
   scopedDb: ScopedDb,
   {
@@ -2010,7 +2004,10 @@ export const processLegislationDocument = async (
       },
     );
   }
-  assertTextGapsServed(revision, textGaps);
+  const gapRefusal = textGapRefusal(revision, textGaps);
+  if (gapRefusal !== null) {
+    return gapRefusal;
+  }
   const amendmentObservation = revision.amendmentObservation;
   reportRejectedAmendments(revision);
   const stated = statedClassification(revisionInput);
@@ -2205,6 +2202,53 @@ export type RunLegislationIngestionResult = {
   nextCursor: string | null;
 };
 
+type PageHeld = Extract<
+  ProcessLegislationResult,
+  {
+    type:
+      | "publisher-wording-unproven"
+      | "cutoff-refused"
+      | "source-raw-write-failed"
+      | "corpus-write-failed"
+      | "corpus-address-busy";
+  }
+>;
+
+/** Whether the act may still be stored later, so its page is read again. */
+const isPageHeld = (result: ProcessLegislationResult): result is PageHeld =>
+  result.type === "publisher-wording-unproven" ||
+  result.type === "cutoff-refused" ||
+  result.type === "source-raw-write-failed" ||
+  result.type === "corpus-write-failed" ||
+  result.type === "corpus-address-busy";
+
+const reportPageHeld = (
+  result: PageHeld,
+  act: { eli: string; sourceId: string },
+): void => {
+  switch (result.type) {
+    case "publisher-wording-unproven":
+      logger.error("legislation.ingestion.publisher_wording_unproven", act);
+      return;
+    case "cutoff-refused":
+      observeFailure(result.error, {
+        sink: cutoffFailure,
+        ctx: { source: act.sourceId, stage: "cutoff" },
+      });
+      return;
+    case "corpus-address-busy":
+      logger.warn("legislation.ingestion.corpus_address_busy", act);
+      return;
+    // The write that failed reported itself.
+    case "source-raw-write-failed":
+    case "corpus-write-failed":
+      return;
+    default:
+      result satisfies never;
+      panic(`Unhandled held page: ${String(result)}`);
+  }
+};
+
 /**
  * Drive a legislation adapter: fetch pages, check every URL against the
  * adapter's declared origins, persist each document, and advance the source
@@ -2221,6 +2265,7 @@ export const runLegislationIngestion = async ({
   writeSourceRaw,
   readSourceRaw,
   inlineScripts = adapter.inlineScripts,
+  textGaps,
 }: RunLegislationIngestionOptions): Promise<RunLegislationIngestionResult> => {
   let cursor = source.syncCursor;
   let inserted = 0;
@@ -2228,6 +2273,7 @@ export const runLegislationIngestion = async ({
   let skipped = 0;
   let urlsRefused = 0;
   let countryRefreshRefused = 0;
+  const textGapsRefused: RefusedForTextGaps[] = [];
   let publisherCheck: LegislationPublisherCheck =
     PUBLISHER_CHECK.NOT_ASKED_OR_FAILED;
   const coverage: SliceCoverage[] = [];
@@ -2324,26 +2370,27 @@ export const runLegislationIngestion = async ({
       const result = await processLegislationDocument(
         checked.document,
         scopedDb,
-        { corpus, writeSourceRaw, readSourceRaw, inlineScripts, observation },
+        {
+          corpus,
+          writeSourceRaw,
+          readSourceRaw,
+          inlineScripts,
+          observation,
+          textGaps,
+        },
       );
       if (result.type === "text-held-for-reread") {
         textHeldForReread += 1;
         continue;
       }
-      if (result.type === "publisher-wording-unproven") {
-        logger.error("legislation.ingestion.publisher_wording_unproven", {
-          sourceId: source.id,
-          eli: document.eli,
-        });
+      if (isPageHeld(result)) {
+        reportPageHeld(result, { eli: document.eli, sourceId: source.id });
         uploadFailed = true;
         continue;
       }
-      if (result.type === "cutoff-refused") {
-        observeFailure(result.error, {
-          sink: cutoffFailure,
-          ctx: { source: source.id, stage: "cutoff" },
-        });
-        uploadFailed = true;
+      if (result.type === "text-gaps-refused") {
+        const { type: _type, ...refused } = result;
+        textGapsRefused.push(refused);
         continue;
       }
       if (result.type === "country-refresh-refused") {
@@ -2359,27 +2406,13 @@ export const runLegislationIngestion = async ({
         });
         continue;
       }
-      if (result.type === "corpus-address-busy") {
-        logger.warn("legislation.ingestion.corpus_address_busy", {
-          sourceId: source.id,
-          eli: document.eli,
-        });
-      }
-      if (
-        result.type === "source-raw-write-failed" ||
-        result.type === "corpus-write-failed" ||
-        result.type === "corpus-address-busy"
-      ) {
-        uploadFailed = true;
-        continue;
-      }
       if (result.skipped) {
         skipped += 1;
       } else {
         inserted += 1;
       }
     }
-    if (uploadFailed) {
+    if (uploadFailed || textGapsRefused.length > 0) {
       // A cursor source may never emit this page again once acknowledged.
       break;
     }
@@ -2412,6 +2445,12 @@ export const runLegislationIngestion = async ({
     });
   }
   cursor = checkpoint.cursor;
+  // No row keeps a refused act, so its page stays unacknowledged: the refusal
+  // recurs, loudly, until the act or its caller is mended.
+  if (textGapsRefused.length > 0) {
+    const error = textGapsRefusedError(textGapsRefused);
+    return panic(error.message, error);
+  }
 
   return {
     inserted,

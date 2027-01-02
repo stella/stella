@@ -49,7 +49,6 @@ import {
   useLayoutSyncEffect,
 } from "@stll/ui/effects";
 import { stellaToast } from "@stll/ui/toast";
-import { useIsMobile } from "@stll/ui/use-mobile";
 
 import {
   ACTIVE_LEGAL_RUN_ON,
@@ -152,6 +151,7 @@ import { notifyEditModeBlocked } from "@/components/docx/docx-edit-mode-notice";
 import { useInspectorCommandStore } from "@/components/inspector/inspector-command-store";
 import { FILE_CHAT_DRAFT_DELIVERY } from "@/components/inspector/inspector-store-types";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { useOpenChatInMain } from "@/components/inspector/use-open-chat-in-main";
 import { getLiveEditor } from "@/components/live-editor";
 import { isPageEscape } from "@/components/page-escape";
 import type { ChatAnswerDelivery } from "@/features/chat/chat-question-answers";
@@ -775,6 +775,37 @@ const sendWithPublishedField = async (
   }
 };
 
+type FileTranscriptOptions = {
+  fileFieldId: string | undefined;
+  hasThreadContent: boolean;
+  shownBesideFile: boolean;
+};
+
+const useFileTranscript = ({
+  fileFieldId,
+  hasThreadContent,
+  shownBesideFile,
+}: FileTranscriptOptions) => {
+  // Open on the first answer, but leave the document clear when the same
+  // conversation is already visible beside it. Manual toggles last until
+  // the conversation changes presentation.
+  const autoOpen = hasThreadContent && !shownBesideFile;
+  const [open, setOpen] = useKeyedState(autoOpen, autoOpen);
+  // Each reveal is a fresh request, including repeated clicks on the same
+  // passage. It clears the page once; what opens the transcript later stands.
+  const passage = useInspectorCommandStore(({ pdfPassage }) =>
+    pdfPassage?.tabId === fileFieldId ? pdfPassage : null,
+  );
+  const [shownPassage, setShownPassage] = useState<typeof passage>(null);
+  if (passage !== shownPassage) {
+    setShownPassage(passage);
+    if (passage !== null) {
+      setOpen(false);
+    }
+  }
+  return [open, setOpen] as const;
+};
+
 const OpenFileChatOverlay = ({
   workspaceId,
   chatThreadId,
@@ -1127,34 +1158,27 @@ const OpenFileChatOverlay = ({
   const sendMessage: typeof sendPreparedMessage = async (...args) =>
     await withCurrentFile(async () => await sendPreparedMessage(...args));
   const router = useRouter();
-  const mobile = useIsMobile();
+  const { moveToMain } = useOpenChatInMain();
   const mainRoute = chatThreadRoute(threadRef);
   const mainPath = router.buildLocation(mainRoute).pathname;
   const inMain = useLocation({
     select: ({ pathname }) => activeFile !== undefined && pathname === mainPath,
   });
+  const inSide = useInspectorTabsStore(({ activeId, minimized, tabs }) => {
+    if (!activeFile || minimized || activeId !== threadRef.threadId) {
+      return false;
+    }
+    const tab = tabs.find((candidate) => candidate.id === activeId);
+    return tab?.type === "chat" && tab.workspaceId === workspaceId;
+  });
+  const shownBesideFile = inMain || inSide;
   const hasThreadContent = hasSentOrQueuedMessages || error !== undefined;
-  // Open on the first answer, but leave the document clear when the same
-  // conversation is already visible beside it. Manual toggles last until
-  // the conversation changes presentation.
-  const autoOpen = hasThreadContent && !inMain;
-  const [panelOpen, setPanelOpen] = useKeyedState(autoOpen, autoOpen);
-  const moveToMain = async (fieldId: string) => {
-    await router.navigate(mainRoute);
-    if (router.state.location.pathname !== mainPath) {
-      return;
-    }
-    // Full view reserves Preview for the main pane until navigation commits.
-    const inspector = useInspectorTabsStore.getState();
-    const tab = inspector.tabs.find((item) => item.id === fieldId);
-    if (tab?.type !== "pdf" || tab.entityId !== activeFile?.entityId) {
-      return;
-    }
-    inspector.openFile({ ...tab, metadataLane: "closed", facet: "preview" });
-    if (mobile) {
-      inspector.setMinimized(true);
-    }
-  };
+  const activeFileFieldId = activeFile?.fileFieldId;
+  const [panelOpen, setPanelOpen] = useFileTranscript({
+    fileFieldId: activeFileFieldId,
+    hasThreadContent,
+    shownBesideFile,
+  });
   const isDraftChatFrozen = (): boolean =>
     activeDraft !== undefined &&
     getCreateDocumentDraftPersistence(activeDraft.toolCallId).status ===
@@ -1739,7 +1763,6 @@ const OpenFileChatOverlay = ({
   const pendingFileChatDraft = useInspectorCommandStore(
     (state) => state.pendingFileChatDraft,
   );
-  const activeFileFieldId = activeFile?.fileFieldId;
   const fileChatDraft =
     pendingFileChatDraft !== null &&
     activeFileFieldId !== undefined &&
@@ -2239,17 +2262,23 @@ const OpenFileChatOverlay = ({
         {panelOpen && hasThreadContent && (
           <ChatThreadCard
             onCollapse={() => setPanelOpen(false)}
-            persistedThread={data.threadExists && !inMain ? threadRef : null}
+            persistedThread={
+              data.threadExists && !shownBesideFile ? threadRef : null
+            }
             onMoveToMain={(event) => {
               if (
-                activeFileFieldId === undefined ||
+                activeFile === undefined ||
+                activeFile.fileFieldId === undefined ||
                 event.defaultPrevented ||
                 !isPlainPrimaryClick(event)
               ) {
                 return;
               }
               event.preventDefault();
-              detached(moveToMain(activeFileFieldId), "file-chat.move-to-main");
+              detached(
+                moveToMain(threadRef, activeFile.fileFieldId),
+                "file-chat.move-to-main",
+              );
             }}
             scrollRef={setScrollBox}
             titleSlot={

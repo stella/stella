@@ -3,6 +3,13 @@
 import { writeFileSync } from "node:fs";
 
 import {
+  PROFESSIONAL_USE_DISPLAYED_VERSION_FIELD,
+  PROFESSIONAL_USE_STATEMENT_VERSION,
+} from "@stll/api-contract/professional-use";
+
+import { createTestWorkspace } from "../../apps/web/e2e/helpers/workspace";
+import { openApi } from "./api.mjs";
+import {
   openPlainSafari,
   quitPlainSafari,
   say,
@@ -10,7 +17,9 @@ import {
   script,
   wait,
 } from "./driver.mjs";
-import { WEB } from "./page.mjs";
+import { SIGN_IN, WEB } from "./page.mjs";
+
+const PERSON = "test@stella.dev";
 
 const control = async (what) => {
   const answer = await fetch(`http://127.0.0.1:3445/${what}`, {
@@ -51,6 +60,8 @@ const PAGES = {
 };
 const APP = { "sign-in": "/workspaces", ordinary: "/law/cze/statutes" };
 
+const BUILDS = (process.env.BUILDS ?? "second").split(",");
+
 const setDark = async (dark) =>
   await script(
     `tell application "System Events" to tell appearance preferences\nset dark mode to ${dark}\nreturn dark mode\nend tell`,
@@ -63,7 +74,7 @@ for (const scheme of ["light", "dark"]) {
     writeFileSync(process.env.OPEN_PAGE, page);
     await show(`${scheme}-${name}`);
   }
-  for (const build of ["second"]) {
+  for (const build of BUILDS) {
     await control(build);
     for (const [name, path] of Object.entries(APP)) {
       const notes = await look(`${scheme}-${build}-${name}`, path);
@@ -75,6 +86,35 @@ for (const scheme of ["light", "dark"]) {
         `${scheme}, ${build}, ${name}: ${JSON.stringify({ ...last, pixels: Object.fromEntries(pixels) })}`,
       );
     }
+  }
+}
+// A person signs in and the browser opens their matter; no help for the page.
+const api = await openApi(PERSON);
+const matter = await createTestWorkspace(api, "edge");
+await api.dispose();
+const statement = {
+  [PROFESSIONAL_USE_DISPLAYED_VERSION_FIELD]:
+    PROFESSIONAL_USE_STATEMENT_VERSION,
+};
+for (const scheme of ["light", "dark"]) {
+  await setDark(scheme === "dark");
+  for (const build of BUILDS) {
+    await control(build);
+    writeFileSync(
+      process.env.OPEN_PAGE,
+      `<!doctype html><title>Opening</title><script type="module">const args = ${JSON.stringify([PERSON, statement])}; const answer = await (async () => {${SIGN_IN}})(); document.title = "sign-in " + answer.join(" "); location.replace("/workspaces/${matter.id}/${matter.viewId}");</script>`,
+    );
+    const notes = await look(
+      `${scheme}-${build}-matter`,
+      "/safari-runner/open",
+    );
+    const { counts, ...last } = notes.findLast(({ due }) => due) ?? {};
+    const pixels = Object.entries(counts ?? {}).filter(([label]) =>
+      label.includes("pixel"),
+    );
+    say(
+      `${scheme}, ${build}, matter: ${JSON.stringify({ ...last, pixels: Object.fromEntries(pixels) })}`,
+    );
   }
 }
 await setDark(false);

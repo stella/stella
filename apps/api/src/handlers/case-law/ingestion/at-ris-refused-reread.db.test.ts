@@ -10,20 +10,17 @@ import {
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
-import {
-  assembleAtRisDecision,
-  atCourtsAdapter,
-} from "@stll/case-law-adapters/at-courts";
+import { atCourtsAdapter } from "@stll/case-law-adapters/at-courts";
 import { AT_RIS_PART } from "@stll/case-law-adapters/at-ris-fields";
 import {
   ADAPTER_KEYS,
   PARSER_VERSIONS,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
-import { decodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/ingestion-types";
-import type {
-  IngestionResult,
-  SourceAdapter,
+import {
+  decodeSourceRawEnvelope,
+  encodeSourceRawEnvelope,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -34,17 +31,18 @@ import {
   caseLawSources,
   relations,
 } from "@/api/db/schema";
+import { getAdapter } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import {
   CASE_LAW_REPLAY_SCOPE,
+  REPLAY_REJECTION_POLICY,
   REPLAY_ROW_OUTCOME,
   replayCaseLawSource,
 } from "@/api/handlers/case-law/ingestion/replay";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
-import { isRecord } from "@/api/lib/type-guards";
 import {
   AT_RIS_SOURCES,
   atRisFixture,
@@ -198,29 +196,6 @@ test("a refusal through the normal write moves only the watermark of the stored 
   expect(heldObjects()).toEqual(objects);
 });
 
-/**
- * No RIS adapter replays stored payloads, so the walk gets the one a RIS
- * replay would use: the stored envelope through the adapter's own assembly.
- */
-const replayingAdapter: SourceAdapter = {
-  ...atCourtsAdapter,
-  reparseStoredRaw: ({ raw }) => {
-    const parts = decodeSourceRawEnvelope(new TextDecoder().decode(raw));
-    const listing: unknown = JSON.parse(parts?.[AT_RIS_PART.LISTING] ?? "null");
-    const documentXml = parts?.[AT_RIS_PART.DOCUMENT_XML];
-    if (!isRecord(listing) || documentXml === undefined) {
-      return panic("Expected the stored envelope to hold both RIS parts");
-    }
-    return {
-      type: "parsed",
-      result: assembleAtRisDecision(AT_RIS_SOURCES[ADAPTER], listing, {
-        documentXml,
-        headnoteListing: parts?.[AT_RIS_PART.HEADNOTE_LISTING],
-      }),
-    };
-  },
-};
-
 test("a refusal through the replay moves only the watermark of the stored decision", async () => {
   const refused = await readRefused();
   const { sourceId, before } = await storeByVersionBefore(refused);
@@ -230,7 +205,7 @@ test("a refusal through the replay moves only the watermark of the stored decisi
     panic("Expected a free source lease");
 
   const replay = await replayCaseLawSource({
-    adapter: replayingAdapter,
+    adapter: atCourtsAdapter,
     scopedDb,
     sourceId,
     sourceLease,
@@ -266,3 +241,128 @@ test("a refusal through the replay moves only the watermark of the stored decisi
   });
   expect(heldObjects()).toEqual(objects);
 });
+
+const printedPage = async (name: string) =>
+  await Bun.file(
+    new URL(`parsers/__fixtures__/${name}`, import.meta.url),
+  ).text();
+
+/** Every way a part of the stored copy can stop being what the row was read from. */
+const damagedCopies = async (
+  whole: string,
+): Promise<Readonly<Record<string, string>>> => {
+  const parts =
+    decodeSourceRawEnvelope(whole) ?? panic("Expected a stored envelope");
+  const document =
+    parts[AT_RIS_PART.DOCUMENT_XML] ?? panic("Expected a stored document");
+  const headnotes =
+    parts[AT_RIS_PART.HEADNOTE_LISTING] ?? panic("Expected stored headnotes");
+  const { [AT_RIS_PART.DOCUMENT_XML]: _document, ...withoutDocument } = parts;
+  const withDocument = (xml: string) =>
+    encodeSourceRawEnvelope({ ...parts, [AT_RIS_PART.DOCUMENT_XML]: xml });
+  const withHeadnotes = (listing: string) =>
+    encodeSourceRawEnvelope({
+      ...parts,
+      [AT_RIS_PART.HEADNOTE_LISTING]: listing,
+    });
+  return {
+    "document cut": withDocument(
+      document.slice(0, Math.floor(document.length * 0.6)),
+    ),
+    "document of another decision": withDocument(
+      await printedPage("at-ris-bvwg-beschluss.xml"),
+    ),
+    "document of another day": withDocument(
+      document.replaceAll("2026-01-15", "2026-01-16"),
+    ),
+    "a headnote for the document": withDocument(
+      await printedPage("at-ris-justiz-headnote.xml"),
+    ),
+    "document missing": encodeSourceRawEnvelope(withoutDocument),
+    "document empty": withDocument(""),
+    "error page for the document": withDocument(
+      `<html><body>${"Wartungsarbeiten. ".repeat(20)}</body></html>`,
+    ),
+    "headnotes empty": withHeadnotes(""),
+    "headnotes cut": withHeadnotes(headnotes.slice(0, 200)),
+  };
+};
+
+test.each(Object.values(AT_RIS_SOURCES))(
+  "a damaged stored copy never reaches the $key decision",
+  async (source) => {
+    const adapter = getAdapter(source.key) ?? panic("Expected the adapter");
+    const sourceId = createSafeId<"caseLawSource">();
+    await db.insert(caseLawSources).values({
+      id: sourceId,
+      adapterKey: `at-ris-damaged-${sourceId}`,
+      name: "RIS damaged copy fixture",
+      observationOrder: 1n,
+    });
+    const read = await atRisFixture(source.key).buildDecision();
+    const stored = await processDecision({
+      input: read,
+      sourceId,
+      scopedDb,
+      observedAt: FIRST_OBSERVED,
+      observationOrder: 1n,
+    });
+    expect(stored.unwrap().status).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+    const before = await readRow(sourceId);
+    expect(before.row.fulltext).toBe(read.fulltext ?? "");
+    expect(before.row.metadata).toMatchObject({
+      headnotes: [expect.anything()],
+    });
+    const objects = heldObjects();
+
+    const replayCopy = async (copy: string) => {
+      const sourceLease =
+        (await acquireCaseLawSourceIngestionLease({ scopedDb, sourceId })) ??
+        panic("Expected a free source lease");
+      const replay = await replayCaseLawSource({
+        adapter,
+        scopedDb,
+        sourceId,
+        sourceLease,
+        fieldPreview: false,
+        scope: CASE_LAW_REPLAY_SCOPE.SOURCE,
+        bound: { type: "all" },
+        pageSize: 10,
+        // The policy that may empty a row: no damaged copy may reach it.
+        rejectionPolicy: REPLAY_REJECTION_POLICY.WITHDRAW_NO_DOCUMENT,
+        readStoredRaw: async () =>
+          await Promise.resolve(new TextEncoder().encode(copy)),
+      });
+      await sourceLease.release();
+      const { outcomes } =
+        replay.type === "ran"
+          ? replay.report
+          : panic("Expected the adapter to replay");
+      return Object.entries(outcomes).flatMap(([outcome, count]) =>
+        count === 0 ? [] : [outcome],
+      );
+    };
+
+    const whole = read.sourceRaw ?? panic("Expected the stored envelope");
+    const damaged = await damagedCopies(whole);
+    const seen: Record<string, unknown> = {};
+    for (const [name, copy] of Object.entries(damaged)) {
+      const outcomes = await replayCopy(copy);
+      const kept = Bun.deepEquals(await readRow(sourceId), before);
+      seen[name] = { outcomes, kept };
+    }
+    expect(seen).toEqual(
+      Object.fromEntries(
+        Object.keys(damaged).map((name) => [
+          name,
+          { outcomes: [REPLAY_ROW_OUTCOME.PAYLOAD_MISMATCH], kept: true },
+        ]),
+      ),
+    );
+    expect(heldObjects()).toEqual(objects);
+
+    // The same row from its whole copy: only the damage was refused above.
+    expect(await replayCopy(whole)).toEqual([REPLAY_ROW_OUTCOME.UNCHANGED]);
+    expect((await readRow(sourceId)).row.fulltext).toBe(read.fulltext ?? "");
+  },
+);

@@ -366,7 +366,6 @@
         "@stll/portable-path": "workspace:*",
         "@stll/time": "0.5.3",
         "@stll/ui": "workspace:*",
-        "@stll/workspace-ui": "workspace:*",
         "@tailwindcss/vite": "catalog:",
         "astro": "^7.5.3",
         "better-result": "catalog:",
@@ -1094,7 +1093,7 @@
     },
     "packages/chat": {
       "name": "@stll/chat",
-      "version": "0.7.14",
+      "version": "0.7.15",
       "dependencies": {
         "@ag-ui/core": "1.0.7",
         "@stll/ai-catalog": "workspace:^",
@@ -1160,7 +1159,7 @@
     },
     "packages/cli": {
       "name": "@stll/cli",
-      "version": "11.5.2",
+      "version": "11.5.3",
       "bin": {
         "stella": "./dist/cli.js",
       },
@@ -2123,7 +2122,7 @@
     },
     "packages/ui": {
       "name": "@stll/ui",
-      "version": "0.148.0",
+      "version": "0.149.0",
       "dependencies": {
         "better-result": "catalog:",
         "lucide-react": "catalog:",
@@ -2216,7 +2215,7 @@
     },
     "packages/workspace-ui": {
       "name": "@stll/workspace-ui",
-      "version": "0.30.11",
+      "version": "0.30.12",
       "dependencies": {
         "@stll/calculations": "workspace:^",
         "@stll/conditions": "workspace:^",

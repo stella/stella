@@ -34,6 +34,10 @@ type Shown = Pick<OpeningOptions, "documentLoad"> & {
   version?: "current" | "older";
   /** The page opened with its edit asked for, outside a room. */
   isAskedFor?: boolean;
+  /** A navigation that takes the editor down is under way. */
+  isBeingLeft?: boolean;
+  /** The document is shared, and a click asks for its room. */
+  isShared?: boolean;
 };
 
 /** A document shared in a room, whose own document is on screen. */
@@ -81,12 +85,14 @@ const openDocument = (
       state,
       version = "current",
       isAskedFor = false,
+      isBeingLeft = false,
+      isShared = !isAskedFor,
     }: Shown) =>
       useDocxEditOpening({
         canUnlock: version === "current",
         collaboration: {
           canEditCollaboratively: room === "writable",
-          collaborationEnabled: !isAskedFor,
+          collaborationEnabled: isShared,
           isCollaborativeEditing: room !== "none",
           requestCollaboration: () => panic("Unexpected request for a room"),
         },
@@ -94,14 +100,15 @@ const openDocument = (
         documentLoad,
         editorRef,
         editSession: {
-          open: () => {
+          open: async () => {
             sessions.push("open");
-            return panic("Unexpected session of this tab");
+            return await Promise.resolve(false);
           },
           resetError: () => undefined,
           state,
         },
         fieldId: "field-1",
+        isBeingLeft,
         isEditing: isAskedFor,
         isOlderVersion: version === "older",
         onClose: () => undefined,
@@ -217,7 +224,7 @@ test("a request to edit says that another tab took the session", async () => {
 });
 
 test("an older version opens no edit, whoever asks", async () => {
-  // The bench panics when a session or a room is asked for.
+  // The bench panics when a room is asked for.
   const opened = openDocument({
     documentLoad: "shown",
     room: "none",
@@ -234,6 +241,52 @@ test("an older version opens no edit, whoever asks", async () => {
     type: "blocked",
     reason: "olderVersion",
   });
+  expect(opened.sessions).toEqual([]);
+});
+
+const LOCKED = {
+  documentLoad: "shown",
+  room: "none",
+  state: { status: "idle" },
+  isShared: false,
+} as const satisfies Shown;
+
+test("a document being left opens no edit, and opens again once it stays", async () => {
+  const opened = openDocument({ ...LOCKED, isBeingLeft: true });
+  opened.attempt();
+  expect(await opened.request()).toEqual({
+    type: "blocked",
+    reason: "opening",
+  });
+  expect(opened.sessions).toEqual([]);
+
+  opened.show(LOCKED);
+  // The refused click is not carried out afterwards; the next one is.
+  expect(opened.sessions).toEqual([]);
+  opened.attempt();
+  expect(opened.sessions).toEqual(["open"]);
+});
+
+test("a shared document being left asks for no room", async () => {
+  // The bench panics when a room is asked for.
+  const opened = openDocument({
+    ...LOCKED,
+    isShared: true,
+    isBeingLeft: true,
+  });
+  opened.attempt();
+  expect(await opened.request()).toEqual({
+    type: "blocked",
+    reason: "opening",
+  });
+});
+
+test("an edit asked for by the address waits until the document stays", () => {
+  const asked = { ...LOCKED, isAskedFor: true };
+  const opened = openDocument({ ...asked, isBeingLeft: true });
+  expect(opened.sessions).toEqual([]);
+  opened.show(asked);
+  expect(opened.sessions).toEqual(["open"]);
 });
 
 test("a link that asks for an edit of an older version starts none", () => {

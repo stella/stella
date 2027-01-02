@@ -14,7 +14,10 @@ import { PROVISION_COUNT_LIMIT } from "@/api/handlers/case-law/provisions/citati
 import type { listCitingDecisionsHandler } from "@/api/handlers/case-law/provisions/citing-decisions";
 import type { listDecisionProvisionsHandler } from "@/api/handlers/case-law/provisions/list-for-decision";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
-import { textGapsResponse } from "@/api/lib/legal-search/text-gap-response";
+import {
+  otherGapsResponse,
+  textGapsResponse,
+} from "@/api/lib/legal-search/text-gap-response";
 import { LIMITS } from "@/api/lib/limits";
 import {
   boundedString,
@@ -169,6 +172,7 @@ const provisionPreviewSchema = v.object({
     ),
     v.maxLength(PROVISION_PREVIEW_BLOCKS_MAX),
   ),
+  otherGaps: otherGapsResponse(LIMITS.legislationOtherTextGapsMax),
   truncated: v.boolean(),
 });
 

@@ -138,6 +138,22 @@ describe("uses that cannot throw", () => {
     ).toEqual([]);
   });
 
+  test("a built `using` declaration counts, a class that may be disposed does not", () => {
+    expect(
+      apisIn(
+        "export const disposerOf = (e) => e[Symbol.dispose || Symbol.for(`Symbol.dispose`)];",
+      ),
+    ).toEqual(["Symbol.dispose"]);
+    expect(
+      apisIn(
+        [
+          "Symbol.dispose && (Page.prototype[Symbol.dispose] = Page.prototype.free);",
+          "export const key = Symbol.dispose && Symbol.for(`page`);",
+        ].join("\n"),
+      ),
+    ).toEqual([]);
+  });
+
   test("a detection guards only the API it detects", () => {
     expect(
       apisIn(

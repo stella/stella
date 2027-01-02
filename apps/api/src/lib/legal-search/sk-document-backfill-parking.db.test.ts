@@ -12,7 +12,15 @@
  * source version the decision no longer holds is dropped.
  */
 import { Panic } from "better-result";
-import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  spyOn,
+  test,
+} from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
@@ -20,6 +28,7 @@ import { observePublisherDocumentFetch } from "@stll/case-law-ingestion-core/doc
 import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import {
   decodeSourceRawEnvelopeObjects,
+  encodeSourceRawEnvelope,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
 } from "@stll/case-law-ingestion-core/source-raw-envelope";
 import { isUnreadablePdfError } from "@stll/case-law-parsers/sk-courts";
@@ -36,6 +45,10 @@ import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import {
+  RAW_SOURCE_FAMILY,
+  rawSourcePayloadKey,
+} from "@/api/lib/legal-search/raw-source-storage";
+import {
   claimDocumentFetch,
   countParkedDocuments,
   fetchDecisionDocument,
@@ -47,6 +60,7 @@ import {
   requeueParkedDocuments,
 } from "@/api/lib/legal-search/sk-document-backfill";
 import type { SkDocumentRawStorage } from "@/api/lib/legal-search/sk-document-raw";
+import { DAMAGED_PAYLOADS } from "@/api/tests/helpers/damaged-payload";
 import { readOfResponse } from "@/api/tests/helpers/publisher-read";
 import { memorySkDocumentRawStorage } from "@/api/tests/helpers/sk-document-raw-storage";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
@@ -200,6 +214,17 @@ beforeAll(async () => {
     await insertDecision(seed);
   }
 }, 120_000);
+
+// A requeue takes every parked decision of the source, this one included.
+beforeEach(async () => {
+  await testDb
+    .update(caseLawDecisions)
+    .set({
+      documentFetchAttempts: MAX_DOCUMENT_FETCH_ATTEMPTS,
+      documentFetchAttemptedAt: hoursAgo(24 * 365),
+    })
+    .where(eq(caseLawDecisions.id, idFor("parked")));
+});
 
 afterAll(async () => {
   await testDb
@@ -377,6 +402,93 @@ test("every complete document body remains readable from its raw envelope after 
     expect(Boolean(row?.fulltext)).toBe(status === "filled");
   }
 });
+
+test.each([...DAMAGED_PAYLOADS])(
+  "a stored envelope $form parks the decision by name with nothing written",
+  async ({ form, damage }) => {
+    const label = `raw-${form}`;
+    await insertFetchable(label);
+    const memory = memorySkDocumentRawStorage();
+    const owner = {
+      family: RAW_SOURCE_FAMILY.CASE_LAW,
+      sourceId,
+      documentId: idFor(label),
+    };
+    const intact = new TextEncoder().encode(
+      encodeSourceRawEnvelope({
+        listing: '{"id":1}',
+        detail: '{"súd":"Okresný súd Trnava"}',
+      }),
+    );
+    const key = rawSourcePayloadKey({ owner, data: intact });
+    memory.objects.set(key, damage(intact));
+    await testDb
+      .update(caseLawDecisions)
+      .set({
+        sourceRawS3Key: key,
+        sourceRawContentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+      })
+      .where(eq(caseLawDecisions.id, idFor(label)));
+    const parkedBefore = await countParkedDocuments(scopedDb, sourceId);
+    const before = new Map(memory.objects);
+    let downloads = 0;
+    const pdf = new PdfFixture();
+    pdf
+      .addPage({ size: "letter" })
+      .drawText("Rozsudok v mene republiky", { x: 72, y: 720, size: 12 });
+    const pdfBytes = Uint8Array.from(pdf.bytes());
+
+    const outcome = await fetchSeeded({
+      label,
+      rawStorage: memory.storage,
+      answer: async () => {
+        downloads += 1;
+        return await Promise.resolve(new Response(pdfBytes));
+      },
+    });
+
+    expect(outcome).toEqual({
+      status: "parked",
+      failure: "stored-envelope",
+      detail: expect.stringContaining(key),
+    });
+    expect(memory.objects).toEqual(before);
+    const row = await testDb.query.caseLawDecisions.findFirst({
+      where: { id: { eq: idFor(label) } },
+      columns: {
+        documentFetchAttempts: true,
+        fulltext: true,
+        sourceRawS3Key: true,
+      },
+    });
+    expect(row).toEqual({
+      documentFetchAttempts: MAX_DOCUMENT_FETCH_ATTEMPTS,
+      fulltext: null,
+      sourceRawS3Key: key,
+    });
+    // Out of the walk at the first attempt, and counted for a person.
+    expect(downloads).toBe(1);
+    expect(await queued()).not.toContain(idFor(label));
+    expect(await countParkedDocuments(scopedDb, sourceId)).toBe(
+      parkedBefore + 1,
+    );
+
+    // Repaired and requeued, the same decision is filled once its cooldown
+    // is over.
+    memory.objects.set(key, intact);
+    await requeueParkedDocuments({ scopedDb, sourceId, limit: 100 });
+    await testDb
+      .update(caseLawDecisions)
+      .set({ documentFetchAttemptedAt: null })
+      .where(eq(caseLawDecisions.id, idFor(label)));
+    const repaired = await fetchSeeded({
+      label,
+      rawStorage: memory.storage,
+      answer: async () => await Promise.resolve(new Response(pdfBytes)),
+    });
+    expect(repaired.status).toBe("filled");
+  },
+);
 
 describe("a failure that may affect every document", () => {
   test("post-response body faults retain their typed outcome without an ok event", async () => {

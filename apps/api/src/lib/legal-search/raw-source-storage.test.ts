@@ -5,7 +5,6 @@ import { assertProperty } from "@stll/property-testing";
 
 import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import {
-  checkStoredPayloadDigest,
   classifyCaseLawRawKey,
   legacyCaseLawRawPrefix,
   RAW_KEY_OWNERSHIP,
@@ -13,8 +12,11 @@ import {
   rawDocumentPayloadKey,
   rawSourcePayloadKey,
   sourceBinaryRef,
-  UNNAMED_PAYLOAD_KEY,
 } from "@/api/lib/legal-search/raw-source-storage";
+import {
+  checkStoredPayloadDigest,
+  UNNAMED_PAYLOAD_KEY,
+} from "@/api/lib/legal-search/stored-payload-digest";
 
 test("a stored payload answers to the digest its own key was made from", async () => {
   await assertProperty(

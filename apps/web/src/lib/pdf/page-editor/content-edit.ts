@@ -73,29 +73,33 @@ export type EditRequest = {
 };
 
 const preview = (bytes: Uint8Array, page: number, editor: DocumentEditor) => {
-  using doc = new PdfDocument(bytes);
-  if (doc.hasXfa || !doc.pageCount) {
-    return null;
+  const doc = new PdfDocument(bytes);
+  try {
+    if (doc.hasXfa || !doc.pageCount) {
+      return null;
+    }
+    const index = Math.min(page, doc.pageCount) - 1;
+    const width = doc.width(index);
+    const height = doc.height(index);
+    if (!(height > 0 && width > 0)) {
+      return null;
+    }
+    const angle =
+      (rotationOf({ matrix: doc.transform(index), width, height }) * Math.PI) /
+      180;
+    return {
+      page: index + 1,
+      count: doc.pageCount,
+      width,
+      height,
+      lines: v
+        .parse(spans, JSON.parse(editor.textSpans(index)))
+        .map((span) => ({ ...span, angle })),
+      images: v.parse(images, JSON.parse(editor.placedImages(index))),
+    };
+  } finally {
+    doc.free();
   }
-  const index = Math.min(page, doc.pageCount) - 1;
-  const width = doc.width(index);
-  const height = doc.height(index);
-  if (!(height > 0 && width > 0)) {
-    return null;
-  }
-  const angle =
-    (rotationOf({ matrix: doc.transform(index), width, height }) * Math.PI) /
-    180;
-  return {
-    page: index + 1,
-    count: doc.pageCount,
-    width,
-    height,
-    lines: v
-      .parse(spans, JSON.parse(editor.textSpans(index)))
-      .map((span) => ({ ...span, angle })),
-    images: v.parse(images, JSON.parse(editor.placedImages(index))),
-  };
 };
 export type ContentPreview = NonNullable<ReturnType<typeof preview>>;
 export type EditReply =
@@ -105,12 +109,31 @@ export type EditReply =
   | { type: "line"; angle: number; run: TextRun; bounds: Bounds }
   | { type: "changed"; bytes: Uint8Array; preview: ContentPreview };
 
+/** What saved bytes show when they are opened afresh. */
+const reopenedPreview = (bytes: Uint8Array, page: number) => {
+  const reopened = new DocumentEditor(bytes);
+  try {
+    return reopened.protected ? null : preview(bytes, page, reopened);
+  } finally {
+    reopened.free();
+  }
+};
+
+const readablePageCount = (bytes: Uint8Array) => {
+  const doc = new PdfDocument(bytes);
+  try {
+    return doc.hasXfa ? 0 : doc.pageCount;
+  } finally {
+    doc.free();
+  }
+};
+
 const signedPreview = (
   editor: DocumentEditor,
   { bytes, page, command }: EditRequest,
 ): EditReply => {
-  using doc = new PdfDocument(bytes);
-  if (doc.hasXfa || !doc.pageCount) {
+  const pageCount = readablePageCount(bytes);
+  if (!pageCount) {
     return { type: "blocked" };
   }
   if (command.type === "inspect") {
@@ -126,23 +149,29 @@ const signedPreview = (
   ) {
     return { type: "blocked" };
   }
-  using reopened = new DocumentEditor(copy);
-  const result = reopened.protected ? null : preview(copy, page, reopened);
-  return result && result.count === doc.pageCount
+  const result = reopenedPreview(copy, page);
+  return result?.count === pageCount
     ? { type: "prepared", bytes: copy, preview: result }
     : { type: "blocked" };
 };
 
-const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
-export const editContent = async ({
-  bytes,
-  page,
-  command,
-}: EditRequest): Promise<EditReply> => {
-  if (bytes.byteLength > MAX_PAGE_EDITOR_SOURCE_BYTES) {
+export const editContent = async (request: EditRequest): Promise<EditReply> => {
+  if (request.bytes.byteLength > MAX_PAGE_EDITOR_SOURCE_BYTES) {
     return { type: "blocked" };
   }
-  using editor = new DocumentEditor(bytes);
+  const editor = new DocumentEditor(request.bytes);
+  try {
+    return await runCommand(editor, request);
+  } finally {
+    editor.free();
+  }
+};
+
+const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+const runCommand = async (
+  editor: DocumentEditor,
+  { bytes, page, command }: EditRequest,
+): Promise<EditReply> => {
   const signed = rawBytesCarrySignature(bytes);
   if (signed || editor.protected || command.type === "unsignedCopy") {
     return signed &&
@@ -260,8 +289,7 @@ export const editContent = async ({
   if (output.byteLength > MAX_PAGE_EDITOR_SOURCE_BYTES) {
     return { type: "failed" };
   }
-  using reopened = new DocumentEditor(output);
-  const result = preview(output, page, reopened);
+  const result = reopenedPreview(output, page);
   return result
     ? { type: "changed", bytes: output, preview: result }
     : { type: "failed" };

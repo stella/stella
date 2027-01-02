@@ -10,12 +10,17 @@
 import { describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
 
-import { inlinesToPlainText } from "@stll/case-law-parsers/shared-inlines";
+import {
+  inlinesToPlainText,
+  normalizeInlines,
+} from "@stll/case-law-parsers/shared-inlines";
 import { type Inline, plainTextOf } from "@stll/legal-ast/document-ast";
+import { hasInlineChildren, IMAGE_PLACEHOLDER } from "@stll/legal-ast/inline";
 import {
   normalizeInlineLine,
   stripInlinePrefix,
 } from "@stll/legal-ast/inline-line";
+import { textGapInline } from "@stll/legal-ast/text-gap";
 import { assertProperty, propertySeed } from "@stll/property-testing";
 
 // Seeded in PR CI so a counterexample is reproducible from the log, and
@@ -247,5 +252,186 @@ describe("stripInlinePrefix (properties)", () => {
     ];
 
     expect(plainTextOf(stripInlinePrefix(tree, 2))).toBe("cd");
+  });
+});
+
+const NORMALIZE_TOKENS = [
+  "",
+  " ",
+  "  ",
+  "\t",
+  "\n",
+  "\u00a0",
+  " \n\t ",
+  "a",
+  "foo",
+  "bar ",
+  " baz",
+  "  qux  ",
+  "český\n text",
+  "(1)",
+  "„n“",
+] as const;
+
+const normalizeTextArbitrary: fc.Arbitrary<Inline> = fc.oneof(
+  fc.record({
+    type: fc.constant("text" as const),
+    text: fc.constantFrom(...NORMALIZE_TOKENS),
+  }),
+  fc.record({
+    type: fc.constant("text" as const),
+    text: fc.constantFrom(...NORMALIZE_TOKENS),
+    anonymized: fc.constant(true as const),
+  }),
+  fc.constant(IMAGE_PLACEHOLDER),
+);
+
+const normalizeLeafArbitrary = (withBreaks: boolean): fc.Arbitrary<Inline> =>
+  withBreaks
+    ? fc.oneof(
+        { weight: 6, arbitrary: normalizeTextArbitrary },
+        { weight: 1, arbitrary: fc.constant({ type: "line-break" as const }) },
+        {
+          weight: 1,
+          arbitrary: fc.constant({ type: "page-anchor" as const, label: "42" }),
+        },
+        {
+          weight: 1,
+          arbitrary: fc.constant(textGapInline({ kind: "picture" })),
+        },
+      )
+    : fc.oneof(
+        { weight: 6, arbitrary: normalizeTextArbitrary },
+        {
+          weight: 1,
+          arbitrary: fc.constant({ type: "page-anchor" as const, label: "42" }),
+        },
+        {
+          weight: 1,
+          arbitrary: fc.constant(textGapInline({ kind: "picture" })),
+        },
+      );
+
+const wrapInlineChildren = (
+  kind:
+    | "bold"
+    | "italic"
+    | "underline"
+    | "superscript"
+    | "subscript"
+    | "link"
+    | "citation",
+  children: Inline[],
+): Inline => {
+  if (kind === "link") {
+    return { type: "link", href: "https://example.test/ref", children };
+  }
+  if (kind === "citation") {
+    return { type: "citation", cite: "§ 1", children };
+  }
+  return { type: kind, children };
+};
+
+const normalizeTreeArbitrary = (withBreaks: boolean): fc.Arbitrary<Inline[]> =>
+  fc.array(
+    fc.letrec<{ node: Inline }>((tie) => ({
+      node: fc.oneof(
+        { maxDepth: 4, depthSize: "small" },
+        normalizeLeafArbitrary(withBreaks),
+        fc
+          .tuple(
+            fc.constantFrom(
+              "bold" as const,
+              "italic" as const,
+              "underline" as const,
+              "superscript" as const,
+              "subscript" as const,
+              "link" as const,
+              "citation" as const,
+            ),
+            fc.array(tie("node"), { maxLength: 4 }),
+          )
+          .map(([kind, children]) => wrapInlineChildren(kind, children)),
+      ),
+    })).node,
+    { maxLength: 6 },
+  );
+
+const expectedNormalizedPlainText = (nodes: readonly Inline[]): string => {
+  const lines: string[] = [""];
+  const visit = (items: readonly Inline[]): void => {
+    for (const item of items) {
+      if (item.type === "line-break") {
+        lines.push("");
+        continue;
+      }
+      if (item.type === "page-anchor") {
+        continue;
+      }
+      if (item.type === "text") {
+        lines[lines.length - 1] = `${lines.at(-1) ?? ""}${item.text}`;
+        continue;
+      }
+      if (hasInlineChildren(item)) {
+        visit(item.children);
+      }
+    }
+  };
+  visit(nodes);
+  return lines.map((line) => line.replace(/\s+/gu, " ").trim()).join("\n");
+};
+
+const assertCleanNormalizedTree = (nodes: readonly Inline[]): void => {
+  for (const node of nodes) {
+    if (node.type === "text") {
+      if (node.kind === "image") {
+        continue;
+      }
+      expect(node.text.length).toBeGreaterThan(0);
+      expect(node.text).not.toMatch(/[^\S ]| {2,}/u);
+      continue;
+    }
+    if (node.type === "gap") {
+      continue;
+    }
+    if (hasInlineChildren(node)) {
+      expect(node.children.length).toBeGreaterThan(0);
+      assertCleanNormalizedTree(node.children);
+    }
+  }
+};
+
+describe("normalizeInlines (properties)", () => {
+  test("normalizeInlines preserves plain text across nested inline trees", async () => {
+    await assertProperty(
+      "normalizeInlines preserves plain text across nested inline trees",
+      fc.property(normalizeTreeArbitrary(false), (tree) => {
+        const snapshot = structuredClone(tree);
+        const normalized = normalizeInlines(tree);
+        const expected = inlinesToPlainText(tree, "rendered")
+          .replace(/\s+/gu, " ")
+          .trim();
+        expect(inlinesToPlainText(normalized, "rendered")).toBe(expected);
+        expect(normalizeInlines(normalized)).toEqual(normalized);
+        assertCleanNormalizedTree(normalized);
+        expect(tree).toEqual(snapshot);
+      }),
+      { numRuns: 300, seed: propertySeed() },
+    );
+  });
+
+  test("normalizeInlines preserves explicit line breaks", async () => {
+    await assertProperty(
+      "normalizeInlines preserves explicit line breaks",
+      fc.property(normalizeTreeArbitrary(true), (tree) => {
+        const normalized = normalizeInlines(tree);
+        expect(inlinesToPlainText(normalized, "rendered")).toBe(
+          expectedNormalizedPlainText(tree),
+        );
+        expect(normalizeInlines(normalized)).toEqual(normalized);
+        assertCleanNormalizedTree(normalized);
+      }),
+      { numRuns: 300, seed: propertySeed() },
+    );
   });
 });

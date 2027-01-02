@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 
+// parser-output-unchanged: The marks of a part or an act speak for provision reads only; decision parsers call none of this module.
 // parser-output-unchanged: list operations retain element order, numeric bounds and predicate ordering.
 /**
  * Which blocks one provision owns, and which of them a citation shows.
@@ -16,6 +17,8 @@ import {
   resolveDocumentHeadingAnchor,
 } from "./document-ast.js";
 import type { AppliedAnchor, Block, HeadingBlock } from "./document-ast.js";
+import { OBJECT_SIGN } from "./inline.js";
+import type { TextGap } from "./inline.js";
 import {
   anchorContinuesSubsection,
   anchorWithin,
@@ -28,6 +31,8 @@ import type {
   StatuteAnchorScheme,
   StatuteBlocks,
 } from "./statute-anchor-scheme.js";
+import { blockGaps, concernsWholeAct, isWideGap } from "./text-gap.js";
+import type { GapElsewhere } from "./text-gap.js";
 
 const blocksOwnedByHeading = (
   blocks: readonly Block[],
@@ -46,6 +51,131 @@ const blocksOwnedByHeading = (
     owned.push(block);
   }
   return owned;
+};
+
+/** The heading a mark speaks under: its own, or the one it stands alone below. */
+const headingMarked = (
+  blocks: readonly Block[],
+  marked: Block,
+): HeadingBlock | null => {
+  if (marked.type === "heading") {
+    return marked;
+  }
+  if (marked.type !== "paragraph" || marked.plainText.trim() !== OBJECT_SIGN) {
+    return null;
+  }
+  const above = blocks
+    .slice(0, blocks.indexOf(marked))
+    .findLast((block) => block.type === "heading");
+  return above?.type === "heading" ? above : null;
+};
+
+type MarkedBlock = { block: Block; gaps: readonly TextGap[] };
+
+type ActMarks = {
+  /** Every block that marks missing words. */
+  all: readonly MarkedBlock[];
+  /** Those whose marks speak for more than their own place, with these alone. */
+  wide: readonly MarkedBlock[];
+};
+
+const actMarksByBlocks = new WeakMap<readonly Block[], ActMarks>();
+
+/**
+ * Nearly every act has no mark, and a page reads many provisions of one act,
+ * so an act is walked for its marks once.
+ */
+const actMarks = (blocks: readonly Block[]): ActMarks => {
+  const known = actMarksByBlocks.get(blocks);
+  if (known !== undefined) {
+    return known;
+  }
+  const all = blocks.flatMap((block): MarkedBlock[] => {
+    const gaps = blockGaps(block);
+    return gaps.length === 0 ? [] : [{ block, gaps }];
+  });
+  const wide = all.flatMap(({ block, gaps }): MarkedBlock[] => {
+    const wideGaps = gaps.filter(isWideGap);
+    return wideGaps.length === 0 ? [] : [{ block, gaps: wideGaps }];
+  });
+  const marks = { all, wide };
+  actMarksByBlocks.set(blocks, marks);
+  return marks;
+};
+
+const placed = ({ block, gaps }: MarkedBlock): GapElsewhere[] =>
+  gaps.map((gap) => ({ ...gap, anchorId: block.anchorId }));
+
+/** The marks that speak for more than their own place, of an act shown whole. */
+export const wideGapsOf = (blocks: readonly Block[]): GapElsewhere[] =>
+  actMarks(blocks).wide.flatMap(placed);
+
+/**
+ * The marks outside `served` that speak for it all the same: of the whole
+ * act, or of a part `served` lies in. A reader of one paragraph has to know
+ * both. A part's mark in a heading, or alone in its block below one, speaks
+ * for all the heading opens; beside other words it speaks for its block and
+ * what is filed under it.
+ */
+export const gapsAround = (
+  { blocks, scheme }: StatuteBlocks<Block>,
+  served: readonly Block[],
+): GapElsewhere[] => {
+  const marks = actMarks(blocks).wide;
+  if (marks.length === 0) {
+    return [];
+  }
+  const stated = new Set(served);
+  const liesIn = (marked: Block): boolean => {
+    const heading = headingMarked(blocks, marked);
+    return heading === null
+      ? served.some(({ anchorId }) =>
+          anchorWithin(scheme, { ancestor: marked.anchorId, anchor: anchorId }),
+        )
+      : (blocksOwnedByHeading(blocks, heading) ?? []).some((block) =>
+          stated.has(block),
+        );
+  };
+  return marks
+    .filter(({ block }) => !stated.has(block))
+    .flatMap(({ block, gaps }) =>
+      placed({
+        block,
+        gaps: gaps.filter((gap) => concernsWholeAct(gap) || liesIn(block)),
+      }),
+    );
+};
+
+/**
+ * What an act that does not print a provision says about it. `absent`: the
+ * act does not have it. `unknown`: most of the act or a part is missing, and
+ * the provision may be in what is missing. The gaps are every one the act
+ * marks: a reader that states either answer states them too.
+ */
+export type ProvisionAbsence = {
+  type: "absent" | "unknown";
+  gaps: readonly GapElsewhere[];
+};
+
+/**
+ * The one place that decides whether a provision an act does not print is
+ * absent from it. Nothing else may say "absent", "repealed", "not yet" or
+ * "added" of a provision. A mark at a heading says that words are missing
+ * below it, not which: no number the act does not print can then be called
+ * absent.
+ */
+export const provisionAbsence = (
+  { blocks, scheme }: StatuteBlocks<Block>,
+  anchorId: string,
+): ProvisionAbsence => {
+  const { all, wide } = actMarks(blocks);
+  const open = wide.some(
+    ({ block, gaps }) =>
+      gaps.some(concernsWholeAct) ||
+      headingMarked(blocks, block) !== null ||
+      anchorWithin(scheme, { ancestor: block.anchorId, anchor: anchorId }),
+  );
+  return { type: open ? "unknown" : "absent", gaps: all.flatMap(placed) };
 };
 
 /**

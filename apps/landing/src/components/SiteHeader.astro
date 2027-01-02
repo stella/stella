@@ -32,40 +32,38 @@ const githubUrl = "https://github.com/stella/stella";
   data-site-header-overlay={overlay ? "" : undefined}
 >
   <nav
-    class="mx-auto flex w-full max-w-300 items-center justify-between px-4 py-4 sm:px-6"
+    class="mx-auto flex w-full max-w-332 items-center justify-between px-4 py-4 sm:px-6"
   >
-    <div class="flex items-center gap-6">
-      <div class="flex items-center gap-3">
-        <a
-          href={localizePath("/", locale)}
-          class="inline-flex min-h-11 shrink-0 items-center"
-        >
-          <img
-            src={locale === "ar"
-              ? "/images/stella-logo-ar.svg"
-              : "/images/stella-logo.svg"}
-            alt="stella"
-            class="h-6 dark:invert"
-          />
-        </a>
-        <span
-          class="hidden h-4 w-px sm:inline"
-          style="background: var(--border)"
-          aria-hidden="true"></span>
-        <a
-          href={githubUrl}
-          class="hidden min-h-11 min-w-11 items-center justify-center transition-opacity hover:opacity-70 sm:inline-flex"
-          style="color: var(--muted-foreground)"
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label={t("nav.github")}
-        >
-          <GitHubLogoIcon className="h-5 w-5" />
-        </a>
-      </div>
-
-      <MainNav current={current} />
+    <div class="flex items-center gap-3">
+      <a
+        href={localizePath("/", locale)}
+        class="inline-flex min-h-11 shrink-0 items-center"
+      >
+        <img
+          src={locale === "ar"
+            ? "/images/stella-logo-ar.svg"
+            : "/images/stella-logo.svg"}
+          alt="stella"
+          class="h-6 dark:invert"
+        />
+      </a>
+      <span
+        class="hidden h-4 w-px sm:inline"
+        style="background: var(--border)"
+        aria-hidden="true"></span>
+      <a
+        href={githubUrl}
+        class="hidden min-h-11 min-w-11 items-center justify-center transition-opacity hover:opacity-70 sm:inline-flex"
+        style="color: var(--muted-foreground)"
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={t("nav.github")}
+      >
+        <GitHubLogoIcon className="h-5 w-5" />
+      </a>
     </div>
+
+    <MainNav current={current} />
 
     <div class="flex items-center gap-2 sm:gap-3">
       <div class="hidden items-center gap-2 sm:flex">
@@ -85,6 +83,7 @@ const githubUrl = "https://github.com/stella/stella";
 </header>
 
 <style is:global>
+  header:has(.primary-menus > details[open]),
   .site-header-solid {
     border-color: var(--border);
   }
@@ -99,6 +98,7 @@ const githubUrl = "https://github.com/stella/stella";
     opacity: 0;
     transition: opacity 240ms;
   }
+  .site-header-overlay:has(.primary-menus > details[open])::before,
   .site-header-overlay.is-scrolled::before {
     opacity: 1;
   }

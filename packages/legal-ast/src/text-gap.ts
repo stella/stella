@@ -1,3 +1,4 @@
+// parser-output-unchanged: no parser writes the added kinds of missing text, so every parsed document keeps its output.
 // parser-output-unchanged: a helper that returns a block's stored text is renamed; no parser calls it.
 // parser-output-unchanged: law block projection is used only at delivery.
 // parser-output-unchanged: [case-law-citations] law reads do not participate in decision citation extraction.
@@ -17,20 +18,57 @@ import { pushEach } from "@stll/collections";
 
 import type { Block, DocumentAst } from "./document-ast.js";
 import { allDocumentBlocks, projectBlockText } from "./document-ast.js";
-import { hasInlineChildren, OBJECT_SIGN } from "./inline.js";
+import {
+  hasInlineChildren,
+  OBJECT_SIGN,
+  readableTextGapKind,
+} from "./inline.js";
 import type { Inline, InlineTextGap, TextGap, TextGapKind } from "./inline.js";
 
-/** Kinds that say something about the whole act, not about one place in it. */
-const ACT_GAP_KINDS: ReadonlySet<TextGapKind> = new Set(["title-page-only"]);
+/**
+ * Kinds that say something about the whole act, not about one place in it.
+ * Whose text lacks the words is another question: `officialTextLacks`.
+ */
+const ACT_GAP_KINDS: ReadonlySet<TextGapKind> = new Set([
+  "most-of-act",
+  "title-page-only",
+]);
 
 export const concernsWholeAct = ({ kind }: TextGap): boolean =>
   ACT_GAP_KINDS.has(kind);
+
+/** Kinds whose mark speaks for a part of the act, not for its own place. */
+const PART_GAP_KINDS: ReadonlySet<TextGapKind> = new Set([
+  "missing-in-source-part",
+]);
+
+export const concernsPart = ({ kind }: TextGap): boolean =>
+  PART_GAP_KINDS.has(kind);
+
+/** Whether a gap speaks for more than the place its mark stands at. */
+export const isWideGap = (gap: TextGap): boolean =>
+  concernsWholeAct(gap) || concernsPart(gap);
+
+/**
+ * What concerns the act first, then a part, then single places: a list cut
+ * short must not lose what speaks for the most text.
+ */
+export const wideGapsFirst = <Gap extends TextGap>(
+  gaps: readonly Gap[],
+): Gap[] => [
+  ...gaps.filter(concernsWholeAct),
+  ...gaps.filter(concernsPart),
+  ...gaps.filter((gap) => !isWideGap(gap)),
+];
 
 /** A gap, and the offset of its sign in the text beside it. */
 export type GapInText = TextGap & { at: number };
 
 /** A gap in a text read from blocks, and the block that marks it when known. */
 export type PlacedGap = GapInText & { anchorId: string | null };
+
+/** A gap outside a text, by the block that marks it. */
+export type GapElsewhere = Omit<PlacedGap, "at">;
 
 export type TextWithGaps<Gap extends GapInText = GapInText> = {
   text: string;
@@ -51,6 +89,16 @@ export const textGapInline = (gap: TextGap): InlineTextGap => ({
   children: [{ type: "text", text: OBJECT_SIGN }],
 });
 
+const signOffsets = (text: string): number[] => {
+  const offsets: number[] = [];
+  let at = text.indexOf(OBJECT_SIGN);
+  while (at !== -1) {
+    offsets.push(at);
+    at = text.indexOf(OBJECT_SIGN, at + OBJECT_SIGN.length);
+  }
+  return offsets;
+};
+
 /**
  * What each sign in the text of `inlines` stands for, in reading order: a gap,
  * or null for a picture's sign and for one the source itself prints.
@@ -61,11 +109,10 @@ const signsOf = (inlines: readonly Inline[]): (TextGap | null)[] => {
     if (inline.type === "gap") {
       signs.push(gapFields(inline));
     } else if (inline.type === "text") {
-      for (const character of inline.text) {
-        if (character === OBJECT_SIGN) {
-          signs.push(null);
-        }
-      }
+      pushEach(
+        signs,
+        signOffsets(inline.text).map(() => null),
+      );
     } else if (hasInlineChildren(inline)) {
       pushEach(signs, signsOf(inline.children));
     }
@@ -94,6 +141,11 @@ const blockSigns = (block: Block): (TextGap | null)[] => {
 export const blockGaps = (block: Block): TextGap[] =>
   blockSigns(block).filter((sign) => sign !== null);
 
+/** A block that only says something of the whole act, and is no part of it. */
+export const isActMark = (block: Block): boolean =>
+  block.plainText.trim() === OBJECT_SIGN &&
+  blockGaps(block).some(concernsWholeAct);
+
 /** Whether any of these blocks marks missing words. */
 export const blocksHoldTextGap = (blocks: readonly Block[]): boolean =>
   blocks.some((block) => blockGaps(block).length > 0);
@@ -102,15 +154,32 @@ export const blocksHoldTextGap = (blocks: readonly Block[]): boolean =>
 export const holdsTextGap = (ast: Pick<DocumentAst, "blocks">): boolean =>
   blocksHoldTextGap(allDocumentBlocks<Block>(ast));
 
-const signOffsets = (text: string): number[] => {
-  const offsets: number[] = [];
-  let at = text.indexOf(OBJECT_SIGN);
-  while (at !== -1) {
-    offsets.push(at);
-    at = text.indexOf(OBJECT_SIGN, at + OBJECT_SIGN.length);
-  }
-  return offsets;
-};
+/**
+ * Kinds that compare the official text in one language with the whole act:
+ * only an act published in several languages can be marked with them.
+ */
+const LANGUAGE_VERSION_GAP_KINDS: ReadonlySet<TextGapKind> = new Set([
+  "missing-in-source",
+  "missing-in-source-part",
+  "most-of-act",
+]);
+
+/**
+ * Whether the official text itself lacks the words, so that its source has
+ * nothing more to read. The other kinds name what only this copy lacks, also
+ * where they concern the whole act: of an act held as its title page the
+ * source has the rest.
+ */
+export const officialTextLacks = ({ kind }: TextGap): boolean =>
+  LANGUAGE_VERSION_GAP_KINDS.has(kind);
+
+/** Whether a document marks words its own language version lacks. */
+export const holdsLanguageVersionGap = (
+  ast: Pick<DocumentAst, "blocks">,
+): boolean =>
+  allDocumentBlocks<Block>(ast).some((block) =>
+    blockGaps(block).some(officialTextLacks),
+  );
 
 /** Whether `text` holds the same number of signs (`U+FFFC`) as `blocks`. */
 export const textSignsMatchBlocks = (
@@ -260,7 +329,8 @@ export const inlinesOfTextWithGaps = (part: TextWithGaps): Inline[] => {
   return [
     ...before.flatMap(({ gap, words: text }) => [
       ...words(text),
-      textGapInline(gap),
+      // A server newer than this reader may send a kind it does not know.
+      textGapInline({ ...gap, kind: readableTextGapKind(gap.kind) }),
     ]),
     ...(before.length === 0
       ? [{ type: "text" as const, text: rest }]

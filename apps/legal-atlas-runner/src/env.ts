@@ -58,6 +58,13 @@ const readBooleanEnv = ({ name, fallback }: BooleanEnvOptions): boolean => {
 
 export const LEGAL_ATLAS_RUNNER_ENV = {
   adapterActivation: readAdapterActivation(Bun.env),
+  // Preserve raw strings (including empty strings) so load-mode guards fail closed on empty values.
+  caseLawOnlySources: Bun.env["CASE_LAW_ONLY_SOURCES"],
+  caseLawIngestRunId: Bun.env["CASE_LAW_INGEST_RUN_ID"],
+  caseLawMinFreeStorageGib: Bun.env["CASE_LAW_MIN_FREE_STORAGE_GIB"],
+  caseLawLoadLogin: Bun.env["CASE_LAW_LOAD_LOGIN"],
+  dbLoadGateRdsInstanceIdentifier:
+    Bun.env["DB_LOAD_GATE_RDS_INSTANCE_IDENTIFIER"],
   maxConcurrentDbWrites: readIntegerEnv({
     name: "MAX_CONCURRENT_DB_WRITES",
     fallback: 2,

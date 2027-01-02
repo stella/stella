@@ -3,6 +3,7 @@ import { Result, TaggedError } from "better-result";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import type { StoredRawReadError } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
   decodeSourceRawEnvelope,
   decodeSourceRawEnvelopeObjects,
@@ -11,6 +12,10 @@ import {
 } from "@stll/case-law-ingestion-core/source-raw-envelope";
 
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  checkedPayloadReader,
+  isStoredPayloadMismatch,
+} from "@/api/lib/case-law/checked-payload-reader";
 import {
   type CaseLawPayloadOwner,
   readAdmittedCaseLawPayload,
@@ -39,13 +44,13 @@ export class SkDocumentRawStorageError extends TaggedError(
 
 /** The external storage boundary; tests supply an in-memory object store. */
 export type SkDocumentRawStorage = {
-  read: typeof readAdmittedCaseLawStoredRaw;
+  readStoredRaw: typeof readAdmittedCaseLawStoredRaw;
   writeBinary: typeof writeSourceBinary;
   writeEnvelope: typeof writeCaseLawRawPayload;
 };
 
 export const skDocumentRawStorage: SkDocumentRawStorage = {
-  read: readAdmittedCaseLawStoredRaw,
+  readStoredRaw: readAdmittedCaseLawStoredRaw,
   writeBinary: writeSourceBinary,
   writeEnvelope: writeCaseLawRawPayload,
 };
@@ -86,6 +91,7 @@ export const captureSkDocumentRaw = async ({
     | RawSourceWriteFailure
     | SkDocumentRawMissingError
     | SkDocumentRawStorageError
+    | StoredRawReadError
   >
 > => {
   const captured = await Result.tryPromise({
@@ -98,15 +104,23 @@ export const captureSkDocumentRaw = async ({
                 await readAdmittedCaseLawPayload(
                   storedKey.owner,
                   async () =>
-                    await storage.read(
-                      storedKey.owner,
-                      storedKey.key,
-                      LIMITS.corpusPayloadMaxDecompressedBytes,
-                      signal,
-                    ),
+                    await checkedPayloadReader(
+                      async (key) =>
+                        await storage.readStoredRaw(
+                          storedKey.owner,
+                          key,
+                          LIMITS.corpusPayloadMaxDecompressedBytes,
+                          signal,
+                        ),
+                    ).read(storedKey.key),
                 ),
             );
       if (Result.isError(read)) {
+        // Only an envelope that matches its key is written again beside the
+        // new file. Named, for the caller to settle.
+        if (isStoredPayloadMismatch(read.error)) {
+          return Result.err(read.error);
+        }
         return Result.err(
           new SkDocumentRawStorageError({
             message: "Deferred document raw storage failed",

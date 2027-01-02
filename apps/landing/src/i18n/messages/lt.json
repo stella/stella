@@ -54,6 +54,18 @@
     "getCli": "Atsisiųskite CLI",
     "startFree": "Pradėkite nemokamai"
   },
+  "community": {
+    "decisions": "Prieinami teismų sprendimai",
+    "downloads": "npm paketų atsisiuntimai",
+    "languages": "Palaikomos kalbos",
+    "millions": "Milijonai",
+    "more": "… ir daugelis kitų",
+    "ofDownloads": "atsisiuntimų iš npm",
+    "pause": "Pristabdyti",
+    "people": "Bendruomenė",
+    "play": "Leisti",
+    "title": "Programą stella kuria ir naudoja teisininkai ir inžinieriai iš viso pasaulio."
+  },
   "footer": {
     "agent": "Pokalbis su DI",
     "anonymization": "Anonimizavimas",
@@ -105,20 +117,147 @@
     "changelog": "Pakeitimų žurnalas",
     "chooseLanguage": "Pasirinkite kalbą",
     "docxEditor": "Atskiras DOCX redaktorius",
-    "featurePreviews": {
-      "documents": {
-        "comments": "Komentarai"
+    "github": "stella platformoje GitHub",
+    "groups": {
+      "contact": "Susisiekite",
+      "follow": "Sekite „stella“",
+      "start": "Pirmieji žingsniai",
+      "trust": "Pasitikėjimas",
+      "updates": "Naujienos"
+    },
+    "linkScenes": {
+      "addDocuments": "Pridėti dokumentų",
+      "answer": "Pabandykite jį įrašyti kaip šabloną.",
+      "askQuestion": "Užduoti klausimą",
+      "body": "Norėtume išbandyti programą stella…",
+      "community": "bendruomenė",
+      "controls": "Jūsų nuostatos",
+      "createMatter": "Sukurti bylą",
+      "earlier": "Anksčiau",
+      "edit": "Gali redaguoti",
+      "gettingStarted": "Pirmieji žingsniai",
+      "handling": "Duomenų tvarkymas",
+      "history": "Paslaugos istorija · Pavyzdys",
+      "message": "Naujas laiškas",
+      "notes": "Komandos naujienos",
+      "providers": "Modelių teikėjai",
+      "question": "Kaip vėl panaudoti juodraštį?",
+      "ready": "Paruošta",
+      "setup": "Komandos nustatymai",
+      "starting": "Paleidžiamos paslaugos…",
+      "subject": "Tema",
+      "to": "Kam",
+      "today": "Šiandien",
+      "view": "Tik skaityti",
+      "workspace": "Atvirojo kodo teisinio darbo sritis"
+    },
+    "menu": {
+      "links": {
+        "Discord": {
+          "caption": "Paprašykite stella bendruomenės patarimo.",
+          "description": "Klauskite ir dalykitės idėjomis",
+          "title": "Prisijunkite prie pokalbio"
+        },
+        "GitHub": {
+          "caption": "Peržiūrėkite pirminį kodą, užduotis arba pasiūlykite pakeitimą.",
+          "description": "Kodas ir versijos",
+          "title": "Naršykite kodo saugyklą"
+        },
+        "LinkedIn": {
+          "caption": "Gaukite komandos naujienas ir pranešimus.",
+          "description": "Komandos naujienos",
+          "title": "Sekite stella tinkle „LinkedIn“"
+        },
+        "X": {
+          "caption": "Skaitykite trumpus pranešimus apie naujas funkcijas.",
+          "description": "Produkto naujienos",
+          "title": "Sekite stella tinkle „X“"
+        },
+        "aiFactSheet": {
+          "caption": "Susipažinkite su modeliais, duomenų tvarkymu ir savo pasirinkimais.",
+          "description": "Kaip stella naudoja DI",
+          "title": "DI programoje stella"
+        },
+        "blog": {
+          "caption": "Atraskite naujas funkcijas ir sužinokite, kaip jas taikyti praktiškai.",
+          "description": "Naujienos ir vadovai",
+          "title": "Skaitykite tinklaraštį"
+        },
+        "contact": {
+          "caption": "Papasakokite, ką dirbate ir kaip galime padėti.",
+          "description": "Susisiekite su komanda",
+          "title": "Parašykite mums"
+        },
+        "documentation": {
+          "caption": "Sukurkite bylą, pridėkite dokumentų ir užduokite klausimą.",
+          "description": "Išmokite naudotis programa stella",
+          "title": "Sukurkite pirmąją bylą"
+        },
+        "press": {
+          "caption": "Atsisiųskite stella logotipą, simbolį ir medžiagą spaudai.",
+          "description": "Logotipai ir medžiaga spaudai",
+          "title": "Atsisiųskite prekės ženklo medžiagą"
+        },
+        "security": {
+          "caption": "Sužinokite, kaip stella valdo prieigą prie bylos failų.",
+          "description": "Duomenų apsaugos priemonės",
+          "title": "Patikrinkite prieigos teises"
+        },
+        "selfHost": {
+          "caption": "Patikrinkite reikalavimus ir vadovaukitės diegimo instrukcijomis.",
+          "description": "Paleiskite stella savo serveriuose",
+          "title": "Diekite stella savarankiškai"
+        },
+        "status": {
+          "caption": "Peržiūrėkite dabartinę būseną ir ankstesnius sutrikimus.",
+          "description": "Patikrinkite paslaugų prieinamumą",
+          "title": "Paslaugų būsena"
+        }
       },
-      "matters": {
-        "done": "Atlikta",
-        "inProgress": "Vykdoma",
-        "open": "Atvira"
-      },
-      "research": {
-        "caseLaw": "Teismų praktika"
+      "practice": "Praktikoje",
+      "products": {
+        "agent": {
+          "caption": "Paspaudę nuorodą atversite pirminį dokumentą.",
+          "description": "Klauskite ir tikrinkite šaltinius",
+          "title": "Patikrinkite atsakymą"
+        },
+        "anonymization": {
+          "caption": "Prieš bendrindami failą paslėpkite vardus, pavardes ir adresus.",
+          "description": "Pašalinkite asmens duomenis",
+          "title": "Nuasmeninkite dokumentą"
+        },
+        "cli-mcp": {
+          "caption": "Tvarkykite bylos failus komandų eilutėje.",
+          "description": "Prijunkite įrankius ir DI programas",
+          "title": "Kurkite juodraštį terminale"
+        },
+        "editor": {
+          "caption": "Sužinokite, kas pasikeitė sutarties sąlygoje.",
+          "description": "Redaguokite ir sekite pakeitimus",
+          "title": "Peržiūrėkite sutartį"
+        },
+        "public-data": {
+          "caption": "Pereikite prie reikiamos teismo sprendimo ištraukos.",
+          "description": "Ieškokite teismų praktikoje ir registruose",
+          "title": "Raskite teismo sprendimą"
+        },
+        "tabular-review": {
+          "caption": "Palyginkite įspėjimo terminus ir atverkite kiekviename atsakyme nurodytą sąlygą.",
+          "description": "Palyginkite dokumentus lentelėje",
+          "title": "Peržiūrėkite kelias sutartis"
+        },
+        "templates": {
+          "caption": "Užpildykite šabloną bylos duomenimis.",
+          "description": "Naudokite savo šablonus",
+          "title": "Parenkite juodraštį"
+        },
+        "workspace": {
+          "caption": "Susijusius failus ir užduotis rasite vienoje vietoje.",
+          "description": "Tvarkykite failus pagal bylas",
+          "title": "Atverkite bylą"
+        }
       }
     },
-    "github": "stella platformoje GitHub",
     "openMenu": "Atidaryti naršymo meniu",
     "pillars": {
       "data": "Duomenys",
@@ -175,6 +314,36 @@
         "eyebrow": "Darbo sritis",
         "title": "Bylos, dokumentai, peržiūra ir pokalbiai vienoje darbo srityje."
       }
+    },
+    "scenes": {
+      "agreement": "Sutartis",
+      "answer": "Ji baigiasi 2027 m. birželio 30 d.",
+      "buyer": "Pirkėjas",
+      "contact": "Dėl pasirašytos sutarties kopijos kreipkitės šiuo adresu – {name}, {address}.",
+      "distribution": "Platinimas",
+      "draftSaved": "Juodraštis įrašytas į bylą",
+      "extract": "Teisinio patikrinimo ištrauka",
+      "fieldsFilled": "Užpildyta 12 laukų",
+      "friday": "Penktadienis",
+      "judgment": "Sprendimas · 18 punktas",
+      "lease": "Nuoma.pdf",
+      "notice": "Įspėjimo terminas",
+      "project": "Projektas „Atlas“",
+      "question": "Kada baigiasi nuomos sutartis?",
+      "review": "Peržiūrėti juodraštį",
+      "ruling": "Gavus laišką prasidėjo {noticePeriod}.",
+      "search": "Teismų praktika · „įspėjimo terminas“",
+      "searchTerm": "įspėjimo terminas",
+      "services": "Paslaugos",
+      "signature": "Siųsti pasirašyti",
+      "sixtyDays": "60 dienų",
+      "supplier": "Tiekėjas",
+      "supply": "Tiekimas",
+      "template": "Šią sutartį sudaro {buyer} ir {supplier}.",
+      "termination": "Bet kuri šalis gali nutraukti sutartį raštu įspėjusi kitą šalį prieš {days} dienų.",
+      "thirtyDays": "30 dienų",
+      "trackedChanges": "Keitimų sekimas · 4.2 punktas",
+      "tuesday": "Antradienis"
     },
     "security": "Saugumas"
   },

@@ -10,6 +10,7 @@ import type { StoredRawResultReader } from "@stll/case-law-ingestion-core/ingest
 import { sourceFingerprint } from "@stll/case-law-ingestion-core/source-fingerprint";
 import { decodeBytes } from "@stll/mojibake/charsets";
 
+import { checkedPayloadReader } from "@/api/lib/case-law/checked-payload-reader";
 import { CaseLawPayloadDeniedError } from "@/api/lib/case-law/payload-denied-error";
 import {
   caseLawPayloadDenial,
@@ -232,11 +233,19 @@ export const bindAdmittedCaseLawEnvelopeObjects = ({
 
 const STORED_RAW_FINGERPRINT_TIMEOUT_MS = 30_000;
 
-const fingerprintStoredEnvelope = async (
-  envelope: Uint8Array,
-  owner: CaseLawPayloadOwner,
-  envelopeKey: string,
-) => {
+type FingerprintStoredEnvelopeOptions = {
+  envelope: Uint8Array;
+  envelopeKey: string;
+  owner: CaseLawPayloadOwner;
+  readFile: StoredRawResultReader;
+};
+
+const fingerprintStoredEnvelope = async ({
+  envelope,
+  envelopeKey,
+  owner,
+  readFile,
+}: FingerprintStoredEnvelopeOptions) => {
   const storedEnvelope = decodeStoredEnvelopeText(envelope);
   if (storedEnvelope === null) {
     return Result.err(invalidStoredEnvelope(envelopeKey));
@@ -248,13 +257,7 @@ const fingerprintStoredEnvelope = async (
   const readObject = bindAdmittedCaseLawEnvelopeObjects({
     owner,
     envelope,
-    read: async (key) =>
-      await readAdmittedCaseLawStoredRaw(
-        owner,
-        key,
-        LIMITS.corpusPayloadMaxDecompressedBytes,
-        AbortSignal.timeout(STORED_RAW_FINGERPRINT_TIMEOUT_MS),
-      ),
+    read: readFile,
   });
   const objects = Result.all(
     await Promise.all(
@@ -294,7 +297,9 @@ export const sourceFingerprintFromStoredRaw = async (
   key: string,
   owner: CaseLawPayloadOwner,
 ) => {
-  const payload = await readAdmittedCaseLawStoredRaw(owner, key);
+  const payload = await checkedPayloadReader(
+    async (asked) => await readAdmittedCaseLawStoredRaw(owner, asked),
+  ).read(key);
   if (Result.isError(payload)) {
     return payload;
   }
@@ -308,5 +313,18 @@ export const sourceFingerprintFromStoredRaw = async (
       }),
     );
   }
-  return await fingerprintStoredEnvelope(payload.value, owner, key);
+  return await fingerprintStoredEnvelope({
+    envelope: payload.value,
+    envelopeKey: key,
+    owner,
+    readFile: checkedPayloadReader(
+      async (asked) =>
+        await readAdmittedCaseLawStoredRaw(
+          owner,
+          asked,
+          LIMITS.corpusPayloadMaxDecompressedBytes,
+          AbortSignal.timeout(STORED_RAW_FINGERPRINT_TIMEOUT_MS),
+        ),
+    ).read,
+  });
 };

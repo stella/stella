@@ -78,6 +78,7 @@ import {
   guardPostgresSuiteSeeding,
   insertProjectedFixtureDecisions,
 } from "@/api/tests/helpers/corpus-projection-seeding-guard-postgres";
+import { DAMAGED_PAYLOADS } from "@/api/tests/helpers/damaged-payload";
 import { runEuCompletionTickFixture } from "@/api/tests/helpers/eu-completion-tick";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { publisherGateRedisFixture } from "@/api/tests/helpers/publisher-gate-redis-fixture";
@@ -1899,6 +1900,71 @@ if (!databaseUrl || !enabled) {
         }
       });
     }, 30_000);
+
+    for (const { form, damage } of DAMAGED_PAYLOADS) {
+      test(`a stored payload ${form} sends its completion to review and asks the publisher nothing`, async () => {
+        await withSource(async (sourceId) => {
+          const storage = startCompletionFixtureStorage();
+          try {
+            const { row, receipt, store } = await fetchedApprovedFixture(
+              sourceId,
+              {
+                pendingPart: "formex",
+                receiptStage: "pending",
+                coherentCapture: true,
+                useCanonicalWriter: true,
+              },
+            );
+            const key =
+              row.sourceRawS3Key ?? panic("Expected a stored payload");
+            const intact =
+              storage.objects.get(`${envBase.S3_BUCKET}/${key}`) ??
+              panic("Expected the stored payload's object");
+            storage.put(envBase.S3_BUCKET, key, damage(intact.bytes));
+            const gate = fixtureGate();
+            await withPublisher({
+              respond: async () =>
+                await Promise.resolve(new Response(null, { status: 500 })),
+              run: async (sent) => {
+                const report = await withPublisherGateFixture(
+                  gate.dependencies,
+                  async () =>
+                    await runEuCompletionTickFixture(
+                      AbortSignal.timeout(20_000),
+                      healthyCompletionFixture,
+                    ),
+                );
+                expect(report).toMatchObject({
+                  status: "completed",
+                  attempted: 1,
+                  applied: 0,
+                  requests: 0,
+                });
+                expect(sent).toEqual([]);
+                expect(await store.getReceipt(receipt.id)).toMatchObject({
+                  status: "review-required",
+                  detail: expect.stringContaining(key),
+                });
+                expect(
+                  await db
+                    .select()
+                    .from(caseLawDecisions)
+                    .where(eq(caseLawDecisions.id, row.id)),
+                ).toEqual([row]);
+                expect(
+                  storage.requests.filter(
+                    (request) =>
+                      request.method === "GET" && request.key === key,
+                  ),
+                ).toHaveLength(1);
+              },
+            });
+          } finally {
+            storage.stop();
+          }
+        });
+      });
+    }
 
     test("actual scheduled wiring recovers an approved fetched envelope through the canonical writer", async () => {
       await withSource(async (sourceId) => {

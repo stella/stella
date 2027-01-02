@@ -17,7 +17,7 @@ type ProductRegistry = {
 // so a new pillar cannot silently disappear from a menu or route when its
 // product module is missing. Object declaration order is retained for generated
 // catalogue and metadata output; menu ordering still comes from pillars.ts.
-export const productBySlug = {
+const productBySlug = {
   "public-data": publicData,
   anonymization,
   "tabular-review": tabularReview,

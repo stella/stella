@@ -1,0 +1,5 @@
+{
+  "metric": "lint-suppression-directives",
+  "delta": 5,
+  "reason": "Four readers of stored payloads compare the bytes with a digest or a whole key their own row records, which says more than the key's last segment; each call names that comparison instead of reading through checkedPayloadReader."
+}

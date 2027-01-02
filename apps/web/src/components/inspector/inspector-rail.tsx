@@ -1,8 +1,7 @@
 import type { ReactElement } from "react";
 import { useRef, useState } from "react";
 
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -53,7 +52,7 @@ import type {
   InspectorTab,
   InspectorTabsStore,
 } from "@/components/inspector/inspector-tabs-store";
-import { buildMaximizeTabAction } from "@/components/inspector/maximize-tab";
+import { useMaximizeTabAction } from "@/components/inspector/maximize-tab";
 import { useRouteWorkspaceId } from "@/components/inspector/use-route-workspace-id";
 import { useTabContextMenu } from "@/components/inspector/use-tab-context-menu";
 import { getInspectorView } from "@/components/inspector/view-registry";
@@ -380,20 +379,12 @@ const VerticalTabCell = ({
   const [dragOver, setDragOver] = useState(false);
   const tooltipLabel = tab.label;
   const tabRef = useRef<HTMLButtonElement>(null);
-  const tabNavigate = useNavigate();
-  const tabQueryClient = useQueryClient();
-  const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
-
   const contextMenu = useTabContextMenu({
     canRename: tab.type !== "matter",
     tabId: tab.id,
     tabLabel: tab.label,
     onClose,
-    onMaximize: buildMaximizeTabAction(tab, {
-      activeOrganizationId,
-      navigate: tabNavigate,
-      queryClient: tabQueryClient,
-    }),
+    ...useMaximizeTabAction(tab),
   });
 
   // Flash the tab on (re-)activation from elsewhere (a document link, a chat

@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, asc, eq, inArray, lte, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, lte, sql } from "drizzle-orm";
 
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
@@ -39,9 +39,8 @@ import { listS3ObjectPage } from "@/api/lib/s3";
  *
  * Objects in the layout that came before (one content-addressed key per
  * source, shared by every decision served the same bytes) cannot be deleted
- * for one decision on its word alone. The source-wide legacy sweep deletes
- * them once it has proven nothing live names them, and an erased decision's
- * entry stays until it has.
+ * for one decision on its word alone. An erased decision's entry stays open
+ * as pending while the source still holds objects of that layout.
  */
 
 type CaseLawRawOwner = {
@@ -173,8 +172,14 @@ export const readRawPrefixStates = async (
   return states;
 };
 
+type LegacyReferencesOptions = {
+  sourceId: SafeId<"caseLawSource">;
+  /** Rows of each kind to read at most. */
+  limit: number;
+};
+
 /**
- * Whether a live decision of the source still names a legacy key.
+ * The live decisions of the source that still name a legacy key.
  *
  * A legacy object is shared by content, so the only way to know nothing
  * live needs one is that nothing live names that layout at all: a row's
@@ -187,24 +192,18 @@ export const readRawPrefixStates = async (
  */
 export const liveLegacyReferenceQuery = (
   tx: Transaction,
-  {
-    sourceId,
-    exceptDecisionId,
-  }: {
-    sourceId: SafeId<"caseLawSource">;
-    /** A decision being erased, whose own row no longer counts. */
-    exceptDecisionId?: SafeId<"caseLawDecision">;
-  },
+  { sourceId, limit }: LegacyReferencesOptions,
 ) =>
   tx
-    .select({ id: caseLawDecisions.id })
+    .select({
+      id: caseLawDecisions.id,
+      key: caseLawDecisions.sourceRawS3Key,
+      textWithdrawnAt: caseLawDecisions.textWithdrawnAt,
+    })
     .from(caseLawDecisions)
     .where(
       and(
         eq(caseLawDecisions.sourceId, sourceId),
-        exceptDecisionId === undefined
-          ? undefined
-          : ne(caseLawDecisions.id, exceptDecisionId),
         liveCaseLawLegacyReferenceSql({
           decisionId: caseLawDecisions.id,
           redactedAt: caseLawDecisions.redactedAt,
@@ -213,15 +212,7 @@ export const liveLegacyReferenceQuery = (
         }),
       ),
     )
-    .limit(1);
-
-export const sourceHasLiveLegacyReferences = async (
-  tx: Transaction,
-  options: Parameters<typeof liveLegacyReferenceQuery>[1],
-): Promise<boolean> => {
-  const found = await liveLegacyReferenceQuery(tx, options);
-  return found.length > 0;
-};
+    .limit(limit);
 
 export type CaseLawRawSweepOutcome =
   | { type: typeof RAW_PREFIX_STATE.LIVE }
@@ -230,9 +221,9 @@ export type CaseLawRawSweepOutcome =
       type: "swept";
       /**
        * Whether the source still holds objects of the older, source-wide
-       * layout. The decision may have been served bytes stored there, and
-       * they are deleted only by the source-wide legacy sweep, so until
-       * that has run the entry is kept and the erasure is not complete.
+       * layout. The decision may have been served bytes stored there, so while
+       * the source holds any of those objects the entry is kept and the
+       * erasure stays pending.
        */
       legacy: "none" | "pending";
     }
@@ -283,10 +274,9 @@ const sourceHoldsLegacyRawObjects = async (
  *
  * An erased or never-written decision's prefix is deleted. Objects of the
  * older layout are not: they are shared by content, so none is deleted on
- * one decision's word; the source-wide legacy sweep deletes them once it has
- * proven nothing live names them. The entry stays, and the erasure reads
- * as pending, until the source holds none. It is retired only after its
- * settle time, by which every write that started before it is over.
+ * one decision's word. The entry stays, and the erasure reads as pending,
+ * until the source holds none. It is retired only after its settle time, by
+ * which every write that started before it is over.
  */
 export const sweepCaseLawRawDecision = async ({
   scopedDb,

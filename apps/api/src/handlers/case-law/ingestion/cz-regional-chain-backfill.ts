@@ -47,17 +47,17 @@ import {
   czRegionalEnvelopeWithChain,
   fetchCzRegionalAffectingDocs,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-regional";
-import { applyStoredDecisionBackfill } from "@/api/handlers/case-law/ingestion/pipeline/stored-decision-backfill";
+import {
+  applyStoredDecisionBackfill,
+  readStoredBackfillPayload,
+} from "@/api/handlers/case-law/ingestion/pipeline/stored-decision-backfill";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   type DecisionTextAvailabilityColumns,
   decisionTextAvailabilitySelection,
 } from "@/api/lib/case-law/decision-text-availability";
-import {
-  caseLawPayloadOwnerFromRow,
-  type CaseLawPayloadRawReader,
-  readAdmittedCaseLawPayload,
-} from "@/api/lib/case-law/payload-read-admission";
+import { caseLawPayloadOwnerFromRow } from "@/api/lib/case-law/payload-read-admission";
+import type { CaseLawPayloadRawReader } from "@/api/lib/case-law/payload-read-admission";
 import {
   type TimestampCasToken,
   timestampCasToken,
@@ -97,6 +97,8 @@ export type CzRegionalChainBackfillReport = {
   applied: number;
   /** Rows whose stored payload could not be read or re-parsed. */
   unreadable: number;
+  /** Rows left as they are: the stored payload is not the one its key names. */
+  mismatched: number;
   /** Rows the publisher did not answer for; a later run asks again. */
   deferred: number;
   /** Rows refused because another decision already holds the adopted id. */
@@ -235,6 +237,7 @@ export const runCzRegionalChainBackfill = async ({
     stoppedBecause: BACKFILL_STOP_REASON.SOURCE_EXHAUSTED,
     applied: 0,
     unreadable: 0,
+    mismatched: 0,
     deferred: 0,
     identityConflicts: 0,
     requestsSpent: 0,
@@ -263,20 +266,24 @@ export const runCzRegionalChainBackfill = async ({
       panic("The cz-regional adapter no longer re-parses a stored payload"));
 
   const writeRow = async (row: BackfillRow, chainRaw: string) => {
-    const owner = caseLawPayloadOwnerFromRow({
-      decisionId: row.id,
-      generation: row.updateToken,
-      redactedAt: row.redactedAt,
-      textWithdrawnAt: row.textWithdrawnAt,
+    const stored = await readStoredBackfillPayload({
+      report,
+      row,
+      owner: caseLawPayloadOwnerFromRow({
+        decisionId: row.id,
+        generation: row.updateToken,
+        redactedAt: row.redactedAt,
+        textWithdrawnAt: row.textWithdrawnAt,
+      }),
+      readStoredRaw,
     });
-    const stored = await readAdmittedCaseLawPayload(
-      owner,
-      async () => await readStoredRaw(row.sourceRawS3Key, owner),
-    );
+    if (stored.type === "mismatched") {
+      return;
+    }
     const parts =
-      stored === null
+      stored.type === "absent"
         ? null
-        : decodeSourceRawEnvelope(new TextDecoder().decode(stored));
+        : decodeSourceRawEnvelope(new TextDecoder().decode(stored.bytes));
     if (parts === null) {
       report.unreadable += 1;
       return;

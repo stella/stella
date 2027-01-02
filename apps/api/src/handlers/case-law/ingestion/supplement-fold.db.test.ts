@@ -4,6 +4,7 @@ import {
   afterEach,
   beforeAll,
   beforeEach,
+  describe,
   expect,
   test,
 } from "bun:test";
@@ -48,6 +49,7 @@ import { ABSORBED_INTO_METADATA_KEY } from "@/api/lib/case-law/decision-absorpti
 import { publishedCaseLawDecisionFor } from "@/api/lib/case-law/published-decisions-sql";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import { DAMAGED_PAYLOADS } from "@/api/tests/helpers/damaged-payload";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
@@ -290,6 +292,94 @@ const citationsOf = async (decisionId: SafeId<"caseLawDecision">) =>
   )
     .map(({ citationText }) => citationText)
     .toSorted(byCodeUnit);
+
+describe("a stored payload that is not the one its key names", () => {
+  test.each(DAMAGED_PAYLOADS)(
+    "$form is named, its row stays, and the fold goes on",
+    async ({ damage }) => {
+      const sourceId = createSafeId<"caseLawSource">();
+      await db.insert(caseLawSources).values({
+        id: sourceId,
+        adapterKey: `${ADAPTER_KEYS.PL_COURTS}-${sourceId}`,
+        name: "pl-courts damaged fold fixture",
+      });
+      const sourceLease =
+        (await acquireCaseLawSourceIngestionLease({ scopedDb, sourceId })) ??
+        panic("expected the source lease to be free");
+      for (const input of [
+        rulingInput(SEED.sameDayRuling),
+        rulingInput(SEED.laterRuling),
+        legacyReasonsInput(SEED.sameDayReasons),
+        legacyReasonsInput(SEED.laterReasons),
+      ]) {
+        // db-await-in-loop: four fixture rows on the source's own counter
+        (
+          await processDecision({
+            input,
+            sourceId,
+            scopedDb,
+            observedAt: new Date("2026-09-01T00:00:00.000Z"),
+            observationOrder: await allocateSourceObservationOrder({
+              leaseToken: sourceLease.leaseToken,
+              scopedDb,
+              sourceId,
+            }),
+          })
+        ).unwrap();
+      }
+      const before = await rowOf(sourceId, 1001);
+      const ruling = await rowOf(sourceId, 1002);
+      const [stored] = await db
+        .select({ key: caseLawDecisions.sourceRawS3Key })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, before.id));
+      const key = stored?.key ?? panic("expected a stored payload");
+      const reads: string[] = [];
+
+      const report = await foldStoredSupplements({
+        scopedDb,
+        sourceId,
+        adapter: plCourtsAdapter,
+        readStoredRaw: async (asked) => {
+          reads.push(asked);
+          const read = await readStoredRaw(asked);
+          return asked === key
+            ? read.map((bytes) =>
+                damage(bytes ?? panic("expected the stored bytes")),
+              )
+            : read;
+        },
+        sourceLease,
+        decisionTypes: [PL_COURTS_PRE_SUPPLEMENT_REASONS_DECISION_TYPE],
+        limit: 100,
+        pageSize: 2,
+      });
+
+      expect(report).toMatchObject({
+        visited: 2,
+        haltReason: null,
+        outcomes: {
+          "payload-mismatch": 1,
+          [SUPPLEMENT_FOLD_OUTCOME.MERGED]: 1,
+          [SUPPLEMENT_FOLD_OUTCOME.REJECTED]: 0,
+        },
+        listed: [
+          {
+            id: before.id,
+            outcome: "payload-mismatch",
+            detail: expect.stringContaining(key),
+          },
+        ],
+      });
+      expect(await rowOf(sourceId, 1001)).toEqual(before);
+      expect(await rowOf(sourceId, 1002)).toEqual(ruling);
+      expect((await rowOf(sourceId, 2001)).fulltext).toContain(
+        "Uzasadnienie spisane później",
+      );
+      expect(reads.filter((asked) => asked === key)).toHaveLength(1);
+    },
+  );
+});
 
 test("the fold merges every reasons row into the ruling it explains and keeps the rest standing", async () => {
   const sourceId = createSafeId<"caseLawSource">();

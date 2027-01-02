@@ -19,7 +19,6 @@ import {
   stopButton,
   THREAD_URL,
   transcript,
-  widestPermission,
 } from "./computer";
 import { chatAnswerRanOn, chatTexts, proveLocalRun } from "./evidence";
 import { localRunTags } from "./scenarios";
@@ -215,7 +214,7 @@ test.describe("where new chats start", () => {
   });
 
   test(
-    "new chats start on the last Run on choice, and on Ask whatever permission was chosen before",
+    "new chats start on the last Run on choice, and default to Auto after an explicit Ask",
     {
       tag: localRunTags({
         group: "chat",
@@ -230,10 +229,8 @@ test.describe("where new chats start", () => {
         agent: "claude-code",
         model: "tool_calls",
       });
-      const widest = await widestPermission(page);
-      test.info().annotations.push({ type: "permission", description: widest });
-      await choosePermission(page, widest);
-      expect(await chosenPermission(page)).toEqual([widest]);
+      await choosePermission(page, "ask");
+      expect(await chosenPermission(page)).toEqual(["ask"]);
       await send(page, "Remember where this ran");
       await expect(answers(page, ANSWERS["claude-code"].answer)).toBeVisible({
         timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
@@ -246,7 +243,7 @@ test.describe("where new chats start", () => {
         agent: "claude-code",
         model: "tool_calls",
       });
-      expect(await chosenPermission(page)).toEqual(["ask"]);
+      expect(await chosenPermission(page)).toEqual(["auto"]);
 
       // Back in the cloud, the next new chat starts there while a model can
       // answer, though the computer is ready.

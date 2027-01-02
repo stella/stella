@@ -104,6 +104,7 @@ const emptySummary = (): DeferredDocumentDrainSummary => ({
     network: 0,
     "too-large": 0,
     unparseable: 0,
+    "stored-envelope": 0,
   } satisfies Record<DocumentFetchFailure, number>,
   filled: 0,
   lastError: undefined,

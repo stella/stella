@@ -6,7 +6,7 @@ set -euo pipefail
 
 archive=$1
 artifact=$2
-wanted=$3
+wanted=${3#sha256:}
 build=$4
 
 digest=$(shasum -a 256 "$archive" | cut -d ' ' -f 1)

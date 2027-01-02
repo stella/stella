@@ -99,6 +99,7 @@ import type {
   WithdrawalHold,
   WithdrawalHoldOwnerRef,
 } from "@/api/lib/legal-search/withdrawal-hold-store";
+import { logger } from "@/api/lib/observability/logger";
 
 /** Module-private, so only this module constructs an `ErasureWithdrawalEnd`. */
 const ERASURE_WITHDRAWAL: unique symbol = Symbol("erasureWithdrawalEnd");
@@ -583,6 +584,11 @@ const settleHold = async (
     case "recomposed":
       return Result.ok({ type: "recomposed", judgmentId });
     case "cannot-rebuild":
+      logger.warn("case_law.erasure.judgment_cannot_rebuild", {
+        judgmentId,
+        reason: recomposed.reason,
+        detail: recomposed.detail,
+      });
       await scope.scopedDb(
         async (tx) =>
           await markWithdrawalHoldCannotRebuildTx(tx, hold, recomposed.reason),

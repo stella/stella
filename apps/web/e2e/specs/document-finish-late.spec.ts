@@ -1,4 +1,4 @@
-import type { Locator, Page, Route } from "@playwright/test";
+import type { APIRequestContext, Locator, Page, Route } from "@playwright/test";
 import { panic } from "better-result";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -108,6 +108,22 @@ const typeIntoFirstLine = async (page: Page) => {
   await expect(
     page.locator(".layout-run-text", { hasText: TYPED }),
   ).toBeVisible(ready);
+};
+
+const readStoredLease = async (
+  request: APIRequestContext,
+  matter: OpenedMatter,
+) => {
+  const stored =
+    findFileFieldForProperty(
+      await readEntity(request, matter.id, matter.leaseId),
+      matter.filePropertyId,
+    ) ?? panic("The lease has no file");
+  return plainDocumentText(
+    await readDocumentXml(
+      await apiDownloadFileField(request, matter.id, stored.id),
+    ),
+  );
 };
 
 test("a document that takes longer to save on closing says so, and nothing else", async ({
@@ -265,15 +281,174 @@ test("a document left while the connection is gone is saved with every letter by
       `/entities/${matter.id}/entity/${matter.leaseId}`,
     ),
   ).toHaveLength(2);
-  const stored =
-    findFileFieldForProperty(
-      await readEntity(request, matter.id, matter.leaseId),
-      matter.filePropertyId,
-    ) ?? panic("The lease has no file");
-  const text = plainDocumentText(
-    await readDocumentXml(
-      await apiDownloadFileField(request, matter.id, stored.id),
-    ),
+  expect(await readStoredLease(request, matter)).toContain(TYPED);
+});
+
+/** A letter of neither the document nor `TYPED`. */
+const LATE_LETTER = "Q";
+const firstLine = (page: Page) => page.locator(".layout-run-text").first();
+const openContent = (page: Page) =>
+  page.locator('[aria-label="Document content"][contenteditable="true"]');
+
+/** Opens the lease for editing, with the cursor in its first line. */
+const openLease = async (
+  page: Page,
+  matter: OpenedMatter,
+  surface: "panel" | "page",
+) => {
+  if (surface === "panel") {
+    await page.goto(`/workspaces/${matter.id}/${matter.viewId}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await openSavedView(page, "Table", ready);
+    await openFile(page, LEASE);
+  } else {
+    await page.goto(
+      `/workspaces/${matter.id}/${matter.viewId}/document?entity=${matter.leaseId}&field=${matter.leaseFieldId}`,
+      { waitUntil: "domcontentloaded" },
+    );
+  }
+  await firstLine(page).click(ready);
+  await expect(openContent(page)).toBeVisible(ready);
+  await page.keyboard.press("End");
+};
+
+/** Notes whether the page ever shows the late letter, however briefly. */
+const watchLateLetter = async (page: Page) =>
+  await page.evaluateHandle((letter) => {
+    const seen = { late: false };
+    new MutationObserver(() => {
+      seen.late ||= [...document.querySelectorAll(".layout-run-text")].some(
+        (run) => run.textContent.includes(letter),
+      );
+    }).observe(document.body, {
+      characterData: true,
+      childList: true,
+      subtree: true,
+    });
+    return seen;
+  }, LATE_LETTER);
+
+/** Notes whether a document being left ever offers the switch of an open edit. */
+const watchModeSwitch = async (page: Page) =>
+  await page.evaluateHandle(() => {
+    const seen = { offered: false };
+    new MutationObserver(() => {
+      seen.offered ||=
+        window.location.pathname.startsWith("/law") &&
+        document.querySelector(".folio-tracking-mode") !== null;
+    }).observe(document, { attributes: true, childList: true, subtree: true });
+    return seen;
+  });
+
+const LAW_DATA = /\/v1\/(?:case|law)\//u;
+const SCRIPTS = /\.(?:js|tsx?)(?:\?|$)/u;
+
+/**
+ * Starts the step to the public law pages and keeps back what they need. A
+ * document with edits is saved first, which loads scripts of its own.
+ */
+const startLeaving = async (page: Page, needed: RegExp) => {
+  const answer = Promise.withResolvers<undefined>();
+  await page.route(needed, async (route: Route) => {
+    await answer.promise;
+    await route.fallback();
+  });
+  await page
+    .getByRole("link", { exact: true, name: messages.common.legalDatabase })
+    .first()
+    .click(ready);
+  await page.waitForURL(/\/law/u, { ...ready, waitUntil: "commit" });
+  return { arrive: () => answer.resolve(undefined) };
+};
+
+const lawHeading = (page: Page) =>
+  page.getByRole("heading", { level: 1, name: messages.common.legalDatabase });
+
+/** Goes on with something until the next page's own heading stands. */
+const untilLawPage = async (page: Page, act: () => Promise<void>) => {
+  await expect(async () => {
+    await act();
+    expect(await lawHeading(page).isVisible()).toBe(true);
+  }).toPass({ ...ready, intervals: [20] });
+};
+
+/** The editor draws its lines anew while it is typed into. */
+const spotInFirstLine = async (page: Page) => {
+  const spot = await page.waitForFunction(() => {
+    const line = document.querySelector(".layout-run-text");
+    const box = line?.getBoundingClientRect();
+    return box !== undefined && box.width > 0
+      ? { x: box.x + 5, y: box.y + 5 }
+      : null;
+  });
+  return (await spot.jsonValue()) ?? panic("The lease has no line");
+};
+
+// An extra check, with no key pressed: after a click on a link keys go to the
+// link, while inserted text finds its way back to where the cursor was.
+test("an open document takes no inserted text while its page is left", async ({
+  matter,
+  page,
+  request,
+}) => {
+  await openLease(page, matter, "panel");
+  const seen = await watchLateLetter(page);
+  const step = await startLeaving(page, SCRIPTS);
+  // The first one only brings the focus back.
+  await page.keyboard.insertText(LATE_LETTER);
+  await page.keyboard.insertText(LATE_LETTER);
+  await page.evaluate(
+    async () =>
+      await new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            resolve();
+          });
+        });
+      }),
   );
-  expect(text).toContain(TYPED);
+  expect(await seen.jsonValue()).toEqual({ late: false });
+  step.arrive();
+  await expect(lawHeading(page)).toBeVisible(ready);
+  expect(await readStoredLease(request, matter)).not.toContain(LATE_LETTER);
+});
+
+for (const surface of ["panel", "page"] as const) {
+  test(`a click into a saved document on the ${surface} opens no edit while its page is left`, async ({
+    matter,
+    page,
+    request,
+  }) => {
+    await openLease(page, matter, surface);
+    await page.keyboard.type(TYPED);
+    const { x, y } = await spotInFirstLine(page);
+    const seen = await watchLateLetter(page);
+    const modeSwitch = await watchModeSwitch(page);
+    const step = await startLeaving(page, LAW_DATA);
+    await untilLawPage(page, async () => {
+      await page.mouse.click(x, y);
+      await page.keyboard.type(LATE_LETTER);
+    });
+    expect(await seen.jsonValue()).toEqual({ late: false });
+    expect(await modeSwitch.jsonValue()).toEqual({ offered: false });
+    step.arrive();
+    expect(await readStoredLease(request, matter)).toContain(TYPED);
+  });
+}
+
+test("a document whose page is not left after all opens again and is saved", async ({
+  matter,
+  page,
+  request,
+}) => {
+  await openLease(page, matter, "panel");
+  const step = await startLeaving(page, LAW_DATA);
+  await page.goBack({ waitUntil: "commit" });
+  await expect(page).toHaveURL(/\/workspaces\//u, ready);
+  await typeIntoFirstLine(page);
+  step.arrive();
+  await closePanel(page);
+  await expect(panelHeader(page)).toHaveCount(0, ready);
+  expect(await readStoredLease(request, matter)).toContain(TYPED);
 });

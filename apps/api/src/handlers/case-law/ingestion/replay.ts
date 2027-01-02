@@ -30,7 +30,6 @@ import {
 import type { AdapterKey } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
   STORED_RAW_REPARSE_REJECTION,
-  StoredRawReadError,
   storedRawResultReader,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type {
@@ -148,6 +147,11 @@ import {
 } from "@/api/handlers/case-law/withdraw-document";
 import type { WithdrawCaseLawDecisionDocumentOutcome } from "@/api/handlers/case-law/withdraw-document";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  checkedPayloadReader,
+  emptyUnnamedPayloadCounts,
+} from "@/api/lib/case-law/checked-payload-reader";
+import type { CheckedPayloadReader } from "@/api/lib/case-law/checked-payload-reader";
 import { preserveStoredTextAfterParseFailure } from "@/api/lib/case-law/decision-text";
 import {
   type DecisionTextAvailabilityColumns,
@@ -173,7 +177,6 @@ import {
   timestampCasToken,
   timestampMatchesCasToken,
 } from "@/api/lib/db/timestamp-cas";
-import { CorpusMemberDigestMismatchError } from "@/api/lib/errors/tagged-errors";
 import type { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { openCorpusPackBatch } from "@/api/lib/legal-search/corpus-pack-batch";
@@ -194,11 +197,8 @@ import {
   decisionReplayIdentity,
 } from "@/api/lib/legal-search/decision-language-identity";
 import { decisionSections } from "@/api/lib/legal-search/decision-payload";
-import {
-  checkStoredPayloadDigest,
-  UNNAMED_PAYLOAD_KEY,
-} from "@/api/lib/legal-search/raw-source-storage";
-import type { UnnamedPayloadKey } from "@/api/lib/legal-search/raw-source-storage";
+import { UNNAMED_PAYLOAD_KEY } from "@/api/lib/legal-search/stored-payload-digest";
+import type { UnnamedPayloadKey } from "@/api/lib/legal-search/stored-payload-digest";
 import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
 
 import {
@@ -1797,21 +1797,18 @@ const emptyRejectionCounts = (): Record<StoredRawReparseRejection, number> => ({
 
 /**
  * Whether a run left work an operator has to see to: it halted, held a row
- * for its citations or until a complete observation, left a row standing
- * unwritten, or did not visit a decision it was named. A row taken down
- * before its write is finished.
+ * for its citations or until a complete observation, refused a stored payload
+ * that is not the one its key names, left a row standing unwritten, or did
+ * not visit a decision it was named. A row taken down before its write is
+ * finished.
  */
 export const replayLeftWork = (report: ReplayRunReport): boolean =>
   report.haltReason !== null ||
+  report.outcomes[REPLAY_ROW_OUTCOME.PAYLOAD_MISMATCH] > 0 ||
   report.outcomes[REPLAY_ROW_OUTCOME.HELD_LOST_CITATIONS] > 0 ||
   report.outcomes[REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE] > 0 ||
   report.unwritten[REPLAY_UNWRITTEN.STANDING] > 0 ||
   (report.unvisitedNamed !== undefined && report.unvisitedNamed.length > 0);
-
-const emptyUnnamedPayloadCounts = (): Record<UnnamedPayloadKey, number> => ({
-  [UNNAMED_PAYLOAD_KEY.PACKED]: 0,
-  [UNNAMED_PAYLOAD_KEY.OTHER]: 0,
-});
 
 const emptyUnwrittenCounts = (): Record<ReplayUnwritten, number> => ({
   [REPLAY_UNWRITTEN.TAKEN_DOWN]: 0,
@@ -4425,66 +4422,6 @@ const writeReplayCandidate = async ({
   );
 };
 
-/**
- * Reads one row's stored objects, each checked against the digest its key
- * names before anything parses it. A mismatch is kept beside the failed read:
- * an adapter may answer a part it could not read with a result that omits it.
- */
-const checkedPayloadReader = (read: ReplayPayloadResultReader) => {
-  const unnamed = new Map<string, UnnamedPayloadKey>();
-  const mismatches = new Map<string, string>();
-  const readChecked: ReplayPayloadResultReader = async (key, owner) => {
-    const result = await read(key, owner);
-    if (result.isErr()) {
-      // The corpus reader compares a pack member itself and hands out none.
-      const { cause } = result.error;
-      if (CorpusMemberDigestMismatchError.is(cause)) {
-        mismatches.set(key, cause.message);
-      }
-      return result;
-    }
-    if (result.value === null) {
-      return result;
-    }
-    const check = checkStoredPayloadDigest({ key, bytes: result.value });
-    switch (check.type) {
-      case "equal":
-        return result;
-      case "unnamed":
-        unnamed.set(key, check.key);
-        return result;
-      case "different": {
-        const message = `${key} holds bytes of SHA-256 ${check.digest}, not the ones its key names`;
-        mismatches.set(key, message);
-        return Result.err(
-          new StoredRawReadError({
-            message,
-            key,
-            cause: "payload-digest-mismatch",
-            permanent: true,
-          }),
-        );
-      }
-      default:
-        check satisfies never;
-        return panic("Unhandled stored payload digest check");
-    }
-  };
-  return {
-    read: readChecked,
-    /** Every object read that is not the one its key names, or null. */
-    mismatch: () =>
-      mismatches.size === 0 ? null : [...mismatches.values()].join("; "),
-    unnamed: () => {
-      const counts = emptyUnnamedPayloadCounts();
-      for (const key of unnamed.values()) {
-        counts[key] += 1;
-      }
-      return unnamed.size === 0 ? undefined : counts;
-    },
-  };
-};
-
 const mismatchedPayloadRow = (
   row: ReplayDecisionRow,
   detail: string,
@@ -4554,7 +4491,7 @@ const replayOneRow = async ({
   signal,
   s3Policy,
 }: Omit<ReplayOneRowOptions, "readStoredRaw"> & {
-  payloads: ReturnType<typeof checkedPayloadReader>;
+  payloads: CheckedPayloadReader<[owner: CaseLawPayloadOwner]>;
 }): Promise<Result<ReplayRowReport, unknown>> => {
   signal?.throwIfAborted();
   if (
@@ -4910,7 +4847,7 @@ type ReplayRawReader =
   | { readStoredRaw: CaseLawPayloadRawReader; readStoredRawResult?: never }
   | { readStoredRaw?: never; readStoredRawResult: ReplayPayloadResultReader };
 
-const replayPayloadResultReader =
+const createStoredRawResultReader =
   (readStoredRaw: CaseLawPayloadRawReader): ReplayPayloadResultReader =>
   async (key, owner) =>
     await storedRawResultReader(async () => await readStoredRaw(key, owner))(
@@ -5159,8 +5096,8 @@ export const replayCaseLawSource = async ({
   s3Policy,
 }: ReplayCaseLawSourceOptions): Promise<ReplayRun> => {
   signal?.throwIfAborted();
-  const readRaw = readStoredRaw
-    ? replayPayloadResultReader(readStoredRaw)
+  const readStoredRawOfRow = readStoredRaw
+    ? createStoredRawResultReader(readStoredRaw)
     : readStoredRawResult;
   const capability = replayCapability(adapter);
   if (capability.type === "unsupported") {
@@ -5214,7 +5151,7 @@ export const replayCaseLawSource = async ({
     resolveSourceContract,
     metadataUrlSchema: metadataUrlSchemaForAdapter(adapter.key),
     capability,
-    readStoredRaw: readRaw,
+    readStoredRaw: readStoredRawOfRow,
     ...(expectedRawS3Key === undefined ? {} : { expectedRawS3Key }),
     rejectionPolicy,
     citationLossPolicy,

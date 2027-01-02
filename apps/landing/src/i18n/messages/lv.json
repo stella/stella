@@ -54,6 +54,18 @@
     "getCli": "Iegūt CLI",
     "startFree": "Sākt bez maksas"
   },
+  "community": {
+    "decisions": "Pieejamie tiesu nolēmumi",
+    "downloads": "npm pakotņu lejupielādes",
+    "languages": "Atbalstītās valodas",
+    "millions": "Miljoniem",
+    "more": "… un daudzi citi",
+    "ofDownloads": "lejupielāžu no npm",
+    "pause": "Pauzēt",
+    "people": "Kopiena",
+    "play": "Atskaņot",
+    "title": "Lietotni stella izstrādā un izmanto juristi un inženieri visā pasaulē."
+  },
   "footer": {
     "agent": "Tērzēšana ar AI",
     "anonymization": "Anonimizācija",
@@ -105,20 +117,147 @@
     "changelog": "Izmaiņu žurnāls",
     "chooseLanguage": "Izvēlieties valodu",
     "docxEditor": "Atsevišķs DOCX redaktors",
-    "featurePreviews": {
-      "documents": {
-        "comments": "Komentāri"
+    "github": "stella vietnē GitHub",
+    "groups": {
+      "contact": "Saziņa",
+      "follow": "Sekojiet stella",
+      "start": "Pirmie soļi",
+      "trust": "Uzticamība",
+      "updates": "Jaunumi"
+    },
+    "linkScenes": {
+      "addDocuments": "Pievienot dokumentus",
+      "answer": "Mēģiniet to saglabāt kā veidni.",
+      "askQuestion": "Uzdot jautājumu",
+      "body": "Vēlamies izmēģināt lietotni stella…",
+      "community": "kopiena",
+      "controls": "Jūsu iestatījumi",
+      "createMatter": "Izveidot lietu",
+      "earlier": "Agrāk",
+      "edit": "Var rediģēt",
+      "gettingStarted": "Pirmie soļi",
+      "handling": "Datu apstrāde",
+      "history": "Pakalpojuma vēsture · Piemērs",
+      "message": "Jauna vēstule",
+      "notes": "Komandas jaunumi",
+      "providers": "Modeļu nodrošinātāji",
+      "question": "Kā atkārtoti izmantot melnrakstu?",
+      "ready": "Gatavs",
+      "setup": "Komandas iestatīšana",
+      "starting": "Palaiž pakalpojumus…",
+      "subject": "Temats",
+      "to": "Kam",
+      "today": "Šodien",
+      "view": "Tikai lasīt",
+      "workspace": "Atvērtā pirmkoda darbvieta juristiem"
+    },
+    "menu": {
+      "links": {
+        "Discord": {
+          "caption": "Lūdziet padomu stella kopienai.",
+          "description": "Jautājiet un dalieties idejās",
+          "title": "Pievienojieties sarunai"
+        },
+        "GitHub": {
+          "caption": "Pārskatiet pirmkodu un pieteikumus vai ierosiniet izmaiņas.",
+          "description": "Kods un versijas",
+          "title": "Izpētiet repozitoriju"
+        },
+        "LinkedIn": {
+          "caption": "Saņemiet komandas jaunumus un paziņojumus.",
+          "description": "Komandas jaunumi",
+          "title": "Sekojiet stella vietnē LinkedIn"
+        },
+        "X": {
+          "caption": "Lasiet īsas ziņas par jaunajām funkcijām.",
+          "description": "Produkta jaunumi",
+          "title": "Sekojiet stella platformā X"
+        },
+        "aiFactSheet": {
+          "caption": "Iepazīstiet modeļus, datu apstrādi un savas izvēles iespējas.",
+          "description": "Kā stella izmanto AI",
+          "title": "AI lietotnē stella"
+        },
+        "blog": {
+          "caption": "Iepazīstiet jaunās funkcijas un to lietojumu praksē.",
+          "description": "Jaunumi un ceļveži",
+          "title": "Lasiet emuāru"
+        },
+        "contact": {
+          "caption": "Pastāstiet, pie kā strādājat un kā varam palīdzēt.",
+          "description": "Sazinieties ar komandu",
+          "title": "Rakstiet mums"
+        },
+        "documentation": {
+          "caption": "Izveidojiet lietu, pievienojiet dokumentus un uzdodiet jautājumu.",
+          "description": "Apgūstiet stella lietošanu",
+          "title": "Izveidojiet pirmo lietu"
+        },
+        "press": {
+          "caption": "Iegūstiet stella logotipu, simbolu un preses materiālus.",
+          "description": "Logotipi un preses materiāli",
+          "title": "Lejupielādējiet zīmola materiālus"
+        },
+        "security": {
+          "caption": "Uzziniet, kā stella pārvalda piekļuvi lietas failiem.",
+          "description": "Datu aizsardzības pasākumi",
+          "title": "Pārbaudiet piekļuves tiesības"
+        },
+        "selfHost": {
+          "caption": "Pārbaudiet prasības un izpildiet instalēšanas norādījumus.",
+          "description": "Darbiniet stella savos serveros",
+          "title": "Uzturiet stella paši"
+        },
+        "status": {
+          "caption": "Skatiet pašreizējo pieejamību un iepriekšējos traucējumus.",
+          "description": "Pārbaudiet pieejamību",
+          "title": "Pakalpojumu statuss"
+        }
       },
-      "matters": {
-        "done": "Pabeigts",
-        "inProgress": "Izpildē",
-        "open": "Atvērts"
-      },
-      "research": {
-        "caseLaw": "Judikatūra"
+      "practice": "Praksē",
+      "products": {
+        "agent": {
+          "caption": "Atveriet sākotnējo dokumentu, izmantojot atsauci.",
+          "description": "Uzdodiet jautājumus un pārbaudiet avotus",
+          "title": "Pārbaudiet atbildi"
+        },
+        "anonymization": {
+          "caption": "Pirms faila kopīgošanas paslēpiet vārdus, uzvārdus un adreses.",
+          "description": "Noņemiet personas datus",
+          "title": "Anonimizējiet dokumentu"
+        },
+        "cli-mcp": {
+          "caption": "Pārvaldiet lietas failus komandrindā.",
+          "description": "Pievienojiet rīkus un AI lietotnes",
+          "title": "Izveidojiet melnrakstu terminālī"
+        },
+        "editor": {
+          "caption": "Apskatiet, kas mainījies līguma klauzulā.",
+          "description": "Rediģējiet un izsekojiet izmaiņām",
+          "title": "Pārskatiet līgumu"
+        },
+        "public-data": {
+          "caption": "Pārejiet tieši uz vajadzīgo sprieduma fragmentu.",
+          "description": "Meklējiet tiesu praksē un reģistros",
+          "title": "Atrodiet nolēmumu"
+        },
+        "tabular-review": {
+          "caption": "Salīdziniet uzteikuma termiņus un atveriet katrā atbildē minēto klauzulu.",
+          "description": "Salīdziniet dokumentus tabulā",
+          "title": "Pārskatiet vairākus līgumus"
+        },
+        "templates": {
+          "caption": "Aizpildiet veidni ar lietas datiem.",
+          "description": "Izmantojiet savas veidnes",
+          "title": "Sagatavojiet melnrakstu"
+        },
+        "workspace": {
+          "caption": "Atrodiet saistītos failus un uzdevumus vienuviet.",
+          "description": "Kārtojiet failus pa lietām",
+          "title": "Atveriet lietu"
+        }
       }
     },
-    "github": "stella vietnē GitHub",
     "openMenu": "Atvērt navigāciju",
     "pillars": {
       "data": "Dati",
@@ -175,6 +314,36 @@
         "eyebrow": "Darbvieta",
         "title": "Lietas, dokumenti, pārskatīšana un tērzēšana vienā darbvietā."
       }
+    },
+    "scenes": {
+      "agreement": "Līgums",
+      "answer": "Tas beidzas 2027. gada 30. jūnijā.",
+      "buyer": "Pircējs",
+      "contact": "Lai saņemtu parakstītā līguma kopiju, nosūtiet pieprasījumu pa pastu – {name}, {address}.",
+      "distribution": "Izplatīšana",
+      "draftSaved": "Melnraksts saglabāts lietā",
+      "extract": "Juridiskās izpētes fragments",
+      "fieldsFilled": "Aizpildīti 12 lauki",
+      "friday": "Piektdiena",
+      "judgment": "Spriedums · 18. punkts",
+      "lease": "Noma.pdf",
+      "notice": "Paziņošanas termiņš",
+      "project": "Projekts “Atlas”",
+      "question": "Kad beidzas nomas līgums?",
+      "review": "Pārskatīt melnrakstu",
+      "ruling": "Saņemot vēstuli, sākās {noticePeriod}.",
+      "search": "Judikatūra · “paziņošanas termiņš”",
+      "searchTerm": "paziņošanas termiņš",
+      "services": "Pakalpojumi",
+      "signature": "Nosūtīt parakstīšanai",
+      "sixtyDays": "60 dienas",
+      "supplier": "Piegādātājs",
+      "supply": "Piegāde",
+      "template": "Šo līgumu noslēdz {buyer} un {supplier}.",
+      "termination": "Katra puse var izbeigt līgumu, rakstiski brīdinot otru pusi {days} dienas iepriekš.",
+      "thirtyDays": "30 dienas",
+      "trackedChanges": "Reģistrētās izmaiņas · 4.2. punkts",
+      "tuesday": "Otrdiena"
     },
     "security": "Drošība"
   },

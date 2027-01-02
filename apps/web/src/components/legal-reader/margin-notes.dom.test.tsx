@@ -9,6 +9,7 @@ import type { CitedProvisionTarget } from "@stll/decision-reader/reader-types";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { MarginItem } from "@/components/legal-reader/margin-notes";
+import { toSafeId } from "@/lib/safe-id";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/law" });
 const { act, cleanup, fireEvent, render, waitFor } =
@@ -20,6 +21,8 @@ const { DecisionReaderProvider } =
   await import("@stll/decision-reader/reader-adapters");
 const { IntlProvider } = await import("use-intl");
 const { MarginNotes } = await import("@/components/legal-reader/margin-notes");
+const { provisionInVersionOptions } =
+  await import("@/lib/statutes/provision-preview");
 const { FakeCollectionAttribution } =
   await import("../../../../../packages/decision-reader/tests/reader-adapters");
 const messages = (await import("@/i18n/langs/en.json")).default;
@@ -205,6 +208,10 @@ const readerAdapters = {
     "statutes.textGap.noteOnly": "Only a note",
     "statutes.textGap.nothingPrinted": "Nothing printed",
     "statutes.textGap.titlePageOnly": "Title page only",
+    "statutes.textGap.missingInSource": "Missing in the official text",
+    "statutes.textGap.missingInSourcePart":
+      "Missing in this part of the official text",
+    "statutes.textGap.mostOfAct": "Most of this act is missing",
     "statutes.textGap.other": "Text missing",
     "statutes.textGap.openOfficialText": "Open the official text",
     "statutes.textGap.openFile": "Open the official file",
@@ -352,6 +359,73 @@ test("an expanding provision card pushes the following gutter note below its new
       );
     }
   }
+});
+
+test("the whole provision replaces the cited part once it is asked for", async () => {
+  const client = new QueryClient({
+    defaultOptions: {
+      queries: { enabled: false, retry: false, staleTime: Infinity },
+    },
+  });
+  client.setQueryData(
+    provisionInVersionOptions({
+      anchor: provision.payload.anchorId,
+      day: provision.payload.wording.day,
+      documentId: provision.document.id,
+    }).queryKey,
+    {
+      type: "wording",
+      wording: {
+        anchorId: "section-1",
+        blocks: [
+          { anchorId: "sentence-1", id: "sentence-1", text: "Cited text." },
+          { anchorId: "sentence-2", id: "sentence-2", text: "The rest of it." },
+        ],
+        citedAnchorId: null,
+        country: "CZE",
+        documentId: toSafeId<"legislationDocument">(
+          "00000000-0000-4000-8000-000000000001",
+        ),
+        heading: null,
+        headings: [],
+        language: "cs",
+        url: null,
+        wordingOnDay: { status: "undated" },
+      },
+    },
+  );
+  const mounted = render(
+    <QueryClientProvider client={client}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <DecisionReaderProvider adapters={readerAdapters}>
+          <MarginNotes
+            items={[
+              {
+                citations: [
+                  {
+                    ...provision,
+                    payload: {
+                      ...provision.payload,
+                      highlightAnchorId: "sentence-1",
+                    },
+                  },
+                ],
+                id: "provision-1",
+                kind: "provision",
+                startAnchorId: "p-1",
+              },
+            ]}
+            placement="inline"
+          />
+        </DecisionReaderProvider>
+      </IntlProvider>
+    </QueryClientProvider>,
+  );
+  expect(mounted.container.textContent).not.toContain("The rest of it.");
+  fireEvent.click(mounted.getByText("Show full provision"));
+  await waitFor(() =>
+    expect(mounted.container.textContent).toContain("The rest of it."),
+  );
 });
 
 describe("a note whose heading a model wrote", () => {

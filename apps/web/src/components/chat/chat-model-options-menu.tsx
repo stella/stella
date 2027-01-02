@@ -377,8 +377,7 @@ const LocalModelOptions = ({
       maxApprovals: localRunMaxApprovals(readiness),
     });
     // The picker offers only the efforts this model lists.
-    const next =
-      target.kind === "local" ? { ...target, reasoningEffort } : target;
+    const next = { ...target, reasoningEffort };
     if (!sameRunTarget(next, selected)) {
       onSelect(next);
     }

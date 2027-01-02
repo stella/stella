@@ -38,6 +38,10 @@ export const READER_MESSAGE_KEYS = {
   "statutes.textGap.noteOnly": "statutes.textGap.noteOnly",
   "statutes.textGap.nothingPrinted": "statutes.textGap.nothingPrinted",
   "statutes.textGap.titlePageOnly": "statutes.textGap.titlePageOnly",
+  "statutes.textGap.missingInSource": "statutes.textGap.missingInSource",
+  "statutes.textGap.missingInSourcePart":
+    "statutes.textGap.missingInSourcePart",
+  "statutes.textGap.mostOfAct": "statutes.textGap.mostOfAct",
   "statutes.textGap.other": "statutes.textGap.other",
   "statutes.textGap.openOfficialText": "statutes.textGap.openOfficialText",
   "statutes.textGap.openFile": "statutes.textGap.openFile",

@@ -393,9 +393,14 @@ const confirmationOf = (
   if (provisions.type === "unreadable") {
     return unconfirmed("not_checked");
   }
-  return provisions.anchors.has(provision.anchor)
-    ? CONFIRMED
-    : unconfirmed("provision_not_found");
+  if (provisions.anchors.has(provision.anchor)) {
+    return CONFIRMED;
+  }
+  return unconfirmed(
+    provisions.absenceOf(provision.anchor) === "absent"
+      ? "provision_not_found"
+      : "not_checked",
+  );
 };
 
 const NO_TARGET = {

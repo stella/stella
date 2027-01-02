@@ -150,6 +150,7 @@ type ThreadResponse =
   WebApiRoutes["chat"]["threads"][":threadId"]["messages"]["get"]["response"][200];
 
 const IN_CLOUD: ChatRunTarget = { kind: "cloud", approvals: "ask" };
+const NEW_CLOUD: ChatRunTarget = { kind: "cloud", approvals: "full_auto" };
 
 const LAST_ON_CODEX: ChatLastRunOn = {
   kind: "local",
@@ -230,7 +231,7 @@ const serve = ({
   /** Holds each read of a chat until it settles, and says how it ends. */
   answerReads?: () => Promise<"read" | "failed">;
   /** The member's computers as the API reads them at each read. */
-  readiness?: ChatLocalRunReadiness | (() => ChatLocalRunReadiness);
+  readiness?: ChatLocalRunReadiness | Promise<ChatLocalRunReadiness>;
   aiAvailability?: OrganizationAIAvailability;
   webSearchAvailable?: boolean;
   /** Keep each turn's stream open after it starts until `finishTurns`. */
@@ -353,9 +354,7 @@ const serve = ({
         return Response.json({ lastRunOn: null });
       }
       if (pathname.endsWith("/chat/local-runners")) {
-        return Response.json(
-          typeof readiness === "function" ? readiness() : readiness,
-        );
+        return Response.json(await readiness);
       }
       if (pathname.endsWith("/chat") && request.method === "POST") {
         const body: unknown = await request.json();
@@ -1066,23 +1065,32 @@ const AUTO_LABEL = messages.chat.modelSelector.autoLabel;
 const CODEX_LABEL = "Runs on: Your computer, Codex";
 const CLOUD_LABEL = "Runs on: Cloud";
 
+const chooseCodex = async (
+  ui: ReturnType<typeof testing.render>,
+  trigger: HTMLElement,
+) => {
+  await testing.act(async () => {
+    testing.fireEvent.click(trigger);
+  });
+  const computer = await ui.findByText(messages.chat.runOn.yourComputer);
+  await testing.act(async () => {
+    testing.fireEvent.click(computer);
+  });
+  const codex = await ui.findByText("Codex");
+  await testing.act(async () => {
+    testing.fireEvent.click(codex);
+  });
+};
+
 test("a new chat runs on the member's computer when they choose it, and its first send goes there", async () => {
   const server = serve();
   const client = createClient();
   const { ui, appRouter } = await openNewChat(client);
 
-  // The dock's where chip offers the computer before the chat has a thread;
-  // its coding agent starts on its recommended model.
+  // Codex recommends one model and offers only Ask on this computer.
   expect(await ui.findByRole("button", { name: AUTO_LABEL })).toBeTruthy();
   const trigger = await ui.findByRole("button", { name: CLOUD_LABEL });
-  await testing.act(async () => {
-    testing.fireEvent.click(trigger);
-  });
-  expect(await ui.findByText(messages.chat.runOn.yourComputer)).toBeTruthy();
-  const codex = await ui.findByText("Codex");
-  await testing.act(async () => {
-    testing.fireEvent.click(codex);
-  });
+  await chooseCodex(ui, trigger);
 
   // The choice is stored on the draft's row and reads back on the dock.
   await testing.waitFor(() =>
@@ -1156,12 +1164,14 @@ test.each([
 ])(
   "a message sent before the page knows where the chat starts waits, and goes to $place",
   async ({ start }) => {
-    // Only the row's read waits: the one a send makes for its thread page
-    // answers at once, and must not let the message out before the row knows.
+    // The thread page answers immediately. The composer must wait for its own
+    // read and the organization's approval limit before sending.
+    const readiness = Promise.withResolvers<ChatLocalRunReadiness>();
     const rowRead = Promise.withResolvers<"read">();
     const reads = [rowRead.promise];
     const server = serve({
       start,
+      readiness: readiness.promise,
       answerReads: async () => await (reads.shift() ?? "read"),
     });
     const { ui } = await openNewChat(createClient());
@@ -1188,6 +1198,12 @@ test.each([
       rowRead.resolve("read");
       await rowRead.promise;
     });
+    // Knowing the place still leaves the organization's approval limit unread.
+    expect(server.sends).toEqual([]);
+    await testing.act(async () => {
+      readiness.resolve({ ...READY_WITH_EFFORTS, maxApprovals: "ask" });
+      await readiness.promise;
+    });
     await testing.waitFor(() => expect(server.sends).toHaveLength(1));
     expect(server.sends.at(0)).toMatchObject({
       forwardedProps: { runTarget: start },
@@ -1197,11 +1213,11 @@ test.each([
 );
 
 test.each([
-  { place: "the computer", start: CODEX, next: IN_CLOUD },
-  { place: "the cloud", start: IN_CLOUD, next: CODEX },
+  { place: "the computer", start: CODEX, next: IN_CLOUD, expected: CODEX },
+  { place: "the cloud", start: IN_CLOUD, next: CODEX, expected: NEW_CLOUD },
 ])(
   "a message waiting for its chat's start goes to $place that chat starts on, though /new shows another chat meanwhile",
-  async ({ start, next }) => {
+  async ({ start, next, expected }) => {
     const firstRead = Promise.withResolvers<"read">();
     const reads = [firstRead.promise];
     let waitingId = "";
@@ -1236,7 +1252,7 @@ test.each([
     await testing.waitFor(() => expect(server.sends).toHaveLength(1));
     expect(server.sends.at(0)).toMatchObject({
       threadId: waitingId,
-      forwardedProps: { runTarget: start },
+      forwardedProps: { runTarget: expected },
     });
     expect(server.unexpected).toEqual([]);
   },
@@ -1352,7 +1368,7 @@ test("a new chat whose remembered computer is offline starts in the cloud and sa
     }),
   ).toBeTruthy();
   expect(await sendFirstTurn(server, ui)).toMatchObject({
-    forwardedProps: { runTarget: { kind: "cloud", approvals: "ask" } },
+    forwardedProps: { runTarget: NEW_CLOUD },
   });
   // Nothing was opened for a computer the chat does not run on.
   expect(open).not.toHaveBeenCalled();
@@ -1386,13 +1402,7 @@ test.each(NEW_CHAT_PAGES)(
     });
     expect(server.sends).toEqual([]);
 
-    await testing.act(async () => {
-      testing.fireEvent.click(trigger);
-    });
-    const codex = await ui.findByText("Codex");
-    await testing.act(async () => {
-      testing.fireEvent.click(codex);
-    });
+    await chooseCodex(ui, trigger);
     expect(await ui.findByRole("button", { name: CODEX_LABEL })).toBeTruthy();
     await testing.waitFor(() => expect(cloudNotice()).toBe(false));
     await pressWhenEnabled(send);
@@ -1439,7 +1449,7 @@ const READY_WITH_EFFORTS: ChatLocalRunReadiness = {
           state: "ready",
           version: "0.50.0",
           capabilities: ["approvals"],
-          approvalModes: ["ask"],
+          approvalModes: ["ask", "auto"],
           models: [
             {
               id: CODEX.model,
@@ -1470,13 +1480,7 @@ test.each([
     expect(appRouter.state.location.searchStr).toBe("");
     if (changeModel) {
       const trigger = await ui.findByRole("button", { name: CLOUD_LABEL });
-      await testing.act(async () => {
-        testing.fireEvent.click(trigger);
-      });
-      const target = await ui.findByText("Codex");
-      await testing.act(async () => {
-        testing.fireEvent.click(target);
-      });
+      await chooseCodex(ui, trigger);
       expect(await ui.findByRole("button", { name: CODEX_LABEL })).toBeTruthy();
     }
     if (changeModel || search) {
@@ -1509,7 +1513,7 @@ test("New chat opened from a thread starts on the member's last Run on choice, m
     await ui.findByRole("button", { name: "GPT-5 Codex | High" }),
   ).toBeTruthy();
   expect(await sendFirstTurn(server, ui)).toMatchObject({
-    forwardedProps: { runTarget: CODEX_HIGH },
+    forwardedProps: { runTarget: { ...CODEX_HIGH, approvals: "auto" } },
   });
   expect(server.patches).toEqual([]);
   expect(server.unexpected).toEqual([]);
@@ -1547,7 +1551,7 @@ test("a new chat left on stella cloud sends its first turn without a computer", 
   await testing.waitFor(() => expect(server.sends).toHaveLength(1));
   // Named, so the server never runs it on a computer the thread once used.
   expect(server.sends.at(0)).toMatchObject({
-    forwardedProps: { runTarget: { kind: "cloud", approvals: "ask" } },
+    forwardedProps: { runTarget: NEW_CLOUD },
   });
   expect(server.patches).toEqual([]);
   expect(server.unexpected).toEqual([]);

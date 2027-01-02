@@ -38,6 +38,8 @@ const readActProvisions: ActProvisionsReader = async ({ eli, citedOn }) => {
       : {
           type: "provisions",
           anchors: new Set(["par_1", "par_2", "par_2-odst_1"]),
+          // A part of the act is missing, and § 4 may be in it.
+          absenceOf: (anchor) => (anchor === "par_4" ? "unknown" : "absent"),
         },
   );
 };
@@ -114,6 +116,13 @@ test.each([
     "unresolved",
     "provision_not_found",
     "par_3",
+  ],
+  [
+    "a provision that may be in a missing part",
+    `[x](${HELD}#par_4)`,
+    "unresolved",
+    "not_checked",
+    "par_4",
   ],
   [
     "a day without a text",

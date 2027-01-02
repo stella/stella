@@ -11,12 +11,14 @@ import type {
   SourceRawObjects,
   SourceRawParts,
   StoredRawReadError,
+  StoredRawResultReader,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
 import type { Transaction } from "@/api/db/types";
 import type { SkUsListingFetchOutcome } from "@/api/handlers/case-law/ingestion/adapters/sk-us";
 import type { SafeId } from "@/api/lib/branded-types";
+import { checkedPayloadReader } from "@/api/lib/case-law/checked-payload-reader";
 import {
   pgTimestampCursorBoundary,
   pgTimestampCursorValue,
@@ -244,6 +246,12 @@ export const completedSkUsRawEnvelope = ({
   parts,
   objects,
 }: SkUsRawCompletion) => encodeSourceRawEnvelope(parts, objects);
+
+/** The stored payload a completion is built from. */
+export const readSkUsPayload = async (
+  key: string,
+  { readStoredRaw }: { readStoredRaw: StoredRawResultReader },
+) => await checkedPayloadReader(readStoredRaw).read(key);
 
 type CompleteSkUsRawObservationOptions = Omit<PrepareSkUsRawOptions, "raw"> & {
   raw: Result<Uint8Array | null, StoredRawReadError>;

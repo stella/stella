@@ -253,6 +253,7 @@ describe("a document passage citation", () => {
         const chip = view.container.querySelector("button");
 
         expect(chip?.textContent).toBe(CHIP_LABEL);
+        expect(chip?.dataset["chipWrap"]).toBe("true");
         expect(chipGlyph(view.container)).toBe(sharedGlyph(PDF_MIME_TYPE));
         // One hint trigger: a second one on the label inside would take the
         // hover over the label, and the chip's own tooltip would never open.

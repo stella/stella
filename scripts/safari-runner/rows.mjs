@@ -428,6 +428,28 @@ const rows = {
     await tellEdits(start, matter);
     return held.first;
   },
+  "W left after a second, typed on": async () => {
+    const matter = await newLease("back");
+    const start = Date.now();
+    await openLease(matter);
+    await page.typeIntoDocument(FIRST);
+    await wait(1000);
+    await page.closePanel();
+    await page.openFile(matter.fileName);
+    await until("the first line again", async () => (await shown()).first);
+    await page.typeIntoDocument(LATER);
+    say(`typed on, shows ${JSON.stringify(await shown())}`);
+    await wait(1000);
+    await page.closePanel();
+    let held = await storedText(matter);
+    for (let attempt = 0; attempt < 10 && !held.later; attempt += 1) {
+      await wait(3000);
+      held = await storedText(matter);
+    }
+    await tellEdits(start, matter);
+    const copies = await keptCopies(matter);
+    return held.first && held.later && copies.length === 0;
+  },
   "4 four tabs of one matter": async () => {
     const matter = await newLease("four-tabs");
     const firstTab = await safari.window();
@@ -686,7 +708,21 @@ const CANVAS = `
 `;
 // The plain edits, the quick rows, then the two that sleep; a step names its
 // own in ROWS. Each row runs on the release and on the build before it, with the same steps.
-const ORDER = ["2", "3", "S1", "S3", "S2", "6", "V", "4", "1", "8", "P", "R"];
+const ORDER = [
+  "W",
+  "2",
+  "3",
+  "S1",
+  "S3",
+  "S2",
+  "6",
+  "V",
+  "4",
+  "1",
+  "8",
+  "P",
+  "R",
+];
 const BUILDS = (process.env.BUILDS ?? "candidate,second").split(",");
 const wanted = process.env.ROWS?.split(",") ?? ORDER;
 const results = [];

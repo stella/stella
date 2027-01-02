@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { Result, TaggedError } from "better-result";
 
 import { withSourceRawObjects } from "@stll/case-law-ingestion-core/ingestion-types";
 import type {
@@ -10,6 +10,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import {
   copyRawObject,
   homeRawPayloadObjects,
+  isUnmovableRawObjectError,
   RAW_SOURCE_FAMILY,
   rawSourcePayloadKey,
   sourceBinaryRef,
@@ -25,6 +26,28 @@ import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
 
 /** Wall-clock bound on copying one file an envelope names into its decision. */
 export const RAW_OBJECT_COPY_TIMEOUT_MS = 60_000;
+
+/** A permanent refusal for this record. The failure ledger can replay the
+ * original observation independently of the page after storage is repaired. */
+export class RawSourceRecordError extends TaggedError("RawSourceRecordError")<{
+  message: string;
+  cause: unknown;
+  provisionalDecisionId: SafeId<"caseLawDecision"> | undefined;
+}> {
+  static fromWrite(
+    cause: unknown,
+    provisionalDecisionId?: SafeId<"caseLawDecision">,
+  ) {
+    return isUnmovableRawObjectError(cause)
+      ? new RawSourceRecordError({
+          message:
+            "The raw payload or one of its files cannot be stored under this decision",
+          cause,
+          provisionalDecisionId,
+        })
+      : null;
+  }
+}
 
 type PlanSourceRawPayloadOptions = {
   result: IngestionResult;
@@ -192,8 +215,7 @@ export const writeOwnedRawPayload = async ({
       }
     }
   }
-  // Failing here holds the page cursor; see `rawWriteFailed` and
-  // `writeRawSourcePayload` for why that is safe.
+  // Transport failures here hold the page cursor.
   signal?.throwIfAborted();
   return await writeCaseLawRawPayload({
     ...(signal === undefined ? {} : { signal }),

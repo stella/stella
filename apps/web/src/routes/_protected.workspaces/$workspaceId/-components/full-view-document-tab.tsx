@@ -1,11 +1,14 @@
 import { useRef } from "react";
 
+import { useRouter } from "@tanstack/react-router";
+
 import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
 import { useIsMobile } from "@stll/ui/use-mobile";
 
 import type { FileFacet } from "@/components/inspector/inspector-store-types";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { takeOpenedDocument } from "@/components/inspector/opened-document";
+import { getAddressedWorkspaceDocument } from "@/lib/workspaces/use-workspace-view-params";
 
 type InspectorFileOpenLifecycleProps = {
   entityId: string;
@@ -81,6 +84,35 @@ export const InspectorFileOpenLifecycle = ({
       setMinimized(false);
     }
   }, [facet, fieldId, isMobile, setActive, setFileFacet, setMinimized]);
+
+  return null;
+};
+
+type InspectorFieldLifecycleProps = { entityId: string; fieldId: string };
+
+/**
+ * Gives the preview back to the document's tab once the page is left. A save
+ * on the way out may have moved the tab to a newer field already. A closed
+ * tab is no longer offered again: it would come back as the document's.
+ */
+export const InspectorFieldLifecycle = ({
+  entityId,
+  fieldId,
+}: InspectorFieldLifecycleProps) => {
+  const router = useRouter();
+  useMountEffect(() => () => {
+    const { reviveSuggestion, setFileMetadataLane, tabs } =
+      useInspectorTabsStore.getState();
+    const isLeft = getAddressedWorkspaceDocument(router)?.entityId !== entityId;
+    for (const tab of reviveSuggestion ? [...tabs, reviveSuggestion] : tabs) {
+      if (
+        tab.type === "pdf" &&
+        (tab.id === fieldId || (isLeft && tab.entityId === entityId))
+      ) {
+        setFileMetadataLane(tab.id, "closed");
+      }
+    }
+  });
 
   return null;
 };

@@ -54,6 +54,18 @@
     "getCli": "CLI herunterladen",
     "startFree": "Kostenlos loslegen"
   },
+  "community": {
+    "decisions": "Verfügbare Gerichtsentscheidungen",
+    "downloads": "Downloads von npm-Paketen",
+    "languages": "Unterstützte Sprachen",
+    "millions": "Millionen",
+    "more": "… und viele mehr",
+    "ofDownloads": "Downloads über npm",
+    "pause": "Pausieren",
+    "people": "stella-Community",
+    "play": "Abspielen",
+    "title": "Juristen und Entwickler aus aller Welt entwickeln und nutzen stella."
+  },
   "footer": {
     "agent": "KI-Chat",
     "anonymization": "Anonymisierung",
@@ -105,20 +117,147 @@
     "changelog": "Änderungsprotokoll",
     "chooseLanguage": "Sprache auswählen",
     "docxEditor": "Eigenständiger DOCX-Editor",
-    "featurePreviews": {
-      "documents": {
-        "comments": "Kommentare"
+    "github": "stella auf GitHub",
+    "groups": {
+      "contact": "Kontakt",
+      "follow": "stella folgen",
+      "start": "Einstieg",
+      "trust": "Vertrauen",
+      "updates": "Neuigkeiten"
+    },
+    "linkScenes": {
+      "addDocuments": "Dokumente hinzufügen",
+      "answer": "Speichere ihn als Vorlage.",
+      "askQuestion": "Frage stellen",
+      "body": "Wir würden stella gerne testen…",
+      "community": "austausch",
+      "controls": "Ihre Einstellungen",
+      "createMatter": "Akte anlegen",
+      "earlier": "Früher",
+      "edit": "Darf bearbeiten",
+      "gettingStarted": "Erste Schritte",
+      "handling": "Datenverarbeitung",
+      "history": "Verfügbarkeit · Beispiel",
+      "message": "Neue Nachricht",
+      "notes": "Neues vom Team",
+      "providers": "Modellanbieter",
+      "question": "Wie nutze ich einen Entwurf erneut?",
+      "ready": "Bereit",
+      "setup": "Team einrichten",
+      "starting": "Dienste starten…",
+      "subject": "Betreff",
+      "to": "An",
+      "today": "Heute",
+      "view": "Nur lesen",
+      "workspace": "Open-Source-Arbeitsbereich für Juristen"
+    },
+    "menu": {
+      "links": {
+        "Discord": {
+          "caption": "Bitten Sie die stella-Community um Rat.",
+          "description": "Fragen stellen und Ideen teilen",
+          "title": "Mitdiskutieren"
+        },
+        "GitHub": {
+          "caption": "Lesen Sie den Quellcode, prüfen Sie offene Tickets oder schlagen Sie eine Änderung vor.",
+          "description": "Code und Versionen ansehen",
+          "title": "Repository erkunden"
+        },
+        "LinkedIn": {
+          "caption": "Erhalten Sie Neuigkeiten und Ankündigungen direkt vom Team.",
+          "description": "Neues vom Team",
+          "title": "stella auf LinkedIn folgen"
+        },
+        "X": {
+          "caption": "Lesen Sie kurze Beiträge zu neuen Funktionen.",
+          "description": "Produktneuheiten",
+          "title": "stella auf X folgen"
+        },
+        "aiFactSheet": {
+          "caption": "Informieren Sie sich über Modelle, Datenverarbeitung und Ihre Optionen.",
+          "description": "So nutzt stella KI",
+          "title": "KI in stella verstehen"
+        },
+        "blog": {
+          "caption": "Entdecken Sie neue Funktionen und ihren Einsatz in der Praxis.",
+          "description": "Neuigkeiten und Anleitungen",
+          "title": "Blog lesen"
+        },
+        "contact": {
+          "caption": "Erzählen Sie uns, woran Sie arbeiten und wie wir helfen können.",
+          "description": "Mit dem Team sprechen",
+          "title": "Schreiben Sie uns"
+        },
+        "documentation": {
+          "caption": "Legen Sie eine Akte an, fügen Sie Dokumente hinzu und stellen Sie eine Frage.",
+          "description": "stella kennenlernen",
+          "title": "Erste Akte anlegen"
+        },
+        "press": {
+          "caption": "Laden Sie Wortmarke, Bildmarke und Pressemappe von stella herunter.",
+          "description": "Logos und Pressematerial",
+          "title": "Markenmaterial herunterladen"
+        },
+        "security": {
+          "caption": "Erfahren Sie, wie stella den Zugriff auf Dateien in der Akte regelt.",
+          "description": "So schützen wir Daten",
+          "title": "Zugriffsrechte prüfen"
+        },
+        "selfHost": {
+          "caption": "Prüfen Sie die Voraussetzungen und folgen Sie der Installationsanleitung.",
+          "description": "stella auf eigenen Servern betreiben",
+          "title": "stella selbst hosten"
+        },
+        "status": {
+          "caption": "Sehen Sie die aktuelle Verfügbarkeit und frühere Störungen ein.",
+          "description": "Verfügbarkeit prüfen",
+          "title": "Dienststatus prüfen"
+        }
       },
-      "matters": {
-        "done": "Erledigt",
-        "inProgress": "In Bearbeitung",
-        "open": "Offen"
-      },
-      "research": {
-        "caseLaw": "Rechtsprechung"
+      "practice": "In der Praxis",
+      "products": {
+        "agent": {
+          "caption": "Folgen Sie dem Zitat zum Originaldokument.",
+          "description": "Fragen stellen und Quellen prüfen",
+          "title": "Antwort prüfen"
+        },
+        "anonymization": {
+          "caption": "Blenden Sie vor der Weitergabe Namen und Adressen aus.",
+          "description": "Personenbezogene Daten entfernen",
+          "title": "Dokument schwärzen"
+        },
+        "cli-mcp": {
+          "caption": "Greifen Sie über die Befehlszeile auf Dateien in der Akte zu.",
+          "description": "Tools und KI-Apps verbinden",
+          "title": "Entwurf im Terminal erstellen"
+        },
+        "editor": {
+          "caption": "Sehen Sie, was sich in einer Vertragsklausel geändert hat.",
+          "description": "Bearbeiten und Änderungen verfolgen",
+          "title": "Vertrag prüfen"
+        },
+        "public-data": {
+          "caption": "Springen Sie direkt zur relevanten Passage im Urteil.",
+          "description": "Rechtsprechung und Register durchsuchen",
+          "title": "Urteil finden"
+        },
+        "tabular-review": {
+          "caption": "Vergleichen Sie Kündigungsfristen und öffnen Sie zu jeder Antwort die passende Klausel.",
+          "description": "Dokumente in einer Tabelle vergleichen",
+          "title": "Mehrere Verträge prüfen"
+        },
+        "templates": {
+          "caption": "Füllen Sie eine Vorlage mit Daten aus der Akte aus.",
+          "description": "Eigene Vorlagen nutzen",
+          "title": "Entwurf erstellen"
+        },
+        "workspace": {
+          "caption": "Finden Sie zusammengehörige Dateien und Aufgaben an einem Ort.",
+          "description": "Dateien nach Akten ordnen",
+          "title": "Akte öffnen"
+        }
       }
     },
-    "github": "stella auf GitHub",
     "openMenu": "Navigation öffnen",
     "pillars": {
       "data": "Daten",
@@ -175,6 +314,36 @@
         "eyebrow": "Arbeitsbereich",
         "title": "Akten, Dokumente, Prüfung und Chat in einem Arbeitsbereich."
       }
+    },
+    "scenes": {
+      "agreement": "Vertrag",
+      "answer": "Er endet am 30. Juni 2027.",
+      "buyer": "Käufer",
+      "contact": "Für eine Kopie des unterzeichneten Vertrags schreiben Sie an {name}, {address}.",
+      "distribution": "Vertrieb",
+      "draftSaved": "Entwurf in der Akte gespeichert",
+      "extract": "Auszug aus der Due Diligence",
+      "fieldsFilled": "12 Felder ausgefüllt",
+      "friday": "Freitag",
+      "judgment": "Urteil · Rn. 18",
+      "lease": "Mietvertrag.pdf",
+      "notice": "Kündigungsfrist",
+      "project": "Projekt Atlas",
+      "question": "Wann endet der Mietvertrag?",
+      "review": "Entwurf prüfen",
+      "ruling": "Die {noticePeriod} begann mit Zugang des Schreibens.",
+      "search": "Rechtsprechung · „Kündigungsfrist“",
+      "searchTerm": "Kündigungsfrist",
+      "services": "Dienstleistungen",
+      "signature": "Zur Unterschrift senden",
+      "sixtyDays": "60 Tage",
+      "supplier": "Lieferant",
+      "supply": "Lieferung",
+      "template": "Diesen Vertrag schließen {buyer} und {supplier}.",
+      "termination": "Beide Parteien können diesen Vertrag schriftlich kündigen. Die Kündigungsfrist beträgt {days} Tage.",
+      "thirtyDays": "30 Tage",
+      "trackedChanges": "Änderungen · § 4.2",
+      "tuesday": "Dienstag"
     },
     "security": "Sicherheit"
   },

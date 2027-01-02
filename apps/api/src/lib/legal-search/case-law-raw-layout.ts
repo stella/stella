@@ -9,6 +9,7 @@ import {
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawDecisions } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
+import { checkedPayloadReader } from "@/api/lib/case-law/checked-payload-reader";
 import {
   caseLawPayloadOwnerFromRow,
   readAdmittedCaseLawStoredRaw,
@@ -50,9 +51,8 @@ import { headS3ObjectWithSignal } from "@/api/lib/s3";
  * same bytes shared one object and neither could be erased without the
  * other. A decision still in that layout gets its own copy here: its files,
  * then its payload naming them at their new address, then its pointer,
- * compare-and-set on the pointer it was read with. Nothing is deleted: the
- * source-wide objects stay until nothing live names that layout, which the
- * operator's legacy sweep proves before it deletes them.
+ * compare-and-set on the pointer it was read with. Nothing is deleted here;
+ * `sweep-legacy` lists remaining source-wide objects without deleting them.
  *
  * A decision already in its own prefix is checked instead: its payload is
  * stored, and every file its envelope names is its own and stored. That is
@@ -84,13 +84,17 @@ export const RAW_LAYOUT_ROW_OUTCOME = {
   /** Erased, or repointed by a writer, between the read and the move. */
   OVERTAKEN: "overtaken",
   /**
-   * Outside its own prefix, but the pointer names an object that is not
-   * stored, or a file its payload names is absent or does not match its
-   * digest. Nothing can be moved; the row keeps its source's older objects
-   * from being swept until it is re-observed.
+   * What the row names cannot be told or cannot be moved. In any prefix: its
+   * payload is not the one its key names, or is an envelope too large to read.
+   * Outside its own prefix: the payload is not stored, a file it names is
+   * absent or does not match its digest, or other bytes already stand at an
+   * address it would move to. Nothing is overwritten and the pointer stays.
    */
   UNMOVABLE: "unmovable",
-  /** In its own prefix, but its payload or a file it names is not stored. */
+  /**
+   * In its own prefix, but its payload or a file it names is not stored, or a
+   * file is stored with another length than its payload states.
+   */
   DANGLING: "dangling",
   /** Failed in a way a later attempt may not; reported and tried next pass. */
   RETRY: "retry",
@@ -145,7 +149,7 @@ type ReconcileRawRowOptions = {
   mode: RawLayoutMode;
   /**
    * Read every payload for the files it names, not only those recorded as
-   * envelopes. What the legacy sweep's census asks; the recurring walk reads
+   * envelopes. Used by the legacy listing dry run; the recurring walk reads
    * envelopes, the only payloads a writer names files in.
    */
   readEveryPayload: boolean;
@@ -153,7 +157,12 @@ type ReconcileRawRowOptions = {
   signal: AbortSignal;
 };
 
-type RawRowReconciliation = { outcome: RawLayoutRowOutcome; copies: number };
+type RawRowReconciliation = {
+  outcome: RawLayoutRowOutcome;
+  copies: number;
+  /** The stored object to repair, where the outcome is about one. */
+  detail?: string;
+};
 
 /**
  * The row to judge. A plan writes nothing, so it judges the one its page read:
@@ -176,6 +185,111 @@ const rowToReconcile = async ({
             .where(eq(caseLawDecisions.id, pageRow.id))
         ).at(0),
       );
+
+type ReadRowPayloadOptions = {
+  row: Pick<RawLayoutRow, "id" | "redactedAt" | "textWithdrawnAt">;
+  storedKey: string;
+  /** Whether the payload is in the decision's own prefix. */
+  own: boolean;
+  signal: AbortSignal;
+};
+
+type RowPayload =
+  | { type: "read"; bytes: Uint8Array }
+  | { type: "settled"; reconciliation: RawRowReconciliation };
+
+/** The row's payload as it was stored, or what reading it settles the row as. */
+const readRowPayload = async ({
+  row,
+  storedKey,
+  own,
+  signal,
+}: ReadRowPayloadOptions): Promise<RowPayload> => {
+  const settled = (
+    outcome: RawLayoutRowOutcome,
+    detail?: string,
+  ): RowPayload => ({
+    type: "settled",
+    reconciliation: {
+      outcome,
+      copies: 0,
+      ...(detail === undefined ? {} : { detail }),
+    },
+  });
+  const payload = checkedPayloadReader(
+    async (key) =>
+      await readAdmittedCaseLawStoredRaw(
+        caseLawPayloadOwnerFromRow({
+          decisionId: row.id,
+          generation: storedKey,
+          redactedAt: row.redactedAt,
+          textWithdrawnAt: row.textWithdrawnAt,
+        }),
+        key,
+        RAW_ENVELOPE_READ_MAX_BYTES,
+        signal,
+      ),
+  );
+  const read = await payload.read(storedKey);
+  const mismatch = payload.mismatch();
+  if (mismatch !== null) {
+    // Only bytes that match their key say which files the row names, so
+    // these are neither stored again nor counted as current.
+    return settled(RAW_LAYOUT_ROW_OUTCOME.UNMOVABLE, mismatch);
+  }
+  if (Result.isError(read)) {
+    return settled(RAW_LAYOUT_ROW_OUTCOME.RETRY);
+  }
+  if (read.value === null) {
+    return settled(
+      own ? RAW_LAYOUT_ROW_OUTCOME.DANGLING : RAW_LAYOUT_ROW_OUTCOME.UNMOVABLE,
+      `${storedKey} is not stored`,
+    );
+  }
+  return { type: "read", bytes: read.value };
+};
+
+/** The files a payload names; one that is not text names none. */
+const namedFiles = (text: Uint8Array | string) =>
+  Object.values(
+    typeof text === "string" ? decodeSourceRawEnvelopeObjects(text) : {},
+  );
+
+/**
+ * Whether every file an envelope names, all its decision's own, is stored with
+ * the length the envelope states.
+ */
+const checkOwnFiles = async (
+  text: Uint8Array | string,
+  signal: AbortSignal,
+): Promise<RawRowReconciliation> => {
+  const broken = (
+    await Promise.all(
+      namedFiles(text).map(async ({ location, byteLength }) => {
+        const head = await headS3ObjectWithSignal(location, signal);
+        if (head === null) {
+          return [`${location} is not stored`];
+        }
+        return head.contentLength === byteLength
+          ? []
+          : [
+              `${location} holds ${String(head.contentLength)} bytes, not the ${String(byteLength)} its payload states`,
+            ];
+      }),
+    )
+  ).flat();
+  return broken.length === 0
+    ? { outcome: RAW_LAYOUT_ROW_OUTCOME.CURRENT, copies: 0 }
+    : {
+        outcome: RAW_LAYOUT_ROW_OUTCOME.DANGLING,
+        copies: 0,
+        detail: broken.join("; "),
+      };
+};
+
+/** One row's share of a pass, under the caller's cancellation. */
+const rowSignal = (cancelled: AbortSignal): AbortSignal =>
+  AbortSignal.any([cancelled, AbortSignal.timeout(RAW_LAYOUT_IO_TIMEOUT_MS)]);
 
 /** Reconcile one decision's raw pointer with the per-decision layout. */
 const reconcileRawRow = async ({
@@ -209,10 +323,7 @@ const reconcileRawRow = async ({
     return { outcome: RAW_LAYOUT_ROW_OUTCOME.PACKED, copies: 0 };
   }
   const own = ownership === RAW_KEY_OWNERSHIP.OWN;
-  const signal = AbortSignal.any([
-    cancelled,
-    AbortSignal.timeout(RAW_LAYOUT_IO_TIMEOUT_MS),
-  ]);
+  const signal = rowSignal(cancelled);
 
   const head = await headS3ObjectWithSignal(storedKey, signal);
   if (head === null) {
@@ -221,15 +332,17 @@ const reconcileRawRow = async ({
         ? RAW_LAYOUT_ROW_OUTCOME.DANGLING
         : RAW_LAYOUT_ROW_OUTCOME.UNMOVABLE,
       copies: 0,
+      detail: `${storedKey} is not stored`,
     };
   }
   // Only an envelope names files; a writer stores one under the envelope's
-  // media type. The legacy sweep's census reads every payload regardless.
+  // media type. The legacy dry run reads readable payloads regardless.
   const envelope =
     head.contentType?.startsWith(SOURCE_RAW_ENVELOPE_CONTENT_TYPE) === true;
   const readable =
     head.contentLength !== null &&
     head.contentLength <= RAW_ENVELOPE_READ_MAX_BYTES;
+  const copiedAs = head.contentType ?? "application/octet-stream";
   if (!envelope && !(readEveryPayload && readable)) {
     return own
       ? { outcome: RAW_LAYOUT_ROW_OUTCOME.CURRENT, copies: 0 }
@@ -244,39 +357,24 @@ const reconcileRawRow = async ({
           plan: {
             type: "copy",
             byteLength: head.contentLength ?? -1,
-            contentType: head.contentType ?? "application/octet-stream",
+            contentType: copiedAs,
           },
         });
   }
   if (!readable) {
-    // An envelope too large to read may name anything; the census cannot
-    // vouch for it, so it blocks the legacy sweep like any unmoved row.
     return { outcome: RAW_LAYOUT_ROW_OUTCOME.UNMOVABLE, copies: 0 };
   }
 
-  const read = await readAdmittedCaseLawStoredRaw(
-    caseLawPayloadOwnerFromRow({
-      decisionId: row.id,
-      generation: storedKey,
-      redactedAt: row.redactedAt,
-      textWithdrawnAt: row.textWithdrawnAt,
-    }),
+  const read = await readRowPayload({
+    row,
     storedKey,
-    RAW_ENVELOPE_READ_MAX_BYTES,
+    own,
     signal,
-  );
-  if (Result.isError(read)) {
-    return { outcome: RAW_LAYOUT_ROW_OUTCOME.RETRY, copies: 0 };
+  });
+  if (read.type === "settled") {
+    return read.reconciliation;
   }
-  if (read.value === null) {
-    return {
-      outcome: own
-        ? RAW_LAYOUT_ROW_OUTCOME.DANGLING
-        : RAW_LAYOUT_ROW_OUTCOME.UNMOVABLE,
-      copies: 0,
-    };
-  }
-  const storedBytes = read.value;
+  const storedBytes = read.bytes;
   const text = payloadText(storedBytes);
   const homing = homeRawPayloadObjects({ payload: text, owner });
   if (Result.isError(homing)) {
@@ -285,22 +383,10 @@ const reconcileRawRow = async ({
   const { copies } = homing.value;
 
   if (own && copies.length === 0) {
-    // Everything it names is its own: the census question is whether it is
-    // all stored.
-    const named = Object.values(
-      typeof text === "string" ? decodeSourceRawEnvelopeObjects(text) : {},
-    );
-    const stored = await Promise.all(
-      named.map(async ({ location }) => await isStored(location, signal)),
-    );
-    return {
-      outcome: stored.every(Boolean)
-        ? RAW_LAYOUT_ROW_OUTCOME.CURRENT
-        : RAW_LAYOUT_ROW_OUTCOME.DANGLING,
-      copies: 0,
-    };
+    // Everything it names is its own: check that every file is stored whole.
+    return await checkOwnFiles(text, signal);
   }
-  if (!envelope && copies.length === 0 && !own) {
+  if (!envelope && copies.length === 0) {
     // Read only for the census: it names nothing, so it moves as bytes.
     return await movePayload({
       scopedDb,
@@ -313,7 +399,7 @@ const reconcileRawRow = async ({
       plan: {
         type: "copy",
         byteLength: storedBytes.byteLength,
-        contentType: head.contentType ?? "application/octet-stream",
+        contentType: copiedAs,
       },
     });
   }
@@ -405,12 +491,13 @@ const movePayload = async ({
     if (Result.isError(copied)) {
       // A source no attempt can copy is reported as such; anything else, a
       // closed window or a failed server-side copy, is tried again.
-      return {
-        outcome: isUnmovableRawObjectError(copied.error)
-          ? RAW_LAYOUT_ROW_OUTCOME.UNMOVABLE
-          : RAW_LAYOUT_ROW_OUTCOME.RETRY,
-        copies: 0,
-      };
+      return isUnmovableRawObjectError(copied.error)
+        ? {
+            outcome: RAW_LAYOUT_ROW_OUTCOME.UNMOVABLE,
+            copies: 0,
+            detail: copied.error.message,
+          }
+        : { outcome: RAW_LAYOUT_ROW_OUTCOME.RETRY, copies: 0 };
     }
   }
   const written =
@@ -423,9 +510,16 @@ const movePayload = async ({
           contentType: row.sourceRawContentType ?? "application/octet-stream",
           storedKey,
           storedContentType: row.sourceRawContentType,
+          signal,
         });
   if (Result.isError(written)) {
-    return { outcome: RAW_LAYOUT_ROW_OUTCOME.RETRY, copies: 0 };
+    return isUnmovableRawObjectError(written.error)
+      ? {
+          outcome: RAW_LAYOUT_ROW_OUTCOME.UNMOVABLE,
+          copies: 0,
+          detail: written.error.message,
+        }
+      : { outcome: RAW_LAYOUT_ROW_OUTCOME.RETRY, copies: 0 };
   }
   const writtenKey = written.value;
   if (
@@ -497,6 +591,8 @@ export type RawLayoutPageResult = {
   reported: {
     decisionId: SafeId<"caseLawDecision">;
     outcome: ReportedRawLayoutOutcome;
+    /** The stored object to repair, where the outcome is about one. */
+    detail?: string;
   }[];
 };
 
@@ -505,7 +601,7 @@ type ReconcileRawLayoutPageOptions = {
   cursor: SafeId<"caseLawDecision"> | null;
   limit: number;
   mode: RawLayoutMode;
-  /** Restrict the walk to one source: the census before a legacy sweep. */
+  /** Restrict the walk to one source. */
   sourceId?: SafeId<"caseLawSource">;
   readEveryPayload?: boolean;
   /**
@@ -519,8 +615,7 @@ type ReconcileRawLayoutPageOptions = {
  * One page of the decisions table in id order. A decision that fails is
  * reported and passed, not waited on: one that fails every time would
  * otherwise hold every decision after it. The recurring walk wraps, so it
- * is tried again on the next pass, and the legacy sweep's census refuses
- * while any decision of its source still fails.
+ * is tried again on the next pass.
  */
 export const reconcileCaseLawRawLayoutPage = async ({
   scopedDb,
@@ -576,7 +671,9 @@ export const reconcileCaseLawRawLayoutPage = async ({
     signal.throwIfAborted();
     // In id order, so the checkpoint can stop before a decision to retry.
     const reconciled = await reconcile(row);
-    const { outcome, copies } = Result.isError(reconciled)
+    const { outcome, copies, detail }: RawRowReconciliation = Result.isError(
+      reconciled,
+    )
       ? { outcome: RAW_LAYOUT_ROW_OUTCOME.RETRY, copies: 0 }
       : reconciled.value;
     switch (outcome) {
@@ -608,7 +705,11 @@ export const reconcileCaseLawRawLayoutPage = async ({
       outcome === RAW_LAYOUT_ROW_OUTCOME.DANGLING ||
       outcome === RAW_LAYOUT_ROW_OUTCOME.RETRY
     ) {
-      reported.push({ decisionId: row.id, outcome });
+      reported.push({
+        decisionId: row.id,
+        outcome,
+        ...(detail === undefined ? {} : { detail }),
+      });
     }
   }
   signal.throwIfAborted();

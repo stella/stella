@@ -29,7 +29,7 @@ import {
   workspaceViews,
 } from "@/api/db/schema";
 import type { FieldContent } from "@/api/db/schema-validators";
-import { createScopedDb } from "@/api/db/scoped";
+import { createScopedDb, withSnapshotRunner } from "@/api/db/scoped";
 import { env } from "@/api/env";
 import { envBase } from "@/api/env-base";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
@@ -499,6 +499,7 @@ const duplicateMatter = async ({
   scopedDb = memberDb(),
 }: DuplicateOptions = {}) => {
   const queuedRuns: string[] = [];
+  const safeDb = safeDbFromScoped(scopedDb);
   const duplicate = createDuplicateWorkspace({
     fileUsageDb: asTestRaw<OrganizationFileDeletionDb>(testDb),
     enqueueDocumentProcessingRun: async (runId) => {
@@ -561,7 +562,8 @@ const duplicateMatter = async ({
           ],
         ]),
       }),
-      safeDb: safeDbFromScoped(scopedDb),
+      // One connection, so nothing commits between two reads here.
+      safeDb: withSnapshotRunner(safeDb, safeDb),
       scopedDb,
       memberRole: sessionMemberRole("owner"),
       getOrgAISettings: createTestOrgAISettingsGetter(),

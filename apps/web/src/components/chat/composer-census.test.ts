@@ -229,15 +229,21 @@ describe("chat composer census", () => {
     const chips = sourceOf("components/chat/chat-model-selector.tsx");
     expect(chips).toMatch(/<ChatRunOnChip\b/u);
     expect(chips).toMatch(/<ChatModelSelector\b/u);
-    // Neither chip, nor the where menu, renders anywhere else.
-    const strays = sourceModules.filter(
-      (file) =>
-        file !== "components/chat/chat-model-selector.tsx" &&
-        /<(?:ChatRunOnChip|ChatModelSelector|ChatRunTargetMenu)\b/u.test(
-          sourceOf(file),
-        ),
-    );
-    expect(strays).toEqual([]);
+    // The preview renders the menu in isolation. Only the composer owns the chips.
+    const selector = "components/chat/chat-model-selector.tsx";
+    expect(
+      sourceModules.filter((file) =>
+        /<(?:ChatRunOnChip|ChatModelSelector)\b/u.test(sourceOf(file)),
+      ),
+    ).toEqual([selector]);
+    expect(
+      sourceModules
+        .filter((file) => /<ChatRunTargetMenu\b/u.test(sourceOf(file)))
+        .toSorted(),
+    ).toEqual([
+      selector,
+      "routes/dev/-components/chat-permissions-playground.tsx",
+    ]);
     for (const surface of [
       "routes/_protected.chat/-components/chat-index.page.tsx",
       "routes/_protected.chat/-components/chat-thread.page.tsx",

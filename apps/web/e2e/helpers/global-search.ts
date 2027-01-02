@@ -3,7 +3,8 @@ import { type APIRequestContext, expect, type Page } from "@playwright/test";
 import { apiWrite } from "./api";
 
 const INTERACTION_TIMEOUT_MS = 1000;
-const HYDRATION_TIMEOUT_MS = 30_000;
+/** What a page may take to start; what a test checks keeps its own limit. */
+export const HYDRATION_TIMEOUT_MS = 30_000;
 
 /** The names of everything this person finds by `query`, in every matter. */
 export const searchTitles = async (

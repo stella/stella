@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { afterEach, expect, test } from "bun:test";
 import { parseXmlDocument, serializeToWellFormedString } from "slimdom";
 
+import { AT_RIS_PART } from "@stll/case-law-adapters/at-ris-fields";
 import {
   decodeSourceRawEnvelope,
   encodeSourceRawEnvelope,
@@ -18,6 +19,8 @@ import { listAdapters } from "@/api/handlers/case-law/ingestion/adapters/adapter
 import { HUDOC_RAW_PART } from "@/api/handlers/case-law/ingestion/adapters/coe-echr-record";
 import { isRecord } from "@/api/lib/type-guards";
 import {
+  AT_RIS_SOURCES,
+  atRisFixture,
   brTjdftFixture,
   brTstFixture,
   coeEchrFixture,
@@ -58,6 +61,19 @@ type Driver =
   | { driver: "docx"; fixture: () => EnrolledAdapterFixture; part: string }
   | { driver: "unsupported"; reason: string };
 const DRIVERS = {
+  ...Object.fromEntries(
+    Object.values(AT_RIS_SOURCES).map(({ key }) => [
+      key,
+      {
+        driver: "xml",
+        fixture: () => atRisFixture(key, "with-opening-paragraph"),
+        part: AT_RIS_PART.DOCUMENT_XML,
+        // The RIS inventory reads sections under nutzdaten, excluding the
+        // repeated page header and footer (listRisDocumentContentTypes).
+        textRoot: "nutzdaten > :not(kzinhalt, fzinhalt)",
+      } satisfies SupportedDriver,
+    ]),
+  ),
   "cz-ns": {
     driver: "html",
     fixture: czNsFixture,

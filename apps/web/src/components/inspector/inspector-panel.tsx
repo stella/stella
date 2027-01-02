@@ -15,10 +15,7 @@ import { DOCUMENT_PANE } from "@/components/inspector/document-pane";
 import { ExternalReferencePanel } from "@/components/inspector/external-reference-panel";
 import { MetadataPanelSkeleton } from "@/components/inspector/file-facets";
 import { FileTabPanel } from "@/components/inspector/file-tab-panel";
-import {
-  releaseInlinePdfTab,
-  useInlinePdfTabs,
-} from "@/components/inspector/inline-pdf-tabs";
+import { useInlinePdfTabs } from "@/components/inspector/inline-pdf-tabs";
 import { useInspectorGroups } from "@/components/inspector/inspector-group-controls";
 import { fileFieldSyncKey } from "@/components/inspector/inspector-panel.logic";
 import { InspectorRail } from "@/components/inspector/inspector-rail";
@@ -35,7 +32,7 @@ import {
 } from "@/components/inspector/inspector-tabs-store";
 import type { FileTab } from "@/components/inspector/inspector-tabs-store";
 import { useMarkdownDraftTabIds } from "@/components/inspector/markdown-drafts";
-import { buildMaximizeTabAction } from "@/components/inspector/maximize-tab";
+import { useMaximizeTabAction } from "@/components/inspector/maximize-tab";
 import { usePdfRecencyStore } from "@/components/inspector/pdf-recency-store";
 import { RegisteredInspectorView } from "@/components/inspector/registered-inspector-view";
 import { SkillResourcePanel } from "@/components/inspector/skill-resource-panel";
@@ -304,41 +301,28 @@ export const InspectorPanel = ({
     if (!openingTab || openingTab.type !== "pdf") {
       return;
     }
-    const pdfSession = useInlinePdfTabs.getState()[openingTab.id];
-    if (pdfSession && !(await pdfSession.editorRef.current?.flush())) {
-      return;
-    }
-    if (useInspectorTabsStore.getState().activeId !== openingTab.id) {
-      return;
-    }
-    const savedPdf = useInlinePdfTabs.getState()[openingTab.id]?.receipt;
-    const fullViewTab = savedPdf
-      ? { ...openingTab, id: savedPdf.fieldId }
-      : openingTab;
-    const previousPdfViewer = {
-      ...useWorkspaceStore.getState().pdfViewer,
-    };
-    const previousMetadataLane = openingTab.metadataLane ?? "closed";
     // Carry the sidepeek's edit-session state into the document
     // route so an unlocked-for-editing tab keeps editing in the
     // fullscreen view. Without this, the user would have to click
     // Edit again on a doc they're already editing.
     const carryEditing = editingDocxTabId === openingTab.id;
-    if (carryEditing) {
-      // A slow route transition can outlast the host’s handoff window.
-      const action = docxActionOf(docxActionsRef, openingTab.id);
-      if (action) {
-        try {
-          await action.flushPendingChanges();
-        } catch (error) {
-          getAnalytics().captureError(error, {
-            fingerprintKey: "InspectorPanel:failure-2",
-            scope: { type: "handler", handlerId: "InspectorPanel:failure-2" },
-          });
+    let restorePdfViewer: (() => void) | undefined;
+    const beforeOpen = async () => {
+      if (carryEditing) {
+        // A slow route transition can outlast the host’s handoff window.
+        const action = docxActionOf(docxActionsRef, openingTab.id);
+        if (action) {
+          try {
+            await action.flushPendingChanges();
+          } catch (error) {
+            getAnalytics().captureError(error, {
+              fingerprintKey: "InspectorPanel:failure-2",
+              scope: { type: "handler", handlerId: "InspectorPanel:failure-2" },
+            });
+          }
         }
       }
-    }
-    try {
+      const previousPdfViewer = useWorkspaceStore.getState().pdfViewer;
       const openAnonymizeSidebar =
         getCachedAnonymization(openingTab.id) !== undefined;
       setPdfViewerState({
@@ -347,8 +331,20 @@ export const InspectorPanel = ({
         scaleOffset: 0,
         sidebar: openAnonymizeSidebar ? "anonymize" : "entity",
       });
+      const openingPdfViewer = useWorkspaceStore.getState().pdfViewer;
+      restorePdfViewer = () => {
+        // A page opened instead may have set its own by now.
+        if (useWorkspaceStore.getState().pdfViewer === openingPdfViewer) {
+          setPdfViewerState(previousPdfViewer);
+        }
+      };
       documentOpenTiming.requested(openingTab.id, "full-view");
-      await openFullView(fullViewTab, { carryEditing });
+    };
+    try {
+      if (!(await openFullView(openingTab, { carryEditing, beforeOpen }))) {
+        restorePdfViewer?.();
+        return;
+      }
       if (carryEditing) {
         // The edit session lives in the document route now. Drop the
         // sidepeek-local "this tab is being edited" flag so when the
@@ -359,23 +355,8 @@ export const InspectorPanel = ({
           current === openingTab.id ? null : current,
         );
       }
-      if (savedPdf) {
-        releaseInlinePdfTab(openingTab.id);
-        useInspectorTabsStore
-          .getState()
-          .replaceFileFieldId(openingTab.id, savedPdf.fieldId);
-      }
-      // Switch the surviving tab into "metadata-only" persona only
-      // after full-view navigation succeeds; otherwise side peek stays
-      // visually intact on rejected or aborted transitions.
-      useInspectorTabsStore
-        .getState()
-        .setFileMetadataLane(fullViewTab.id, "expanded");
     } catch (error) {
-      setPdfViewerState(previousPdfViewer);
-      useInspectorTabsStore
-        .getState()
-        .setFileMetadataLane(openingTab.id, previousMetadataLane);
+      restorePdfViewer?.();
       throw error;
     }
   };
@@ -402,13 +383,7 @@ export const InspectorPanel = ({
         handleCloseTab(activeTab.id);
       }
     },
-    onMaximize: activeTab
-      ? buildMaximizeTabAction(activeTab, {
-          activeOrganizationId,
-          navigate,
-          queryClient: panelQueryClient,
-        })
-      : undefined,
+    ...useMaximizeTabAction(activeTab),
   });
 
   return (

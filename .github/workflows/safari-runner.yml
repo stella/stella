@@ -16,7 +16,66 @@ defaults:
     shell: bash
 
 jobs:
+  # The web app of exactly the commit under test, built as CI builds it.
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    outputs:
+      artifact: ${{ steps.keep.outputs.artifact-id }}
+      digest: ${{ steps.keep.outputs.artifact-digest }}
+    steps:
+      - name: Checkout the runner's own files
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
+        with:
+          persist-credentials: false
+
+      - name: Name the commit
+        id: target
+        run: |
+          . scripts/safari-runner/target.env
+          echo "commit=$TARGET_COMMIT" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout the commit under test
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
+        with:
+          ref: ${{ steps.target.outputs.commit }}
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: "package.json"
+
+      - name: Install dependencies
+        timeout-minutes: 12
+        run: bash scripts/retry.sh bun ci --ignore-scripts
+        env:
+          NPM_TOKEN: ""
+
+      - name: Prepare environment
+        run: cp apps/web/.env.example apps/web/.env
+
+      - name: Build web
+        timeout-minutes: 15
+        uses: ./.github/actions/build-e2e-web
+
+      - name: Keep the web build
+        id: keep
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-build
+          path: |
+            apps/web/dist/
+            !apps/web/dist/**/*.map
+          if-no-files-found: error
+          retention-days: 1
+
   rows:
+    needs: web
     runs-on: macos-26
     timeout-minutes: 90
     permissions:
@@ -84,12 +143,16 @@ jobs:
         timeout-minutes: 12
         env:
           GH_TOKEN: ${{ github.token }}
+          WEB_ARTIFACT: ${{ needs.web.outputs.artifact }}
         run: |
           . scripts/safari-runner/target.env
           bash scripts/gh-retry.sh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$WEB_ARTIFACT/zip" > "$RUNNER_TEMP/web.zip"
           bash scripts/gh-retry.sh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$SECOND_ARTIFACT/zip" > "$RUNNER_TEMP/second.zip"
 
       - name: Check the web build and set its addresses
+        env:
+          WEB_ARTIFACT: ${{ needs.web.outputs.artifact }}
+          WEB_DIGEST: ${{ needs.web.outputs.digest }}
         run: |
           . scripts/safari-runner/target.env
           bash scripts/safari-runner/web-build.sh "$RUNNER_TEMP/web.zip" "$WEB_ARTIFACT" "$WEB_DIGEST" apps/web/dist
@@ -164,9 +227,10 @@ jobs:
           bun scripts/safari-runner/busy.mjs
 
       - name: Look at the colour of the bar
-        if: env.PART == 'colour'
-        timeout-minutes: 7
+        if: env.PART == 'colour' || env.PART == 'rc'
+        timeout-minutes: 12
         env:
+          BUILDS: candidate
           OUT_DIR: ${{ runner.temp }}/out
           OPEN_PAGE: ${{ runner.temp }}/open.html
         run: bun scripts/safari-runner/colour.mjs
@@ -187,6 +251,15 @@ jobs:
           OUT_DIR: ${{ runner.temp }}/out
           ROWS: "P,R"
           BUILDS: second
+        run: bun scripts/safari-runner/rows.mjs
+
+      - name: Run the rows of a candidate
+        if: always() && env.PART == 'rc'
+        timeout-minutes: 15
+        env:
+          OUT_DIR: ${{ runner.temp }}/out
+          ROWS: "W,P,R,V"
+          BUILDS: candidate
         run: bun scripts/safari-runner/rows.mjs
 
       - name: Print the long document with our own Print

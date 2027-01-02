@@ -54,6 +54,18 @@
     "getCli": "Obtener la CLI",
     "startFree": "Empezar gratis"
   },
+  "community": {
+    "decisions": "Resoluciones judiciales disponibles",
+    "downloads": "Descargas de paquetes de npm",
+    "languages": "Idiomas disponibles",
+    "millions": "Millones",
+    "more": "… y muchos más",
+    "ofDownloads": "de descargas en npm",
+    "pause": "Pausar",
+    "people": "Comunidad",
+    "play": "Reproducir",
+    "title": "Profesionales del derecho y la ingeniería de todo el mundo crean y usan stella."
+  },
   "footer": {
     "agent": "Chat con IA",
     "anonymization": "Anonimización",
@@ -105,20 +117,147 @@
     "changelog": "Novedades",
     "chooseLanguage": "Elige un idioma",
     "docxEditor": "Editor DOCX independiente",
-    "featurePreviews": {
-      "documents": {
-        "comments": "Comentarios"
+    "github": "stella en GitHub",
+    "groups": {
+      "contact": "Contacto",
+      "follow": "Sigue a stella",
+      "start": "Primeros pasos",
+      "trust": "Confianza",
+      "updates": "Novedades"
+    },
+    "linkScenes": {
+      "addDocuments": "Añadir documentos",
+      "answer": "Prueba a guardarlo como plantilla.",
+      "askQuestion": "Hacer una pregunta",
+      "body": "Nos gustaría probar stella…",
+      "community": "comunidad",
+      "controls": "Tus controles",
+      "createMatter": "Crear un asunto",
+      "earlier": "Antes",
+      "edit": "Puede editar",
+      "gettingStarted": "Primeros pasos",
+      "handling": "Tratamiento de datos",
+      "history": "Historial del servicio · Ejemplo",
+      "message": "Mensaje nuevo",
+      "notes": "Notas del equipo",
+      "providers": "Proveedores de modelos",
+      "question": "¿Cómo reutilizo un borrador?",
+      "ready": "Listo",
+      "setup": "Configurar el equipo",
+      "starting": "Iniciando servicios…",
+      "subject": "Asunto",
+      "to": "Para",
+      "today": "Hoy",
+      "view": "Solo lectura",
+      "workspace": "Espacio de trabajo jurídico de código abierto"
+    },
+    "menu": {
+      "links": {
+        "Discord": {
+          "caption": "Pide consejo a la comunidad de stella.",
+          "description": "Preguntar y compartir ideas",
+          "title": "Unirse a la conversación"
+        },
+        "GitHub": {
+          "caption": "Consulta el código fuente, revisa las incidencias o propón un cambio.",
+          "description": "Código y versiones",
+          "title": "Explorar el repositorio"
+        },
+        "LinkedIn": {
+          "caption": "Recibe las noticias y los anuncios del equipo.",
+          "description": "Noticias del equipo",
+          "title": "Sigue a stella en LinkedIn"
+        },
+        "X": {
+          "caption": "Lee breves anuncios de las nuevas funciones cuando se publiquen.",
+          "description": "Novedades del producto",
+          "title": "Sigue a stella en X"
+        },
+        "aiFactSheet": {
+          "caption": "Conoce los modelos, el tratamiento de los datos y tus opciones.",
+          "description": "Cómo usa stella la IA",
+          "title": "Entender la IA en stella"
+        },
+        "blog": {
+          "caption": "Descubre las nuevas funciones y cómo usarlas en la práctica.",
+          "description": "Noticias y guías",
+          "title": "Leer el blog"
+        },
+        "contact": {
+          "caption": "Cuéntanos en qué trabajas y cómo podemos ayudarte.",
+          "description": "Hablar con el equipo",
+          "title": "Escríbenos"
+        },
+        "documentation": {
+          "caption": "Crea un asunto, añade documentos y haz una pregunta.",
+          "description": "Aprender a usar stella",
+          "title": "Crear tu primer asunto"
+        },
+        "press": {
+          "caption": "Descarga el logotipo, el símbolo y el dosier de prensa de stella.",
+          "description": "Logos y material de prensa",
+          "title": "Descargar recursos de marca"
+        },
+        "security": {
+          "caption": "Descubre cómo gestiona stella el acceso a los archivos del asunto.",
+          "description": "Cómo protegemos los datos",
+          "title": "Revisar los controles de acceso"
+        },
+        "selfHost": {
+          "caption": "Comprueba los requisitos y sigue la guía de instalación.",
+          "description": "Ejecutar stella en tus servidores",
+          "title": "Alojar stella por tu cuenta"
+        },
+        "status": {
+          "caption": "Consulta la disponibilidad actual y el historial de incidencias.",
+          "description": "Comprobar la disponibilidad",
+          "title": "Consultar el estado del servicio"
+        }
       },
-      "matters": {
-        "done": "Hecha",
-        "inProgress": "En curso",
-        "open": "Abierta"
-      },
-      "research": {
-        "caseLaw": "Jurisprudencia"
+      "practice": "En la práctica",
+      "products": {
+        "agent": {
+          "caption": "Sigue la cita para abrir el documento original.",
+          "description": "Preguntar y verificar fuentes",
+          "title": "Comprobar una respuesta"
+        },
+        "anonymization": {
+          "caption": "Oculta nombres y direcciones antes de compartir el archivo.",
+          "description": "Eliminar datos personales",
+          "title": "Anonimizar un documento"
+        },
+        "cli-mcp": {
+          "caption": "Gestiona los archivos del asunto desde la línea de comandos.",
+          "description": "Conectar herramientas y apps de IA",
+          "title": "Crea un borrador en la terminal"
+        },
+        "editor": {
+          "caption": "Consulta los cambios en una cláusula del contrato.",
+          "description": "Editar y controlar cambios",
+          "title": "Revisar un contrato"
+        },
+        "public-data": {
+          "caption": "Ve al pasaje relevante de una sentencia.",
+          "description": "Buscar en jurisprudencia y registros",
+          "title": "Encontrar una resolución"
+        },
+        "tabular-review": {
+          "caption": "Compara los plazos de preaviso y abre la cláusula citada en cada respuesta.",
+          "description": "Comparar documentos en una tabla",
+          "title": "Revisar varios contratos"
+        },
+        "templates": {
+          "caption": "Rellena una plantilla con los datos del asunto.",
+          "description": "Usar tus propias plantillas",
+          "title": "Preparar un borrador"
+        },
+        "workspace": {
+          "caption": "Encuentra los archivos y las tareas relacionados en un solo lugar.",
+          "description": "Organizar archivos por asunto",
+          "title": "Abrir un asunto"
+        }
       }
     },
-    "github": "stella en GitHub",
     "openMenu": "Abrir navegación",
     "pillars": {
       "data": "Datos",
@@ -175,6 +314,36 @@
         "eyebrow": "Espacio de trabajo",
         "title": "Asuntos, documentos, revisión y chat en un solo espacio de trabajo."
       }
+    },
+    "scenes": {
+      "agreement": "Contrato",
+      "answer": "Termina el 30 de junio de 2027.",
+      "buyer": "Comprador",
+      "contact": "Para obtener una copia del contrato firmado, escribe a {name} en {address}.",
+      "distribution": "Distribución",
+      "draftSaved": "Borrador guardado en el asunto",
+      "extract": "Extracto de diligencia debida",
+      "fieldsFilled": "12 campos rellenados",
+      "friday": "Viernes",
+      "judgment": "Sentencia · párr. 18",
+      "lease": "Arrendamiento.pdf",
+      "notice": "Preaviso",
+      "project": "Proyecto Atlas",
+      "question": "¿Cuándo termina el arrendamiento?",
+      "review": "Revisar el borrador",
+      "ruling": "El {noticePeriod} empezó a contar al recibirse la carta.",
+      "search": "Jurisprudencia · «plazo de preaviso»",
+      "searchTerm": "plazo de preaviso",
+      "services": "Servicios",
+      "signature": "Enviar para firmar",
+      "sixtyDays": "60 días",
+      "supplier": "Proveedor",
+      "supply": "Suministro",
+      "template": "Celebran este contrato las partes {buyer} y {supplier}.",
+      "termination": "Cualquiera de las partes podrá resolver el contrato con un preaviso escrito de {days} días.",
+      "thirtyDays": "30 días",
+      "trackedChanges": "Control de cambios · § 4.2",
+      "tuesday": "Martes"
     },
     "security": "Seguridad"
   },

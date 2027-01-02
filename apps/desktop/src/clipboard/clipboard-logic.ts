@@ -508,8 +508,7 @@ const SEARCH_PREVIEW_PREFIX_LINES = 4;
 const SEARCH_PREVIEW_LEAD_CHARACTERS = 24;
 
 /**
- * The clamped preview shows ~320 characters at most; text past this budget can
- * never become visible, while rendering a full 64 KiB clip into every card
+ * Keep highlighting bounded even while scrolling. Rendering a full 64 KiB clip into every card
  * (one highlight span per match) made search repaints crawl.
  */
 export const CLIPBOARD_CARD_PREVIEW_MAX_CHARACTERS = 1000;
@@ -573,7 +572,7 @@ export const clipboardCardRenderFormat = (
     ? "plainText"
     : "original";
 
-export type ClipboardSearchPreview = { text: string; truncated: boolean };
+export type ClipboardSearchPreview = { text: string; start: number };
 
 type ClipboardSearchPreviewSource = {
   name?: string | null;
@@ -626,7 +625,7 @@ export const clipboardSearchPreviewText = (
     value.slice(0, CLIPBOARD_CARD_PREVIEW_MAX_CHARACTERS);
   const terms = clipboardQueryTerms(query, options);
   if (terms.length === 0) {
-    return { text: cap(text), truncated: false };
+    return { text: cap(text), start: 0 };
   }
   const foldedText = foldedPlainText(item, options);
   let matchIndex = -1;
@@ -640,7 +639,7 @@ export const clipboardSearchPreviewText = (
     }
   }
   if (matchIndex === -1) {
-    return { text: cap(text), truncated: false };
+    return { text: cap(text), start: 0 };
   }
   if (matchIndex <= SEARCH_PREVIEW_PREFIX_CHARACTERS) {
     let prefixLines = 0;
@@ -650,7 +649,7 @@ export const clipboardSearchPreviewText = (
       }
     }
     if (prefixLines < SEARCH_PREVIEW_PREFIX_LINES) {
-      return { text: cap(text), truncated: false };
+      return { text: cap(text), start: 0 };
     }
   }
   // Start at the match's line when it is short enough, otherwise at the first
@@ -663,7 +662,8 @@ export const clipboardSearchPreviewText = (
     const boundary = text.slice(windowStart, matchIndex).search(/\s\S/u);
     start = boundary === -1 ? matchIndex : windowStart + boundary + 1;
   }
-  return { text: cap(text.slice(start).trimStart()), truncated: true };
+  const tail = text.slice(start).trimStart();
+  return { text: cap(tail), start: text.length - tail.length };
 };
 
 export const clipboardSourceTintIndex = (sourceIdentity: string | null) => {

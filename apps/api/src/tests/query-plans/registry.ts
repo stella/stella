@@ -401,14 +401,15 @@ export const QUERY_PLAN_REGISTRY = [
     contract: planContracts["case-law.refused-copy-decisions"],
   },
   {
-    // The legacy raw sweep's refusal probe: one source's live pointers that
-    // name neither the row's own prefix nor a pack.
+    // The legacy raw dry run's probe: one source's live pointers that name
+    // neither the row's own prefix nor a pack.
     id: "case-law.live-legacy-raw-probe",
     class: "point",
     role: "root",
     build: (tx) =>
       liveLegacyReferenceQuery(tx, {
         sourceId: QUERY_PLAN_SAMPLE.caseLaw.sourceId,
+        limit: 1,
       }),
     seed: "case-law",
     contract: planContracts["case-law.live-legacy-raw-probe"],

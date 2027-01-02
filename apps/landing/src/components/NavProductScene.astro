@@ -1,0 +1,340 @@
+---
+import { DocumentMark } from "@stll/ui/document-mark";
+import { MatterIcon } from "@stll/ui/matter-icon";
+import type { ProductSlug } from "../data/products/pillars";
+import { defaultLocale, isLocale } from "../i18n/config";
+import { getTranslations } from "../i18n/utils";
+
+type Props = { slug: ProductSlug };
+const { slug } = Astro.props;
+const rawLocale = Astro.currentLocale ?? defaultLocale;
+const locale = isLocale(rawLocale) ? rawLocale : defaultLocale;
+const t = getTranslations(locale);
+
+// Keep ICU's word order while rendering each animated field as escaped Astro markup.
+const splitFields = (sentence: string) => sentence.split(/(\{\w+\})/u);
+const project = t("nav.scenes.project");
+---
+
+<div class="scene" data-scene={slug} aria-hidden="true">
+  <div class="paper">
+    {slug === "public-data" && <>
+      <strong>{t("nav.scenes.search")}</strong>
+      <div class="appear mb-1 text-muted-foreground">{t("nav.scenes.judgment")}</div>
+      <div class="appear prose-line">
+        {splitFields(t("nav.scenes.ruling", { noticePeriod: "{noticePeriod}" })).map(part =>
+          part === "{noticePeriod}" ? <mark>{t("nav.scenes.searchTerm")}</mark> : part
+        )}
+      </div>
+    </>}
+    {slug === "anonymization" && <>
+      <strong>{t("nav.scenes.extract")}</strong>
+      <div class="prose-line">
+        {splitFields(t("nav.scenes.contact", { name: "{name}", address: "{address}" })).map(part => {
+          if (part === "{name}") return <bdi class="redact">Alex Morgan</bdi>;
+          if (part === "{address}") return <bdi class="redact second">14 Oak Lane</bdi>;
+          return part;
+        })}
+      </div>
+    </>}
+    {slug === "tabular-review" && <>
+      <div class="pair font-semibold"><span>{t("nav.scenes.agreement")}</span><span>{t("nav.scenes.notice")}</span></div>
+      <div class="pair">{t("nav.scenes.supply")}<span class="appear">{t("nav.scenes.thirtyDays")}</span></div>
+      <div class="pair">{t("nav.scenes.distribution")}<span class="appear second">{t("apps.days")}</span></div>
+      <div class="pair">{t("nav.scenes.services")}<span class="appear third">{t("nav.scenes.sixtyDays")}</span></div>
+    </>}
+    {slug === "agent" && <>
+      <div class="question">{t("nav.scenes.question")}</div>
+      <div class="answer appear">
+        {t("nav.scenes.answer")}
+        <div class="cite appear second">
+          <DocumentMark kind="pdf" className="size-5 shrink-0" />
+          <bdi>{t("nav.scenes.lease")}</bdi>
+          <bdi dir="ltr" class="border-s border-border ps-2">§ 4.2</bdi>
+        </div>
+      </div>
+    </>}
+    {slug === "templates" && <>
+      <strong>{t("apps.agreement")}</strong>
+      <div class="prose-line">
+        {splitFields(t("nav.scenes.template", { buyer: "{buyer}", supplier: "{supplier}" })).map(part => {
+          if (part === "{buyer}") return <span class="field"><span>[{t("nav.scenes.buyer")}]</span><bdi class="appear">Northstar</bdi></span>;
+          if (part === "{supplier}") return <span class="field"><span>[{t("nav.scenes.supplier")}]</span><bdi class="appear second">Meridian</bdi></span>;
+          return part;
+        })}
+      </div>
+    </>}
+    {slug === "workspace" && <>
+      <strong class="flex items-center gap-1.5">
+        <MatterIcon matter={{ id: "atlas", name: project, color: "blue" }} locale={locale} />
+        {project}
+      </strong>
+      <div class="task"><DocumentMark kind="word" className="size-4 shrink-0" /><bdi>{t("apps.agreement")}.docx</bdi></div>
+      <div class="task appear">{t("nav.scenes.review")}<span>{t("nav.scenes.tuesday")}</span></div>
+      <div class="task appear second">{t("nav.scenes.signature")}<span>{t("nav.scenes.friday")}</span></div>
+    </>}
+    {slug === "editor" && <>
+      <strong>{t("nav.scenes.trackedChanges")}</strong>
+      <div class="prose-line">
+        {splitFields(t("nav.scenes.termination", { days: "{days}" })).map(part =>
+          part === "{days}" ? <bdi dir="ltr"><del>30</del> <ins class="appear">60</ins></bdi> : part
+        )}
+      </div>
+    </>}
+    {slug === "cli-mcp" && <>
+      <code dir="ltr">› stella template fill<br />&nbsp; supply-agreement</code>
+      <div class="appear">✓ {t("nav.scenes.fieldsFilled")}</div>
+      <div class="appear second">✓ {t("nav.scenes.draftSaved")}</div>
+    </>}
+  </div>
+</div>
+
+<style>
+  .scene {
+    --tint: color-mix(in srgb, var(--option-blue-soft) 30%, var(--background));
+    --depth:
+      0 6px 18px color-mix(in srgb, var(--preview-window-shadow) 16%, transparent),
+      0 1px 3px var(--border);
+    container-type: inline-size;
+    display: grid;
+    align-items: center;
+    width: 100%;
+    height: 164px;
+    color: var(--foreground);
+    background: var(--background);
+    border-radius: 12px;
+    overflow: clip;
+    box-shadow: var(--depth);
+  }
+
+  .paper {
+    min-width: 0;
+    padding-inline: 7%;
+    font-size: clamp(12px, 4.35cqw, 14px);
+    font-weight: 450;
+    line-height: 1.45;
+    letter-spacing: -0.02em;
+    overflow-wrap: anywhere;
+  }
+
+  .paper:dir(rtl) {
+    letter-spacing: normal;
+  }
+  strong {
+    margin-block-end: 0.75em;
+    font-weight: 600;
+  }
+  strong:not(.flex) {
+    display: block;
+  }
+  .prose-line {
+    font:
+      1.07em/1.5 Georgia,
+      serif;
+  }
+  .redact {
+    background: var(--foreground);
+    color: transparent;
+    border-radius: 2px;
+  }
+  mark {
+    background: color-mix(in srgb, var(--option-yellow-soft) 75%, transparent);
+    color: inherit;
+  }
+  del {
+    color: var(--destructive);
+  }
+  ins {
+    color: color-mix(in srgb, var(--success) 75%, var(--foreground));
+    background: color-mix(in srgb, var(--success) 13%, transparent);
+    text-decoration: none;
+  }
+  mark,
+  ins,
+  .field bdi,
+  .task span {
+    padding: 1px 4px;
+    border-radius: 4px;
+  }
+  .field {
+    display: inline-grid;
+    vertical-align: baseline;
+  }
+  .field > * {
+    grid-area: 1 / 1;
+  }
+  .field span {
+    opacity: 0;
+  }
+  .field bdi,
+  .task span {
+    background: var(--tint);
+    color: color-mix(in srgb, var(--option-blue) 49%, var(--foreground));
+  }
+
+  [data-scene="tabular-review"] {
+    align-items: stretch;
+  }
+  [data-scene="tabular-review"] .paper {
+    padding: 0;
+    display: grid;
+    grid-template-rows: repeat(4, 1fr);
+  }
+  .pair,
+  .task {
+    display: flex;
+    align-items: center;
+    gap: 0.4em;
+  }
+  .pair {
+    justify-content: space-between;
+    padding-inline: 6%;
+    font-variant-numeric: tabular-nums;
+  }
+  .pair:first-child {
+    background: var(--tint);
+  }
+  .pair span:last-child {
+    text-align: end;
+  }
+  .pair + .pair,
+  .task {
+    border-block-start: 1px solid var(--border);
+  }
+  .task {
+    padding-block: 0.35em;
+  }
+  .task span {
+    margin-inline-start: auto;
+    font-size: 0.88em;
+  }
+  .task:has(span)::before {
+    content: "";
+    flex: none;
+    inline-size: 0.85em;
+    block-size: 0.85em;
+    border: 1px solid var(--foreground-subtle);
+    border-radius: 50%;
+  }
+
+  [data-scene="agent"] {
+    background: transparent;
+    box-shadow: none;
+    overflow: visible;
+  }
+  [data-scene="agent"] .paper {
+    padding-inline: 1%;
+  }
+  .question,
+  .answer {
+    width: fit-content;
+    border-radius: 13px;
+    padding: 7px 12px;
+    box-shadow: var(--depth);
+  }
+  .question {
+    margin-inline-start: auto;
+    margin-block-end: 0.6em;
+    border-end-end-radius: 3px;
+    background: color-mix(in srgb, var(--info) 42%, var(--terminal-background));
+    color: var(--terminal-foreground);
+  }
+  .answer {
+    background: var(--background);
+    border-start-start-radius: 3px;
+  }
+  .cite {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 3px 7px;
+    margin-block-start: 6px;
+    font-size: 0.95em;
+  }
+
+  [data-scene="cli-mcp"] {
+    background: var(--terminal-background);
+    color: var(--terminal-foreground);
+  }
+  [data-scene="cli-mcp"] .paper {
+    font-family: var(--font-mono);
+    line-height: 1.75;
+  }
+  [data-scene="cli-mcp"] .paper::before {
+    content: "●  ●  ●";
+    display: block;
+    color: var(--terminal-muted);
+    font-size: 9px;
+    margin-block-end: 8px;
+  }
+  code {
+    display: block;
+    text-align: start;
+  }
+  code ~ div {
+    color: color-mix(in srgb, var(--success) 58%, var(--terminal-foreground));
+  }
+
+  @container (max-width: 255px) {
+    .paper {
+      font-size: 11.5px;
+    }
+    .task {
+      gap: 3px;
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .appear {
+      animation: reveal 0.32s ease-out 0.45s both;
+    }
+    .second {
+      animation-delay: 0.9s;
+    }
+    .third {
+      animation-delay: 1.35s;
+    }
+    .field span {
+      animation: vanish 0.18s 0.3s both;
+    }
+    .field:has(.second) span {
+      animation-delay: 0.75s;
+    }
+    .redact {
+      animation: mask 0.26s 0.55s both;
+    }
+    .redact.second {
+      animation-delay: 1.1s;
+    }
+    mark {
+      animation: highlight 0.3s 0.9s both;
+    }
+    @keyframes reveal {
+      from {
+        opacity: 0;
+        transform: translateY(4px);
+      }
+    }
+    @keyframes vanish {
+      from {
+        opacity: 1;
+      }
+      to {
+        opacity: 0;
+      }
+    }
+    @keyframes mask {
+      from {
+        color: var(--foreground);
+        background: transparent;
+      }
+    }
+    @keyframes highlight {
+      from {
+        background: transparent;
+      }
+    }
+  }
+</style>

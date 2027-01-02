@@ -11,6 +11,8 @@ defaults:
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: "23 12 * * *"
   workflow_dispatch:
 
 concurrency:
@@ -25,7 +27,7 @@ jobs:
     # Belt-and-suspenders: the trigger above already restricts to
     # main, but a manual dispatch via API can pass a feature ref.
     # The private workflow refuses non-main refs as well.
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.repository == 'stella/stella'
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     permissions:
@@ -74,7 +76,7 @@ jobs:
           fi
           echo "affected=${affected}" >> "$GITHUB_OUTPUT"
 
-  # The site is built here, from the pushed commit, with no secrets in reach.
+  # The site is built here, from the main commit, with no secrets in reach.
   # The private deploy downloads this job's artifact and checks where it came
   # from before publishing it.
   build:
@@ -82,7 +84,7 @@ jobs:
     if: needs.scope.outputs.affected == 'true'
     name: Build landing
     runs-on: ubuntu-24.04
-    timeout-minutes: 21
+    timeout-minutes: 24
     permissions:
       contents: read
     outputs:
@@ -116,8 +118,50 @@ jobs:
           # .npmrc references NPM_TOKEN; the build installs nothing private.
           NPM_TOKEN: ""
 
+      - name: Select the daily snapshot key
+        id: window
+        run: echo "date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the last complete community snapshot
+        id: snapshot
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/landing/src/data/community-stats.json
+          key: landing-community-stats-v2-${{ steps.window.outputs.date }}
+          restore-keys: landing-community-stats-v2-
+
+      - name: Refresh community statistics
+        if: steps.snapshot.outputs.cache-hit != 'true'
+        id: refresh
+        timeout-minutes: 5
+        env:
+          RETRY_FAILURE_LEVEL: warning
+          RETRY_ATTEMPT_TIMEOUT_SECONDS: "65"
+        run: |
+          if bash scripts/retry.sh bun apps/landing/scripts/community-stats.ts; then
+            echo "complete=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Retaining the last complete community snapshot."
+          fi
+
+      - name: Cache the complete community snapshot
+        if: github.ref == 'refs/heads/main' && steps.refresh.outputs.complete == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: apps/landing/src/data/community-stats.json
+          key: ${{ steps.snapshot.outputs.cache-primary-key }}
+
+      - name: Fetch the published community roster
+        timeout-minutes: 2
+        run: |
+          bash scripts/retry.sh curl --fail --silent --show-error --max-time 12 \
+            https://stll.app/community/contributors.json -o "$RUNNER_TEMP/contributors.json"
+
       - name: Build landing
-        run: bun --filter @stll/landing build
+        run: |
+          STELLA_COMMUNITY_JSON="$(cat "$RUNNER_TEMP/contributors.json")"
+          export STELLA_COMMUNITY_JSON
+          bun --filter @stll/landing build
 
       - name: Name the artifact
         id: name

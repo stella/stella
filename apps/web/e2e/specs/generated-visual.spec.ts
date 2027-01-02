@@ -16,6 +16,7 @@ import {
   DOCKED_CHAT_LEGAL_ROUTES,
   installDockedLegalFixtures,
 } from "../helpers/docked-chat-legal-fixtures";
+import { HYDRATION_TIMEOUT_MS } from "../helpers/global-search";
 import {
   apiError,
   apiJson,
@@ -111,7 +112,12 @@ test("generated view is live inline, reloads, and acts only on user gestures", a
   const popups: string[] = [];
   page.on("popup", (popup) => popups.push(popup.url()));
   await page.goto(`/chat/${threadId}`, { waitUntil: "commit" });
+  await expect(
+    page.locator("[data-chat-message-id]"),
+    "the chat shows its message",
+  ).toBeVisible({ timeout: HYDRATION_TIMEOUT_MS });
   const outer = page.locator(`iframe[title="${title}"]`);
+  await expect(outer, "the view has its frame").toBeAttached();
   await expect(outer).toHaveAttribute("sandbox", "allow-scripts");
   // Live from the start: no activation step, nothing inert.
   await expect(outer).not.toHaveAttribute("inert");
@@ -122,8 +128,10 @@ test("generated view is live inline, reloads, and acts only on user gestures", a
   const prompts = composer.locator('[data-source="prompt"]');
   // Initial sizing confirms the view is ready before direct interaction.
   await expect
-    .poll(async () =>
-      outer.evaluate((element) => element.getBoundingClientRect().height),
+    .poll(
+      async () =>
+        outer.evaluate((element) => element.getBoundingClientRect().height),
+      { message: "the frame is as high as its view" },
     )
     .toBeGreaterThan(480);
   await expect(prompts).toHaveCount(0);

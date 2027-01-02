@@ -10,7 +10,7 @@ import {
   PUBLIC_COUNTRIES,
   PUBLIC_COUNTRY_CAPABILITIES,
 } from "@stll/api-contract/public-country-capability";
-import type { Block } from "@stll/legal-ast/document-ast";
+import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
 import { WHOLE_DOCUMENT_WINDOW } from "@stll/legal-ast/document-window";
 import {
   US_CODE_CONCURRENT_SECTIONS,
@@ -43,7 +43,7 @@ import { status } from "@/api/http/status";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
-  documentMiss,
+  provisionMiss,
   structureMiss,
   wordingBasis,
 } from "@/api/lib/legal-search/legal-answer-basis";
@@ -79,6 +79,31 @@ const resolveExpression: typeof resolveStatuteExpression = async () => ({
   asOf: "2020-01-01",
   id: documentId,
 });
+/** An act printed whole, whose one section no test asks for. */
+const ACT_AST = {
+  version: 1,
+  source: { system: "test", documentId: "", webUrl: "", printUrl: "" },
+  metadata: {
+    caseNumber: null,
+    ecli: null,
+    court: null,
+    decisionDate: null,
+    decisionType: null,
+    keywords: [],
+    statutes: [],
+  },
+  blocks: [
+    {
+      type: "heading",
+      id: "b999",
+      anchorId: "par_999",
+      level: 4,
+      inlines: [{ type: "text", text: "§ 999" }],
+      plainText: "§ 999",
+    },
+  ],
+} as const satisfies DocumentAst;
+const NOT_IN_ACT = { type: "absent", gaps: [] } as const;
 const documentFor = (
   versionValidFrom: string | null,
   versionValidTo: string | null,
@@ -105,7 +130,7 @@ const documentFor = (
       windowDispositionBasis: null,
       sourceUrl: null,
       documentUrl: null,
-      documentAst: null,
+      documentAst: ACT_AST,
       fulltext: null,
       documentWindow: WHOLE_DOCUMENT_WINDOW,
       citedBy: {
@@ -132,6 +157,7 @@ const preview = projectProvisionPreview({
   headings: [],
   heading: null,
   blocks: [],
+  otherGaps: [],
 });
 const dependencies = (
   anchor = "par_12a",
@@ -448,6 +474,7 @@ describe("law citation resolution", () => {
         wordingOnDay: { status: "undated" },
         headings: [],
         heading: null,
+        otherGaps: [],
         blocks: anchorIds.map((anchorId, index) => ({
           id: `b${String(index)}`,
           anchorId,
@@ -650,7 +677,10 @@ describe("law citation resolution", () => {
           asked.push(input.anchor);
           return input.anchor === "cl_95"
             ? { ...preview, url: "https://example.test/cl_95" }
-            : status(404, documentMiss(input.documentId, input.anchor));
+            : status(
+                404,
+                provisionMiss(input.documentId, input.anchor, NOT_IN_ACT),
+              );
         }) satisfies typeof readProvisionPreviewHandler,
       },
     );
@@ -670,7 +700,10 @@ describe("law citation resolution", () => {
           ...dependencies(),
           readPreview: (async (input) => {
             asked.push(input.anchor);
-            return status(404, documentMiss(input.documentId, input.anchor));
+            return status(
+              404,
+              provisionMiss(input.documentId, input.anchor, NOT_IN_ACT),
+            );
           }) satisfies typeof readProvisionPreviewHandler,
         },
       ),
@@ -768,7 +801,7 @@ describe("law citation resolution", () => {
       await resolveCzechLaw(input, {
         ...dependencies("par_12"),
         readPreview: async (read) =>
-          status(404, documentMiss(read.documentId, read.anchor)),
+          status(404, provisionMiss(read.documentId, read.anchor, NOT_IN_ACT)),
       }),
     ).toMatchObject({
       status: "not_found",
@@ -988,7 +1021,7 @@ const readHungarian = async (
             country: "HUN",
             url: `https://example.test/${read.anchor}`,
           }
-        : status(404, documentMiss(read.documentId, read.anchor));
+        : status(404, provisionMiss(read.documentId, read.anchor, NOT_IN_ACT));
     }) satisfies typeof readProvisionPreviewHandler,
     today: () => "2026-11-19",
   });
@@ -1210,7 +1243,7 @@ const readUs = async (
         day: asOf ?? "2026-12-20",
       });
       return built.blocks.length === 0
-        ? status(404, documentMiss(id, anchor))
+        ? status(404, provisionMiss(id, anchor, NOT_IN_ACT))
         : projectProvisionPreview({
             ...built,
             country: "USA",

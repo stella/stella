@@ -143,6 +143,7 @@ type PeekPdfViewerProps = {
         | "source"
         | "currentVersionId"
         | "canUpdateEntity"
+        | "held"
         | "editorRef"
         | "onDirtyChange"
         | "onSaved"

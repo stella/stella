@@ -134,6 +134,16 @@ test("a run left work for a row it left standing unwritten, not for one taken do
   ).toBe(false);
 });
 
+test("a run left work for a stored payload somebody has to repair", () => {
+  const report = replaySingleRowReport({
+    id: createSafeId<"caseLawDecision">(),
+    caseNumber: "receipt fixture",
+    language: "cs",
+    outcome: REPLAY_ROW_OUTCOME.PAYLOAD_MISMATCH,
+  });
+  expect(replayLeftWork(report)).toBe(true);
+});
+
 test("canonical rejected receipts preserve every typed parser reason", () => {
   const decisionId = createSafeId<"caseLawDecision">();
   for (const reason of Object.values(STORED_RAW_REPARSE_REJECTION)) {

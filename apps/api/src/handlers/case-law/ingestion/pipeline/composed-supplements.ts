@@ -1,10 +1,13 @@
 import { Result } from "better-result";
+import { and, eq, ne } from "drizzle-orm";
 
 import { mapWithConcurrency } from "@stll/concurrency";
 import { sanitizeErrorForOutput } from "@stll/errors";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
+import { caseLawDecisions, caseLawDecisionSupplements } from "@/api/db/schema";
 import { wrappedErrorDetail } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import { RawSourceRecordError } from "@/api/handlers/case-law/ingestion/pipeline/raw-payload";
 import {
   absorbStandaloneSupplementRow,
   rehomeSupplementRaw,
@@ -13,6 +16,11 @@ import type { StoredSupplement } from "@/api/handlers/case-law/ingestion/supplem
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { errorSystemFields } from "@/api/lib/errors/utils";
+import {
+  classifyCaseLawRawKey,
+  RAW_KEY_OWNERSHIP,
+  rawCopyTargetMismatchKey,
+} from "@/api/lib/legal-search/raw-source-storage";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
 
@@ -34,7 +42,11 @@ type AbsorbComposedSupplementRowsOptions = {
 type AbsorbComposedSupplementRowsOutcome =
   | { type: "absorbed" }
   /** Rows still standing beside the judgment; see the function comment. */
-  | { type: "incomplete"; sourceDocumentIds: string[] };
+  | {
+      type: "incomplete";
+      sourceDocumentIds: string[];
+      refusal: RawSourceRecordError | null;
+    };
 
 /**
  * Take the standalone rows of supplements this judgment now holds out of the
@@ -68,22 +80,85 @@ export const absorbComposedSupplementRows = async ({
           }),
         catch: (cause) => cause,
       });
-      const rehomeError = ((): unknown => {
-        if (Result.isError(rehomed)) {
-          return rehomed.error;
+      const rehomeOutcome = rehomed.andThen((value) => value);
+      if (Result.isError(rehomeOutcome)) {
+        const targetMismatchKey = rawCopyTargetMismatchKey(rehomeOutcome);
+        if (targetMismatchKey !== null) {
+          logger.warn("case_law.ingestion.source_raw_target_mismatch", {
+            sourceId,
+            judgmentId,
+            sourceDocumentId,
+            key: targetMismatchKey,
+          });
+          // Leave the standalone row alone if its prefix holds the intact copy;
+          // otherwise absorption does not touch the intact copy and can proceed.
+          const retained = await scopedDb(async (tx) => {
+            const supplementKey = (
+              await tx
+                .select({ key: caseLawDecisionSupplements.sourceRawS3Key })
+                .from(caseLawDecisionSupplements)
+                .where(
+                  and(
+                    eq(caseLawDecisionSupplements.sourceId, sourceId),
+                    eq(
+                      caseLawDecisionSupplements.sourceDocumentId,
+                      sourceDocumentId,
+                    ),
+                  ),
+                )
+                .limit(1)
+            ).at(0)?.key;
+            if (supplementKey === null || supplementKey === undefined) {
+              return null;
+            }
+            const standaloneId = (
+              await tx
+                .select({ id: caseLawDecisions.id })
+                .from(caseLawDecisions)
+                .where(
+                  and(
+                    eq(caseLawDecisions.sourceId, sourceId),
+                    eq(caseLawDecisions.sourceDocumentId, sourceDocumentId),
+                    ne(caseLawDecisions.id, judgmentId),
+                  ),
+                )
+                .limit(1)
+            ).at(0)?.id;
+            return (
+              standaloneId !== undefined &&
+              classifyCaseLawRawKey(supplementKey, {
+                sourceId,
+                documentId: standaloneId,
+              }) === RAW_KEY_OWNERSHIP.OWN
+            );
+          });
+          if (retained === null) {
+            return [
+              {
+                sourceDocumentId,
+                refusal: RawSourceRecordError.fromWrite(rehomeOutcome.error),
+              },
+            ];
+          }
+          if (retained) {
+            return [];
+          }
+        } else {
+          const safeError = sanitizeErrorForOutput(rehomeOutcome.error);
+          logger.error(SUPPLEMENT_ABSORB_FAILED, {
+            sourceId,
+            judgmentId,
+            sourceDocumentId,
+            ...errorSystemFields(rehomeOutcome.error),
+            "error.detail": wrappedErrorDetail(safeError),
+          });
+          return [
+            {
+              sourceDocumentId,
+              refusal: RawSourceRecordError.fromWrite(rehomeOutcome.error),
+            },
+          ];
         }
-        return Result.isError(rehomed.value) ? rehomed.value.error : null;
-      })();
-      if (rehomeError !== null) {
-        const safeError = sanitizeErrorForOutput(rehomeError);
-        logger.error(SUPPLEMENT_ABSORB_FAILED, {
-          sourceId,
-          judgmentId,
-          sourceDocumentId,
-          ...errorSystemFields(rehomeError),
-          "error.detail": wrappedErrorDetail(safeError),
-        });
-        return [sourceDocumentId];
       }
       const absorbed = await absorb({
         scopedDb,
@@ -109,7 +184,7 @@ export const absorbComposedSupplementRows = async ({
             step: "absorbComposedSupplementRows",
           }),
         );
-        return [sourceDocumentId];
+        return [{ sourceDocumentId, refusal: null }];
       }
       if (absorbed.value.type === "withdraw-incomplete") {
         logger.error(SUPPLEMENT_ABSORB_FAILED, {
@@ -119,7 +194,7 @@ export const absorbComposedSupplementRows = async ({
           "error.detail":
             "a corpus object still holds the standalone row's document",
         });
-        return [sourceDocumentId];
+        return [{ sourceDocumentId, refusal: null }];
       }
       // Not a failure: a later observation already wrote the standalone row,
       // so this older absorption leaves it alone.
@@ -130,7 +205,7 @@ export const absorbComposedSupplementRows = async ({
           sourceDocumentId,
           outcome: "superseded",
         });
-        return [sourceDocumentId];
+        return [{ sourceDocumentId, refusal: null }];
       }
       if (absorbed.value.type === "raw-incomplete") {
         logger.error(SUPPLEMENT_ABSORB_FAILED, {
@@ -141,13 +216,20 @@ export const absorbComposedSupplementRows = async ({
           "error.detail":
             "a raw object still holds the standalone row's payload",
         });
-        return [sourceDocumentId];
+        return [{ sourceDocumentId, refusal: null }];
       }
       return [];
     },
   });
-  const sourceDocumentIds = standing.flat();
-  return sourceDocumentIds.length === 0
+  const incomplete = standing.flat();
+  return incomplete.length === 0
     ? { type: "absorbed" }
-    : { type: "incomplete", sourceDocumentIds };
+    : {
+        type: "incomplete",
+        sourceDocumentIds: incomplete.map(
+          ({ sourceDocumentId }) => sourceDocumentId,
+        ),
+        refusal:
+          incomplete.find(({ refusal }) => refusal !== null)?.refusal ?? null,
+      };
 };

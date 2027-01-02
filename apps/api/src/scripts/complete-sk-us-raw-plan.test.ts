@@ -44,9 +44,11 @@ import {
   completeSkUsRawObservation,
   prepareSkUsRawCompletion,
   readByPage,
+  readSkUsPayload,
   runSkUsRawBatch,
   runSkUsRawPage,
 } from "@/api/scripts/complete-sk-us-raw-plan";
+import { DAMAGED_PAYLOADS } from "@/api/tests/helpers/damaged-payload";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 
 /**
@@ -364,6 +366,38 @@ test("a search 404 or undocumented empty body stops without checkpointing", asyn
     expect(result.counts["retry_later"]).toBe(1);
   }
 });
+
+test.each(DAMAGED_PAYLOADS)(
+  "a stored payload $form is rejected before the publisher is asked or anything is written",
+  async ({ damage }) => {
+    const key = `case-law/raw/source/${sha256Hex(PDF)}`;
+    let effects = 0;
+    const outcomeOf = async (stored: Uint8Array) =>
+      await completeSkUsRawObservation({
+        ...identity,
+        contentType: "application/pdf",
+        mode: "apply",
+        raw: await readSkUsPayload(key, {
+          readStoredRaw: async () => await Promise.resolve(Result.ok(stored)),
+        }),
+        fetchListing: async () => {
+          effects += 1;
+          return await Promise.resolve({
+            type: "listing",
+            listing: listingJson,
+          });
+        },
+        writeCompletion: async () => {
+          effects += 1;
+          return await Promise.resolve("completed");
+        },
+      });
+    expect(await outcomeOf(damage(PDF))).toBe("raw_read_rejected");
+    expect(effects).toBe(0);
+    expect(await outcomeOf(PDF)).toBe("completed");
+    expect(effects).toBe(2);
+  },
+);
 
 test("permanent raw-read failures are journaled terminal rejections, transient failures hold the cursor", async () => {
   for (const permanent of [true, false]) {

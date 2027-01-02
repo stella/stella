@@ -1,3 +1,4 @@
+// parser-output-unchanged: adds normalizeInlines, which existing case-law parsers do not call; existing exports and parser outputs are unchanged.
 // parser-output-unchanged: explicit script policies preserve the existing treatment of both HTML tags.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 // parser-output-unchanged: pushEach moved to @stll/collections and preserves inline order.
@@ -52,6 +53,8 @@
  * keeps a thin local alias over one core.
  */
 
+import { panic } from "better-result";
+
 import {
   inlineStyleIsAsposeSpacer,
   inlineStyleIsBold,
@@ -70,7 +73,7 @@ import { pushEach } from "@stll/collections";
 import type * as cheerio from "@stll/html";
 import { type AnyNode, type Element, isTag, isText } from "@stll/html/nodes";
 // parser-output-unchanged: imports the document AST from its package owner
-import type { Inline } from "@stll/legal-ast/document-ast";
+import type { Inline, InlineText } from "@stll/legal-ast/document-ast";
 import { plainTextOf } from "@stll/legal-ast/document-ast";
 import { flattenInlineText } from "@stll/legal-ast/inline";
 // parser-output-unchanged: the inline-line helpers moved unchanged to their package owner so library parsers can import them.
@@ -454,6 +457,165 @@ export const walkInlines = (
 };
 
 export const inlinesToPlainText = flattenInlineText;
+
+type ForwardWhitespaceState = { atGap: boolean };
+type TrailingWhitespaceState = { trimming: boolean };
+
+const canMergePlainText = (
+  previous: Inline | undefined,
+  next: InlineText,
+): previous is InlineText =>
+  previous?.type === "text" &&
+  previous.kind === undefined &&
+  next.kind === undefined &&
+  previous.anonymized === next.anonymized;
+
+const appendCollapsedText = (
+  out: Inline[],
+  node: InlineText,
+  state: ForwardWhitespaceState,
+): void => {
+  if (node.kind === "image") {
+    state.atGap = false;
+    out.push(node);
+    return;
+  }
+  const spaced = node.text.replace(/\s+/gu, " ");
+  const text = state.atGap && spaced.startsWith(" ") ? spaced.slice(1) : spaced;
+  if (text === "") {
+    return;
+  }
+  state.atGap = text.endsWith(" ");
+  const last = out.at(-1);
+  if (canMergePlainText(last, node)) {
+    last.text += text;
+  } else {
+    out.push({ ...node, text });
+  }
+};
+
+const collapseInlinesForward = (
+  nodes: readonly Inline[],
+  state: ForwardWhitespaceState,
+): Inline[] => {
+  const out: Inline[] = [];
+  for (const node of nodes) {
+    switch (node.type) {
+      case "line-break":
+        state.atGap = true;
+        out.push(node);
+        break;
+      case "page-anchor":
+        out.push(node);
+        break;
+      case "gap":
+        state.atGap = false;
+        out.push(node);
+        break;
+      case "text":
+        appendCollapsedText(out, node, state);
+        break;
+      case "bold":
+      case "italic":
+      case "underline":
+      case "superscript":
+      case "subscript":
+      case "link":
+      case "citation": {
+        const children = collapseInlinesForward(node.children, state);
+        if (children.length > 0) {
+          out.push({ ...node, children });
+        }
+        break;
+      }
+      default:
+        node satisfies never;
+        panic(`Unhandled inline: ${String(node)}`);
+    }
+  }
+  return out;
+};
+
+const appendTrimmedText = (
+  reversed: Inline[],
+  node: InlineText,
+  state: TrailingWhitespaceState,
+): void => {
+  if (node.kind === "image") {
+    state.trimming = false;
+    reversed.push(node);
+    return;
+  }
+  const text =
+    state.trimming && node.text.endsWith(" ")
+      ? node.text.slice(0, -1)
+      : node.text;
+  if (text === "") {
+    return;
+  }
+  state.trimming = false;
+  reversed.push(text === node.text ? node : { ...node, text });
+};
+
+const trimInlinesTrailing = (
+  nodes: readonly Inline[],
+  state: TrailingWhitespaceState,
+): Inline[] => {
+  const reversed: Inline[] = [];
+  for (let index = nodes.length - 1; index >= 0; index -= 1) {
+    const node = nodes[index];
+    if (node === undefined) {
+      continue;
+    }
+    switch (node.type) {
+      case "line-break":
+        state.trimming = true;
+        reversed.push(node);
+        break;
+      case "page-anchor":
+        reversed.push(node);
+        break;
+      case "gap":
+        state.trimming = false;
+        reversed.push(node);
+        break;
+      case "text":
+        appendTrimmedText(reversed, node, state);
+        break;
+      case "bold":
+      case "italic":
+      case "underline":
+      case "superscript":
+      case "subscript":
+      case "link":
+      case "citation": {
+        const children = trimInlinesTrailing(node.children, state);
+        if (children.length > 0) {
+          reversed.push({ ...node, children });
+        }
+        break;
+      }
+      default:
+        node satisfies never;
+        panic(`Unhandled inline: ${String(node)}`);
+    }
+  }
+  return reversed.toReversed();
+};
+
+/**
+ * Collapse whitespace runs across an inline tree and trim only the two outer
+ * ends of the run (and spaces directly beside explicit line breaks), never
+ * inside formatting wrappers.
+ *
+ * A run of spaces across an inline edge becomes one space and stays where it
+ * first appears in the source tree; an inline wrapper that holds only spaces
+ * between two words keeps one space so the words stay apart.
+ */
+export const normalizeInlines = (inlines: readonly Inline[]): Inline[] =>
+  trimInlinesTrailing(collapseInlinesForward(inlines, { atGap: true }), {
+    trimming: true,
+  });
 
 /**
  * Strip a leading run of presentational page furniture, matched by `pattern`

@@ -12,11 +12,12 @@ import {
 } from "@stll/decision-reader/document-ast-text";
 import { documentLanguageProps } from "@stll/decision-reader/document-language";
 import { SourceLinkPolicyProvider } from "@stll/decision-reader/source-link-policy";
+import { GapsAroundLines } from "@stll/decision-reader/text-gap-sentence";
 import {
   parseDocumentAst,
   resolveDocumentAnchor,
 } from "@stll/legal-ast/document-ast";
-import { provisionBlocks } from "@stll/legal-ast/provision-preview";
+import { gapsAround, provisionBlocks } from "@stll/legal-ast/provision-preview";
 import {
   anchorsRead,
   printedWordings,
@@ -137,6 +138,7 @@ const PrintedProvision = ({
         ref={containerRef}
         style={READER_STYLE}
       >
+        <GapsAroundLines gaps={gapsAround(read, blocks)} />
         <ReaderDocumentTargets value={read.targets}>
           {shown.map((printed) => (
             <Fragment key={printed.anchorId}>

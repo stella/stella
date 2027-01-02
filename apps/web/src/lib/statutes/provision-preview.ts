@@ -1,6 +1,8 @@
 import { queryOptions } from "@tanstack/react-query";
 import { panic } from "better-result";
 
+import type { ProvisionAbsence } from "@stll/legal-ast/provision-preview";
+
 import { api } from "@/lib/api";
 import { isPublicLawMiss, unwrapPublicLawResponse } from "@/lib/public-law-api";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
@@ -46,9 +48,32 @@ const provisionPreviewKeys = {
 const PROVISION_PREVIEW_ACTION = "readPublicProvisionPreview";
 
 /**
- * One provision read in one consolidation. `absent` is an answer the API
- * gives after looking in the structure; `unavailable` is any other miss, so
- * it says nothing about the provision.
+ * What the API answers after looking in the structure and not finding the
+ * provision, with the words it knows to be missing; null for any other miss,
+ * which says nothing about the provision.
+ */
+const absenceIn = ({
+  basis,
+  otherGaps: gaps = [],
+  reason,
+}: {
+  reason?: string;
+  basis?: { read: string };
+  otherGaps?: ProvisionAbsence["gaps"];
+}): ProvisionAbsence | null => {
+  if (basis?.read !== "provision") {
+    return null;
+  }
+  return {
+    type: reason === "unknown_section" ? "absent" : "unknown",
+    gaps,
+  };
+};
+
+/**
+ * One provision read in one consolidation: its wording, what the
+ * consolidation says of it when it does not print it (`ProvisionAbsence`), or
+ * `unavailable`, which says nothing about the provision.
  */
 const requestProvision = async (
   key: ProvisionPreviewKey,
@@ -72,12 +97,11 @@ const requestProvision = async (
     isPublicLawMiss(response.error, PROVISION_PREVIEW_ACTION)
   ) {
     const { value } = response.error;
-    return typeof value === "object" &&
-      value !== null &&
-      "reason" in value &&
-      value.reason === "unknown_section"
-      ? ({ type: "absent" } as const)
-      : ({ type: "unavailable", error: response.error } as const);
+    const absence =
+      typeof value === "object" && value !== null && "basis" in value
+        ? absenceIn(value)
+        : null;
+    return absence ?? ({ type: "unavailable", error: response.error } as const);
   }
 
   return {
@@ -106,8 +130,8 @@ const readProvisionPreview = async (
 };
 
 /**
- * The same read where null means the provision is not in that consolidation:
- * one added later, repealed and dropped, or numbered differently.
+ * The same read for a comparison, which has to know why there is no wording:
+ * the provision is not in that consolidation, or may be in what is missing.
  */
 const readProvisionInVersion = async (
   { anchor, day, documentId }: ProvisionInVersionKey,
@@ -119,20 +143,25 @@ const readProvisionInVersion = async (
   );
   switch (read.type) {
     case "wording":
-      return read.wording;
     case "absent":
-      return null;
+    case "unknown":
+      return read;
     case "unavailable":
       // Raises the classified failure: the provision was not checked.
-      return unwrapPublicLawResponse(
+      unwrapPublicLawResponse(
         { data: null, error: read.error },
         PROVISION_PREVIEW_ACTION,
       );
+      return panic("A missed provision read raised no failure");
     default:
       read satisfies never;
       return panic("Unhandled provision read");
   }
 };
+
+export type ProvisionInVersion = Awaited<
+  ReturnType<typeof readProvisionInVersion>
+>;
 
 /** Public law, which no write of this client changes. */
 export const provisionPreviewOptions = (key: ProvisionPreviewKey) =>
@@ -145,11 +174,7 @@ export const provisionPreviewOptions = (key: ProvisionPreviewKey) =>
     { type: "independent" },
   );
 
-/**
- * A provision's wording in one consolidation, or null when that
- * consolidation does not carry it. A comparison shows that as a one-sided
- * answer.
- */
+/** A provision's wording in one consolidation, or why there is none. */
 export const provisionInVersionOptions = (key: ProvisionInVersionKey) =>
   resourceQueryOptions(
     queryOptions({

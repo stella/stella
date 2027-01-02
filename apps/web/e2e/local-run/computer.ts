@@ -290,6 +290,11 @@ export const chooseRunOn = async (page: Page, runOn: RunOn) => {
     await expectRunOn(page, runOn);
     return;
   }
+  await radioNamed(page, "Your computer").click();
+  const picker = page.locator('[role="menuitemradio"][aria-expanded="false"]');
+  if (await picker.isVisible()) {
+    await picker.click();
+  }
   // Picking the agent closes the menu and sets the agent's recommended model.
   await agentPlace(page, runOn.agent).click();
   await closeMenus(page);
