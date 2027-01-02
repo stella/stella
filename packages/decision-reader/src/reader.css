@@ -537,3 +537,11 @@ a.reader-note-ref:hover {
 .reader-apparatus[data-open] > .reader-apparatus-label {
   margin-bottom: 0.5em;
 }
+
+/* An image over the cell's own colour, so the held column stays opaque and a
+   mark on the words is drawn above it. */
+@media screen and (hover: hover) and (pointer: fine) {
+  [data-reader-table] tr:hover:not([data-reader-full-row]) > :is(td, th) {
+    background-image: linear-gradient(var(--color-accent), var(--color-accent));
+  }
+}

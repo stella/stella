@@ -2234,6 +2234,10 @@ export const DecisionCaptionHeader = ({
   </header>
 );
 
+const fullRowProps = (span: number | undefined) => ({
+  "data-reader-full-row": span === undefined ? undefined : "",
+});
+
 type RenderTableOptions = RenderTextBlockOptions & {
   block: Extract<Block, { type: "table" }>;
 };
@@ -2300,7 +2304,7 @@ const renderTableBlock = ({
           <tbody>
             {block.rows.map((row, rowIndex) => (
               // oxlint-disable-next-line react/no-array-index-key -- read-only case-law document table parsed once from source text; rows are positionally fixed (rowIndex feeds tableCellPieceId's identity below) and never reordered/inserted by the reader UI.
-              <tr key={rowIndex}>
+              <tr key={rowIndex} {...fullRowProps(fullRowSpans[rowIndex])}>
                 {row.map((cell, columnIndex) => {
                   const pieceId = tableCellPieceId({
                     blockId: block.id,
