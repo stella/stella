@@ -137,6 +137,17 @@ fn pin(item: &ClipboardItem) -> Option<(&str, &str)> {
   None
 }
 
+impl Settings {
+  pub(super) fn protects(&self, item: &ClipboardItem) -> bool {
+    let Some((id, _)) = pin(item) else {
+      return false;
+    };
+    std::iter::once(&self.active)
+      .chain(&self.paused)
+      .any(|profile| profile.links.get(id).is_some_and(|link| link.selected))
+  }
+}
+
 impl ClipboardManager {
   pub(crate) fn cloud_owner(&self) -> Option<&Owner> {
     self
@@ -760,6 +771,58 @@ mod tests {
     exchange(&mut a, &mut cloud);
     assert!(cloud.is_empty());
     assert!(a.groups.is_empty());
+  }
+
+  #[test]
+  fn automatic_eviction_cannot_publish_a_deletion_even_while_paused() {
+    use crate::clipboard::MAX_HISTORY_BYTES;
+    let mut a = desktop();
+    let mut cloud = Vec::new();
+    let ids = [join(&mut a, "Templates", "one")];
+    a.configure_cloud(owner(), true, &[], &ids).unwrap();
+    exchange(&mut a, &mut cloud);
+    let local = a
+      .create_group("Local", ClipboardGroupColor::default(), None)
+      .unwrap();
+    let mut filler = a.items[0].clone();
+    filler.set_group_id(Some(local.clone()), Utc::now());
+    filler.replace_content("a".repeat(MAX_ITEM_TEXT_BYTES), None);
+    for _ in 1..MAX_HISTORY_BYTES / MAX_ITEM_TEXT_BYTES {
+      let mut item = filler.clone();
+      if let ClipboardItem::Text { id, .. } = &mut item {
+        *id = Uuid::new_v4().to_string();
+      }
+      a.items.insert(0, item);
+    }
+    let mut edit = filler;
+    if let ClipboardItem::Text { id, .. } = &mut edit {
+      *id = Uuid::new_v4().to_string();
+    }
+    edit.replace_content("short".into(), None);
+    let target = edit.id().to_owned();
+    a.items.insert(0, edit);
+    for enabled in [true, false, true] {
+      a.configure_cloud(owner(), enabled, &ids, &ids).unwrap();
+      assert!(
+        a.update_item(
+          &target,
+          &"b".repeat(MAX_ITEM_TEXT_BYTES),
+          None,
+          Some(local.clone())
+        )
+        .is_err()
+      );
+      assert_eq!(a.items[0].plain_text(), Some("short"));
+      assert!(
+        a.items.iter().map(ClipboardItem::byte_len).sum::<usize>() <= MAX_HISTORY_BYTES
+      );
+    }
+    exchange(&mut a, &mut cloud);
+    assert_eq!(cloud[0].pins, ["one"]);
+    let id = a.items.last().unwrap().id().to_owned();
+    a.delete_item(&id).unwrap();
+    exchange(&mut a, &mut cloud);
+    assert!(cloud[0].pins.is_empty());
   }
 
   #[test]

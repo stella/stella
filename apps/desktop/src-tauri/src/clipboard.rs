@@ -1462,7 +1462,12 @@ pub fn load_persisted() -> (ClipboardLoad, ClipboardInitTimings) {
         .retain(|blob_id| uuid::Uuid::parse_str(blob_id).is_ok());
       let migrated = migrate_legacy_image_source_names(&mut state);
       let invalid_images_changed = retain_valid_images(&mut state.items, &store);
-      let changed = prune_items(&mut state.items, state.retention, Utc::now());
+      let changed = prune_items(
+        &mut state.items,
+        state.retention,
+        Utc::now(),
+        state.cloud.as_deref(),
+      );
       let images_changed = prune_image_history(&mut state.items);
       let exclusions_changed =
         normalize_exclusions(&mut state.source_app_exclusions, MAX_CAPTURE_EXCLUSIONS);
@@ -2013,7 +2018,7 @@ impl ClipboardManager {
     }
     let checkpoint = self.checkpoint();
     self.retention = retention;
-    prune_items(&mut self.items, retention, Utc::now());
+    self.prune_history(Utc::now(), &[]);
     self.persist_or_restore(checkpoint)
   }
 
@@ -2109,7 +2114,7 @@ impl ClipboardManager {
         .entry(visual.key.clone())
         .or_insert(visual);
     }
-    prune_items_preserving(&mut self.items, self.retention, now, &[&id]);
+    self.prune_history(now, &[&id]);
     prune_image_history_preserving(&mut self.items, &[&id]);
     self.persist_or_restore(checkpoint)?;
     self.recently_deleted = None;
@@ -2148,7 +2153,7 @@ impl ClipboardManager {
       self.restore(checkpoint);
       return Err(error);
     }
-    prune_items(&mut self.items, self.retention, copied_at);
+    self.prune_history(copied_at, &[]);
     self.persist_or_restore(checkpoint)?;
     Ok(true)
   }
@@ -2357,7 +2362,7 @@ impl ClipboardManager {
     if item.group_id() != group_id.as_deref() {
       item.set_group_id(group_id, Utc::now());
     }
-    prune_items_preserving(&mut self.items, self.retention, Utc::now(), &[id]);
+    self.prune_history(Utc::now(), &[id]);
     self.persist_or_restore(checkpoint)?;
     Ok(true)
   }
@@ -2385,7 +2390,7 @@ impl ClipboardManager {
       return Err(error);
     }
     // Ungrouping puts the clip back under the history rules.
-    prune_items(&mut self.items, self.retention, Utc::now());
+    self.prune_history(Utc::now(), &[]);
     prune_image_history_preserving(&mut self.items, &[id]);
     self.persist_or_restore(checkpoint)?;
     Ok(true)
@@ -2405,7 +2410,7 @@ impl ClipboardManager {
       self.restore(checkpoint);
       return Err(error);
     }
-    prune_items_preserving(&mut self.items, self.retention, Utc::now(), &[id]);
+    self.prune_history(Utc::now(), &[id]);
     prune_image_history_preserving(&mut self.items, &[id]);
     self.persist_or_restore(checkpoint)?;
     Ok(true)
@@ -2487,7 +2492,7 @@ impl ClipboardManager {
     if edited {
       self.move_to_front(index, now);
     }
-    prune_items_preserving(&mut self.items, self.retention, now, &[id]);
+    self.prune_history(now, &[id]);
     prune_image_history_preserving(&mut self.items, &[id]);
     self.persist_or_restore(checkpoint)?;
     Ok(true)
@@ -2552,7 +2557,7 @@ impl ClipboardManager {
     }
     // Room for the copy never comes from the picture it was drawn on.
     let preserved = [id.as_str(), source_id];
-    prune_items_preserving(&mut self.items, self.retention, copied_at, &preserved);
+    self.prune_history(copied_at, &preserved);
     prune_image_history_preserving(&mut self.items, &preserved);
     self.persist_or_restore(checkpoint)?;
     wake_image_text_reader();
@@ -2810,7 +2815,7 @@ impl ClipboardManager {
       },
     };
     self.items.insert(0, item);
-    prune_items(&mut self.items, self.retention, copied_at);
+    self.prune_history(copied_at, &[]);
     self.persist_or_restore(checkpoint)?;
     Ok(true)
   }
@@ -2900,7 +2905,7 @@ impl ClipboardManager {
         source_app: None,
       },
     );
-    prune_items(&mut self.items, self.retention, at);
+    self.prune_history(at, &[]);
     self.persist_or_restore(checkpoint)?;
     Ok(true)
   }
@@ -3028,7 +3033,7 @@ impl ClipboardManager {
         width,
       },
     );
-    prune_items(&mut self.items, self.retention, copied_at);
+    self.prune_history(copied_at, &[]);
     prune_image_history(&mut self.items);
     if !self.items.iter().any(|item| item.id() == id) {
       self.restore(checkpoint);
@@ -3089,9 +3094,19 @@ impl ClipboardManager {
     Ok(!changed.is_empty())
   }
 
+  fn prune_history(&mut self, now: DateTime<Utc>, preserved_ids: &[&str]) -> bool {
+    prune_items_preserving(
+      &mut self.items,
+      self.retention,
+      now,
+      preserved_ids,
+      self.cloud.as_ref(),
+    )
+  }
+
   pub fn prune_expired(&mut self, now: DateTime<Utc>) -> Result<bool, String> {
     let checkpoint = self.checkpoint();
-    let items_changed = prune_items(&mut self.items, self.retention, now);
+    let items_changed = self.prune_history(now, &[]);
     let images_changed = prune_image_history(&mut self.items);
     let items_changed = items_changed || images_changed;
     let cleanup_was_pending = !self.pending_image_blob_ids.is_empty()
@@ -3139,6 +3154,17 @@ impl ClipboardManager {
     &mut self,
     checkpoint: ClipboardManagerCheckpoint,
   ) -> Result<(), String> {
+    if self.cloud.is_some()
+      && self
+        .items
+        .iter()
+        .map(ClipboardItem::byte_len)
+        .sum::<usize>()
+        > MAX_HISTORY_BYTES
+    {
+      self.restore(checkpoint);
+      return Err("clipboard history storage limit reached".to_string());
+    }
     if matches!(self.persistence, ClipboardPersistence::Encrypted(_)) {
       let previous_live_blob_ids = image_blob_ids(&checkpoint.items);
       let live_blob_ids = image_blob_ids(&self.items);
@@ -3320,8 +3346,9 @@ fn prune_items(
   items: &mut Vec<ClipboardItem>,
   retention: ClipboardRetention,
   now: DateTime<Utc>,
+  cloud: Option<&cloud::Settings>,
 ) -> bool {
-  prune_items_preserving(items, retention, now, &[])
+  prune_items_preserving(items, retention, now, &[], cloud)
 }
 
 /// The start of a long clip the windows show: at most `MAX_ITEM_TEXT_BYTES`,
@@ -3578,6 +3605,7 @@ fn prune_items_preserving(
   retention: ClipboardRetention,
   now: DateTime<Utc>,
   preserved_ids: &[&str],
+  cloud: Option<&cloud::Settings>,
 ) -> bool {
   let original_len = items.len();
   let oldest = now - Duration::days(retention.days());
@@ -3641,6 +3669,11 @@ fn prune_items_preserving(
     else {
       break;
     };
+    // Eviction is not a request to remove a pin on other devices. If the
+    // oldest candidate is synced, reject the mutation at the commit boundary.
+    if cloud.is_some_and(|settings| settings.protects(&items[index])) {
+      break;
+    }
     total_bytes -= items.remove(index).byte_len();
   }
   items.len() != original_len
@@ -7743,7 +7776,7 @@ mod tests {
       (0..=MAX_HISTORY_ITEMS).map(|index| text_item(now, &format!("item-{index}"))),
     );
 
-    prune_items(&mut items, ClipboardRetention::Month, now);
+    prune_items(&mut items, ClipboardRetention::Month, now, None);
 
     assert_eq!(items.len(), MAX_HISTORY_ITEMS);
     assert!(
@@ -7770,7 +7803,7 @@ mod tests {
     items.push(grouped);
     items.push(named);
 
-    prune_items(&mut items, ClipboardRetention::Month, now);
+    prune_items(&mut items, ClipboardRetention::Month, now, None);
 
     let kept: Vec<&str> = items.iter().filter_map(ClipboardItem::plain_text).collect();
     assert!(kept.contains(&"grouped"));
@@ -7793,7 +7826,7 @@ mod tests {
       items.push(item);
     }
 
-    prune_items(&mut items, ClipboardRetention::Month, now);
+    prune_items(&mut items, ClipboardRetention::Month, now, None);
 
     assert!(items.iter().all(|item| item.plain_text() != Some("plain")));
     assert!(items.iter().all(ClipboardItem::is_organised));
@@ -9760,7 +9793,12 @@ mod tests {
     let fresh = text_item(now, &long_text());
     let mut items = vec![fresh.clone(), short.clone(), long, kept.clone()];
 
-    assert!(prune_items(&mut items, ClipboardRetention::Month, now));
+    assert!(prune_items(
+      &mut items,
+      ClipboardRetention::Month,
+      now,
+      None
+    ));
     let ids: Vec<_> = items.iter().map(ClipboardItem::id).collect();
     assert_eq!(ids, [fresh.id(), short.id(), kept.id()]);
   }
@@ -9782,7 +9820,12 @@ mod tests {
     items.push(short.clone());
     let oldest_long = items[count - 1].id().to_string();
 
-    assert!(prune_items(&mut items, ClipboardRetention::Month, now));
+    assert!(prune_items(
+      &mut items,
+      ClipboardRetention::Month,
+      now,
+      None
+    ));
     assert_eq!(items.len(), count);
     assert!(items.iter().all(|item| item.id() != oldest_long));
     assert!(items.iter().any(|item| item.id() == short.id()));
@@ -9812,7 +9855,12 @@ mod tests {
       items.iter().map(ClipboardItem::byte_len).sum::<usize>() > MAX_HISTORY_BYTES
     );
 
-    assert!(prune_items(&mut items, ClipboardRetention::Month, now));
+    assert!(prune_items(
+      &mut items,
+      ClipboardRetention::Month,
+      now,
+      None
+    ));
     for short in &shorts {
       assert!(items.iter().any(|item| item.id() == short.id()));
     }
@@ -9832,14 +9880,24 @@ mod tests {
       )
     }));
 
-    assert!(!prune_items(&mut items, ClipboardRetention::Month, now));
+    assert!(!prune_items(
+      &mut items,
+      ClipboardRetention::Month,
+      now,
+      None
+    ));
     assert_eq!(items.len(), MAX_HISTORY_ITEMS + 1);
 
     // A further short clip still drops the oldest short one, not the long clip.
     let long_id = items[0].id().to_string();
     let oldest_short = items[MAX_HISTORY_ITEMS].id().to_string();
     items.insert(0, text_item(now + Duration::seconds(1), "newest"));
-    assert!(prune_items(&mut items, ClipboardRetention::Month, now));
+    assert!(prune_items(
+      &mut items,
+      ClipboardRetention::Month,
+      now,
+      None
+    ));
     assert!(items.iter().any(|item| item.id() == long_id));
     assert!(items.iter().all(|item| item.id() != oldest_short));
   }
@@ -9866,6 +9924,7 @@ mod tests {
       ClipboardRetention::Month,
       now,
       &[&preserved],
+      None,
     ));
     assert!(items.iter().any(|item| item.id() == preserved));
     assert!(items.iter().all(|item| item.id() != next_oldest));
