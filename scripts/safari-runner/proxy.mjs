@@ -54,6 +54,9 @@ let helping = false;
 let notes = [];
 // The last answers of the API: method, path without ids, status.
 const answers = [];
+// Every call of an edit with the size of its body, and the bytes last saved.
+const edits = [];
+let saved = Buffer.alloc(0);
 const answered = (request, status) => {
   const path = request.url
     .split("?")[0]
@@ -103,6 +106,14 @@ const forward = (door, ownPort) => (request, response) => {
     headers[key] =
       key === "origin" || key === "referer" ? inward(value) : value;
   }
+  const isEdit =
+    name === "api" &&
+    request.method !== "OPTIONS" &&
+    request.url.includes("desktop-edit-sessions");
+  const sentParts = [];
+  if (isEdit) {
+    request.on("data", (part) => sentParts.push(part));
+  }
   const back = httpRequest(
     {
       host: "localhost",
@@ -118,6 +129,19 @@ const forward = (door, ownPort) => (request, response) => {
       );
       if (name === "api") {
         answered(request, answer.statusCode);
+      }
+      if (isEdit) {
+        const sentBody = Buffer.concat(sentParts);
+        const call = request.url.split("?")[0].split("/").at(-1);
+        edits.push({
+          at: Date.now(),
+          call: `${request.method} ${call}`,
+          status: answer.statusCode,
+          size: sentBody.length,
+        });
+        if (call === "checkpoint") {
+          saved = sentBody;
+        }
       }
       const sent = {};
       for (const [key, value] of Object.entries(answer.headers)) {
@@ -201,7 +225,8 @@ serve("api", API_PORT, 3001);
 // /candidate choose the web build behind the same address, /record puts the
 // recorder into pages and /help also a white pixel; /notes ends the recorder,
 // not the help, and gives what it told; /answers gives the API's last answers;
-// /seen gives what was told so far.
+// /seen gives what was told so far, /edits every call of an edit and /saved the
+// bytes of the last save.
 createServer((request, response) => {
   if (request.url === "/open") {
     const now = Date.now();
@@ -210,6 +235,14 @@ createServer((request, response) => {
         .map(({ kind, since }) => `${kind} ${now - since} ms`)
         .join("; "),
     );
+    return;
+  }
+  if (request.url === "/edits") {
+    response.end(JSON.stringify(edits));
+    return;
+  }
+  if (request.url === "/saved") {
+    response.end(saved);
     return;
   }
   if (request.url === "/answers") {

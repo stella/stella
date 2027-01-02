@@ -164,7 +164,125 @@ const searchByKey = async () => {
   return false;
 };
 
+const control = async (what) =>
+  await fetch(`http://127.0.0.1:3445/${what}`, {
+    signal: AbortSignal.timeout(5000),
+  });
+const editsSince = async (start) =>
+  (await (await control("edits")).json()).filter(({ at }) => at >= start);
+/** Whether the bytes of the last save hold the text. */
+const savedHolds = async (text) => {
+  const body = Buffer.from(await (await control("saved")).arrayBuffer());
+  const start = body.indexOf("PK\u0003\u0004");
+  const end = body.lastIndexOf("PK\u0005\u0006");
+  if (start === -1 || end === -1) {
+    return `no file in ${body.length} bytes`;
+  }
+  const file = body.subarray(start, end + 22);
+  return plainDocumentText(await readDocumentXml(file)).includes(text);
+};
+const WATCH = `
+  const seen = { keys: 0, trusted: 0, first: 0, last: 0, beforeinput: 0, input: 0 };
+  window.seenTyping = seen;
+  addEventListener("keydown", (event) => { seen.keys += 1; seen.trusted += event.isTrusted ? 1 : 0; seen.first ||= Date.now(); seen.last = Date.now(); }, true);
+  addEventListener("beforeinput", () => { seen.beforeinput += 1; }, true);
+  addEventListener("input", () => { seen.input += 1; }, true);
+`;
+const TYPED = `
+  const held = document.querySelector('[aria-label="Document content"]')?.textContent ?? "";
+  const drawn = [...document.querySelectorAll(".layout-run-text")].map((node) => node.innerText).join(" ");
+  return { ...window.seenTyping, inEditor: held.includes("${FIRST}"), drawn: drawn.includes("${FIRST}"), focus: document.hasFocus(), visible: document.visibilityState };
+`;
+const KEPT = `
+  const databases = await indexedDB.databases();
+  const stores = [];
+  for (const { name } of databases) {
+    const base = await new Promise((resolve, reject) => { const asked = indexedDB.open(name); asked.onsuccess = () => resolve(asked.result); asked.onerror = () => reject(asked.error); });
+    for (const store of base.objectStoreNames) {
+      const count = await new Promise((resolve) => { const asked = base.transaction(store).objectStore(store).count(); asked.onsuccess = () => resolve(asked.result); asked.onerror = () => resolve("?"); });
+      if (count !== 0) stores.push(name.replaceAll(/[\\da-f-]{36}/gu, "ID") + "/" + store + " " + count);
+    }
+    base.close();
+  }
+  return stores;
+`;
+const clock = (ms) => new Date(ms).toISOString().slice(11, 23);
+const tellEdits = async (start) => {
+  for (const { at, call, status, size } of await editsSince(start)) {
+    say(`  ${clock(at)} ${call} ${status}, ${size} bytes`);
+  }
+};
+/** One plain edit, typed only once the edit is really open. */
+const plainEdit = async ({ pauseMs, leaveMs }) => {
+  const matter = await newLease("plain");
+  const start = Date.now();
+  await openLease(matter);
+  await safari.evaluate(WATCH);
+  await page.startEditing();
+  say(`editable at ${clock(Date.now())}`);
+  await until("the open edit", async () => {
+    const calls = (await editsSince(start)).filter(
+      ({ status }) => status === 200,
+    );
+    return (
+      calls.some(({ call }) => call === "POST open") &&
+      calls.some(({ call }) => call === "GET events")
+    );
+  });
+  say(`edit open at ${clock(Date.now())}`);
+  await wait(pauseMs);
+  await page.typeIntoDocument(FIRST);
+  const typed = await safari.evaluate(TYPED);
+  say(
+    `typed ${JSON.stringify({ ...typed, first: clock(typed.first), last: clock(typed.last) })}`,
+  );
+  let inSave = true;
+  if (leaveMs === undefined) {
+    await until(
+      "an answered save",
+      async () =>
+        (await editsSince(typed.last)).some(
+          ({ call, status }) => call === "POST checkpoint" && status === 200,
+        ),
+      30_000,
+    ).catch((error) => say(String(error.message)));
+    inSave = await savedHolds(FIRST);
+    await wait(2000);
+    say(
+      `save holds the text: ${inSave}; the panel says "${(await page.panelText()).slice(0, 120)}"`,
+    );
+  } else {
+    await wait(leaveMs);
+  }
+  say(`before leaving ${JSON.stringify(await shown())}`);
+  await page.closePanel();
+  say(`left at ${clock(Date.now())}`);
+  const { first } = await settledText(matter);
+  await tellEdits(start);
+  const kept = await safari.evaluateAsync(KEPT);
+  say(`kept in the browser ${JSON.stringify(kept)}`);
+  return inSave === true && first;
+};
+const threeTimes = async (options) => {
+  const green = [];
+  for (const attempt of [1, 2, 3]) {
+    const done = await plainEdit(options).catch((error) => {
+      say(`stopped: ${String(error.message).slice(0, 300)}`);
+      return false;
+    });
+    say(`try ${attempt} ${done ? "ok" : "not ok"}`);
+    green.push(done);
+  }
+  return green.every(Boolean);
+};
+
 const rows = {
+  "S1 plain edit, wait for the save": async () =>
+    await threeTimes({ pauseMs: 0 }),
+  "S2 plain edit, 30 s before typing": async () =>
+    await threeTimes({ pauseMs: 30_000 }),
+  "S3 plain edit, left after 1 s": async () =>
+    await threeTimes({ pauseMs: 0, leaveMs: 1000 }),
   "1 asleep, typed on": async () => {
     const matter = await newLease("asleep");
     await openLease(matter);
@@ -191,6 +309,7 @@ const rows = {
   },
   "2 sign out in the second tab": async () => {
     const matter = await newLease("sign-out");
+    const start = Date.now();
     await openLease(matter);
     const firstTab = await safari.window();
     await safari.newTab();
@@ -201,9 +320,19 @@ const rows = {
     await safari.toTab(secondTab);
     await page.signOut(PERSON);
     await wait(12_000);
-    say(`second tab at ${await page.path()}`);
+    const signedOut = (await page.path()).startsWith("/auth");
+    say(`second tab signed out: ${signedOut}, says "${await page.words()}"`);
     await safari.closeTab();
     await safari.toTab(firstTab);
+    say(`first tab shows ${JSON.stringify(await shown())}`);
+    if (!signedOut) {
+      await wait(5000);
+      await page.closePanel();
+      const held = await settledText(matter);
+      await tellEdits(start);
+      return held.first;
+    }
+    await tellEdits(start);
     await signIn(page, PERSON, STATEMENT);
     const { first } = await settledText(matter);
     await openLease(matter);
@@ -217,6 +346,7 @@ const rows = {
   },
   "3 closed, legal database at once": async () => {
     const matter = await newLease("close");
+    const start = Date.now();
     await openLease(matter);
     await page.typeIntoDocument(FIRST);
     await page.closePanel();
@@ -224,7 +354,9 @@ const rows = {
     await until("the legal database", async () =>
       (await page.path()).startsWith("/law"),
     );
-    return (await settledText(matter)).first;
+    const held = await settledText(matter);
+    await tellEdits(start);
+    return held.first;
   },
   "4 four tabs of one matter": async () => {
     const matter = await newLease("four-tabs");
@@ -330,9 +462,9 @@ const CANVAS = `
   const webgl = document.createElement("canvas").getContext("webgl") === null ? "none" : "there";
   return { onePixel: read(1), inMemory: read(1, { willReadFrequently: true }), large: read(300), largeInMemory: read(300, { willReadFrequently: true }), webgl };
 `;
-// The quick rows, then the two that sleep; a step names its own in ROWS. Each row runs
-// on the release and on the build before it, with the same steps.
-const ORDER = ["6", "3", "4", "2", "1", "8"];
+// The plain edits, the quick rows, then the two that sleep; a step names its
+// own in ROWS. Each row runs on the release and on the build before it, with the same steps.
+const ORDER = ["S1", "S3", "S2", "6", "3", "4", "2", "1", "8"];
 const BUILDS = ["candidate", "second"];
 const wanted = process.env.ROWS?.split(",") ?? ORDER;
 const results = [];
@@ -364,7 +496,7 @@ const runRow = async (number, build) => {
   results.push(`${build} row ${number} ${result}`);
 };
 try {
-  say(`Safari ${safari.capabilities.browserVersion}`);
+  say(`browser ${safari.capabilities.browserVersion}`);
   await signIn(page, PERSON, STATEMENT);
   say(
     `canvas without the app ${JSON.stringify(await safari.evaluate(CANVAS))}`,

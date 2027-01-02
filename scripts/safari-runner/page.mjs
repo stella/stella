@@ -1,4 +1,5 @@
 // What a person does in the app, with the driver's own clicks and keys.
+import { openChrome } from "./chrome.mjs";
 import { openSafari, say, wait } from "./driver.mjs";
 
 export const WEB = "https://localhost:3443";
@@ -23,7 +24,10 @@ export const until = async (what, look, patience = PATIENCE_MS) => {
 };
 
 export const openPage = async () => {
-  const safari = await openSafari();
+  const safari =
+    process.env.BROWSER_NAME === "chrome"
+      ? await openChrome()
+      : await openSafari();
   const see = async (css, name = null) =>
     await safari.element(NAMED, css, name);
   const click = async (css, name = null) => {
@@ -49,7 +53,13 @@ export const openPage = async () => {
       return;
     }
     await click(`${strip} [data-slot="workspace-view-overflow-trigger"]`);
-    await click('[role="menuitem"]', "Table");
+    // A new measure can turn the menu's entry into a tab: then look again.
+    const entry = await until(
+      "the view in the menu",
+      async () => await see('[role="menuitem"]', "Table"),
+      3000,
+    );
+    await safari.click(entry);
   };
   /** A narrow strip keeps the view in its menu; the open view is a tab. */
   const openTable = async () => {
@@ -77,6 +87,14 @@ export const openPage = async () => {
       await openTable();
     },
     openFile: async (name) => await click('[role="grid"] button', name),
+    startEditing: async () => {
+      await click(".layout-run-text");
+      await until(
+        "an editable document",
+        async () =>
+          await see('[aria-label="Document content"][contenteditable="true"]'),
+      );
+    },
     /** Clicks into the first line of the open document and types into it. */
     typeIntoDocument: async (text) => {
       await click(".layout-run-text");
@@ -90,6 +108,7 @@ export const openPage = async () => {
         (await texts(".layout-run-text")).includes(text),
       );
     },
+    panelText: async () => (await texts(panel)).replaceAll(/\s+/gu, " "),
     closePanel: async () => await click(`${panel} button`, "Close"),
     clickSearch: async () =>
       await click('[data-slot="sidebar"] button', "Search"),
