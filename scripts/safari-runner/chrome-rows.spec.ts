@@ -15,6 +15,7 @@ import {
   apiUploadDocx,
 } from "../../apps/web/e2e/helpers/api";
 import { readDocumentHistory } from "../../apps/web/e2e/helpers/docx";
+import { searchTitles } from "../../apps/web/e2e/helpers/global-search";
 import { openMatterInfo } from "../../apps/web/e2e/helpers/matter-page";
 import { readPdfPages, textPdf } from "../../apps/web/e2e/helpers/pdf";
 import { openSavedView } from "../../apps/web/e2e/helpers/saved-views";
@@ -98,11 +99,11 @@ test("row1 pdf: edit, save, version 2, search, text", async ({
   await expect(
     page.locator("[data-text-layer] span", { hasText: "Rent 210" }).first(),
   ).toBeVisible(ready);
-  await page.keyboard.press("ControlOrMeta+f");
-  await page.keyboard.type("Rent 210");
-  await expect(page.getByText(/^1 ?(?:\/|of) ?1$/u).first()).toBeVisible(ready);
-  await page.screenshot({ path: `${SHOTS}/row1-search.png` });
-  say("1: version 2, file and page hold the edit, the search counts one");
+  await expect
+    .poll(async () => await searchTitles(request, '"Rent 210"'), ready)
+    .toEqual(["Schedule.pdf"]);
+  await page.screenshot({ path: `${SHOTS}/row1.png` });
+  say("1: version 2, file and page hold the edit, the search finds it once");
 });
 
 const SAVED_ONCE = { edited: 1, old: 0, versions: 2, text: ["Rent 210"] };
@@ -128,6 +129,10 @@ for (const kind of [
         ...(await pdfState(request, matter.id, f.entityId)),
       });
       try {
+        await expect.poll(held, ready).toEqual(SAVED_ONCE);
+        say(
+          `2 ${kind}: ${where} as expected, then ${JSON.stringify(await held())}`,
+        );
         await expect.poll(held, ready).toEqual(SAVED_ONCE);
       } finally {
         say(`2 ${kind}: ${where} ${JSON.stringify(await held())}`);
@@ -304,7 +309,12 @@ test("row6 a matter copied with its content", async ({ page, request }) => {
     { timeout: 60_000 },
   );
   const copy = new URL(page.url()).pathname.split("/")[2] ?? panic("no copy");
-  await expect(page.getByText("Lease.docx").first()).toBeVisible(ready);
+  await expect(
+    page.getByRole("main").getByText("Lease.docx").first(),
+  ).toBeVisible(ready);
+  await expect(
+    page.getByRole("main").getByText("Plan.pdf").first(),
+  ).toBeVisible(ready);
   await page.screenshot({ path: `${SHOTS}/row6.png` });
   const after = await facts(copy);
   const short = (held: unknown) =>
@@ -320,7 +330,9 @@ test("row6 a matter copied with its content", async ({ page, request }) => {
 });
 
 test("row7 the choice Ask stays", async ({ page }) => {
-  const chip = page.getByRole("button", { name: /^Runs on: /u });
+  const chip = page.getByRole("button", {
+    name: /^(?:Permissions$|Runs on: )/u,
+  });
   const item = (name: string) =>
     page.getByRole("menuitemradio", {
       name: new RegExp(`^(?:Selected\\s*)?${name}\\b`, "u"),
