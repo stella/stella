@@ -2,7 +2,7 @@ import type { ComponentProps, ReactNode } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
-import { afterAll, afterEach, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
@@ -99,6 +99,7 @@ const { WebReaderPresentationProvider } =
 const { InspectorFindBar, useInspectorFind } = await import("./inspector-find");
 const { WebDecisionReader: DecisionText } =
   await import("@/components/legal-reader/web-decision-reader");
+const { ScrollArea } = await import("@stll/ui/scroll-area");
 const { toSafeId } = await import("@/lib/safe-id");
 const { TEXT_ABSENCE_REASON, TEXT_FIELD_TYPE } =
   await import("@stll/api-contract/case-law-text-field");
@@ -904,3 +905,117 @@ test("removing the active match from the text moves the active mark but not the 
     restore();
   }
 });
+
+const TABLE_MATCH = "19 000";
+const DecisionWithTable = () => (
+  <DecisionText
+    surface="development"
+    decision={textDecision({
+      documentAst: readerAst([
+        {
+          anchorId: "t-1",
+          id: "b1",
+          plainText: `Celkem ${TABLE_MATCH}`,
+          rows: [
+            ["Celkem", TABLE_MATCH].map((text) => ({
+              inlines: [{ text, type: "text" }],
+              plainText: text,
+            })),
+          ],
+          type: "table",
+        },
+      ]),
+    })}
+    decisionId="decision"
+  />
+);
+
+/** Happy DOM draws nothing, and a match without a box is never scrolled to. */
+const placeMatch = (rect: DOMRect) => {
+  const own = Object.getOwnPropertyDescriptor(
+    Range.prototype,
+    "getClientRects",
+  );
+  Object.defineProperty(Range.prototype, "getClientRects", {
+    configurable: true,
+    value: () => [rect],
+  });
+  return () => {
+    Reflect.deleteProperty(Range.prototype, "getClientRects");
+    if (own !== undefined) {
+      Object.defineProperty(Range.prototype, "getClientRects", own);
+    }
+  };
+};
+
+test("a match in a table moves a page that scrolls as a whole", async () => {
+  const { restore, scrolledTo } = recordScrolls();
+  const unplaceMatch = placeMatch(new DOMRect(0, 900, 40, 20));
+  try {
+    renderReaders([
+      {
+        content: <DecisionWithTable />,
+        initialQuery: TABLE_MATCH,
+        name: "decision",
+      },
+    ]);
+    await waitFor(() => expect(scrolledTo).toEqual([TABLE_MATCH]));
+  } finally {
+    unplaceMatch();
+    restore();
+  }
+});
+
+for (const { around, name } of [
+  {
+    around: (content: ReactNode) => (
+      <ScrollArea axis="vertical" data-testid="reader">
+        {content}
+      </ScrollArea>
+    ),
+    name: "an inspector pane",
+  },
+  {
+    around: (content: ReactNode) => (
+      <div data-testid="reader" style={{ overflowY: "auto" }}>
+        {content}
+      </div>
+    ),
+    name: "a reading page",
+  },
+]) {
+  test(`a match in a table moves the table and ${name}, and nothing around them`, async () => {
+    const { restore, scrolledTo } = recordScrolls();
+    // 500 px past the left edge of the table's box, 900 px down the reader.
+    const unplaceMatch = placeMatch(new DOMRect(500, 900, 40, 20));
+    const moves: { box: string; options: unknown }[] = [];
+    const scrollTo = spyOn(Element.prototype, "scrollTo").mockImplementation(
+      function (this: Element, options: unknown) {
+        moves.push({
+          box: this.closest("[data-reader-table]") ? "table" : "reader",
+          options,
+        });
+      },
+    );
+    try {
+      renderReaders([
+        {
+          content: around(<DecisionWithTable />),
+          initialQuery: TABLE_MATCH,
+          name: "decision",
+        },
+      ]);
+      await waitFor(() =>
+        expect(moves).toEqual([
+          { box: "table", options: { behavior: "smooth", left: 520 } },
+          { box: "reader", options: { behavior: "smooth", top: 910 } },
+        ]),
+      );
+      expect(scrolledTo).toEqual([]);
+    } finally {
+      scrollTo.mockRestore();
+      unplaceMatch();
+      restore();
+    }
+  });
+}

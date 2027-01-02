@@ -27,19 +27,37 @@ const writeProperty = (node: HTMLElement, name: string, value: string) => {
   }
 };
 
+/** What `SCROLL_EDGE_FADE_CLASS` reads: how far content goes on past an edge. */
+export type ScrollEdgeFade = Record<
+  "--scroll-fade-left" | "--scroll-fade-right",
+  string
+>;
+
 /**
- * Measures `node` and writes the overflow its `SCROLL_EDGE_FADE_CLASS` reads.
- * For a scroller that already measures itself on scroll and resize.
+ * Measures `node` for its `SCROLL_EDGE_FADE_CLASS` and writes nothing, so many
+ * scrollers can be read in one layout before any of them changes.
  */
-export const writeScrollEdgeFade = (node: HTMLElement) => {
+export const scrollEdgeFadeOf = (node: HTMLElement): ScrollEdgeFade => {
   const maximum = node.scrollWidth - node.clientWidth;
   // A right-to-left scroller runs from 0 at its right edge down to -maximum.
   const fromLeft =
     getComputedStyle(node).direction === "rtl"
       ? maximum + node.scrollLeft
       : node.scrollLeft;
-  writeProperty(node, "--scroll-fade-left", fadeWidth(fromLeft));
-  writeProperty(node, "--scroll-fade-right", fadeWidth(maximum - fromLeft));
+  return {
+    "--scroll-fade-left": fadeWidth(fromLeft),
+    "--scroll-fade-right": fadeWidth(maximum - fromLeft),
+  };
+};
+
+/**
+ * Measures `node` and writes the overflow its `SCROLL_EDGE_FADE_CLASS` reads.
+ * For a scroller that already measures itself on scroll and resize.
+ */
+export const writeScrollEdgeFade = (node: HTMLElement) => {
+  for (const [name, value] of Object.entries(scrollEdgeFadeOf(node))) {
+    writeProperty(node, name, value);
+  }
 };
 
 /** Measures `node` for its `SCROLL_BLOCK_FADE_CLASS`. */

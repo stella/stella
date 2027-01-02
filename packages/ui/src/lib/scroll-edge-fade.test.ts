@@ -5,7 +5,7 @@ import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment
 
 GlobalRegistrator.register();
 
-const { writeScrollBlockFade, writeScrollEdgeFade } =
+const { scrollEdgeFadeOf, writeScrollBlockFade, writeScrollEdgeFade } =
   await import("./scroll-edge-fade");
 
 afterAll(async () => unregisterDomEnvironment());
@@ -92,4 +92,18 @@ test("fades the top and the bottom of a vertical scroller by what is beyond them
   expect(measure(0, 300)).toEqual(["0px", "64px"]);
   expect(measure(190, 300)).toEqual(["64px", "10px"]);
   expect(measure(200, 300)).toEqual(["64px", "0px"]);
+});
+
+test("measuring alone writes nothing", () => {
+  const node = document.createElement("div");
+  Object.defineProperties(node, {
+    clientWidth: { value: 100 },
+    scrollLeft: { value: 20 },
+    scrollWidth: { value: 130 },
+  });
+  expect(scrollEdgeFadeOf(node)).toEqual({
+    "--scroll-fade-left": "20px",
+    "--scroll-fade-right": "10px",
+  });
+  expect(node.getAttribute("style")).toBeNull();
 });

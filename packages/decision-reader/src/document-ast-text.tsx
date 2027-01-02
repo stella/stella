@@ -59,6 +59,9 @@ import { flashReaderBlock } from "./reader-landing";
 import type { ReaderMark, ReaderMarkRange } from "./reader-search";
 import { readerHref, useSourceLinkPolicy } from "./source-link-policy";
 import type { SourceLinkPolicy } from "./source-link-policy";
+import { isAmount } from "./table-amount.logic";
+import { tableFullRowSpans } from "./table-full-row-spans.logic";
+import { TableScroller, tableScrollerLabel } from "./table-scroller";
 import "./reader.css";
 
 /**
@@ -2297,14 +2300,11 @@ const renderTableBlock = ({
     noteHead &&
     tableNoteLabel !== null &&
     !footnoteTextCarriesLabel(tableNoteLabel, block.plainText);
+  const fullRowSpans = tableFullRowSpans(block.rows);
   return (
-    // A court's table has the columns it has, and a narrow reader (the
-    // inspector pane at its minimum) cannot always hold them. It scrolls
-    // inside its own box rather than widening the pane, and never on paper,
-    // where the page is as wide as it will ever be.
     <div
       className={cn(
-        "group relative max-w-full overflow-x-auto print:overflow-x-visible",
+        "group relative max-w-full",
         block.note?.type === "footnote" && "text-muted-foreground text-sm",
       )}
       data-note={block.note?.type}
@@ -2327,63 +2327,69 @@ const renderTableBlock = ({
           </Button>
         </span>
       )}
-      <table
-        className={cn(
-          "reader-chrome my-4 w-full border-collapse scroll-mt-[var(--reader-anchor-offset)] text-[calc(0.88rem*var(--reader-text-scale))]",
-          block.note?.type === "footnote" &&
-            "my-2 text-[calc(0.86rem*var(--reader-text-scale))]",
-        )}
-        {...documentAnchorProps}
-      >
-        <tbody>
-          {block.rows.map((row, rowIndex) => (
-            // oxlint-disable-next-line react/no-array-index-key -- read-only case-law document table parsed once from source text; rows are positionally fixed (rowIndex feeds tableCellPieceId's identity below) and never reordered/inserted by the reader UI.
-            <tr key={rowIndex}>
-              {row.map((cell, columnIndex) => {
-                const pieceId = tableCellPieceId({
-                  blockId: block.id,
-                  rowIndex,
-                  columnIndex,
-                });
-                const Cell = cell.header ? "th" : "td";
+      <TableScroller label={tableScrollerLabel(block.rows)}>
+        <table
+          className={cn(
+            // A column is never narrower than its longest word: the box around it
+            // scrolls instead. Paper cannot scroll, so there a word may break.
+            "reader-chrome my-4 w-full border-collapse scroll-mt-[var(--reader-anchor-offset)] text-[calc(0.88rem*var(--reader-text-scale))] wrap-normal print:wrap-anywhere",
+            block.note?.type === "footnote" &&
+              "my-2 text-[calc(0.86rem*var(--reader-text-scale))]",
+          )}
+          {...documentAnchorProps}
+        >
+          <tbody>
+            {block.rows.map((row, rowIndex) => (
+              // oxlint-disable-next-line react/no-array-index-key -- read-only case-law document table parsed once from source text; rows are positionally fixed (rowIndex feeds tableCellPieceId's identity below) and never reordered/inserted by the reader UI.
+              <tr key={rowIndex}>
+                {row.map((cell, columnIndex) => {
+                  const pieceId = tableCellPieceId({
+                    blockId: block.id,
+                    rowIndex,
+                    columnIndex,
+                  });
+                  const Cell = cell.header ? "th" : "td";
 
-                return (
-                  <Cell
-                    className={cn(
-                      "border-border-subtle border-b px-3 py-1 align-top last:border-b-0",
-                      cell.header && "text-start font-semibold",
-                    )}
-                    colSpan={cell.colSpan}
-                    // A cell's words are their own piece with their own
-                    // offsets, so a mark left in one is anchored to the cell.
-                    // The table around it is a container: `selectionAnchorsFrom`
-                    // takes the innermost anchored element, so the two never
-                    // both claim the same selection.
-                    data-anchor={
-                      ANCHOR_ATTRIBUTES[anchorPresentation].dataAnchor
-                        ? pieceId
-                        : undefined
-                    }
-                    key={pieceId}
-                    rowSpan={cell.rowSpan}
-                  >
-                    <InlineContent
-                      activeMatchIndex={activeMatchIndex}
-                      anchorPresentation={anchorPresentation}
-                      anchors={anchorsForPiece(anchorsByPieceId, pieceId)}
-                      blockAnchorId={block.anchorId}
-                      storedBlock={cell}
-                      inlines={cell.inlines}
-                      pieceId={pieceId}
-                      ranges={rangesForPiece(rangesByPieceId, pieceId)}
-                    />
-                  </Cell>
-                );
-              })}
-            </tr>
-          ))}
-        </tbody>
-      </table>
+                  return (
+                    <Cell
+                      className={cn(
+                        "border-border-subtle border-b px-3 py-1 align-top",
+                        cell.header && "text-start font-semibold",
+                        isAmount(cell.plainText) &&
+                          "whitespace-nowrap print:whitespace-normal",
+                      )}
+                      colSpan={fullRowSpans[rowIndex] ?? cell.colSpan}
+                      // A cell's words are their own piece with their own
+                      // offsets, so a mark left in one is anchored to the cell.
+                      // The table around it is a container: `selectionAnchorsFrom`
+                      // takes the innermost anchored element, so the two never
+                      // both claim the same selection.
+                      data-anchor={
+                        ANCHOR_ATTRIBUTES[anchorPresentation].dataAnchor
+                          ? pieceId
+                          : undefined
+                      }
+                      key={pieceId}
+                      rowSpan={cell.rowSpan}
+                    >
+                      <InlineContent
+                        activeMatchIndex={activeMatchIndex}
+                        anchorPresentation={anchorPresentation}
+                        anchors={anchorsForPiece(anchorsByPieceId, pieceId)}
+                        blockAnchorId={block.anchorId}
+                        storedBlock={cell}
+                        inlines={cell.inlines}
+                        pieceId={pieceId}
+                        ranges={rangesForPiece(rangesByPieceId, pieceId)}
+                      />
+                    </Cell>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </TableScroller>
       {noteBackJumpTo !== undefined && block.note?.type === "footnote" && (
         <NoteBackJump headAnchorId={noteBackJumpTo} />
       )}

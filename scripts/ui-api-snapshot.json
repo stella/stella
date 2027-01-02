@@ -2089,6 +2089,7 @@
       "fadeScrollBlock",
       "fadeScrollEdges",
       "inTransition",
+      "scrollEdgeFadeOf",
       "writeScrollBlockFade",
       "writeScrollEdgeFade"
     ],
