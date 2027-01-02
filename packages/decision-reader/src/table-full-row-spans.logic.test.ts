@@ -3,7 +3,7 @@ import * as fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
-import { tableFullRowSpans } from "./table-full-row-spans.logic";
+import { hasUnevenRows, tableFullRowSpans } from "./table-full-row-spans.logic";
 
 type Cell = { colSpan?: number | undefined; rowSpan?: number | undefined };
 
@@ -82,5 +82,75 @@ test("widening a row moves no cell and adds no column", async () => {
         expect(layOut(drawn(rows))).toEqual(layOut(rows));
       },
     ),
+  );
+});
+
+test("rows that cover the same columns are even", () => {
+  expect(hasUnevenRows([])).toBe(false);
+  expect(hasUnevenRows([cells(3), cells(3)])).toBe(false);
+  // A heading over two columns, beside one that reaches into the next row.
+  expect(
+    hasUnevenRows([[{ rowSpan: 2 }, { colSpan: 2 }], cells(2), cells(3)]),
+  ).toBe(false);
+  // A group heading, a note and a row with nothing in it.
+  expect(hasUnevenRows([cells(1), cells(3), [], cells(3), cells(1)])).toBe(
+    false,
+  );
+});
+
+test("a row that covers fewer or more columns makes the table uneven", () => {
+  // Headings whose spans are missing, as over the grades of a pay table.
+  expect(hasUnevenRows([cells(3), cells(9), cells(11), cells(11)])).toBe(true);
+  expect(hasUnevenRows([cells(3), cells(2)])).toBe(true);
+  // One cell of its own, beside one from above: it does not run across.
+  expect(hasUnevenRows([[{ rowSpan: 2 }, {}, {}], cells(1)])).toBe(true);
+  // The row ends before a later column that is held from above.
+  expect(hasUnevenRows([[{}, {}, { rowSpan: 2 }], cells(1)])).toBe(true);
+});
+
+/** A table without gaps: every slot belongs to exactly one cell. */
+const tiled = fc
+  .record({
+    cuts: fc.array(
+      fc.array(fc.integer({ min: 1, max: 4 }), { minLength: 1, maxLength: 4 }),
+      { minLength: 1, maxLength: 5 },
+    ),
+    width: fc.integer({ min: 2, max: 8 }),
+  })
+  .map(({ cuts, width }) =>
+    // Two rows at a time, each cell in both or split into one above the other.
+    cuts.flatMap((spans) => {
+      const upper: Cell[] = [];
+      const lower: Cell[] = [];
+      let column = 0;
+      for (let index = 0; column < width; index += 1) {
+        const colSpan = Math.min(
+          spans[index % spans.length] ?? 1,
+          width - column,
+        );
+        if (colSpan % 2 === 0) {
+          upper.push({ colSpan, rowSpan: 2 });
+        } else {
+          upper.push({ colSpan });
+          lower.push({ colSpan });
+        }
+        column += colSpan;
+      }
+      return [upper, lower];
+    }),
+  );
+
+test("spans that fill the table are even, one lost column is not", async () => {
+  await assertProperty(
+    "spans that fill the table are even, one lost column is not",
+    fc.property(tiled, fc.nat(), (rows, seed) => {
+      expect(hasUnevenRows(rows)).toBe(false);
+
+      const width = layOut(rows).width;
+      const full = Array.from({ length: width }, () => ({}));
+      const short = full.slice(0, 1 + (seed % (width - 1)));
+      // A single cell runs across, so the shortest row that counts has two.
+      expect(hasUnevenRows([...rows, full, short])).toBe(short.length > 1);
+    }),
   );
 });
