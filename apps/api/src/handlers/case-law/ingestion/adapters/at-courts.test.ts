@@ -2035,6 +2035,58 @@ describe("Austrian RIS stored-raw replay", () => {
     },
   );
 
+  it("reads a stored document with plain-text-decoded character references in sections and headnotes as before", async () => {
+    const reparse =
+      createAtCourtsAdapter().reparseStoredRaw ??
+      panic("Expected RIS reparseStoredRaw");
+    const xml = (await fixtureXml()).replace(
+      "</nutzdaten>",
+      '<absatz typ="erltext" ct="rechtssatz">Satz &amp;#xFFFD; text</absatz></nutzdaten>',
+    );
+    const headnoteListing = JSON.stringify({
+      OgdSearchResult: {
+        OgdDocumentResults: {
+          Hits: { "@pageNumber": "1", "@pageSize": "100", "#text": "1" },
+          OgdDocumentReference: {
+            Data: {
+              Metadaten: {
+                Technisch: {
+                  ID: "JJR_20250115_OGH0002_0010OB00001_25X0000_001",
+                  Applikation: "Justiz",
+                  Organ: "OGH",
+                },
+                Allgemein: {
+                  DokumentUrl:
+                    "https://www.ris.bka.gv.at/Dokument.wxe?Abfrage=Justiz&Dokumentnummer=JJR_20250115_OGH0002_0010OB00001_25X0000_001",
+                },
+                Judikatur: {
+                  Dokumenttyp: "Rechtssatz",
+                  Geschaeftszahl: { item: "1 Ob &#xFFFD;/25x" },
+                  EntscheidungstextUrl: `https://www.ris.bka.gv.at/Dokument.wxe?Abfrage=Justiz&Dokumentnummer=${SOURCE_ID}`,
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    const row = assembleAtRisDecision(AT_COURTS_SOURCE, listingItem(), {
+      documentXml: xml,
+      headnoteListing,
+    });
+    expect(row.isListingOnly).not.toBe(true);
+    expect(row.textFields.legalSentence).toMatchObject({
+      type: "present",
+      text: "Satz \uFFFD text",
+    });
+    expect(row.metadata["headnotes"]).toMatchObject([
+      { caseNumbers: ["1 Ob \uFFFD/25x"] },
+    ]);
+    expect(
+      await withBlockedFetch(async () => await reparse(storedInputOf(row))),
+    ).toEqual({ type: "parsed", result: row });
+  });
+
   it("runs the fetch identity check during replay and refuses a mismatched stored XML", async () => {
     const adapter = createAtCourtsAdapter();
     const reparse =
