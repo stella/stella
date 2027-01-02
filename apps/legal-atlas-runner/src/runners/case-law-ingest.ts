@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
 
+import { adapterHasStoredRawReader } from "@stll/case-law-ingestion-core/adapter-manifest";
 import {
   ADAPTER_KEYS,
   type AdapterKey,
@@ -117,7 +118,10 @@ import {
   reconciliationTurnResult,
   runCaseLawReconciliationLoop,
 } from "./case-law-reconciliation";
-import type { RunnableSelection } from "./case-law-runner-sources";
+import {
+  type RunnableSelection,
+  storedRawReaderRefusal,
+} from "./case-law-runner-sources";
 import {
   CITATION_RESOLUTION_DRAIN_TIMING,
   CITATION_RESOLUTION_STEP,
@@ -974,6 +978,20 @@ export const runSelectedCaseLawSources = async (
   selection: RunnableSelection,
   { maxPages, maxDecisions }: CycleBounds,
 ): Promise<number> => {
+  const selected =
+    selection.type === "manual"
+      ? [selection.source.key]
+      : [
+          ...selection.cycles,
+          ...selection.reconciliation,
+          ...selection.publisherTotals,
+        ].map(({ adapterKey }) => adapterKey);
+  const withoutReader = [...new Set(selected)].filter(
+    (key) => !adapterHasStoredRawReader(key),
+  );
+  if (withoutReader.length > 0) {
+    return panic(withoutReader.map(storedRawReaderRefusal).join("\n"));
+  }
   const publisherGate = registerSharedPublisherGate();
   drainOnSigterm();
   switch (selection.type) {

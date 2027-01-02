@@ -19,9 +19,15 @@ import { readGatedResponseText } from "@stll/case-law-adapters/publisher-read";
 import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/ingestion-diagnostics-sink";
 import {
   decodeSourceRawEnvelope,
+  encodeSourceRawEnvelope,
+  type IngestionResult,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+  STORED_RAW_REPARSE_REJECTION,
+  type StoredRawReparseInput,
   toPlainTextIngestionResult,
+  withStoredReadOutcome,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { IMAGE_PLACEHOLDER } from "@stll/legal-ast/inline";
 
 import { READ_OUTCOME_METADATA_KEY } from "@/api/lib/errors/read-outcome";
 import { readGzipJson } from "@/api/lib/gzip-json";
@@ -30,6 +36,7 @@ import {
   rejectionOf,
   requireReconciliation,
 } from "@/api/tests/helpers/case-law-adapter-test-utils";
+import { withTestFetch } from "@/api/tests/helpers/test-fetch";
 
 const SOURCE_ID = "JJT_20260115_OGH0002_0010OB00001_26A0000_000";
 const SECOND_SOURCE_ID = "JJT_20260115_OGH0002_0010OB00001_26A0000_001";
@@ -1645,6 +1652,508 @@ describe("Austrian RIS detail identity verification", () => {
     for (const decision of page.decisions) {
       expect(decision.identityFailure?.reason).toBe("detail-identity-mismatch");
       expect(decision.identityFailure?.slice).toBeTruthy();
+    }
+  });
+});
+
+describe("Austrian RIS stored-raw replay", () => {
+  const storedInputOf = (
+    decision: IngestionResult,
+    overrides: Partial<StoredRawReparseInput> = {},
+  ): StoredRawReparseInput => ({
+    raw: new TextEncoder().encode(decision.sourceRaw ?? ""),
+    contentType: decision.sourceRawContentType ?? null,
+    caseNumber: decision.caseNumber,
+    sourceDocumentId: decision.sourceDocumentId ?? null,
+    language: decision.language,
+    court: decision.court,
+    ecli: decision.ecli ?? null,
+    decisionDate: decision.decisionDate ?? null,
+    decisionType: decision.decisionType ?? null,
+    sourceUrl: decision.sourceUrl ?? null,
+    documentUrl: decision.documentUrl ?? null,
+    metadata: decision.metadata,
+    ...overrides,
+  });
+
+  const withBlockedFetch = async <T>(work: () => Promise<T>): Promise<T> => {
+    let calls = 0;
+    const blocked: typeof fetch = Object.assign(
+      async (): Promise<Response> => {
+        calls += 1;
+        return await Promise.reject(new Error("Replay must not call fetch"));
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    );
+    const value = await withTestFetch(blocked, work);
+    expect(calls).toBe(0);
+    return value;
+  };
+
+  it("replays a stored RIS decision identically field by field, with headnotes, without headnotes, and listing-only", async () => {
+    const xml = await fixtureXml();
+    const headnoteJson = await listingResponse([headnoteItem()]).text();
+    const { readText } = queuedRequest(
+      [listingResponse([listingItem()]), new Response(xml)],
+      () => new Response(headnoteJson),
+    );
+    const adapter = createAtCourtsAdapter({ readText, sleep: async () => {} });
+    const reparse =
+      adapter.reparseStoredRaw ?? panic("Expected RIS reparseStoredRaw");
+
+    const fetched =
+      (await adapter.fetchPage(null, {})).unwrap().decisions[0] ??
+      panic("Expected fetched decision");
+    expect(fetched.isListingOnly).not.toBe(true);
+
+    // 1. Full envelope (listing + document-xml + headnote-listing).
+    const full = await withBlockedFetch(
+      async () => await reparse(storedInputOf(fetched)),
+    );
+    expect(full.type).toBe("parsed");
+    if (full.type === "parsed") {
+      expect(full.result).toEqual(fetched);
+      expect(full.result.rawHash).toBe(fetched.rawHash);
+    }
+
+    // 2. Copy without the headnote-listing part.
+    const parts = decodeSourceRawEnvelope(fetched.sourceRaw ?? "");
+    const withoutHeadnoteRaw = encodeSourceRawEnvelope({
+      listing: parts?.["listing"] ?? "",
+      "document-xml": parts?.["document-xml"] ?? "",
+    });
+    const expectedWithoutHeadnote = assembleAtRisDecision(
+      AT_COURTS_SOURCE,
+      listingItem(),
+      { documentXml: xml },
+    );
+    const withoutHeadnote = await withBlockedFetch(
+      async () =>
+        await reparse(
+          storedInputOf(expectedWithoutHeadnote, {
+            raw: new TextEncoder().encode(withoutHeadnoteRaw),
+          }),
+        ),
+    );
+    expect(withoutHeadnote.type).toBe("parsed");
+    if (withoutHeadnote.type === "parsed") {
+      expect(withoutHeadnote.result).toEqual(expectedWithoutHeadnote);
+      expect(withoutHeadnote.result.rawHash).toBe(
+        expectedWithoutHeadnote.rawHash,
+      );
+    }
+
+    // 2b. Copy with a refused headnote outcome preserved in metadata.
+    const refusedHeadnotes = queuedRequest(
+      [listingResponse([listingItem()]), new Response(xml)],
+      () => new Response("", { status: 403 }),
+    );
+    const refusedHeadnotesDecision =
+      (
+        await createAtCourtsAdapter({
+          readText: refusedHeadnotes.readText,
+          sleep: async () => {},
+        }).fetchPage(null, {})
+      ).unwrap().decisions[0] ?? panic("Expected decision with 403 headnotes");
+    const replayedRefusedHeadnotes = await withBlockedFetch(
+      async () => await reparse(storedInputOf(refusedHeadnotesDecision)),
+    );
+    expect(replayedRefusedHeadnotes).toEqual({
+      type: "parsed",
+      result: refusedHeadnotesDecision,
+    });
+
+    // 3. Listing-only copies (404 absent, 403 refused, unavailable marker,
+    // xml-not-listed, quarantine without publisher id, short detail body).
+    const noXmlItem = listingItem();
+    nestedValue(noXmlItem, ["Data", "Dokumentliste", "ContentReference"])[
+      "Urls"
+    ] = {
+      ContentUrl: [{ DataType: "Html", Url: documentUrl(SOURCE_ID, "html") }],
+    };
+    const listingCases: readonly {
+      label: string;
+      decision: IngestionResult;
+    }[] = [
+      {
+        label: "detail-http-404",
+        decision:
+          (
+            await createAtCourtsAdapter({
+              readText: queuedRequest([
+                listingResponse([listingItem()]),
+                new Response(null, { status: 404 }),
+              ]).readText,
+              sleep: async () => {},
+            }).fetchPage(null, {})
+          ).unwrap().decisions[0] ?? panic("Expected 404 listing"),
+      },
+      {
+        label: "detail-http-403",
+        decision:
+          (
+            await createAtCourtsAdapter({
+              readText: queuedRequest([
+                listingResponse([listingItem()]),
+                new Response("", { status: 403 }),
+              ]).readText,
+              sleep: async () => {},
+            }).fetchPage(null, {})
+          ).unwrap().decisions[0] ?? panic("Expected 403 listing"),
+      },
+      {
+        label: "detail-unavailable",
+        decision: withStoredReadOutcome(
+          assembleAtRisDecision(AT_COURTS_SOURCE, listingItem(), {}),
+          {
+            type: "unavailable",
+            scope: "document",
+            cause: { kind: "status", status: 503 },
+            consecutiveCycles: 3,
+          },
+        ),
+      },
+      {
+        label: "xml-not-listed",
+        decision:
+          (
+            await createAtCourtsAdapter({
+              readText: queuedRequest([listingResponse([noXmlItem])]).readText,
+              sleep: async () => {},
+            }).fetchPage(null, {})
+          ).unwrap().decisions[0] ?? panic("Expected xml-not-listed"),
+      },
+      {
+        label: "publisher-id-unavailable",
+        decision:
+          (
+            await createAtCourtsAdapter({
+              readText: queuedRequest([listingResponse([listingItem(null)])])
+                .readText,
+              sleep: async () => {},
+            }).fetchPage(null, {})
+          ).unwrap().decisions[0] ?? panic("Expected quarantine listing"),
+      },
+      {
+        label: "detail-body-too-short",
+        decision:
+          (
+            await createAtCourtsAdapter({
+              readText: queuedRequest([
+                listingResponse([listingItem()]),
+                new Response("<risdok>short</risdok>"),
+              ]).readText,
+              sleep: async () => {},
+            }).fetchPage(null, {})
+          ).unwrap().decisions[0] ?? panic("Expected short body listing"),
+      },
+    ];
+
+    for (const { label, decision } of listingCases) {
+      const replayed = await withBlockedFetch(
+        async () => await reparse(storedInputOf(decision)),
+      );
+      expect(replayed.type, label).toBe("parsed");
+      if (replayed.type === "parsed") {
+        expect(replayed.result, label).toEqual(decision);
+        expect(replayed.result.rawHash, label).toBe(decision.rawHash);
+      }
+    }
+  });
+
+  it("rejects broken or foreign envelopes with typed outcomes and never builds an empty decision", async () => {
+    const adapter = createAtCourtsAdapter();
+    const reparse =
+      adapter.reparseStoredRaw ?? panic("Expected RIS reparseStoredRaw");
+    const valid = assembleAtRisDecision(AT_COURTS_SOURCE, listingItem(), {
+      documentXml: await fixtureXml(),
+    });
+    const base = storedInputOf(valid);
+
+    const foreignVfgh = listingItem("JFT_20260115_G00042_00", "VfGH");
+    nestedValue(foreignVfgh, ["Data", "Metadaten", "Technisch"])[
+      "Applikation"
+    ] = "Vfgh";
+    const excludedForeignCourt = listingItem(SECOND_SOURCE_ID, "AUSL EKMR");
+
+    const rejections: readonly {
+      label: string;
+      input: StoredRawReparseInput;
+      rejection: string;
+    }[] = [
+      {
+        label: "wrong content type",
+        input: { ...base, contentType: "application/json" },
+        rejection: STORED_RAW_REPARSE_REJECTION.UNSUPPORTED_CONTENT,
+      },
+      {
+        label: "missing content type",
+        input: { ...base, contentType: null },
+        rejection: STORED_RAW_REPARSE_REJECTION.UNSUPPORTED_CONTENT,
+      },
+      {
+        label: "unparseable envelope JSON",
+        input: { ...base, raw: new TextEncoder().encode("{broken") },
+        rejection: STORED_RAW_REPARSE_REJECTION.INCOMPLETE_METADATA,
+      },
+      {
+        label: "envelope missing listing part",
+        input: {
+          ...base,
+          raw: new TextEncoder().encode(
+            encodeSourceRawEnvelope({ "document-xml": await fixtureXml() }),
+          ),
+        },
+        rejection: STORED_RAW_REPARSE_REJECTION.INCOMPLETE_METADATA,
+      },
+      {
+        label: "non-object listing JSON",
+        input: {
+          ...base,
+          raw: new TextEncoder().encode(
+            encodeSourceRawEnvelope({ listing: "[1,2,3]" }),
+          ),
+        },
+        rejection: STORED_RAW_REPARSE_REJECTION.RAW_FIDELITY_LOST,
+      },
+      {
+        label: "foreign Findok listing payload",
+        input: {
+          ...base,
+          sourceDocumentId: "ffa6f670-dc36-42cc-ae37-52683327a048",
+          raw: new TextEncoder().encode(
+            encodeSourceRawEnvelope({
+              listing: JSON.stringify({
+                stammNr: 152_649,
+                dokumentId: "ffa6f670-dc36-42cc-ae37-52683327a048",
+              }),
+            }),
+          ),
+        },
+        rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+      },
+      {
+        label: "foreign RIS application (Vfgh under at-courts)",
+        input: {
+          ...base,
+          sourceDocumentId: "JFT_20260115_G00042_00",
+          raw: new TextEncoder().encode(
+            encodeSourceRawEnvelope({ listing: JSON.stringify(foreignVfgh) }),
+          ),
+        },
+        rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+      },
+      {
+        label: "mismatched row sourceDocumentId",
+        input: { ...base, sourceDocumentId: SECOND_SOURCE_ID },
+        rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+      },
+      {
+        label: "null row sourceDocumentId",
+        input: { ...base, sourceDocumentId: null },
+        rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+      },
+      {
+        label: "excluded foreign court organ",
+        input: {
+          ...base,
+          sourceDocumentId: SECOND_SOURCE_ID,
+          raw: new TextEncoder().encode(
+            encodeSourceRawEnvelope({
+              listing: JSON.stringify(excludedForeignCourt),
+            }),
+          ),
+        },
+        rejection: STORED_RAW_REPARSE_REJECTION.NO_DOCUMENT,
+      },
+    ];
+
+    for (const { label, input, rejection } of rejections) {
+      const outcome = await withBlockedFetch(async () => await reparse(input));
+      expect(outcome, label).toMatchObject({
+        type: "rejected",
+        rejection,
+      });
+    }
+  });
+
+  it("refuses a stored listing without metadata, also under the id its empty content hashes to", async () => {
+    const reparse =
+      createAtCourtsAdapter().reparseStoredRaw ??
+      panic("Expected RIS reparseStoredRaw");
+    for (const item of [{}, { Data: {} }, { Data: { Dokumentliste: {} } }]) {
+      const row = assembleAtRisDecision(AT_COURTS_SOURCE, item, {});
+      expect(row.sourceDocumentId).toStartWith("ris-quarantine:");
+      expect(
+        await withBlockedFetch(async () => await reparse(storedInputOf(row))),
+      ).toMatchObject({
+        type: "rejected",
+        rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+      });
+    }
+  });
+
+  it("tells a stored row whose XML was never listed from one whose XML was not read", async () => {
+    const reparse =
+      createAtCourtsAdapter().reparseStoredRaw ??
+      panic("Expected RIS reparseStoredRaw");
+    const withoutXml = listingItem();
+    nestedValue(withoutXml, ["Data", "Dokumentliste", "ContentReference"])[
+      "Urls"
+    ] = {
+      ContentUrl: [{ DataType: "Html", Url: documentUrl(SOURCE_ID, "html") }],
+    };
+    for (const { item, detailStatus } of [
+      { item: withoutXml, detailStatus: "xml-not-listed" },
+      { item: listingItem(), detailStatus: "detail-not-fetched" },
+    ]) {
+      const row = assembleAtRisDecision(AT_COURTS_SOURCE, item, {});
+      expect(
+        await withBlockedFetch(async () => await reparse(storedInputOf(row))),
+      ).toMatchObject({
+        type: "parsed",
+        result: { isListingOnly: true, metadata: { detailStatus } },
+      });
+    }
+  });
+
+  it.each(["\uFFFD", "&#xFFFD;"])(
+    "reads a stored document containing %s as before",
+    async (character) => {
+      const reparse =
+        createAtCourtsAdapter().reparseStoredRaw ??
+        panic("Expected RIS reparseStoredRaw");
+      const xml = (await fixtureXml()).replace("ü", () => character);
+      expect(xml).toContain(character);
+      const row = assembleAtRisDecision(AT_COURTS_SOURCE, listingItem(), {
+        documentXml: xml,
+      });
+      expect(row.isListingOnly).not.toBe(true);
+      expect(
+        await withBlockedFetch(async () => await reparse(storedInputOf(row))),
+      ).toEqual({ type: "parsed", result: row });
+    },
+  );
+
+  it("reads a stored document with plain-text-decoded character references in sections and headnotes as before", async () => {
+    const reparse =
+      createAtCourtsAdapter().reparseStoredRaw ??
+      panic("Expected RIS reparseStoredRaw");
+    const xml = (await fixtureXml()).replace(
+      "</nutzdaten>",
+      '<absatz typ="erltext" ct="rechtssatz">Satz &amp;#xFFFD; text</absatz></nutzdaten>',
+    );
+    const headnoteListing = JSON.stringify({
+      OgdSearchResult: {
+        OgdDocumentResults: {
+          Hits: { "@pageNumber": "1", "@pageSize": "100", "#text": "1" },
+          OgdDocumentReference: {
+            Data: {
+              Metadaten: {
+                Technisch: {
+                  ID: "JJR_20250115_OGH0002_0010OB00001_25X0000_001",
+                  Applikation: "Justiz",
+                  Organ: "OGH",
+                },
+                Allgemein: {
+                  DokumentUrl:
+                    "https://www.ris.bka.gv.at/Dokument.wxe?Abfrage=Justiz&Dokumentnummer=JJR_20250115_OGH0002_0010OB00001_25X0000_001",
+                },
+                Judikatur: {
+                  Dokumenttyp: "Rechtssatz",
+                  Geschaeftszahl: { item: "1 Ob &#xFFFD;/25x" },
+                  EntscheidungstextUrl: `https://www.ris.bka.gv.at/Dokument.wxe?Abfrage=Justiz&Dokumentnummer=${SOURCE_ID}`,
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    const row = assembleAtRisDecision(AT_COURTS_SOURCE, listingItem(), {
+      documentXml: xml,
+      headnoteListing,
+    });
+    expect(row.isListingOnly).not.toBe(true);
+    expect(row.textFields.legalSentence).toMatchObject({
+      type: "present",
+      text: "Satz \uFFFD text",
+    });
+    expect(row.metadata["headnotes"]).toMatchObject([
+      { caseNumbers: ["1 Ob \uFFFD/25x"] },
+    ]);
+    expect(
+      await withBlockedFetch(async () => await reparse(storedInputOf(row))),
+    ).toEqual({ type: "parsed", result: row });
+  });
+
+  it("runs the fetch identity check during replay and refuses a mismatched stored XML", async () => {
+    const adapter = createAtCourtsAdapter();
+    const reparse =
+      adapter.reparseStoredRaw ?? panic("Expected RIS reparseStoredRaw");
+    const otherDecisionXml = await rawFixtureXml();
+    const mismatched = assembleAtRisDecision(AT_COURTS_SOURCE, listingItem(), {
+      documentXml: otherDecisionXml,
+    });
+    const outcome = await withBlockedFetch(
+      async () => await reparse(storedInputOf(mismatched)),
+    );
+    expect(outcome.type).toBe("parsed");
+    if (outcome.type === "parsed") {
+      expect(outcome.result).toEqual(mismatched);
+      expect(outcome.result.isListingOnly).toBe(true);
+      const detailStatus: unknown = outcome.result.metadata["detailStatus"];
+      expect(detailStatus).toBe("detail-identity-mismatch");
+      expect(outcome.result.fulltext).toBeUndefined();
+      const withoutRaw = JSON.stringify({
+        ...outcome.result,
+        sourceRaw: undefined,
+      });
+      expect(withoutRaw).not.toContain("Apothekerkonzession");
+    }
+  });
+
+  it("preserves embedded-file declarations during replay with fetch blocked", async () => {
+    const fileUrl = `https://ogd.ris.bka.gv.at/Dokumente/Justiz/${SOURCE_ID}/bild1.png`;
+    const xml = (await fixtureXml()).replace(
+      "</abschnitt>",
+      () =>
+        `<absatz ct="text"><binary><src>/Dokumente/Justiz/${SOURCE_ID}/bild1.png</src></binary></absatz></abschnitt>`,
+    );
+    const item = listingItem();
+    const documentList = nestedValue(item, ["Data", "Dokumentliste"]);
+    documentList["ContentReference"] = [
+      documentList["ContentReference"],
+      {
+        ContentType: "EmbeddedAttachment",
+        Name: "bild1.png",
+        Urls: { ContentUrl: { DataType: "Png", Url: fileUrl } },
+      },
+    ];
+    const { readText } = queuedRequest([
+      listingResponse([item]),
+      new Response(xml),
+    ]);
+    const adapter = createAtCourtsAdapter({ readText, sleep: async () => {} });
+    const reparse =
+      adapter.reparseStoredRaw ?? panic("Expected RIS reparseStoredRaw");
+    const fetched =
+      (await adapter.fetchPage(null, {})).unwrap().decisions[0] ??
+      panic("Expected decision with embedded image");
+
+    const replayed = await withBlockedFetch(
+      async () => await reparse(storedInputOf(fetched)),
+    );
+    expect(replayed).toEqual({ type: "parsed", result: fetched });
+    if (replayed.type === "parsed") {
+      expect(replayed.result.fulltext).toContain(IMAGE_PLACEHOLDER.text);
+      const embeddedFiles: unknown = replayed.result.metadata["embeddedFiles"];
+      expect(embeddedFiles).toEqual({
+        type: "absent",
+        reason: "not_collected",
+        markers: 1,
+        files: [{ url: fileUrl, listed: true, placed: true }],
+      });
     }
   });
 });

@@ -1,3 +1,5 @@
+// parser-output-unchanged: Declaring adapters without a stored-raw reader gates runner loading only; parsed decisions are unchanged.
+// parser-output-unchanged: [case-law-citations] Declaring adapters without a stored-raw reader gates runner loading only; citation extraction is unchanged.
 // parser-output-unchanged: The publisher census alone reads the distinction between listing documents with and without detail reads.
 // parser-output-unchanged: [case-law-citations] Declaring the SAOS detail read leaves citation inputs unchanged.
 // parser-output-unchanged: the court index sources are new; existing adapters read only their own keys, so their parsed output is unchanged.
@@ -305,10 +307,26 @@ export const REFERENCE_NUMBER_SCOPE = {
 export type ReferenceNumberScope =
   (typeof REFERENCE_NUMBER_SCOPE)[keyof typeof REFERENCE_NUMBER_SCOPE];
 
+/**
+ * Closed shrinking set of registered adapters that still omit `reparseStoredRaw`.
+ * A new adapter may never join this list; entries are only deleted once their
+ * stored-raw reader lands.
+ */
+export const ADAPTERS_WITHOUT_STORED_RAW_READER = [
+  ADAPTER_KEYS.AT_FINDOK,
+] as const satisfies readonly AdapterKey[];
+
+export type AdapterWithoutStoredRawReader =
+  (typeof ADAPTERS_WITHOUT_STORED_RAW_READER)[number];
+
 type AdapterManifest<TKey extends string> = {
   readonly key: TKey;
   /** Automatic runner scheduling requires explicit deployment activation. */
   readonly runnerActivation?: "opt-in";
+  /** Shrinking opt-out for sources without `reparseStoredRaw`; refused by the loader. */
+  readonly storedRawReader?: TKey extends AdapterWithoutStoredRawReader
+    ? "absent"
+    : never;
   readonly documentStage: DocumentStage;
   /** The listing supplies the document. An optional detail read can refine it. */
   readonly documentSource?: "listing" | "listing-with-detail";
@@ -1050,6 +1068,7 @@ export const ADAPTER_MANIFESTS = {
   },
   [ADAPTER_KEYS.AT_FINDOK]: {
     key: ADAPTER_KEYS.AT_FINDOK,
+    storedRawReader: "absent",
     documentStage: "inline",
     name: "Austrian Fiscal Courts (Findok BFG and UFS)",
     publisher: "Bundesfinanzgericht und UFS (Findok)",
@@ -1594,6 +1613,12 @@ export const isAdapterActive = (
     !activation.disabledAdapters.has(key) &&
     (!("runnerActivation" in manifest) || activation.optInAdapters.has(key))
   );
+};
+
+/** Whether the registered adapter declares a stored-raw reader and may be loaded. */
+export const adapterHasStoredRawReader = (key: string): boolean => {
+  const manifest = ownEntry(ADAPTER_MANIFESTS, key);
+  return manifest !== undefined && !("storedRawReader" in manifest);
 };
 
 /** The controls a registered adapter puts on its source row, if any. */

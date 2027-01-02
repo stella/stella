@@ -1,11 +1,13 @@
 import { panic } from "better-result";
 import { describe, expect, it } from "bun:test";
+import { fileURLToPath } from "node:url";
 
 import { AT_ASYLGH_SOURCE } from "@stll/case-law-adapters/at-asylgh";
 import { AT_BKS_SOURCE } from "@stll/case-law-adapters/at-bks";
 import { AT_BVWG_SOURCE } from "@stll/case-law-adapters/at-bvwg";
 import { createAtRisSourceAdapter } from "@stll/case-law-adapters/at-courts";
 import { AT_LVWG_SOURCE } from "@stll/case-law-adapters/at-lvwg";
+import { readAtRisText } from "@stll/case-law-adapters/at-ris-throttle";
 import { AT_UBAS_SOURCE } from "@stll/case-law-adapters/at-ubas";
 import { AT_UMSE_SOURCE } from "@stll/case-law-adapters/at-umse";
 import { AT_UVS_SOURCE } from "@stll/case-law-adapters/at-uvs";
@@ -13,9 +15,23 @@ import { AT_VERG_SOURCE } from "@stll/case-law-adapters/at-verg";
 import { AT_VFGH_SOURCE } from "@stll/case-law-adapters/at-vfgh";
 import { AT_VWGH_SOURCE } from "@stll/case-law-adapters/at-vwgh";
 import { readGatedResponseText } from "@stll/case-law-adapters/publisher-read";
+import {
+  encodeSourceRawEnvelope,
+  SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+  STORED_RAW_REPARSE_REJECTION,
+} from "@stll/case-law-ingestion-core/ingestion-types";
 import { IMAGE_PLACEHOLDER } from "@stll/legal-ast/inline";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
+import { resetPublisherGateFixtures } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
+import { planUnreadItems } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
+import {
+  READ_OUTCOME_METADATA_KEY,
+  UNAVAILABLE_CYCLES_BEFORE_MARKING,
+} from "@/api/lib/errors/read-outcome";
 import { requireReconciliation } from "@/api/tests/helpers/case-law-adapter-test-utils";
+import { withTestFetch } from "@/api/tests/helpers/test-fetch";
+import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 const SOURCES = [
   {
@@ -588,4 +604,625 @@ describe("Austrian official RIS court sources", () => {
     expect(reconciliation.sliceOf(new Date())).toBe("2013-12");
     expect(reconciliation.nextSlice("2013-12")).toBeNull();
   });
+
+  it.each(SOURCES)(
+    "replays $source.application stored envelopes through the shared RIS reader without fetching",
+    async ({ source, id, caseNumber, court, courtField, decisionDate }) => {
+      const xml = await xmlFixture({
+        caseNumber,
+        court,
+        courtField,
+        decisionDate,
+      });
+      const responses = [
+        listingResponse({
+          application: source.application,
+          caseNumber,
+          court,
+          courtField,
+          decisionDate,
+          embedded: [
+            `https://ogd.ris.bka.gv.at/Dokumente/${source.application}/${id}/fig.png`,
+          ],
+          id,
+        }),
+        new Response(xml),
+      ];
+      const adapter = createAtRisSourceAdapter(source, {
+        now: () => new Date("2026-02-01T00:00:00Z"),
+        readText: async (url, init) =>
+          await readGatedResponseText({
+            request: async () => {
+              if (
+                new URL(url).searchParams.get(
+                  "Dokumenttyp.SucheInRechtssaetzen",
+                ) === "true"
+              ) {
+                return emptyHeadnoteListing(source.application);
+              }
+              return responses.shift() ?? panic(`Unexpected request: ${url}`);
+            },
+            signal: init.signal ?? undefined,
+            refusalScope: init.refusalScope ?? "document",
+          }),
+        sleep: async () => {},
+      });
+      const reparse =
+        adapter.reparseStoredRaw ??
+        panic(`Expected reparseStoredRaw on ${source.key}`);
+      const fetched =
+        (await adapter.fetchPage(null, {})).unwrap().decisions.at(0) ??
+        panic(`Expected decision for ${source.key}`);
+
+      let fetchCalls = 0;
+      const blockedFetch: typeof fetch = Object.assign(
+        async (): Promise<Response> => {
+          fetchCalls += 1;
+          return await Promise.reject(new Error("Replay must not call fetch"));
+        },
+        { preconnect: globalThis.fetch.preconnect },
+      );
+      await withTestFetch(blockedFetch, async () => {
+        const replayed = await reparse({
+          raw: new TextEncoder().encode(fetched.sourceRaw ?? ""),
+          contentType: fetched.sourceRawContentType ?? null,
+          caseNumber: fetched.caseNumber,
+          sourceDocumentId: fetched.sourceDocumentId ?? null,
+          language: fetched.language,
+          court: fetched.court,
+          ecli: fetched.ecli ?? null,
+          decisionDate: fetched.decisionDate ?? null,
+          decisionType: fetched.decisionType ?? null,
+          sourceUrl: fetched.sourceUrl ?? null,
+          documentUrl: fetched.documentUrl ?? null,
+          metadata: fetched.metadata,
+        });
+        expect(replayed).toEqual({ type: "parsed", result: fetched });
+
+        const foreign = await reparse({
+          raw: new TextEncoder().encode(
+            encodeSourceRawEnvelope({
+              listing: JSON.stringify({
+                Data: {
+                  Metadaten: {
+                    Technisch: { ID: id, Applikation: "Justiz" },
+                  },
+                },
+              }),
+            }),
+          ),
+          contentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+          caseNumber: fetched.caseNumber,
+          sourceDocumentId: id,
+          language: fetched.language,
+          court: fetched.court,
+          ecli: null,
+          decisionDate: null,
+          decisionType: null,
+          sourceUrl: null,
+          documentUrl: null,
+          metadata: {},
+        });
+        expect(foreign).toMatchObject({
+          type: "rejected",
+          rejection: STORED_RAW_REPARSE_REJECTION.IDENTITY_MISMATCH,
+        });
+      });
+      expect(fetchCalls).toBe(0);
+    },
+  );
+});
+
+describe("a RIS document page served damaged", () => {
+  const fixtures = new URL("../parsers/__fixtures__/", import.meta.url);
+  const printedPages = [
+    ...new Bun.Glob("at-ris-*.xml").scanSync(fileURLToPath(fixtures)),
+  ].toSorted();
+
+  const { id, caseNumber, court, courtField, decisionDate } = {
+    id: "BVWGT_20260115_W221_2345678_1_00",
+    caseNumber: "W221 2345678-1",
+    court: "Bundesverwaltungsgericht",
+    courtField: "Gericht",
+    decisionDate: "2026-01-15",
+  } as const;
+  const listing = () =>
+    listingResponse({
+      application: AT_BVWG_SOURCE.application,
+      caseNumber,
+      court,
+      courtField,
+      decisionDate,
+      id,
+    });
+  const serving = (
+    page: string | Uint8Array<ArrayBuffer>,
+    headnotes = emptyHeadnoteListing(AT_BVWG_SOURCE.application),
+    listingPage: () => Response = listing,
+  ): typeof fetch =>
+    Object.assign(
+      async (input: Parameters<typeof fetch>[0]): Promise<Response> => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        if (url.pathname.startsWith("/Dokumente/")) {
+          return await Promise.resolve(new Response(page));
+        }
+        return await Promise.resolve(
+          url.searchParams.get("Dokumenttyp.SucheInRechtssaetzen") === "true"
+            ? headnotes
+            : listingPage(),
+        );
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    );
+  const readHeadnotes = async (body: Response) =>
+    await withTestFetch(
+      serving("", body),
+      async () =>
+        await readAtRisText(
+          `https://data.bka.gv.at/ris/api/v2.6/Judikatur?Applikation=${AT_BVWG_SOURCE.application}&Dokumenttyp.SucheInRechtssaetzen=true`,
+          {
+            adapterKey: AT_BVWG_SOURCE.key,
+            fetchStage: "listing",
+            refusalScope: "part",
+            timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+          },
+        ),
+    );
+  const readPage = async (page: string | Uint8Array<ArrayBuffer>) =>
+    await withTestFetch(
+      serving(page),
+      async () =>
+        await readAtRisText(
+          `https://ogd.ris.bka.gv.at/Dokumente/Bvwg/${id}/${id}.xml`,
+          {
+            adapterKey: AT_BVWG_SOURCE.key,
+            fetchStage: "document",
+            refusalScope: "document",
+            timeoutMs: HAPPY_PATH_TIMEOUT_MS,
+          },
+        ),
+    );
+  const cutAt = (page: string, share: number) =>
+    page.slice(0, Math.floor(page.length * share));
+  const INCOMPLETE = "RIS document page ends before its closing root tag";
+  const UNDECODED = "RIS document page holds characters that were not decoded";
+  const unreadBecause = (message: string) => ({
+    type: "unavailable",
+    cause: { kind: "thrown", error: { reason: "unexpected-format", message } },
+  });
+  /** The page in the single-byte encoding its umlauts also fit in. */
+  const inLatin1 = (page: string) =>
+    Uint8Array.from(Buffer.from(page, "latin1"));
+
+  it("reports the cut first when the page ends inside a UTF-8 character", async () => {
+    const bytes = new TextEncoder().encode("<risdok><nutzdaten>Der Klä");
+    const cut = bytes.slice(0, -1);
+    expect(new TextDecoder().decode(cut)).toEndWith("\uFFFD");
+    expect(await readPage(cut)).toMatchObject(unreadBecause(INCOMPLETE));
+  });
+
+  it("rejects an error envelope ending with the document closing tag", async () => {
+    expect(
+      await readPage('<?xml version="1.0"?><fehler>Fehler</fehler></risdok>'),
+    ).toMatchObject({
+      type: "unavailable",
+      cause: { kind: "thrown", error: { reason: "unexpected-format" } },
+    });
+  });
+
+  const crawlText = async (text: string, headnotes?: Response) => {
+    const page = await xmlFixture({
+      caseNumber,
+      court,
+      courtField,
+      decisionDate,
+    });
+    const adapter = createAtRisSourceAdapter(AT_BVWG_SOURCE, {
+      sleep: async () => {},
+    });
+    return (
+      await withTestFetch(
+        serving(
+          page.replace("Der Kläger", () => text),
+          headnotes,
+        ),
+        async () => await adapter.fetchPage(null, {}),
+      )
+    ).unwrap();
+  };
+
+  it.each(["\uFFFD", "&#xFFFD;", "&#65533;"])(
+    "keeps a replacement character the publisher printed (%s)",
+    async (printed) => {
+      const result = await crawlText(`Der Kl${printed}ger`);
+      expect(result.unreadItems).toBeUndefined();
+      expect(result.decisions.at(0)?.isListingOnly).not.toBe(true);
+      expect(result.decisions.at(0)?.fulltext).toContain("Der Kl\uFFFDger");
+    },
+  );
+
+  it("accepts a literal reference printed as text", async () => {
+    const result = await crawlText("Der Kl&amp;#xFFFD;ger");
+    expect(result.decisions.at(0)?.fulltext).toContain("Kl&#xFFFD;ger");
+  });
+
+  it("keeps a replacement character printed in a headnote answer and holds one in another encoding", async () => {
+    const headnotes = (await listing().text()).replace(
+      court,
+      () => "Bundes\uFFFDgericht",
+    );
+    const printed = await crawlText("Der Kläger", new Response(headnotes));
+    expect(printed.unreadItems).toBeUndefined();
+    expect(printed.decisions.at(0)?.isListingOnly).not.toBe(true);
+
+    const undecoded = await crawlText(
+      "Der Kläger",
+      new Response(inLatin1(headnotes.replace("\uFFFD", "ä"))),
+    );
+    expect(undecoded.decisions).toHaveLength(0);
+    expect(planUnreadItems(undecoded.unreadItems, {})).toMatchObject({
+      holding: 1,
+      streaks: { [id]: 1 },
+    });
+  });
+
+  it("rejects a non-JSON headnote response instead of storing empty headnotes", async () => {
+    expect(await readHeadnotes(new Response("{not json"))).toMatchObject({
+      type: "unavailable",
+      cause: { kind: "thrown", error: { reason: "invalid-syntax" } },
+    });
+    expect(await readHeadnotes(new Response("not json"))).toMatchObject({
+      type: "unavailable",
+      cause: { kind: "thrown", error: { reason: "unexpected-format" } },
+    });
+    const page = await xmlFixture({
+      caseNumber,
+      court,
+      courtField,
+      decisionDate,
+    });
+    const adapter = createAtRisSourceAdapter(AT_BVWG_SOURCE, {
+      sleep: async () => {},
+    });
+    const brokenJson = await withTestFetch(
+      serving(page, new Response("{not json")),
+      async () => await adapter.fetchPage(null, {}),
+    );
+    expect(brokenJson.isErr()).toBe(true);
+    const plainText = (
+      await withTestFetch(
+        serving(page, new Response("not json")),
+        async () => await adapter.fetchPage(null, {}),
+      )
+    ).unwrap();
+    expect(plainText.decisions).toHaveLength(0);
+    expect(planUnreadItems(plainText.unreadItems, {})).toMatchObject({
+      holding: 1,
+      streaks: { [id]: 1 },
+    });
+  });
+
+  it("stops the page on a headnote refusal interstitial instead of holding one item", async () => {
+    const page = await xmlFixture({
+      caseNumber,
+      court,
+      courtField,
+      decisionDate,
+    });
+    const adapter = createAtRisSourceAdapter(AT_BVWG_SOURCE, {
+      sleep: async () => {},
+    });
+    try {
+      const outcome = await withTestFetch(
+        serving(
+          page,
+          new Response(
+            '<html><head><meta http-equiv="refresh" content="5"></head><body>Wait</body></html>',
+          ),
+        ),
+        async () => await adapter.fetchPage(null, {}),
+      );
+      expect(outcome.isErr()).toBe(true);
+      if (outcome.isErr()) {
+        expect(outcome.error.cause).toMatchObject({
+          classification: "refusal",
+          reason: "interstitial",
+        });
+      }
+    } finally {
+      resetPublisherGateFixtures();
+    }
+  });
+
+  it.each([
+    {
+      label: "court",
+      damage: (body: string) => body.replaceAll(court, "Bundes\uFFFDgericht"),
+    },
+    {
+      label: "caseNumber",
+      damage: (body: string) => body.replace(caseNumber, "W221 \uFFFD-1"),
+    },
+    {
+      label: "ecli",
+      damage: (body: string) =>
+        body.replace(
+          "ECLI:AT:TEST:2026:RIS.001",
+          "ECLI:AT:TEST:2026:RIS.\uFFFD",
+        ),
+    },
+    {
+      label: "decisionDate",
+      damage: (body: string) => body.replace(decisionDate, "2026-01-\uFFFD"),
+    },
+    {
+      label: "decisionType",
+      damage: (body: string) => body.replace("Erkenntnis", "Erkenn\uFFFDnis"),
+    },
+    {
+      label: "sourceUrl",
+      damage: (body: string) =>
+        body.replace(
+          `Abfrage=Bvwg&Dokumentnummer=${id}`,
+          () => `Abfrage=Bvwg&Dokumentnummer=${id}\uFFFD`,
+        ),
+    },
+  ])(
+    "keeps a clean XML when the main listing holds a replacement character in $label",
+    async ({ damage }) => {
+      const page = await xmlFixture({
+        caseNumber,
+        court,
+        courtField,
+        decisionDate,
+      });
+      const damagedListing = damage(await listing().text());
+      const adapter = createAtRisSourceAdapter(AT_BVWG_SOURCE, {
+        sleep: async () => {},
+      });
+      const result = (
+        await withTestFetch(
+          serving(
+            page,
+            emptyHeadnoteListing(AT_BVWG_SOURCE.application),
+            () => new Response(damagedListing),
+          ),
+          async () => await adapter.fetchPage(null, {}),
+        )
+      ).unwrap();
+      expect(result.unreadItems).toBeUndefined();
+      expect(result.decisions).toHaveLength(1);
+      expect(result.decisions.at(0)?.isListingOnly).not.toBe(true);
+      expect(result.decisions.at(0)?.fulltext).toContain("Der Kläger");
+    },
+  );
+
+  it.each([
+    {
+      label: "VfGH listing Leitsatz with raw replacement character",
+      source: AT_VFGH_SOURCE,
+      id: "JFT_20260115_G00042_00",
+      caseNumber: "G 42/2026",
+      court: "Verfassungsgerichtshof (VfGH)",
+      courtField: "Gericht" as const,
+      decisionDate: "2026-01-15",
+      branchField: "Leitsatz",
+      value: "Leitsatz \uFFFD aus Liste",
+    },
+    {
+      label: "VfGH listing Leitsatz with HTML character reference",
+      source: AT_VFGH_SOURCE,
+      id: "JFT_20260115_G00042_00",
+      caseNumber: "G 42/2026",
+      court: "Verfassungsgerichtshof (VfGH)",
+      courtField: "Gericht" as const,
+      decisionDate: "2026-01-15",
+      branchField: "Leitsatz",
+      value: "Leitsatz &#xFFFD; aus Liste",
+    },
+    {
+      label: "VwGH listing Rechtssatznummer with HTML character reference",
+      source: AT_VWGH_SOURCE,
+      id: "JWT_2026010012_20260115X00",
+      caseNumber: "Ra 2026/01/0012",
+      court: "Verwaltungsgerichtshof (VwGH)",
+      courtField: "Gericht" as const,
+      decisionDate: "2026-01-15",
+      branchField: "Rechtssatznummer",
+      value: "1 &#xFFFD;",
+    },
+  ])(
+    "keeps a clean XML when $label is not provided by the XML",
+    async ({
+      source,
+      id: docId,
+      caseNumber: cn,
+      court: ct,
+      courtField: cf,
+      decisionDate: dd,
+      branchField,
+      value,
+    }) => {
+      const page = await xmlFixture({
+        caseNumber: cn,
+        court: ct,
+        courtField: cf,
+        decisionDate: dd,
+      });
+      const listingBody = (
+        await listingResponse({
+          application: source.application,
+          caseNumber: cn,
+          court: ct,
+          courtField: cf,
+          decisionDate: dd,
+          id: docId,
+        }).text()
+      ).replace(
+        '"Entscheidungsart":"Erkenntnis"',
+        () =>
+          `"Entscheidungsart":"Erkenntnis",${JSON.stringify(branchField)}:${JSON.stringify(value)}`,
+      );
+      const adapter = createAtRisSourceAdapter(source, {
+        sleep: async () => {},
+      });
+      const result = (
+        await withTestFetch(
+          serving(
+            page,
+            emptyHeadnoteListing(source.application),
+            () => new Response(listingBody),
+          ),
+          async () => await adapter.fetchPage(null, {}),
+        )
+      ).unwrap();
+      expect(result.unreadItems).toBeUndefined();
+      expect(result.decisions).toHaveLength(1);
+      expect(result.decisions.at(0)?.isListingOnly).not.toBe(true);
+      expect(result.decisions.at(0)?.fulltext).toContain("Der Kläger");
+    },
+  );
+
+  it.each(printedPages)("reads %s whole and never in part", async (name) => {
+    const page = await Bun.file(new URL(name, fixtures)).text();
+    expect(await readPage(page)).toEqual({ type: "present", value: page });
+    for (const share of [0.3, 0.6, 0.9]) {
+      expect(await readPage(cutAt(page, share))).toMatchObject(
+        unreadBecause(INCOMPLETE),
+      );
+    }
+  });
+
+  it.each(printedPages)(
+    "reads %s with a printed replacement character, never in another encoding",
+    async (name) => {
+      const page = await Bun.file(new URL(name, fixtures)).text();
+      const middle = Math.floor(page.length / 2);
+      const printed = `${page.slice(0, middle)}\uFFFD${page.slice(middle + 1)}`;
+      expect(await readPage(printed)).toEqual({
+        type: "present",
+        value: printed,
+      });
+      expect(page).toMatch(/[ÄÖÜäöüß]/u);
+      expect(await readPage(inLatin1(page))).toMatchObject(
+        unreadBecause(UNDECODED),
+      );
+    },
+  );
+
+  it.each([
+    { damage: "cut", damaged: (page: string) => cutAt(page, 0.6) },
+    { damage: "in another encoding", damaged: inLatin1 },
+  ])(
+    "keeps the listed decision of a page served $damage to be asked again and then reads it whole",
+    async ({ damaged }) => {
+      const page = await xmlFixture({
+        caseNumber,
+        court,
+        courtField,
+        decisionDate,
+      });
+      const adapter = createAtRisSourceAdapter(AT_BVWG_SOURCE, {
+        now: () => new Date("2026-02-01T00:00:00Z"),
+        sleep: async () => {},
+      });
+      const crawl = async (served: string | Uint8Array<ArrayBuffer>) =>
+        (
+          await withTestFetch(
+            serving(served),
+            async () => await adapter.fetchPage(null, {}),
+          )
+        ).unwrap();
+
+      const unread = await crawl(damaged(page));
+      expect(unread.decisions).toEqual([]);
+      expect(unread.unreadItems).toMatchObject([
+        {
+          listing: {
+            sourceDocumentId: id,
+            isListingOnly: true,
+            metadata: { detailStatus: "detail-not-fetched" },
+          },
+          outcome: { type: "unavailable" },
+        },
+      ]);
+      // Held for the next cycle: nothing is stored from the damaged page.
+      expect(planUnreadItems(unread.unreadItems, {})).toEqual({
+        terminal: [],
+        streaks: { [id]: 1 },
+        holding: 1,
+      });
+      // The row kept once the cycles are spent names the page, not a thrown error.
+      const kept =
+        planUnreadItems(unread.unreadItems, {
+          [id]: UNAVAILABLE_CYCLES_BEFORE_MARKING - 1,
+        }).terminal.at(0) ?? panic("Expected the listing-only row");
+      expect(kept.metadata).toMatchObject({
+        [READ_OUTCOME_METADATA_KEY]: {
+          type: "unavailable",
+          scope: "document",
+          cause: { kind: "publisher-page", reason: "unexpected-format" },
+          consecutiveCycles: UNAVAILABLE_CYCLES_BEFORE_MARKING,
+        },
+      });
+      const reparse =
+        adapter.reparseStoredRaw ?? panic("Expected RIS reparseStoredRaw");
+      expect(
+        await reparse({
+          raw: new TextEncoder().encode(kept.sourceRaw ?? ""),
+          contentType: kept.sourceRawContentType ?? null,
+          caseNumber: kept.caseNumber,
+          sourceDocumentId: kept.sourceDocumentId ?? null,
+          language: kept.language,
+          court: kept.court,
+          ecli: kept.ecli ?? null,
+          decisionDate: kept.decisionDate ?? null,
+          decisionType: kept.decisionType ?? null,
+          sourceUrl: kept.sourceUrl ?? null,
+          documentUrl: kept.documentUrl ?? null,
+          metadata: kept.metadata,
+        }),
+      ).toEqual({ type: "parsed", result: kept });
+
+      const whole = await crawl(page);
+      expect(whole.unreadItems).toBeUndefined();
+      expect(whole.decisions).toMatchObject([
+        { sourceDocumentId: id, fulltext: expect.stringMatching(/\S/u) },
+      ]);
+    },
+  );
+
+  it.each([
+    {
+      damage: "cut",
+      damaged: (page: string) => cutAt(page, 0.9),
+      reason: INCOMPLETE,
+    },
+    { damage: "in another encoding", damaged: inLatin1, reason: UNDECODED },
+  ])(
+    "fails the reconciliation read of a page served $damage",
+    async ({ damaged, reason }) => {
+      const page = await xmlFixture({
+        caseNumber,
+        court,
+        courtField,
+        decisionDate,
+      });
+      const reconciliation = requireReconciliation(
+        createAtRisSourceAdapter(AT_BVWG_SOURCE, { sleep: async () => {} }),
+      );
+      const read = withTestFetch(serving(damaged(page)), async () => {
+        const listed = await reconciliation.listSlicePage({
+          slice: "2026-01",
+          page: 0,
+        });
+        return await reconciliation.buildDecision(
+          listed.items.at(0)?.payload ?? panic("Expected the listed decision"),
+        );
+      });
+      expect(await rejectionOf(read)).toMatchObject({
+        message: `RIS detail request failed: ${reason}`,
+      });
+    },
+  );
 });

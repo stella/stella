@@ -4,6 +4,7 @@ import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import {
   ADAPTER_MANIFESTS,
   ADAPTER_SCHEDULE,
+  adapterHasStoredRawReader,
   isAdapterActive,
 } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
@@ -18,6 +19,9 @@ type RunnerSourceOptions = {
   filterKey: string | undefined;
 };
 
+export const storedRawReaderRefusal = (adapterKey: string): string =>
+  `Refused to load ${adapterKey}: adapter has no stored-raw reader (reparseStoredRaw).`;
+
 /** Activation admits a source. Each daemon operation applies its own schedule. */
 export const selectCaseLawRunnerSources = ({
   adapters,
@@ -30,18 +34,28 @@ export const selectCaseLawRunnerSources = ({
   );
   if (filterKey) {
     const source = active.find(({ key }) => key === filterKey);
-    return source
+    if (!source) {
+      return {
+        type: "unknown",
+        key: filterKey,
+        validKeys: active
+          .map(({ key }) => key)
+          .filter((key) => adapterHasStoredRawReader(key)),
+      } as const;
+    }
+    return adapterHasStoredRawReader(source.key)
       ? ({ type: "manual", source } as const)
-      : ({
-          type: "unknown",
-          key: filterKey,
-          validKeys: active.map(({ key }) => key),
-        } as const);
+      : ({ type: "no-stored-raw-reader", key: source.key } as const);
   }
-  const sources = active.map(({ key: adapterKey, name }) => ({
-    adapterKey,
-    name,
-  }));
+  const refusedWithoutStoredRawReader = active
+    .filter(({ key }) => !adapterHasStoredRawReader(key))
+    .map(({ key }) => key);
+  const sources = active
+    .filter(({ key }) => adapterHasStoredRawReader(key))
+    .map(({ key: adapterKey, name }) => ({
+      adapterKey,
+      name,
+    }));
   const maintenanceSources = (
     operation: "reconciliation" | "publisherTotals",
   ) =>
@@ -61,12 +75,15 @@ export const selectCaseLawRunnerSources = ({
     ),
     reconciliation: maintenanceSources("reconciliation"),
     publisherTotals: maintenanceSources("publisherTotals"),
+    ...(refusedWithoutStoredRawReader.length === 0
+      ? {}
+      : { refusedWithoutStoredRawReader }),
   } as const;
 };
 
 export type RunnableSelection = Exclude<
   ReturnType<typeof selectCaseLawRunnerSources>,
-  { type: "unknown" }
+  { type: "unknown" } | { type: "no-stored-raw-reader" }
 >;
 
 const startWorker = async (
@@ -164,9 +181,15 @@ export const runCaseLawIngest = async (
           `Valid keys: ${selection.validKeys.join(", ")}`,
       );
       return 1;
+    case "no-stored-raw-reader":
+      await writeErr(storedRawReaderRefusal(selection.key));
+      return 1;
     case "manual":
       return await start(selection, { maxPages, maxDecisions });
     case "daemon":
+      for (const key of selection.refusedWithoutStoredRawReader ?? []) {
+        await writeErr(storedRawReaderRefusal(key));
+      }
       // Maintenance can accompany a scheduled cycle, never start a daemon on its own.
       if (selection.cycles.length === 0) {
         await writeErr(

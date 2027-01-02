@@ -1,3 +1,6 @@
+// parser-output-unchanged: Live reads retry headnote answers that are not the publisher's. Stored RIS envelopes use the same parser as before.
+// parser-output-unchanged: An unread item states the page reader's typed cause; built decisions and stored payloads are unchanged.
+// parser-output-unchanged: Stored-raw replay reads saved RIS envelopes through assembleAtRisDecision without changing fetched decisions.
 // parser-output-unchanged: The crawl consumes a transient identity reason. Listing metadata and parsed documents stay unchanged.
 // parser-output-unchanged: the adapter definition is imported from its own module; parsed output is unchanged.
 // parser-output-unchanged: [at-bvwg] Identity findings remain report-only and preserve the parsed detail.
@@ -52,10 +55,13 @@ import {
   encodeSourceRawEnvelope,
   isPersistableSourceDocumentId,
   PUBLISHER_REQUEST,
+  readStoredRawListing,
+  replayUnavailableListing,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
   SOURCE_TOTAL_PROBE_FAILURE,
   sourceTotalProbeFailed,
   sourceTotalRead,
+  STORED_RAW_REPARSE_REJECTION,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type {
   IngestionResult,
@@ -63,6 +69,8 @@ import type {
   ReconciliationSlicePage,
   ReconciliationSlicePageOptions,
   SourceAdapter,
+  StoredRawReparseInput,
+  StoredRawReparseOutcome,
   UnreadListedItem,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
@@ -75,6 +83,7 @@ import {
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import {
   isReadRefusal,
+  isStoredReadAbsence,
   READ_OUTCOME_METADATA_KEY,
   type ReadOutcome,
   type StoredReadOutcome,
@@ -121,6 +130,7 @@ import {
   PublisherPageError,
   readPublisherTextPage,
   settleCheckedPublisherPage,
+  unavailablePublisherPageCause,
 } from "./publisher-page";
 import { publisherRequestIntervalMs } from "./publisher-policy";
 import { unreadPublisherError } from "./publisher-read";
@@ -1283,6 +1293,20 @@ const buildListingOnly = ({
   return { ...listing, sourceDocumentId, isListingOnly: true };
 };
 
+/** A whole document too short to be a decision, listed without its text. */
+const shortDocumentListing = (
+  source: AtRisSourceDefinition,
+  item: RisListingItem,
+  documentXml: string,
+): IngestionResult =>
+  buildListingOnly({
+    identity: identityOf(source, item),
+    item,
+    reason: "detail-body-too-short",
+    source,
+    rawDetail: documentXml,
+  });
+
 type BuildDecisionOptions = {
   cursor: string | null;
   dependencies: AtRisDependencies;
@@ -1303,21 +1327,11 @@ const buildDecision = async ({
   const identity = identityOf(source, item);
   const { sourceDocumentId } = identity;
   if (identity.type === "quarantine") {
-    return buildListingOnly({
-      identity,
-      item,
-      reason: "publisher-id-unavailable",
-      source,
-    });
+    return assembleAtRisDecision(source, item, {});
   }
   const data = readDecisionMetadata(source, item);
   if (data.caseNumber === undefined || data.court === undefined) {
-    return buildListingOnly({
-      identity,
-      item,
-      reason: "listing-metadata-incomplete",
-      source,
-    });
+    return assembleAtRisDecision(source, item, {});
   }
   const xmlUrl = listedDocumentUrl({
     source,
@@ -1327,14 +1341,22 @@ const buildDecision = async ({
     extension: "xml",
   });
   if (xmlUrl === undefined) {
-    return buildListingOnly({
-      identity,
-      item,
-      reason: "xml-not-listed",
-      source,
-    });
+    return assembleAtRisDecision(source, item, {});
   }
 
+  const hold = (
+    items: UnreadListedItem[],
+    outcome: UnreadListedItem["outcome"],
+  ) => {
+    const listing = buildListingOnly({
+      identity,
+      item,
+      reason: "detail-not-fetched",
+      source,
+    });
+    items.push({ listing, outcome });
+    return listing;
+  };
   const outcome = await dependencies.readText(xmlUrl, {
     headers: { Accept: "application/xml" },
     fetchStage: "document",
@@ -1348,19 +1370,11 @@ const buildDecision = async ({
     case "present":
       break;
     case "absent":
-      return buildListingOnly({
-        identity,
-        item,
-        reason: `detail-${outcome.evidence}`,
-        source,
+      return assembleAtRisDecision(source, item, {
         readOutcome: { type: "absent", evidence: outcome.evidence },
       });
     case "refused":
-      return buildListingOnly({
-        identity,
-        item,
-        reason: `detail-http-${outcome.status}`,
-        source,
+      return assembleAtRisDecision(source, item, {
         readOutcome: outcome,
       });
     case "unavailable":
@@ -1370,14 +1384,10 @@ const buildDecision = async ({
         outcome.cause.error instanceof PublisherPageError &&
         outcome.cause.error.classification !== "refusal"
       ) {
-        const listing = buildListingOnly({
-          identity,
-          item,
-          reason: "detail-not-fetched",
-          source,
-        });
-        unreadItems.push({ listing, outcome });
-        return listing;
+        // The stored row names what the page lacked; a thrown cause names nothing.
+        const cause =
+          unavailablePublisherPageCause(outcome.cause.error) ?? outcome.cause;
+        return hold(unreadItems, { type: "unavailable", cause });
       }
       throw unreadPublisherError({
         outcome,
@@ -1391,13 +1401,7 @@ const buildDecision = async ({
   }
   const xml = outcome.value;
   if (xml.length < MIN_DOCUMENT_LENGTH) {
-    return buildListingOnly({
-      identity,
-      item,
-      reason: "detail-body-too-short",
-      source,
-      rawDetail: xml,
-    });
+    return shortDocumentListing(source, item, xml);
   }
 
   let headnoteListing: string | undefined;
@@ -1424,6 +1428,20 @@ const buildDecision = async ({
         headnotesReadOutcome = headnotes;
         break;
       case "unavailable":
+        if (
+          unreadItems !== undefined &&
+          headnotes.cause.kind === "thrown" &&
+          headnotes.cause.error instanceof PublisherPageError &&
+          headnotes.cause.error.reason === "unexpected-format"
+        ) {
+          return hold(unreadItems, {
+            type: "unavailable",
+            cause: {
+              kind: "publisher-page",
+              reason: headnotes.cause.error.reason,
+            },
+          });
+        }
         return await Promise.reject(
           unreadPublisherError({
             outcome: headnotes,
@@ -1462,11 +1480,13 @@ export const buildAtRisDecision = async (
 
 /** The payloads this publisher serves for one decision, beside its listing. */
 export type AtRisDecisionPayloads = {
-  readonly documentXml: string;
+  readonly documentXml?: string | undefined;
   /** The headnote answer, where the crawl received one. */
   readonly headnoteListing?: string | undefined;
   /** The typed outcome when the headnote query did not return a listing. */
   readonly headnotesReadOutcome?: StoredReadOutcome | undefined;
+  /** The typed outcome when the document read did not return one. */
+  readonly readOutcome?: StoredReadOutcome | undefined;
 };
 
 type RisIdentityField = "kind" | "court" | "day" | "docket" | "ecli";
@@ -1911,6 +1931,29 @@ const reportZeroHeightRows = (
   }
 };
 
+/** Why a row was built without its document, from what the read established. */
+const documentAbsenceReason = (
+  source: AtRisSourceDefinition,
+  item: RisListingItem,
+  sourceDocumentId: string,
+  readOutcome: StoredReadOutcome | undefined,
+): string => {
+  if (readOutcome?.type === "absent") {
+    return `detail-${readOutcome.evidence}`;
+  }
+  if (readOutcome?.type === "refused") {
+    return `detail-http-${readOutcome.status}`;
+  }
+  const xmlUrl = listedDocumentUrl({
+    source,
+    item,
+    sourceDocumentId,
+    dataType: "Xml",
+    extension: "xml",
+  });
+  return xmlUrl === undefined ? "xml-not-listed" : "detail-not-fetched";
+};
+
 /**
  * Build one decision from the payloads the publisher served for it.
  *
@@ -1922,7 +1965,12 @@ const reportZeroHeightRows = (
 export const assembleAtRisDecision = (
   source: AtRisSourceDefinition,
   item: RisListingItem,
-  { documentXml, headnoteListing, headnotesReadOutcome }: AtRisDecisionPayloads,
+  {
+    documentXml,
+    headnoteListing,
+    headnotesReadOutcome,
+    readOutcome,
+  }: AtRisDecisionPayloads,
 ): IngestionResult => {
   const identity = identityOf(source, item);
   const { sourceDocumentId, sourceDocumentIdRepairAliases } = identity;
@@ -1941,6 +1989,22 @@ export const assembleAtRisDecision = (
           : "listing-metadata-incomplete",
       source,
       rawDetail: documentXml,
+      headnoteListing,
+    });
+  }
+  if (documentXml === undefined) {
+    return buildListingOnly({
+      identity,
+      item,
+      reason: documentAbsenceReason(
+        source,
+        item,
+        sourceDocumentId,
+        readOutcome,
+      ),
+      source,
+      headnoteListing,
+      readOutcome,
     });
   }
 
@@ -2310,6 +2374,83 @@ const buildReconciliationDecision = async (
       });
 };
 
+/** The absence or refusal a stored row states for a read, as the fetch passes it. */
+const storedReadOutcomeOf = (value: unknown): StoredReadOutcome | undefined =>
+  isStoredReadAbsence(value) || isReadRefusal(value) ? value : undefined;
+
+const risStoredListingIdentity = (
+  source: AtRisSourceDefinition,
+  listing: RisListingItem,
+): string | undefined => {
+  const metadata = nestedRecord(listing, "Data", "Metadaten");
+  if (metadata === undefined) {
+    return undefined;
+  }
+  const application = optionalString(
+    asRecord(metadata["Technisch"])?.["Applikation"],
+  );
+  if (application !== undefined && application !== source.application) {
+    return undefined;
+  }
+  return identityOf(source, listing).sourceDocumentId;
+};
+
+/**
+ * Re-parse a stored RIS envelope into the decision this adapter builds today,
+ * through the same {@link assembleAtRisDecision} the fetch uses and without
+ * contacting the publisher.
+ */
+const reparseAtRisStoredRaw = (
+  source: AtRisSourceDefinition,
+  stored: StoredRawReparseInput,
+): StoredRawReparseOutcome => {
+  const read = readStoredRawListing({
+    stored,
+    part: AT_RIS_PART.LISTING,
+    identityOf: (listing) => risStoredListingIdentity(source, listing),
+  });
+  if (read.type === "rejected") {
+    return read;
+  }
+  if (isExcludedItem(source, read.listing)) {
+    return {
+      type: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.NO_DOCUMENT,
+      detail: `the stored RIS listing belongs to an excluded foreign organ for ${source.key}`,
+    };
+  }
+  const documentXml = read.parts[AT_RIS_PART.DOCUMENT_XML];
+  const headnoteListing = read.parts[AT_RIS_PART.HEADNOTE_LISTING];
+  if (documentXml === undefined) {
+    const result = assembleAtRisDecision(source, read.listing, {
+      headnoteListing,
+      readOutcome: storedReadOutcomeOf(
+        stored.metadata[READ_OUTCOME_METADATA_KEY],
+      ),
+    });
+    return {
+      type: "parsed",
+      result: replayUnavailableListing(result, stored, { hasDocument: false }),
+    };
+  }
+  if (documentXml.length < MIN_DOCUMENT_LENGTH) {
+    return {
+      type: "parsed",
+      result: shortDocumentListing(source, read.listing, documentXml),
+    };
+  }
+  return {
+    type: "parsed",
+    result: assembleAtRisDecision(source, read.listing, {
+      documentXml,
+      headnoteListing,
+      headnotesReadOutcome: storedReadOutcomeOf(
+        stored.metadata["headnotesReadOutcome"],
+      ),
+    }),
+  };
+};
+
 type AtRisSourceAdapter<TKey extends AtRisAdapterKey> = SourceAdapter & {
   readonly key: TKey;
 };
@@ -2334,6 +2475,7 @@ const createAdapter = <const TKey extends AtRisAdapterKey>(
     pageTimeoutMs: PAGE_TIMEOUT_MS,
     maxCycleMs: CYCLE_TIMEOUT_MS,
     maxSyncPages: 1,
+    reparseStoredRaw: (stored) => reparseAtRisStoredRaw(source, stored),
 
     reconciliation: {
       // Decision metadata and document references describe the item, without search result coordinates.

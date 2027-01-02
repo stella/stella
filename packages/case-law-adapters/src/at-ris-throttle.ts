@@ -1,8 +1,11 @@
+// parser-output-unchanged: a live document page or headnote answer that is not UTF-8 fails the read; other pages and stored payloads read as before.
+// parser-output-unchanged: a live document page without its closing root tag fails the read; whole pages and stored payloads read as before.
 // parser-output-unchanged: RIS listing transport preserves response evidence alongside the original text.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: pure helper and publisher-gate hook imports moved to @stll/case-law-ingestion-core; parser output unchanged.
 // parser-output-unchanged: typed publisher read wrapper preserves the RIS origin/path policy and served response text.
 import { panic, Result } from "better-result";
+import { isUtf8 } from "node:buffer";
 
 import {
   type ReadOutcome,
@@ -16,8 +19,9 @@ import {
   settleCheckedPublisherPage,
 } from "./publisher-page";
 import {
+  decodePublisherUtf8,
   type PublisherReadInit,
-  readCheckedDocumentText,
+  readCheckedDocumentBytes,
   readPageResponseText,
   readPublisher,
 } from "./publisher-read";
@@ -50,6 +54,25 @@ const RIS_HOST_POLICY = {
   type: "exact-origin",
   origins: ["https://data.bka.gv.at", ...AT_RIS_DOCUMENT_ORIGINS],
 } as const;
+
+/**
+ * How every RIS document page ends. Asked of the served text, because the XML
+ * reader closes open tags itself and a page cut on its way would parse into a
+ * shorter decision.
+ */
+const RIS_DOCUMENT_END = "</risdok>";
+
+/**
+ * RIS serves UTF-8. Bytes that are not came in another encoding or damaged,
+ * and asking again can mend them. A replacement character inside valid UTF-8
+ * is what the publisher printed: asking again returns it again, so it is kept.
+ */
+const undecodedPage = (page: string) =>
+  ({
+    type: "expected-content-missing",
+    message: `RIS ${page} holds characters that were not decoded`,
+  }) as const;
+
 const RIS_PATH_PREFIXES = ["/ris/api/v2.6/Judikatur", "/Dokumente/"] as const;
 
 export type AtRisReadText = (
@@ -72,13 +95,16 @@ export const readAtRisText: AtRisReadText = async (url, init) => {
   }
   const response = await readPublisher(target, { ...init, redirect: "error" });
   if (init.refusalScope !== "source") {
-    return await readCheckedDocumentText(response, {
+    const checked = await readCheckedDocumentBytes(response, {
       adapterKey: init.adapterKey,
       signal: init.signal,
       refusalScope: init.refusalScope,
-      inspect: (body) => {
+      inspect: (bytes) => {
+        const body = decodePublisherUtf8(bytes);
         if (init.fetchStage === "listing") {
-          return inspectPublisherJson(body, () => body);
+          return isUtf8(bytes)
+            ? inspectPublisherJson(body, () => bytes)
+            : Result.err(undecodedPage("headnote listing"));
         }
         const trimmed = body.trimStart();
         const withoutXmlDecl = trimmed.replace(/^<\?xml\b[^?]*\?>\s*/iu, "");
@@ -89,11 +115,24 @@ export const readAtRisText: AtRisReadText = async (url, init) => {
         const startsAsXml =
           /^<[^!?][\w:-]*/u.test(withoutXmlDecl) &&
           !looksLikeErrorOrHtmlEnvelope;
-        return startsAsXml
-          ? Result.ok(body)
-          : Result.err({ type: "expected-content-missing" });
+        if (!startsAsXml) {
+          return Result.err({ type: "expected-content-missing" });
+        }
+        // Asked first: a cut inside a character also leaves invalid UTF-8.
+        if (!body.trimEnd().endsWith(RIS_DOCUMENT_END)) {
+          return Result.err({
+            type: "expected-content-missing",
+            message: "RIS document page ends before its closing root tag",
+          });
+        }
+        return isUtf8(bytes)
+          ? Result.ok(bytes)
+          : Result.err(undecodedPage("document page"));
       },
     });
+    return checked.type === "present"
+      ? { type: "present", value: decodePublisherUtf8(checked.value) }
+      : checked;
   }
   if (response.type !== "present") {
     return response;
