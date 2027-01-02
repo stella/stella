@@ -122,11 +122,13 @@ const runKeyPredicate = ({
 /**
  * Fail the runs whose workers are gone for good: no claim on the matter, no
  * claimed cell, no start that comes back to them. Age alone ends nothing.
+ * Answers how many it ended.
  */
 const endAbandonedRuns = async (
   db: ExtractionRunDb,
   { announce, before, holdsMatter, limit }: EndAbandonedExtractionRunsOptions,
-): Promise<void> => {
+): Promise<number> => {
+  let count = 0;
   const isAbandoned = and(
     inArray(extractionRuns.status, ACTIVE_EXTRACTION_RUN_STATUSES),
     // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- cutoff read from the caller's clock, never round-tripped through the database
@@ -190,9 +192,11 @@ const endAbandonedRuns = async (
         .returning({ id: extractionRuns.id });
     });
     if (ended.length > 0) {
+      count += 1;
       announce(run.workspaceId);
     }
   }
+  return count;
 };
 
 const requireNonnegativeInteger = (value: number, label: string): number => {
@@ -404,6 +408,6 @@ export const createExtractionRunStore = (db: ExtractionRunDb) => {
 
     endAbandoned: async (
       options: EndAbandonedExtractionRunsOptions,
-    ): Promise<void> => await endAbandonedRuns(db, options),
+    ): Promise<number> => await endAbandonedRuns(db, options),
   };
 };

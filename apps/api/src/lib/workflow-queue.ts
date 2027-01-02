@@ -1428,7 +1428,7 @@ export const reconcileOrphanedWorkflows = async (
   for (const matter of dueMatters) {
     await startWaitingWorkflows(matter, extractionRuns);
   }
-  await extractionRuns.endAbandoned({
+  const count = await extractionRuns.endAbandoned({
     announce: broadcastWorkflowStatus,
     before: new Date(
       Temporal.Now.instant().subtract(ABANDONED_RUN_AGE).epochMilliseconds,
@@ -1440,6 +1440,9 @@ export const reconcileOrphanedWorkflows = async (
       }),
     limit: ABANDONED_RUNS_PER_PASS,
   });
+  if (count > 0) {
+    logger.info("workflow.abandoned_runs_ended", { count });
+  }
 };
 
 // ── Worker ─────────────────────────────────────────────

@@ -1282,12 +1282,18 @@ describe("a run untouched for hours", () => {
 
   test("goes on while it holds the matter, and ends once it does not", async () => {
     const { loseMatter } = await startRun();
+    const info = spyOn(logger, "info").mockImplementation(() => undefined);
     await pass();
     expect(await statusOfRun()).toEqual(["running"]);
+    expect(info).not.toHaveBeenCalled();
 
     await loseMatter();
     await pass();
     expect(await statusOfRun()).toEqual(["failed"]);
+    // The number alone: an operator needs no more to follow a rollout.
+    expect(info.mock.calls).toEqual([
+      ["workflow.abandoned_runs_ended", { count: 1 }],
+    ]);
   });
 
   test("goes on when nobody can tell whether it holds the matter", async () => {
