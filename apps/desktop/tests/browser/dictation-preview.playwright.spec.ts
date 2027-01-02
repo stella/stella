@@ -1900,6 +1900,87 @@ const LONG_TRANSCRIPT = Array.from(
     `Paragraph ${index + 1}: The parties agree to deliver the signed contract before Friday.`,
 ).join(" ");
 
+const measureScrollbarVisuals = async (
+  page: Page,
+  cardSelector: string,
+): Promise<{
+  trackHeight: number;
+  boxHeight: number;
+  trackWidth: number;
+  trackAlpha: number;
+  thumbHeight: number;
+  thumbBottom: number;
+  trackBottom: number;
+  contrast: number;
+}> =>
+  await page.evaluate((selector) => {
+    const parseRgba = (color: string): [number, number, number, number] => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 1;
+      canvas.height = 1;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        return [0, 0, 0, 0];
+      }
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, 1, 1);
+      const [r = 0, g = 0, b = 0, a = 0] = ctx.getImageData(0, 0, 1, 1).data;
+      return [r, g, b, a / 255];
+    };
+    const composite = (
+      fg: [number, number, number, number],
+      bg: [number, number, number, number],
+    ): [number, number, number] => [
+      fg[0] * fg[3] + bg[0] * (1 - fg[3]),
+      fg[1] * fg[3] + bg[1] * (1 - fg[3]),
+      fg[2] * fg[3] + bg[2] * (1 - fg[3]),
+    ];
+    const luminance = ([r, g, b]: [number, number, number]) => {
+      const channel = (v: number) => {
+        const s = v / 255;
+        return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+      };
+      return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+    };
+    const box = document.querySelector(".dictation-preview-text");
+    const track = document.querySelector(
+      '.dictation-preview-text [data-slot="scroll-area-scrollbar"]',
+    );
+    const thumb = document.querySelector(
+      '.dictation-preview-text [data-slot="scroll-area-thumb"]',
+    );
+    const surface = document.querySelector(selector);
+    if (!box || !track || !thumb || !surface) {
+      throw new Error("scrollbar elements not found");
+    }
+    const boxRect = box.getBoundingClientRect();
+    const trackRect = track.getBoundingClientRect();
+    const thumbRect = thumb.getBoundingClientRect();
+    const bgRgba = parseRgba(getComputedStyle(surface).backgroundColor);
+    const trackRgba = parseRgba(getComputedStyle(track).backgroundColor);
+    const thumbRgba = parseRgba(getComputedStyle(thumb).backgroundColor);
+    const trackComposite = composite(trackRgba, bgRgba);
+    const thumbComposite = composite(thumbRgba, [...trackComposite, 1]);
+    const l1 = Math.max(
+      luminance(thumbComposite),
+      luminance([bgRgba[0], bgRgba[1], bgRgba[2]]),
+    );
+    const l2 = Math.min(
+      luminance(thumbComposite),
+      luminance([bgRgba[0], bgRgba[1], bgRgba[2]]),
+    );
+    return {
+      trackHeight: trackRect.height,
+      boxHeight: boxRect.height,
+      trackWidth: trackRect.width,
+      trackAlpha: trackRgba[3],
+      thumbHeight: thumbRect.height,
+      thumbBottom: thumbRect.bottom,
+      trackBottom: trackRect.bottom,
+      contrast: (l1 + 0.05) / (l2 + 0.05),
+    };
+  }, cardSelector);
+
 test("floating preview shows always-visible scrollbar only on overflow, auto-follows, and stays put when scrolled up", async ({
   page,
 }) => {
@@ -1930,7 +2011,18 @@ test("floating preview shows always-visible scrollbar only on overflow, auto-fol
   ).toBe(1);
   const thumb = box.locator('[data-slot="scroll-area-thumb"]');
   await expect(thumb).toBeVisible();
-  expect((await thumb.boundingBox())?.height ?? 0).toBeGreaterThan(0);
+  const visuals = await measureScrollbarVisuals(
+    page,
+    '[data-slot="dictation-speech"]',
+  );
+  expect(visuals.trackWidth).toBe(6);
+  expect(Math.abs(visuals.trackHeight - visuals.boxHeight)).toBeLessThanOrEqual(
+    1,
+  );
+  expect(visuals.trackAlpha).toBeGreaterThan(0.05);
+  expect(visuals.thumbHeight).toBeGreaterThanOrEqual(18);
+  expect(visuals.thumbBottom).toBeLessThanOrEqual(visuals.trackBottom + 1);
+  expect(visuals.contrast).toBeGreaterThanOrEqual(3);
 
   // Auto-followed to bottom and shows whole lines (viewport height = 54 = 3 * 18).
   const initialScroll = await viewport.evaluate((el) => ({
@@ -2090,6 +2182,15 @@ for (const theme of ["light", "dark"] as const) {
     expect(
       await scrollbar.evaluate((el) => Number(getComputedStyle(el).opacity)),
     ).toBe(1);
+    const visuals = await measureScrollbarVisuals(page, "section");
+    expect(visuals.trackWidth).toBe(6);
+    expect(
+      Math.abs(visuals.trackHeight - visuals.boxHeight),
+    ).toBeLessThanOrEqual(1);
+    expect(visuals.trackAlpha).toBeGreaterThan(0.05);
+    expect(visuals.thumbHeight).toBeGreaterThanOrEqual(18);
+    expect(visuals.thumbBottom).toBeLessThanOrEqual(visuals.trackBottom + 1);
+    expect(visuals.contrast).toBeGreaterThanOrEqual(3);
     await expect
       .poll(
         async () =>
@@ -2161,4 +2262,91 @@ test("RTL transcript shows always-visible scrollbar and scrolls", async ({
   await expect
     .poll(async () => await viewport.evaluate((el) => el.scrollTop))
     .toBeLessThan(before);
+});
+
+test("status-icon card keeps scrolling and updates region across listening, locked, finishing, and cleaningUp", async ({
+  page,
+}) => {
+  await openPanel(page, "light", {
+    id: 52,
+    floating: false,
+    stage: "listening",
+    anchor: "top",
+    text: LONG_TRANSCRIPT,
+  });
+  const box = page.locator(".dictation-preview-text");
+  const viewport = box.locator('[data-slot="scroll-area-viewport"]');
+  await expect(box).toHaveAttribute("data-overflowing", "true");
+
+  const stages: readonly Snapshot[] = [
+    {
+      id: 52,
+      floating: false,
+      stage: "listening",
+      anchor: "top",
+      text: LONG_TRANSCRIPT,
+    },
+    {
+      id: 52,
+      floating: false,
+      stage: "locked",
+      finishKey: "fn",
+      anchor: "top",
+      text: LONG_TRANSCRIPT,
+    },
+    {
+      id: 52,
+      floating: false,
+      stage: "finishing",
+      anchor: "top",
+      text: LONG_TRANSCRIPT,
+    },
+    {
+      id: 52,
+      floating: false,
+      stage: "cleaningUp",
+      skipKey: "taken",
+      anchor: "top",
+      text: LONG_TRANSCRIPT,
+    },
+  ];
+
+  for (const snapshot of stages) {
+    await answer(page, snapshot);
+    const cardHeight = (await card(page).boundingBox())?.height ?? 0;
+    await expect
+      .poll(async () => {
+        const args = await latestRegions(page);
+        const regions = args?.["regions"];
+        if (!Array.isArray(regions) || regions.length !== 1) {
+          return -1;
+        }
+        const first: unknown = regions.at(0);
+        if (
+          typeof first !== "object" ||
+          first === null ||
+          !("height" in first) ||
+          typeof first.height !== "number"
+        ) {
+          return -1;
+        }
+        return Math.abs(first.height - cardHeight);
+      })
+      .toBeLessThanOrEqual(1);
+
+    await viewport.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    const before = await viewport.evaluate((el) => el.scrollTop);
+    expect(before).toBeGreaterThan(0);
+    const rect = await box.boundingBox();
+    await page.mouse.move(
+      (rect?.x ?? 0) + (rect?.width ?? 0) / 2,
+      (rect?.y ?? 0) + (rect?.height ?? 0) / 2,
+    );
+    await page.mouse.wheel(0, -120);
+    await expect
+      .poll(async () => await viewport.evaluate((el) => el.scrollTop))
+      .toBeLessThan(before);
+  }
 });

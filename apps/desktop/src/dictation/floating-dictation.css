@@ -48,13 +48,17 @@
   max-height: 36px;
 }
 
+[data-slot="dictation-speech"] [data-slot="scroll-area-scrollbar"] {
+  background: color-mix(in srgb, var(--dictation-text) 8%, transparent);
+}
+
 [data-slot="dictation-speech"] [data-slot="scroll-area-thumb"] {
-  background: color-mix(in srgb, var(--dictation-text) 38%, transparent);
+  background: color-mix(in srgb, var(--dictation-text) 50%, transparent);
 }
 
 [data-slot="dictation-speech"] [data-slot="scroll-area-thumb"]:hover,
 [data-slot="dictation-speech"] [data-slot="scroll-area-thumb"]:active {
-  background: color-mix(in srgb, var(--dictation-text) 56%, transparent);
+  background: color-mix(in srgb, var(--dictation-text) 68%, transparent);
 }
 
 [data-slot="dictation-speech"] p:has(kbd) {

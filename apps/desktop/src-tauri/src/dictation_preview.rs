@@ -3042,4 +3042,48 @@ mod tests {
     assert!(!card.accepts_pointer());
     assert!(card.regions.is_empty());
   }
+
+  #[test]
+  fn status_icon_card_keeps_interactive_false_and_preserves_regions_across_stages() {
+    let id = DictationId::for_tests(42);
+    let card_region = PanelRegion {
+      x: 8.,
+      y: 8.,
+      width: 364.,
+      height: 160.,
+      radius: 12.,
+    };
+    let mut card = Preview::default();
+    card.start_session(id, false);
+    card.text("Long dictated text under the status icon");
+    assert!(!card.interactive());
+    assert!(card.accepts_pointer());
+    assert!(card.set_regions(id, vec![card_region], false, Duration::ZERO));
+    assert!(card.pointer_target(Some((190., 90.)), Duration::ZERO));
+
+    // interactive() is always false when !floating (even in Locked or with a
+    // no-sound warning), so native transitions across all text-showing stages
+    // keep the card's reported region intact.
+    let _ = card.transition(true, |preview| preview.lock(Some("fn".into())));
+    assert!(!card.interactive());
+    assert!(card.accepts_pointer());
+    assert_eq!(card.regions.len(), 1);
+    assert!(card.pointer_target(Some((190., 90.)), Duration::ZERO));
+
+    let _ = card.transition(true, |preview| preview.no_sound(Some("Mic".into())));
+    assert!(!card.interactive());
+    assert_eq!(card.regions.len(), 1);
+
+    let _ = card.transition(true, Preview::release);
+    assert!(!card.interactive());
+    assert!(card.accepts_pointer());
+    assert_eq!(card.regions.len(), 1);
+    assert!(card.pointer_target(Some((190., 90.)), Duration::ZERO));
+
+    let _ = card.transition(true, |preview| preview.clean_up(CleanupId::next()));
+    assert!(!card.interactive());
+    assert!(card.accepts_pointer());
+    assert_eq!(card.regions.len(), 1);
+    assert!(card.pointer_target(Some((190., 90.)), Duration::ZERO));
+  }
 }
