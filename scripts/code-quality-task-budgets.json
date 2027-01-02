@@ -286,7 +286,7 @@
   },
   "retainedApiTaskDefaults": ["@stll/api#generate:capability-runtime"],
   "e2eProductionShards": {
-    "measurementNotes": "Successful Run Playwright shard step wall times. Each sample names the split it was measured in (`of`); a shard uses the samples of its own split and, until it has some, those of the lane it came from. The watchdog is max(1.5 x p95, 2 x largest sample) plus the cleanup margin. The sequential general, geometry and steady arrival batches, container startup and teardown are included. Elapsed wall time is checked against the budget before the cleanup margin. The five-way split came with the steady arrival batch: with it, a shard of the four-way split took up to 731 seconds. Its samples are two measurements of each shard on one commit, the first pass and one later pass.",
+    "measurementNotes": "Successful Run Playwright shard step wall times. Each sample names the split it was measured in (`of`); a shard uses the samples of its own split and, until it has some, those of the lane it came from. The watchdog is max(1.5 x p95, 2 x largest sample) plus the cleanup margin. The sequential general, geometry and steady arrival batches, container startup and teardown are included. Elapsed wall time is checked against the budget before the cleanup margin. The five-way split came with the steady arrival batch: with it, a shard of the four-way split took up to 731 seconds. Its samples are two measurements of each shard on one commit, the first pass and one later pass. Run 53221279437 is the first with uneven shares of the general suite.",
     "samples": [
       {
         "runId": 38338932363,
@@ -420,6 +420,41 @@
         "shard": 5,
         "of": 5,
         "seconds": 429
+      },
+      {
+        "runId": 53221279437,
+        "jobId": 164813875481,
+        "shard": 1,
+        "of": 5,
+        "seconds": 525
+      },
+      {
+        "runId": 53221279437,
+        "jobId": 164813875514,
+        "shard": 2,
+        "of": 5,
+        "seconds": 576
+      },
+      {
+        "runId": 53221279437,
+        "jobId": 164813875496,
+        "shard": 3,
+        "of": 5,
+        "seconds": 552
+      },
+      {
+        "runId": 53221279437,
+        "jobId": 164813875447,
+        "shard": 4,
+        "of": 5,
+        "seconds": 490
+      },
+      {
+        "runId": 53221279437,
+        "jobId": 164813875559,
+        "shard": 5,
+        "of": 5,
+        "seconds": 559
       }
     ],
     "planFiles": [

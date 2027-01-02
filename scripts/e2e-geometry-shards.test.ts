@@ -142,7 +142,7 @@ test("the first shard of the general suite gets its smaller share", () => {
     { PWTEST_SHARD_WEIGHTS: weights },
   );
   const share =
-    E2E_SHARD_WEIGHTS[0] / E2E_SHARD_WEIGHTS.reduce((a, b) => a + b);
+    E2E_SHARD_WEIGHTS[0] / E2E_SHARD_WEIGHTS.reduce<number>((a, b) => a + b, 0);
   expect(first.length).toBeGreaterThan(0);
   expect(Math.abs(first.length / all.length - share)).toBeLessThan(0.03);
   expect(
