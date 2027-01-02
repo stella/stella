@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { ButtonFace, SearchFieldFace, TabsFace } from "@stll/ui/control-face";
+import { ButtonFace, TabsFace } from "@stll/ui/control-face";
 import { GlobeIcon } from "@stll/ui/icons";
 import {
   List,
@@ -16,6 +16,7 @@ import { InlineSkeleton } from "@stll/ui/skeleton";
 import {
   CollectionCreateContent,
   CollectionMenuTriggerContent,
+  CollectionSearchFieldFace,
   CollectionToolbarRow,
 } from "@/components/collection-toolbar.pending";
 import { PendingText } from "@/components/pending-text";
@@ -128,11 +129,7 @@ export const ToolsCataloguePending = ({
           </ButtonFace>
         }
         search={
-          <SearchFieldFace
-            // COLLECTION_SEARCH_FIELD_CLASS, inline so the design lint reads it.
-            className="min-w-0 flex-1 sm:w-64 sm:max-w-[40%] sm:flex-none"
-            size="sm"
-          >
+          <CollectionSearchFieldFace>
             <span className="md:hidden">
               <PendingText barClassName="w-12" id="navigation.search" />
             </span>
@@ -142,7 +139,7 @@ export const ToolsCataloguePending = ({
                 id="onboarding.catalogueSearchPlaceholder"
               />
             </span>
-          </SearchFieldFace>
+          </CollectionSearchFieldFace>
         }
         slot={TOOLS_TOOLBAR_SLOT}
         tabs={tabsFace}
@@ -151,7 +148,11 @@ export const ToolsCataloguePending = ({
           <ButtonFace size="xs" variant="ghost">
             <GlobeIcon />
             <CollectionMenuTriggerContent
-              label={<InlineSkeleton className="h-3 w-8" />}
+              label={
+                <span className="hidden @xl/collection-toolbar:inline">
+                  <InlineSkeleton className="h-3 w-8" />
+                </span>
+              }
             />
           </ButtonFace>
         }

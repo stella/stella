@@ -15,6 +15,7 @@ import type {
 } from "@/features/knowledge/views/tools/tools-seam";
 import { FormattingProvider } from "@/i18n/formatting-context";
 import messages from "@/i18n/langs/en.json";
+import type { PracticeJurisdiction } from "@/lib/jurisdictions";
 
 const render = (node: ReactNode) =>
   renderToStaticMarkup(
@@ -44,9 +45,13 @@ const DETAIL: KnowledgeToolDetail = { ...TOOL, license: "MIT" };
 const BODY_TEXT = "long-form-body";
 const FOOTER_TEXT = "footer-action";
 
-const catalogue = (tools: readonly KnowledgeTool[]) =>
+const catalogue = (
+  tools: readonly KnowledgeTool[],
+  practiceJurisdictions?: readonly PracticeJurisdiction[],
+) =>
   render(
     <ToolsCatalogueView
+      practiceJurisdictions={practiceJurisdictions}
       renderEntry={(tool) => <p key={tool.slug}>{tool.slug}</p>}
       source={{ entries: tools }}
     />,
@@ -81,6 +86,16 @@ describe("tools catalogue controls", () => {
       .exec(catalogue([TOOL]))
       ?.at(0);
     expect(trigger).toContain('aria-expanded="false"');
+  });
+
+  test("the jurisdiction filter is named with the chosen jurisdictions", () => {
+    const html = catalogue([TOOL], [{ countryCode: "CZ", isPrimary: true }]);
+    const trigger = /<button[^>]*aria-haspopup="dialog"[^>]*>/u
+      .exec(html)
+      ?.at(0);
+    expect(trigger).toContain(
+      `aria-label="${messages.onboarding.stepJurisdiction}: CZ, EU"`,
+    );
   });
 
   test("a row that links to its tool's page is a link, not a toggle", () => {

@@ -198,7 +198,7 @@ const TemplateListView = ({
 
       {sidebar && <div className="hidden md:contents">{sidebar(filter)}</div>}
 
-      <div className="flex min-h-0 flex-1 flex-col md:border-s">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col md:border-s">
         <TemplateListHeading />
         <CollectionToolbarShell
           create={
@@ -226,12 +226,13 @@ const TemplateListView = ({
               {tagFilter && (
                 <Button
                   aria-label={`${t("common.remove")}: ${tagFilter}`}
-                  className="max-md:hidden"
+                  className="min-w-0 shrink max-md:hidden"
                   onClick={() => setTagFilter(null)}
                   size="xs"
+                  tooltip={<bdi>{tagFilter}</bdi>}
                   variant="muted"
                 >
-                  <TruncatedText className="max-w-40" dir="auto">
+                  <TruncatedText className="max-w-40" dir="auto" hint={false}>
                     {tagFilter}
                   </TruncatedText>
                   <XIcon />

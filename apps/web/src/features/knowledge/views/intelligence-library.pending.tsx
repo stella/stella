@@ -1,6 +1,6 @@
 import type { ComponentType, ReactNode, SVGProps } from "react";
 
-import { ButtonFace, SearchFieldFace, TabsFace } from "@stll/ui/control-face";
+import { ButtonFace, TabsFace } from "@stll/ui/control-face";
 import {
   List,
   LIST_ITEM_ROW_CLASS,
@@ -16,6 +16,7 @@ import { cn } from "@stll/ui/utils";
 import {
   CollectionCreateContent,
   CollectionMenuTriggerContent,
+  CollectionSearchFieldFace,
   CollectionSortChipContent,
   CollectionSortDirectionIcon,
   CollectionToolbarRow,
@@ -299,16 +300,12 @@ export const IntelligenceLibraryPendingView = ({
           </ButtonFace>
         }
         search={
-          <SearchFieldFace
-            // COLLECTION_SEARCH_FIELD_CLASS, inline so the design lint reads it.
-            className="min-w-0 flex-1 sm:w-64 sm:max-w-[40%] sm:flex-none"
-            size="sm"
-          >
+          <CollectionSearchFieldFace>
             <PendingText
               barClassName="w-28"
               id="knowledge.library.searchPlaceholder"
             />
-          </SearchFieldFace>
+          </CollectionSearchFieldFace>
         }
         slot={LIBRARY_TOOLBAR_SLOT}
         tabs={tabsFace}
