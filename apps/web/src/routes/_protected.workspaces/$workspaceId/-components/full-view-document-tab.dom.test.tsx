@@ -312,3 +312,21 @@ test("leaving a document gives its tab the preview back, also under a newer fiel
   await open(MATTER);
   expect(lanes()).toEqual(["closed"]);
 });
+
+test.each([
+  { name: "the document's own tab", savedAs: undefined },
+  { name: "a tab renamed by a save", savedAs: "letter-v2" },
+])("leaving a document ends the offer to reopen $name", async ({ savedAs }) => {
+  const { open } = await loadWindow("navigate", LETTER);
+  const { closeTab, replaceFileFieldId } = useInspectorTabsStore.getState();
+  act(() => {
+    if (savedAs !== undefined) {
+      replaceFileFieldId("letter-v1", savedAs);
+    }
+    closeTab(savedAs ?? "letter-v1", { suggestRevive: true });
+  });
+  const offered = () => useInspectorTabsStore.getState().reviveSuggestion?.id;
+  expect(offered()).toBe(savedAs ?? "letter-v1");
+  await open(MATTER);
+  expect(offered()).toBeUndefined();
+});

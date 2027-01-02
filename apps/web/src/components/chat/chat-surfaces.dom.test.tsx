@@ -970,48 +970,60 @@ test("swapping a PDF with unsaved edits opens the version they were saved as", a
   }
 });
 
-test("opening another chat while the PDF is saved ends the swap", async () => {
-  serve({ thread: { type: "stored", usedAnonymization: false } });
-  useInspectorTabsStore.getState().openFile({ ...leaseFile, facet: "preview" });
-  const save = Promise.withResolvers<boolean>();
-  const flush = mock(async () => await save.promise);
-  useInlinePdfTabs.setState({
-    [leaseFile.id]: {
-      dirty: true,
-      source: {
-        workspaceId: leaseFile.workspaceId,
-        entityId: leaseFile.entityId,
-        fieldId: leaseFile.id,
-        fileName: leaseFile.fileName,
-        propertyId: "file",
-        versionId: "first",
+test.each([
+  { reader: "stays there", end: NEXT_THREAD_ID },
+  { reader: "comes back", end: THREAD_ID },
+])(
+  "opening another chat while the PDF is saved ends the swap, when the reader $reader",
+  async ({ end }) => {
+    serve({ thread: { type: "stored", usedAnonymization: false } });
+    useInspectorTabsStore
+      .getState()
+      .openFile({ ...leaseFile, facet: "preview" });
+    const save = Promise.withResolvers<boolean>();
+    const flush = mock(async () => await save.promise);
+    useInlinePdfTabs.setState({
+      [leaseFile.id]: {
+        dirty: true,
+        source: {
+          workspaceId: leaseFile.workspaceId,
+          entityId: leaseFile.entityId,
+          fieldId: leaseFile.id,
+          fileName: leaseFile.fileName,
+          propertyId: "file",
+          versionId: "first",
+        },
+        editorRef: {
+          current: { dirty: true, flush, downloadField: async () => null },
+        },
+        receipt: null,
       },
-      editorRef: {
-        current: { dirty: true, flush, downloadField: async () => null },
-      },
-      receipt: null,
-    },
-  });
-  try {
-    const appRouter = await openSurface(() => (
-      <ChatThreadPage threadRef={threadRef} />
-    ));
-    const swap = { name: messages.inspector.swapViews };
-    testing.fireEvent.click(await testing.screen.findByRole("button", swap));
-    await testing.waitFor(() => expect(flush).toHaveBeenCalledTimes(1));
-    await appRouter.navigate({ href: `/chat/${NEXT_THREAD_ID}` });
-    await testing.act(async () => {
-      save.resolve(true);
-      await nextMacrotask();
     });
-    expect(appRouter.latestLocation.pathname).toBe(`/chat/${NEXT_THREAD_ID}`);
-    const { activeId, tabs } = useInspectorTabsStore.getState();
-    expect(activeId).toBe(leaseFile.id);
-    expect(tabs).toHaveLength(1);
-  } finally {
-    releaseInlinePdfTab(leaseFile.id);
-  }
-});
+    try {
+      const appRouter = await openSurface(() => (
+        <ChatThreadPage threadRef={threadRef} />
+      ));
+      const start = appRouter.latestLocation.href;
+      const swap = { name: messages.inspector.swapViews };
+      testing.fireEvent.click(await testing.screen.findByRole("button", swap));
+      await testing.waitFor(() => expect(flush).toHaveBeenCalledTimes(1));
+      await appRouter.navigate({ href: `/chat/${NEXT_THREAD_ID}` });
+      if (end === THREAD_ID) {
+        await appRouter.navigate({ href: start });
+      }
+      await testing.act(async () => {
+        save.resolve(true);
+        await nextMacrotask();
+      });
+      expect(appRouter.latestLocation.pathname).toBe(`/chat/${end}`);
+      const { activeId, tabs } = useInspectorTabsStore.getState();
+      expect(activeId).toBe(leaseFile.id);
+      expect(tabs).toHaveLength(1);
+    } finally {
+      releaseInlinePdfTab(leaseFile.id);
+    }
+  },
+);
 
 test("swapping back from a document saved on the way shows the saved file", async () => {
   serve({ thread: { type: "stored", usedAnonymization: false } });

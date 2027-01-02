@@ -92,7 +92,8 @@ type InspectorFieldLifecycleProps = { entityId: string; fieldId: string };
 
 /**
  * Gives the preview back to the document's tab once the page is left. A save
- * on the way out may have moved the tab to a newer field already.
+ * on the way out may have moved the tab to a newer field already. A closed
+ * tab is no longer offered again: it would come back as the document's.
  */
 export const InspectorFieldLifecycle = ({
   entityId,
@@ -100,9 +101,10 @@ export const InspectorFieldLifecycle = ({
 }: InspectorFieldLifecycleProps) => {
   const router = useRouter();
   useMountEffect(() => () => {
-    const { setFileMetadataLane, tabs } = useInspectorTabsStore.getState();
+    const { reviveSuggestion, setFileMetadataLane, tabs } =
+      useInspectorTabsStore.getState();
     const isLeft = getAddressedWorkspaceDocument(router)?.entityId !== entityId;
-    for (const tab of tabs) {
+    for (const tab of reviveSuggestion ? [...tabs, reviveSuggestion] : tabs) {
       if (
         tab.type === "pdf" &&
         (tab.id === fieldId || (isLeft && tab.entityId === entityId))

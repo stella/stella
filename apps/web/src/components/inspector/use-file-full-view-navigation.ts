@@ -31,6 +31,34 @@ const publishedFieldId = async (tab: FileTab): Promise<string | null> => {
 };
 
 /**
+ * What `work` answers, or null when the person went to another page or tab
+ * meanwhile, also when they are back by now: what they asked for is over.
+ */
+const whileStaying = async <T>(
+  history: RouterHistory,
+  tabId: string,
+  work: () => Promise<T>,
+): Promise<T | null> => {
+  const { href } = history.location;
+  const person = { hasLeft: false };
+  const look = () => {
+    person.hasLeft ||=
+      history.location.href !== href ||
+      useInspectorTabsStore.getState().activeId !== tabId;
+  };
+  const stopHistory = history.subscribe(look);
+  const stopTabs = useInspectorTabsStore.subscribe(look);
+  try {
+    const answer = await work();
+    look();
+    return person.hasLeft ? null : answer;
+  } finally {
+    stopHistory();
+    stopTabs();
+  }
+};
+
+/**
  * Runs the navigation that moves the tab's file. The side viewer starts over
  * once its tab follows, so it takes no edits while the page loads. Held only
  * after the navigation was let through: nothing reports a refused one.
@@ -82,17 +110,22 @@ export const useFileFullViewNavigation = () => {
     tab: FileTab,
     { carryEditing, beforeOpen }: OpenFullViewOptions,
   ): Promise<boolean> => {
-    const { href } = router.latestLocation;
-    const isStillAsked = () =>
-      router.latestLocation.href === href &&
-      useInspectorTabsStore.getState().activeId === tab.id;
-    const fieldId = await publishedFieldId(tab);
-    if (fieldId === null || !isStillAsked()) {
+    const fieldId = await whileStaying(
+      router.history,
+      tab.id,
+      async () => await publishedFieldId(tab),
+    );
+    if (fieldId === null) {
       return false;
     }
-    await beforeOpen?.();
-    if (!isStillAsked()) {
-      return false;
+    if (beforeOpen) {
+      const isReady = await whileStaying(router.history, tab.id, async () => {
+        await beforeOpen();
+        return true;
+      });
+      if (isReady === null) {
+        return false;
+      }
     }
     return await holdOnceNavigating(router.history, tab.id, async () => {
       await navigate({
