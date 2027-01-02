@@ -1,4 +1,5 @@
 import { useNavigate, useRouter } from "@tanstack/react-router";
+import type { RouterHistory } from "@tanstack/react-router";
 
 import type { FileTab } from "@/components/inspector/file-tab";
 import {
@@ -26,6 +27,29 @@ const publishedFieldId = async (tab: FileTab): Promise<string | null> => {
     return useInlinePdfTabs.getState()[tab.id]?.receipt?.fieldId ?? tab.id;
   } finally {
     release();
+  }
+};
+
+/**
+ * Runs the navigation that moves the tab's file. The side viewer starts over
+ * once its tab follows, so it takes no edits while the page loads. Held only
+ * after the navigation was let through: nothing reports a refused one.
+ */
+const holdOnceNavigating = async (
+  history: RouterHistory,
+  tabId: string,
+  run: () => Promise<boolean>,
+): Promise<boolean> => {
+  let release: (() => void) | undefined;
+  const unsubscribe = history.subscribe(() => {
+    unsubscribe();
+    release = holdInlinePdf(tabId);
+  });
+  try {
+    return await run();
+  } finally {
+    unsubscribe();
+    release?.();
   }
 };
 
@@ -70,15 +94,7 @@ export const useFileFullViewNavigation = () => {
     if (!isStillAsked()) {
       return false;
     }
-    // The side viewer starts over once its tab follows, so it takes no edits
-    // while the page loads. Held only after the navigation was let through:
-    // nothing reports a refused one.
-    let release: (() => void) | undefined;
-    const unsubscribe = router.history.subscribe(() => {
-      unsubscribe();
-      release = holdInlinePdf(tab.id);
-    });
-    try {
+    return await holdOnceNavigating(router.history, tab.id, async () => {
       await navigate({
         to: "/workspaces/$workspaceId/$viewId/document",
         params: resolveOriginView(tab),
@@ -109,10 +125,7 @@ export const useFileFullViewNavigation = () => {
       // The document shows the file now, so its tab shows the metadata.
       inspector.setFileMetadataLane(fieldId, "expanded");
       return true;
-    } finally {
-      unsubscribe();
-      release?.();
-    }
+    });
   };
 
   const leaveFullView = (tab: FileTab) => {

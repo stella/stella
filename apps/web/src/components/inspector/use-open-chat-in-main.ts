@@ -13,11 +13,14 @@ const findFileTab = (fieldId: string) =>
     .find((tab) => tab.id === fieldId);
 
 /**
- * Follows the tab of the file in full view while its page is left: a save on
+ * Leaves the page that shows the file and returns the file's tab: a save on
  * the way out gives the file a newer field. An older tab kept for its unsaved
  * edits, or another file of the same entity, is never taken for it.
  */
-const followFileTab = (shown: FileTab) => {
+const leaveFollowingFile = async (
+  shown: FileTab,
+  navigate: () => Promise<void>,
+): Promise<FileTab | undefined> => {
   let { id } = shown;
   const stop = useInspectorTabsStore.subscribe(({ tabs }, { tabs: before }) => {
     const sameFile = tabs
@@ -34,7 +37,12 @@ const followFileTab = (shown: FileTab) => {
         : sameFile.find((tab) => !before.some((old) => old.id === tab.id)));
     id = next?.id ?? id;
   });
-  return { stop, current: () => findFileTab(id) };
+  try {
+    await navigate();
+  } finally {
+    stop();
+  }
+  return findFileTab(id);
 };
 
 export const useOpenChatInMain = () => {
@@ -45,17 +53,12 @@ export const useOpenChatInMain = () => {
     const path = router.buildLocation(route).pathname;
     const shown =
       previewFieldId === undefined ? undefined : findFileTab(previewFieldId);
-    const followed = shown && followFileTab(shown);
-    try {
-      await router.navigate(route);
-    } finally {
-      followed?.stop();
-    }
+    const leave = async () => await router.navigate(route);
+    const tab = shown ? await leaveFollowingFile(shown, leave) : await leave();
     if (router.state.location.pathname !== path) {
       return false;
     }
     // Full view reserves Preview for the main pane until navigation commits.
-    const tab = followed?.current();
     if (tab) {
       const inspector = useInspectorTabsStore.getState();
       inspector.openFile({ ...tab, metadataLane: "closed", facet: "preview" });
