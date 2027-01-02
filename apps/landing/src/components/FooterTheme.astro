@@ -1,0 +1,74 @@
+---
+import { defaultLocale, isLocale } from "../i18n/config";
+import { getTranslations } from "../i18n/utils";
+
+const rawLocale = Astro.currentLocale ?? defaultLocale;
+const t = getTranslations(isLocale(rawLocale) ? rawLocale : defaultLocale);
+const choices = {
+  light: t("appearance.light"),
+  dark: t("appearance.dark"),
+  system: t("appearance.system"),
+};
+---
+
+<fieldset class="mt-5 inline-flex flex-wrap" data-footer-theme>
+  <legend class="sr-only">{t("appearance.toggle")}</legend>
+  {Object.entries(choices).map(([choice, label]) => (
+    <label class="relative inline-flex min-h-11 cursor-pointer items-center text-sm">
+      <input class="sr-only" type="radio" name="theme" value={choice} />
+      <span>{label}</span>
+    </label>
+  ))}
+</fieldset>
+
+<style>
+  fieldset {
+    padding-inline: 3px;
+    background: color-mix(in srgb, var(--background) 60%, transparent);
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+  }
+  span {
+    padding: 0.5rem 0.75rem;
+    color: var(--muted-foreground);
+    border-radius: 0.55rem;
+  }
+  label:hover span, input:checked + span {
+    color: var(--foreground);
+  }
+  input:checked + span {
+    background: color-mix(in srgb, var(--card) 94%, var(--foreground));
+    box-shadow: 0 1px 3px color-mix(in srgb, var(--foreground) 16%, transparent);
+  }
+  input:focus-visible + span {
+    outline: 2px solid currentColor;
+  }
+</style>
+
+<script>
+  document.addEventListener("astro:page-load", () => {
+    const group = document.querySelector("[data-footer-theme]");
+    if (!group) {return;}
+    const preference = localStorage.getItem("theme") ?? "system";
+    for (const input of group.querySelectorAll("input")) {
+      input.checked = input.value === preference;
+      input.addEventListener("change", () => {
+        if (input.value === "system") {
+          localStorage.removeItem("theme");
+        } else {
+          localStorage.setItem("theme", input.value);
+        }
+        const dark = input.value === "dark" ||
+          (input.value === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+        const apply = () => {
+          document.documentElement.classList.toggle("dark", dark);
+        };
+        if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          document.startViewTransition(apply);
+        } else {
+          apply();
+        }
+      });
+    }
+  });
+</script>

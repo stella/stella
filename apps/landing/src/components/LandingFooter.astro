@@ -1,4 +1,5 @@
 ---
+import FooterTheme from "./FooterTheme.astro";
 import { BRAND_CLAIM } from "@stll/brand/claim";
 
 import {
@@ -64,7 +65,7 @@ const legalLinks = [
         <p class="mt-5 max-w-80 text-balance text-base leading-relaxed" style="color: var(--muted-foreground)">
           {t("footer.tagline")}
         </p>
-
+        <FooterTheme />
       </div>
 
       <nav class="grid grid-cols-3 gap-x-4 sm:gap-x-6 lg:col-span-8" aria-label={t("footer.navLabel")}>
