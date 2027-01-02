@@ -207,7 +207,7 @@ export const verifyCaseLawLoadDatabaseLoginPosture = async (
 export type CaseLawFreeStorageReading =
   | RdsFreeStorageReading
   | { type: "unavailable"; reason: "unconfigured" }
-  | { type: "unavailable"; reason: "threw"; detail?: string };
+  | { type: "unavailable"; reason: "threw"; detail: string };
 
 export type CaseLawFreeStorageFloor = {
   /** Minimum free database storage in bytes required to continue. */
@@ -327,9 +327,7 @@ export const checkCaseLawFreeStorageFloor = async (
       return {
         type: "unreadable",
         reason: reading.reason,
-        ...("detail" in reading && reading.detail !== undefined
-          ? { detail: reading.detail }
-          : {}),
+        ...("detail" in reading ? { detail: reading.detail } : {}),
       };
     case "available":
       if (!Number.isFinite(reading.freeBytes) || reading.freeBytes < 0) {
