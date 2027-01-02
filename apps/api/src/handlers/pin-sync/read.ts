@@ -31,7 +31,7 @@ true satisfies UnbackedProjectionKeys<Row, Envelope, "updatedAt"> extends never
   ? true
   : never;
 
-export const readPinSnapshot = async (
+export const readPinEnvelope = async (
   tx: Transaction,
   { userId, organizationId }: Pick<Row, "userId" | "organizationId">,
 ) => {
@@ -45,20 +45,28 @@ export const readPinSnapshot = async (
       ),
     )
     .limit(1);
+  return row === undefined
+    ? null
+    : {
+        salt: row.ciphertext.subarray(0, PIN_SALT_BYTES).toString("hex"),
+        ciphertext: row.ciphertext.subarray(PIN_SALT_BYTES).toString("base64"),
+      };
+};
+
+export const readPinSnapshot = async (
+  tx: Transaction,
+  owner: Pick<Row, "userId" | "organizationId">,
+) => {
+  const envelope = await readPinEnvelope(tx, owner);
   return {
     envelope:
-      row === undefined
+      envelope === null
         ? null
         : {
-            userId,
-            organizationId,
-            key: await pinSnapshotKey(
-              { userId, organizationId },
-              row.ciphertext.subarray(0, PIN_SALT_BYTES).toString("hex"),
-            ),
-            ciphertext: row.ciphertext
-              .subarray(PIN_SALT_BYTES)
-              .toString("base64"),
+            userId: owner.userId,
+            organizationId: owner.organizationId,
+            key: await pinSnapshotKey(owner, envelope.salt),
+            ciphertext: envelope.ciphertext,
           },
   };
 };

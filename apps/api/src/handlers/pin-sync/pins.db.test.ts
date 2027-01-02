@@ -2,7 +2,12 @@ import { Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import * as v from "valibot";
 
-import { MAX_PIN_BYTES, snapshotKey } from "@stll/api-contract/pin-sync";
+import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
+import {
+  MAX_PIN_BYTES,
+  PIN_SALT_BYTES,
+  snapshotKey,
+} from "@stll/api-contract/pin-sync";
 
 import { clipboardPinEnvelopes } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
@@ -12,6 +17,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import { buildFeatureAccessSnapshot } from "@/api/lib/feature-access/snapshot";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { changedRows } from "@/api/tests/helpers/changed-rows";
 import {
   claimFixtureDeviceProof,
   createDesktopDeviceSigner,
@@ -40,7 +46,7 @@ afterAll(async () => await releaseAgentAuthTestDb());
 
 // timeout: sign in through the real authentication and organization routes.
 test(
-  "an explicit desktop publication replaces one selection and removal empties it",
+  "desktop publication supports explicit changes and rejects stale sync writes",
   async () => {
     const testDb = await initAgentAuthTestDb();
     const member = await createHumanSession({
@@ -87,14 +93,16 @@ test(
         middleware: [errorBoundary],
       }),
     );
-    const send = async (body: Record<string, unknown>, expected?: unknown) => {
-      const response = await server.fetch(
+    const post = async (body: Record<string, unknown>) =>
+      await server.fetch(
         new Request("http://localhost/v1/desktop/pin-sync", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify(body),
         }),
       );
+    const send = async (body: Record<string, unknown>, expected?: unknown) => {
+      const response = await post(body);
       expect(response.status).toBe(200);
       const value: unknown = await response.json();
       if (body["type"] !== "prepare") {
@@ -146,6 +154,53 @@ test(
     await send({ type: "remove" });
     expect(await load()).toEqual({ envelope: null });
     await send({ type: "receive" }, { envelope: null });
+
+    const first = {
+      salt: Buffer.alloc(PIN_SALT_BYTES, 1).toString("hex"),
+      ciphertext: Buffer.alloc(MAX_PIN_BYTES, 2).toString("base64"),
+    };
+    const second = {
+      salt: Buffer.alloc(PIN_SALT_BYTES, 3).toString("hex"),
+      ciphertext: Buffer.alloc(MAX_PIN_BYTES, 4).toString("base64"),
+    };
+    const create = { type: "sync", expectedCiphertext: null, next: first };
+    await send(create);
+    const update = {
+      type: "sync",
+      expectedCiphertext: first.ciphertext,
+      next: second,
+    };
+    await send(update);
+    const { changes } = await changedRows(testDb, {
+      act: async () => {
+        for (const stale of [create, update, { ...update, next: null }]) {
+          const response = await post(stale);
+          expect(response.status).toBe(409);
+          expect(await response.json()).toMatchObject({
+            code: API_VERSION_CONFLICT_ERROR_CODE,
+          });
+        }
+      },
+    });
+    expect(changes).toEqual({});
+    expect(await load()).toEqual({
+      envelope: {
+        userId,
+        organizationId,
+        ciphertext: second.ciphertext,
+        key: expect.any(String),
+      },
+    });
+    await send({
+      type: "sync",
+      expectedCiphertext: second.ciphertext,
+      next: null,
+    });
+    expect((await post(update)).status).toBe(409);
+    expect(await load()).toEqual({ envelope: null });
+    await send(create);
+    await send({ type: "remove" });
+    expect(await load()).toEqual({ envelope: null });
   },
   { timeout: 120_000 },
 );

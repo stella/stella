@@ -58,6 +58,7 @@ import {
   CircleHelpIcon,
   ClipboardIcon,
   ClockIcon,
+  CloudIcon,
   CopyPlusIcon,
   DictateIcon,
   EllipsisVerticalIcon,
@@ -74,9 +75,9 @@ import {
   RotateCcwIcon,
   SearchIcon,
   ShieldAlertIcon,
-  SmartphoneIcon,
   TagsIcon,
   Trash2Icon,
+  TriangleAlertIcon,
   VideoIcon,
   XIcon,
 } from "@stll/ui/icons";
@@ -246,7 +247,11 @@ import {
 } from "./ClipboardGroupDialog";
 import { NewGroupRow, nextClipboardGroupColor } from "./ClipboardGroupFields";
 import type { ClipboardImagePreviewStatus } from "./ClipboardImagePreview";
-import { ClipboardPinDialog, type PinAction } from "./ClipboardPinDialog";
+import {
+  ClipboardPinDialog,
+  type PinSyncPhase,
+  usePinSync,
+} from "./ClipboardPinDialog";
 import {
   ClipboardRailDivider,
   clipboardRailDivider,
@@ -1042,7 +1047,7 @@ type ClipboardDialogState =
   | { type: "clearHistory" }
   | { type: "shortenRetention"; retention: ClipboardRetention }
   | { type: "disconnectAccount"; step: Exclude<DisconnectStep, "idle"> }
-  | PinAction
+  | { type: "pinSync" }
   | ClipboardGroupDialogState;
 
 type DialogShellProps = {
@@ -1157,6 +1162,7 @@ const ClipboardGroupDialog = ({
 };
 
 type ClipboardDialogProps = {
+  pinSync: PinSyncPhase;
   groups: readonly ClipboardGroup[];
   dialog: ClipboardDialogState;
   onChange: (dialog: ClipboardDialogState) => void;
@@ -1174,6 +1180,7 @@ type ClipboardDialogProps = {
 };
 
 const ClipboardDialog = ({
+  pinSync,
   groups,
   dialog,
   onChange,
@@ -1196,10 +1203,10 @@ const ClipboardDialog = ({
     case "disconnectAccount":
       // The registry search shows the question about disconnecting.
       return null;
-    case "receivePins":
-    case "publishPins":
-    case "removePins":
-      return <ClipboardPinDialog action={dialog} onClose={close} />;
+    case "pinSync":
+      return (
+        <ClipboardPinDialog phase={pinSync} groups={groups} onClose={close} />
+      );
     case "clearHistory":
       return (
         <DialogShell
@@ -1542,6 +1549,45 @@ function reportShortcutReadFailure(rejection?: unknown) {
   });
 }
 
+const useGroupSyncIndicator = (pinSync: PinSyncPhase) => {
+  const t = useTranslations("clipboard");
+  const syncLabels = {
+    failed: t("pinSync.retrying"),
+    tooLarge: t("pinSync.tooLarge"),
+    groupLimit: t("pinSync.groupLimit"),
+    settingsFailed: t("pinSync.settingsFailed"),
+    pending: t("pinSync.pending"),
+    synced: t("pinSync.title"),
+  };
+  const status =
+    pinSync.status === "ready" ? pinSync.sync.status : "settingsFailed";
+  const Icon =
+    status === "synced" || status === "pending" ? CloudIcon : TriangleAlertIcon;
+  const local = {
+    title: undefined,
+    marker: (
+      <span
+        aria-hidden="true"
+        className="clipboard-group-chip-dot size-2 shrink-0 rounded-full"
+      />
+    ),
+  };
+  const shared = {
+    title: syncLabels[status],
+    marker: (
+      <Icon
+        aria-hidden="true"
+        className="size-4 shrink-0"
+        style={{ color: "var(--clipboard-group-accent)" }}
+      />
+    ),
+  };
+  return (id: string) =>
+    pinSync.sync?.enabled && pinSync.sync.groupIds.includes(id)
+      ? shared
+      : local;
+};
+
 const ClipboardApp = () => {
   const t = useTranslations("clipboard");
   const locale = useLocale();
@@ -1619,6 +1665,12 @@ const ClipboardApp = () => {
   const [dialog, setDialog] = useState<ClipboardDialogState>({
     type: "closed",
   });
+  const { phase: pinSync, retry: retryPinSync } = usePinSync(() => {
+    setDialog((current) =>
+      current.type === "pinSync" ? { type: "closed" } : current,
+    );
+  });
+  const groupIndicator = useGroupSyncIndicator(pinSync);
   const [contextMenu, setContextMenu] = useState<ClipboardContextMenuState>({
     type: "closed",
   });
@@ -3028,6 +3080,7 @@ const ClipboardApp = () => {
       tabIndex={-1}
     >
       <ClipboardDialog
+        pinSync={pinSync}
         groups={snapshot.groups}
         dialog={dialog}
         onChange={setDialog}
@@ -3609,6 +3662,7 @@ const ClipboardApp = () => {
                     ref={fadeScrollEdges}
                   >
                     {snapshot.groups.map((group, groupIndex) => {
+                      const indicator = groupIndicator(group.id);
                       const groupStyle: ClipboardGroupStyle = {
                         "--clipboard-group-accent": group.color,
                       };
@@ -3624,17 +3678,6 @@ const ClipboardApp = () => {
                                   groupId: group.id,
                                   name: group.name,
                                   type: "editGroup",
-                                }),
-                            },
-                            {
-                              icon: <SmartphoneIcon aria-hidden="true" />,
-                              label: t("pinSync.publish"),
-                              onClick: () =>
-                                setDialog({
-                                  type: "publishPins",
-                                  groupId: group.id,
-                                  groups: snapshot.groups,
-                                  revision: snapshot.revision,
                                 }),
                             },
                             {
@@ -3678,6 +3721,7 @@ const ClipboardApp = () => {
                           key={group.id}
                         >
                           <Button
+                            title={indicator.title}
                             aria-pressed={activeGroupId === group.id}
                             className="clipboard-group-chip relative h-11 shrink-0 rounded-full px-3 text-xs"
                             data-clipboard-group-id={group.id}
@@ -3698,10 +3742,7 @@ const ClipboardApp = () => {
                             style={groupStyle}
                             variant="ghost"
                           >
-                            <span
-                              aria-hidden="true"
-                              className="clipboard-group-chip-dot size-2 shrink-0 rounded-full"
-                            />
+                            {indicator.marker}
                             {group.name}
                             <InlineDropIndicator
                               position={reorderPosition(group.id)}
@@ -3838,17 +3879,15 @@ const ClipboardApp = () => {
                     </MenuCheckboxItem>
                     <MenuItem
                       className="min-h-11 rounded-xl"
-                      onClick={() => setDialog({ type: "receivePins" })}
+                      onClick={() => {
+                        if (pinSync.status === "error") {
+                          retryPinSync();
+                        }
+                        setDialog({ type: "pinSync" });
+                      }}
                     >
-                      <SmartphoneIcon />
-                      {t("pinSync.receive")}
-                    </MenuItem>
-                    <MenuItem
-                      className="min-h-11 rounded-xl"
-                      onClick={() => setDialog({ type: "removePins" })}
-                    >
-                      <SmartphoneIcon />
-                      {t("pinSync.remove")}
+                      <CloudIcon />
+                      {t("pinSync.title")}
                     </MenuItem>
                     <MenuItem
                       className="min-h-11 rounded-xl"

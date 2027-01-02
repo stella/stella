@@ -20,7 +20,7 @@ export const LOCAL_ONLY_FEATURES = [
      * never touch telemetry.
      */
     telemetry: "classifications",
-    nativeModules: [],
+    nativeModules: [{ file: "clipboard/cloud.rs", logging: "none" }],
     windows: ["clipboard", "clipboard-editor"],
   },
   {

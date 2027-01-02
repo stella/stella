@@ -1,21 +1,15 @@
 import { useRef, useState } from "react";
 
 import { invoke } from "@tauri-apps/api/core";
-import { panic, Result } from "better-result";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { openPinSnapshot } from "@stll/api-contract/pin-sync";
-import type { PinGroups } from "@stll/api-contract/pin-sync";
 import { BidiText } from "@stll/ui/bidi-text";
-import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
-import { DecisionBar } from "@stll/ui/decision-bar";
 import {
   Dialog,
   DIALOG_MOBILE_LAYOUT,
-  DialogClose,
-  DialogFooter,
-  DialogFormState,
+  DialogDescription,
   DialogHeader,
   DialogPanel,
   DialogPopup,
@@ -23,232 +17,32 @@ import {
 } from "@stll/ui/dialog";
 import { useMountEffect } from "@stll/ui/effects";
 import { Label } from "@stll/ui/label";
+import { Switch } from "@stll/ui/switch";
 
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import type { DesktopAccountSnapshot } from "../shared/rpc";
 import type { ClipboardGroup } from "./clipboard-types";
-import { decryptPins } from "./open-pins";
-
-export type PinAction =
-  | {
-      type: "publishPins";
-      groupId: string;
-      groups: ClipboardGroup[];
-      revision: number;
-    }
-  | { type: "receivePins" }
-  | { type: "removePins" };
-
-type ConnectedAccount = Extract<
-  DesktopAccountSnapshot,
-  { status: "connected" }
->;
-type Phase =
-  | { status: "checking" }
-  | {
-      status: "error";
-      message:
-        | "accountFailed"
-        | "accountRequired"
-        | "failed"
-        | "removeFailed"
-        | "unavailable"
-        | "unlockFailed";
-    }
-  | { status: "ready" | "sending"; linked: ConnectedAccount }
-  | { status: "open"; groups: PinGroups }
-  | { status: "removed" };
-
-const openedPhase = (
-  opened: Awaited<ReturnType<typeof openPinSnapshot>>,
-): Phase => {
-  switch (opened.type) {
-    case "open":
-      return { status: "open", groups: opened.groups };
-    case "unavailable":
-      return { status: "error", message: "unavailable" };
-    case "failed":
-      return { status: "error", message: "unlockFailed" };
-    default:
-      opened satisfies never;
-      return panic("Unknown pin unlock result");
-  }
-};
-
-const OpenedGroups = ({ groups }: { groups: PinGroups }) => (
-  <div className="space-y-4">
-    {Object.entries(groups).map(([id, group]) => (
-      <section key={id} className="space-y-2">
-        <BidiText className="font-medium wrap-anywhere">{group.name}</BidiText>
-        {Object.entries(group.pins).map(([index, pin]) => (
-          <p
-            key={index}
-            dir="auto"
-            className="bg-muted cursor-text rounded-lg p-3 wrap-anywhere whitespace-pre-wrap select-text"
-          >
-            {pin}
-          </p>
-        ))}
-      </section>
-    ))}
-  </div>
-);
 
 export const ClipboardPinDialog = ({
-  action,
+  groups,
+  phase,
   onClose,
 }: {
-  action: PinAction;
+  groups: readonly ClipboardGroup[];
+  phase: PinSyncPhase;
   onClose: () => void;
 }) => {
   const t = useTranslations("clipboard");
-  const dialog = useTranslations("dialog");
-  const [phase, setPhase] = useState<Phase>({ status: "checking" });
-  const [groupIds, setGroupIds] = useState(() =>
-    action.type === "publishPins" ? [action.groupId] : [],
-  );
-
-  const receive = action.type === "receivePins";
-  const mounted = useRef(false);
-  const active = () =>
-    mounted.current && document.hasFocus() && !document.hidden;
-  const loadPins = async (linked: ConnectedAccount) => {
-    const response = await Result.tryPromise(async () =>
-      invoke<unknown>("clipboard_receive_pins", {
-        expectedIdentity: linked.identity,
-        expectedServer: linked.server,
-      }),
-    );
-    if (!active()) {
-      return;
-    }
-    if (response.isErr()) {
-      setPhase({ status: "error", message: "unlockFailed" });
-      return;
-    }
-    const opened = await openPinSnapshot({
-      owner: linked.identity,
-      response: response.value,
-      decrypt: decryptPins,
-    });
-    if (!active()) {
-      return;
-    }
-    setPhase(openedPhase(opened));
+  const ready = phase.status === "ready";
+  const alerts = {
+    synced: null,
+    pending: null,
+    failed: t("pinSync.retrying"),
+    tooLarge: t("pinSync.tooLarge"),
+    groupLimit: t("pinSync.groupLimit"),
   };
-  useMountEffect(() => {
-    mounted.current = true;
-    const lock = () => {
-      if (receive && mounted.current) {
-        mounted.current = false;
-        onClose();
-      }
-    };
-    window.addEventListener("blur", lock);
-    document.addEventListener("visibilitychange", lock);
-    const stop = subscribeDesktopEvent({
-      event: "desktop-account-changed",
-      handler: () => {
-        mounted.current = false;
-        onClose();
-      },
-      onError: () => {
-        if (mounted.current) {
-          setPhase({ status: "error", message: "accountFailed" });
-        }
-      },
-      onSubscribed: () => {
-        void Result.tryPromise(async () =>
-          invoke<DesktopAccountSnapshot>("account_get_state"),
-        )
-          .then(async (result) => {
-            if (!mounted.current) {
-              return undefined;
-            }
-            if (Result.isError(result)) {
-              setPhase({ status: "error", message: "accountFailed" });
-            } else if (result.value.status === "connected") {
-              if (receive) {
-                await loadPins(result.value);
-                return undefined;
-              }
-              setPhase({ status: "ready", linked: result.value });
-            } else {
-              setPhase({ status: "error", message: "accountRequired" });
-            }
-            return undefined;
-          })
-          .catch(() => {
-            if (active()) {
-              setPhase({ status: "error", message: "unlockFailed" });
-            }
-          });
-      },
-    });
-    return () => {
-      mounted.current = false;
-      window.removeEventListener("blur", lock);
-      document.removeEventListener("visibilitychange", lock);
-      stop();
-    };
-  });
-
-  const remove = action.type === "removePins";
-  const sending = phase.status === "sending";
-  const empty = !remove && groupIds.length === 0;
-  const confirm = async () => {
-    if (phase.status !== "ready" || empty || action.type === "receivePins") {
-      return;
-    }
-    const { linked } = phase;
-    setPhase({ status: "sending", linked });
-    const target = {
-      expectedIdentity: linked.identity,
-      expectedServer: linked.server,
-    };
-    switch (action.type) {
-      case "removePins": {
-        const result = await Result.tryPromise(async () =>
-          invoke("clipboard_remove_pins", target),
-        );
-        setPhase(
-          Result.isOk(result)
-            ? { status: "removed" }
-            : { status: "error", message: "removeFailed" },
-        );
-        return;
-      }
-      case "publishPins": {
-        const result = await Result.tryPromise(async () =>
-          invoke("clipboard_publish_pins", {
-            ...target,
-            groupIds,
-            revision: action.revision,
-          }),
-        );
-        if (!mounted.current) {
-          return;
-        }
-        if (Result.isError(result)) {
-          setPhase({ status: "error", message: "failed" });
-          return;
-        }
-        onClose();
-        return;
-      }
-    }
-  };
-
-  const reviewing = phase.status === "ready" || sending;
-  const copy = {
-    receivePins: { label: t("pinSync.receive"), failure: "unlockFailed" },
-    removePins: { label: t("pinSync.remove"), failure: "removeFailed" },
-    publishPins: { label: t("pinSync.publish"), failure: "failed" },
-  } as const satisfies Record<
-    PinAction["type"],
-    { label: string; failure: string }
-  >;
-  const { label, failure } = copy[action.type];
+  const warning =
+    ready && phase.sync.enabled ? alerts[phase.sync.status] : null;
   return (
     <Dialog
       open
@@ -259,124 +53,261 @@ export const ClipboardPinDialog = ({
       }}
     >
       <DialogPopup
-        className="max-w-xl"
+        className="max-w-md"
         mobileLayout={DIALOG_MOBILE_LAYOUT.centered}
-        showCloseButton={false}
       >
-        {action.type === "publishPins" ? (
-          <DialogFormState
-            dirty={
-              phase.status === "ready" &&
-              (groupIds.length !== 1 || groupIds[0] !== action.groupId)
-            }
-            onDiscard={() => setGroupIds([action.groupId])}
-          />
-        ) : null}
-        <DialogHeader className="p-5 pb-0">
-          <DialogTitle>{label}</DialogTitle>
+        <DialogHeader className="p-5">
+          <DialogTitle>{t("pinSync.title")}</DialogTitle>
+          <DialogDescription>{t("pinSync.description")}</DialogDescription>
         </DialogHeader>
-        <DialogPanel className="space-y-3 p-5 pt-3 text-sm">
+        <DialogPanel className="space-y-3 p-5 pt-0 text-sm">
           {phase.status === "checking" ? (
             <p role="status">{t("pinSync.checking")}</p>
           ) : null}
           {phase.status === "error" ? (
-            <p className="text-destructive-foreground" role="alert">
-              {t(`pinSync.${phase.message}`)}
-            </p>
+            <p role="alert">{t(`pinSync.${phase.message}`)}</p>
           ) : null}
-          {phase.status === "open" ? (
-            <OpenedGroups groups={phase.groups} />
-          ) : null}
-          {phase.status === "removed" ? (
-            <p role="status">{t("pinSync.removed")}</p>
-          ) : null}
-          {reviewing ? (
+          {ready ? (
             <>
-              <p className="font-medium wrap-anywhere">
-                <BidiText as="span" direction="ltr">
-                  {phase.linked.account.email}
-                </BidiText>
-                {" · "}
-                <BidiText as="span" direction="ltr">
-                  {phase.linked.server}
-                </BidiText>
-              </p>
-              <p>
-                {dialog("organizationName")} ·{" "}
-                <BidiText as="span" direction="ltr">
-                  {phase.linked.identity.organizationId}
-                </BidiText>
-              </p>
-              {action.type === "removePins" ? (
-                <p>{t("pinSync.removeDescription")}</p>
+              <Label className="flex min-h-11 cursor-pointer justify-between gap-3">
+                <span className="min-w-0 space-y-0.5">
+                  <span className="block font-medium">
+                    {t("pinSync.device")}
+                  </span>
+                  <BidiText
+                    as="span"
+                    direction="ltr"
+                    className="text-muted-foreground block wrap-anywhere"
+                  >
+                    {phase.email}
+                  </BidiText>
+                </span>
+                <Switch
+                  aria-label={t("pinSync.device")}
+                  checked={phase.sync.enabled}
+                  disabled={phase.saving}
+                  onCheckedChange={(enabled) =>
+                    phase.save({ enabled, groupIds: phase.sync.groupIds })
+                  }
+                />
+              </Label>
+              {warning ? (
+                <p className="text-destructive" role="alert">
+                  {warning}
+                </p>
               ) : null}
-              {action.type === "publishPins" ? (
-                <>
-                  <p>
-                    {t("pinSync.scope")} {t("pinSync.snapshot")}
-                  </p>
-                  <fieldset disabled={sending}>
-                    <legend className="sr-only">{t("groups")}</legend>
-                    <div className="grid grid-cols-1 gap-1">
-                      {action.groups.map((group) => (
-                        <Label
-                          className="hover:bg-muted min-h-11 cursor-pointer gap-2 rounded-lg px-2"
-                          key={group.id}
-                        >
-                          <Checkbox
-                            checked={groupIds.includes(group.id)}
-                            disabled={sending}
-                            onCheckedChange={(checked) => {
-                              setGroupIds((current) =>
-                                checked
-                                  ? [...current, group.id]
-                                  : current.filter((id) => id !== group.id),
-                              );
-                            }}
-                          />
-                          <BidiText as="span" className="min-w-0 wrap-anywhere">
-                            {group.name}
-                          </BidiText>
-                        </Label>
-                      ))}
-                    </div>
-                  </fieldset>
-                </>
+              {phase.sync.enabled && phase.sync.status === "pending" ? (
+                <p role="status">{t("pinSync.pending")}</p>
+              ) : null}
+              <p className="text-muted-foreground text-pretty">
+                {t("pinSync.scope")}
+              </p>
+              {groups.length > 0 ? (
+                <fieldset disabled={!phase.sync.enabled || phase.saving}>
+                  <legend className="sr-only">{t("groups")}</legend>
+                  {groups.map((group) => (
+                    <Label key={group.id} variant="choice">
+                      <Checkbox
+                        checked={phase.sync.groupIds.includes(group.id)}
+                        disabled={!phase.sync.enabled || phase.saving}
+                        onCheckedChange={(checked) => {
+                          const { groupIds } = phase.sync;
+                          phase.save({
+                            enabled: true,
+                            groupIds: checked
+                              ? [...groupIds, group.id]
+                              : groupIds.filter((id) => id !== group.id),
+                          });
+                        }}
+                      />
+                      <BidiText as="span" className="min-w-0 wrap-anywhere">
+                        {group.name}
+                      </BidiText>
+                    </Label>
+                  ))}
+                </fieldset>
               ) : null}
             </>
           ) : null}
         </DialogPanel>
-        <DialogFooter className="px-5 pb-5" variant="bare">
-          <DecisionBar
-            footer
-            cancel={
-              <DialogClose render={<Button type="button" variant="outline" />}>
-                {reviewing && !sending ? t("cancel") : t("close")}
-              </DialogClose>
-            }
-            main={
-              reviewing ? (
-                <Button
-                  disabled={empty}
-                  disabledReason={t("pinSync.choose")}
-                  loading={sending}
-                  onClick={() => {
-                    void confirm().catch(() => {
-                      setPhase({
-                        status: "error",
-                        message: failure,
-                      });
-                    });
-                  }}
-                  variant={remove ? "destructive" : "default"}
-                >
-                  {label}
-                </Button>
-              ) : null
-            }
-          />
-        </DialogFooter>
       </DialogPopup>
     </Dialog>
   );
+};
+
+type PinSettings = { enabled: boolean; groupIds: string[] };
+type PinSync = PinSettings & {
+  status: "pending" | "synced" | "failed" | "tooLarge" | "groupLimit";
+};
+export type PinSyncPhase =
+  | { status: "checking"; sync: PinSync | null }
+  | {
+      status: "error";
+      sync: PinSync | null;
+      message: "accountFailed" | "accountRequired" | "settingsFailed";
+    }
+  | {
+      status: "ready";
+      email: string;
+      sync: PinSync;
+      saving: boolean;
+      save: (settings: PinSettings) => void;
+    };
+
+export const usePinSync = (onAccountChange: () => void) => {
+  const reconnect = useRef<() => void>(null);
+  const [phase, setPhase] = useState<PinSyncPhase>({
+    status: "checking",
+    sync: null,
+  });
+  useMountEffect(() => {
+    let connection = 0;
+    let stopSync: (() => void) | undefined;
+    const connect = async () => {
+      const session = ++connection;
+      stopSync?.();
+      stopSync = undefined;
+      const isActive = () => session === connection;
+      const fail = (
+        message: Extract<PinSyncPhase, { status: "error" }>["message"],
+      ) => {
+        if (isActive()) {
+          connection += 1;
+          setPhase((current) => ({
+            status: "error",
+            message,
+            sync: message === "settingsFailed" ? current.sync : null,
+          }));
+        }
+      };
+      const account = await Result.tryPromise(async () => {
+        const snapshot =
+          await invoke<DesktopAccountSnapshot>("account_get_state");
+        return snapshot.status === "connected" ? snapshot : null;
+      });
+      if (!isActive()) {
+        return;
+      }
+      if (Result.isError(account)) {
+        fail("accountFailed");
+        return;
+      }
+      if (account.value === null) {
+        fail("accountRequired");
+        return;
+      }
+      const {
+        identity,
+        server,
+        account: { email },
+      } = account.value;
+      const target = { expectedIdentity: identity, expectedServer: server };
+      let generation = 0;
+      let saving = false;
+      let refreshAfterSave = false;
+      // A native event may arrive before the write returns. Read again after
+      // the write and ignore any earlier reads still crossing the bridge.
+      const update = async (
+        settings?: PinSettings & { previousGroupIds: string[] },
+      ) => {
+        if (!isActive() || saving) {
+          return;
+        }
+        const request = ++generation;
+        if (settings) {
+          saving = true;
+          setPhase((current) =>
+            current.status === "ready" ? { ...current, saving: true } : current,
+          );
+        }
+        const result = await Result.tryPromise(async () =>
+          settings
+            ? invoke<PinSync>("clipboard_set_pin_sync", {
+                ...target,
+                ...settings,
+              })
+            : invoke<PinSync>("clipboard_pin_sync_status", target),
+        );
+        if (!isActive() || generation !== request) {
+          return;
+        }
+        saving = false;
+        if (Result.isError(result)) {
+          fail("settingsFailed");
+          return;
+        }
+        setPhase({
+          status: "ready",
+          email,
+          sync: result.value,
+          saving: false,
+          save: (next) => {
+            void update({ ...next, previousGroupIds: result.value.groupIds });
+          },
+        });
+        if (refreshAfterSave) {
+          refreshAfterSave = false;
+          void update();
+        }
+      };
+      stopSync = subscribeDesktopEvent({
+        event: "clipboard-pin-sync-changed",
+        handler: () => {
+          if (saving) {
+            refreshAfterSave = true;
+          } else {
+            void update();
+          }
+        },
+        onSubscribed: () => {
+          void update();
+        },
+        onError: () => fail("settingsFailed"),
+      });
+    };
+    let stopAccount: (() => void) | undefined;
+    const listenForAccount = () => {
+      const stop = subscribeDesktopEvent({
+        event: "desktop-account-changed",
+        handler: () => {
+          if (stopAccount === stop) {
+            onAccountChange();
+            setPhase({ status: "checking", sync: null });
+            void connect();
+          }
+        },
+        onSubscribed: () => {
+          void connect();
+        },
+        onError: () => {
+          if (stopAccount === stop) {
+            stopAccount = undefined;
+            connection += 1;
+            stopSync?.();
+            stopSync = undefined;
+            setPhase({ status: "error", message: "accountFailed", sync: null });
+          }
+        },
+      });
+      stopAccount = stop;
+    };
+    reconnect.current = () => {
+      setPhase((current) => ({ status: "checking", sync: current.sync }));
+      if (stopAccount) {
+        void connect();
+      } else {
+        listenForAccount();
+      }
+    };
+    listenForAccount();
+    return () => {
+      connection += 1;
+      reconnect.current = null;
+      const stop = stopAccount;
+      stopAccount = undefined;
+      stop?.();
+      stopSync?.();
+    };
+  });
+  return { phase, retry: () => reconnect.current?.() };
 };
