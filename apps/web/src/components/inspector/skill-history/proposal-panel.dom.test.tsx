@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { ComponentProps } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
@@ -11,10 +12,11 @@ import { toSafeId } from "@/lib/safe-id";
 import type { SkillProposalDecision } from "./skill-history.logic";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
-const { cleanup, fireEvent, render, within } =
+const { act, cleanup, fireEvent, render, waitFor, within } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { Tabs, TabsPanel } = await import("@stll/ui/tabs");
 const { ProposalActionBar } = await import("./proposal-panel");
 
 afterEach(cleanup);
@@ -265,4 +267,72 @@ test("a sole editor can withdraw a submitted change and put it into the draft", 
     again.ui.getByRole("button", { name: messages.skillHistory.takeOver }),
   );
   expect(again.takeOvers()).toBe(1);
+});
+
+test("the focus stays in the text's tab when the open proposal is deleted", async () => {
+  const proposedHeading = "Proposed text";
+  const publishedHeading = "Published text";
+  const Review = () => {
+    const [isOpen, setIsOpen] = useState(true);
+    return (
+      <Tabs value="text">
+        <TabsPanel aria-label="Edit" value="text">
+          {isOpen ? (
+            <>
+              <ProposalActionBar
+                canSend
+                deciding={false}
+                isAuthor
+                onBack={noop}
+                onChangeStatus={noop}
+                onDecide={noop}
+                onDelete={async () => {
+                  setIsOpen(false);
+                  return await Promise.resolve("done");
+                }}
+                onSummaryChange={noop}
+                onTakeOver={noop}
+                onUpdateToCurrent={noop}
+                proposal={ordinary}
+              />
+              <div contentEditable suppressContentEditableWarning>
+                <h2>{proposedHeading}</h2>
+              </div>
+            </>
+          ) : (
+            <section>
+              <div contentEditable suppressContentEditableWarning>
+                <h2>{publishedHeading}</h2>
+              </div>
+            </section>
+          )}
+        </TabsPanel>
+      </Tabs>
+    );
+  };
+  const ui = render(
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
+      <FormattingProvider locale="en" timeZone="America/Los_Angeles">
+        <Review />
+      </FormattingProvider>
+    </IntlProvider>,
+  );
+  const remove = ui.getByRole("button", { name: messages.common.delete });
+  await act(async () => {
+    remove.focus();
+    fireEvent.click(remove);
+  });
+  const dialog = await ui.findByRole("alertdialog");
+  await waitFor(() =>
+    expect(dialog.contains(document.activeElement)).toBe(true),
+  );
+  await act(async () => {
+    fireEvent.click(
+      within(dialog).getByRole("button", {
+        name: messages.skillHistory.deleteProposal,
+      }),
+    );
+  });
+  await waitFor(() => expect(dialog.isConnected).toBe(false));
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Edit");
 });

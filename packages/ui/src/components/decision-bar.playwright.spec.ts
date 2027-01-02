@@ -509,3 +509,137 @@ for (const width of [390, 1280]) {
     }
   });
 }
+
+test.describe("the focus after an item is deleted", () => {
+  /** The list drops the item now, such as on the answer of a refetch. */
+  const dropItem = async (page: Page) =>
+    await page.evaluate(() => window.dispatchEvent(new Event("drop-item")));
+  const scrolled = async (page: Page) =>
+    await page.evaluate(() => Math.round(window.scrollY));
+
+  for (const { touch, ...screen } of [
+    { width: 390, height: 844, touch: true },
+    { width: 1280, height: 820, touch: false },
+  ]) {
+    test.describe(`at ${screen.width}`, () => {
+      test.use({ hasTouch: touch, isMobile: touch, viewport: screen });
+
+      test("@webkit goes back to the button, then to the next item, and the page stays put", async ({
+        page,
+      }) => {
+        await page.goto(`${path}?items`);
+        const opener = page.getByRole("button", { name: "Delete First" });
+        await opener.scrollIntoViewIfNeeded();
+        const before = await scrolled(page);
+        await opener.click();
+        await page.getByRole("button", { name: "Delete item" }).click();
+        await expect(opener).toBeFocused();
+        await dropItem(page);
+        await expect(opener).toBeHidden();
+        await expect(
+          page.getByRole("button", { name: "More Second" }),
+        ).toBeFocused();
+        expect(await scrolled(page)).toBe(before);
+      });
+    });
+  }
+
+  test("@webkit finds the item where a press focuses no button", async ({
+    page,
+  }) => {
+    // As in Safari on a Mac, whose engine elsewhere may focus what is pressed.
+    await page.addInitScript(() =>
+      document.addEventListener("mousedown", (event) => {
+        if (event.target instanceof Element && event.target.closest("button")) {
+          event.preventDefault();
+        }
+      }),
+    );
+    await page.goto(`${path}?items`);
+    const opener = page.getByRole("button", { name: "Delete First" });
+    await opener.hover();
+    await page.mouse.down();
+    await expect(opener).not.toBeFocused();
+    await page.mouse.up();
+    await page.getByRole("button", { name: "Delete item" }).click();
+    await expect(opener).toBeFocused();
+    await dropItem(page);
+    await expect(opener).toBeHidden();
+    await expect(
+      page.getByRole("button", { name: "More Second" }),
+    ).toBeFocused();
+  });
+
+  test("@webkit follows an item deleted from its menu by key, down to the heading", async ({
+    page,
+  }) => {
+    await page.goto(`${path}?items`);
+    for (const [item, lands] of [
+      ["Third", "More Second"],
+      ["Second", "More First"],
+      ["First", "Items"],
+    ] as const) {
+      const more = page.getByRole("button", { name: `More ${item}` });
+      await more.press("Enter");
+      await expect(
+        page.getByRole("menuitem", { name: "Delete" }),
+      ).toBeFocused();
+      await page.keyboard.press("Enter");
+      const confirm = page.getByRole("button", { name: "Delete item" });
+      await confirm.press("Enter");
+      await expect(more).toBeFocused();
+      await dropItem(page);
+      await expect(more).toBeHidden();
+      await expect(
+        page
+          .getByRole("button", { name: lands })
+          .or(page.getByRole("heading", { name: lands })),
+      ).toBeFocused();
+    }
+  });
+
+  // An open dialog hides the page until its effects are cleaned up, and a place
+  // is judged only after that, also when the dialog leaves in a single commit.
+  for (const { list, opensWith, lands } of [
+    { list: "items", opensWith: ["Delete First"], lands: "More Second" },
+    { list: "items&single", opensWith: ["Delete First"], lands: "Items" },
+    {
+      list: "items",
+      opensWith: ["Edit First", "Delete this"],
+      lands: "More Second",
+    },
+  ]) {
+    test(`@webkit leaves in one commit with its question, from ${opensWith.join(" and ")} to ${lands}`, async ({
+      page,
+    }) => {
+      await page.goto(`${path}?${list}&at-once`);
+      for (const name of [...opensWith, "Delete item"]) {
+        await page.getByRole("button", { name }).press("Enter");
+      }
+      await dropItem(page);
+      await expect(page.getByText("Delete First")).toHaveCount(0);
+      await expect(page.getByRole("alertdialog")).toHaveCount(0);
+      await expect(page.getByRole("dialog")).toHaveCount(0);
+      await expect(
+        page
+          .getByRole("button", { name: lands })
+          .or(page.getByRole("heading", { name: lands })),
+      ).toBeFocused();
+    });
+  }
+
+  test("@webkit stays where the person went in the meantime", async ({
+    page,
+  }) => {
+    await page.goto(`${path}?items`);
+    const opener = page.getByRole("button", { name: "Delete First" });
+    await opener.click();
+    await page.getByRole("button", { name: "Delete item" }).click();
+    await expect(opener).toBeFocused();
+    const field = page.getByRole("textbox", { name: "Note Third" });
+    await field.click();
+    await dropItem(page);
+    await expect(opener).toBeHidden();
+    await expect(field).toBeFocused();
+  });
+});

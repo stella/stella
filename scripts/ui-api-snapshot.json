@@ -519,6 +519,7 @@
       "useCopiedFeedback",
       "useCopyConfirmation",
       "useDestructiveActionConfirmation",
+      "useFocusAfterDialog",
       "useInspectorPaneWidth",
       "useIsMobile",
       "useKbdPlatform",
@@ -561,7 +562,8 @@
       "AlertDialogPortal",
       "AlertDialogTitle",
       "AlertDialogTrigger",
-      "AlertDialogViewport"
+      "AlertDialogViewport",
+      "useFocusAfterDialog"
     ],
     "./animated-count": ["AnimatedCount"],
     "./animated-preview": [
@@ -722,7 +724,8 @@
       "AlertDialogPortal",
       "AlertDialogTitle",
       "AlertDialogTrigger",
-      "AlertDialogViewport"
+      "AlertDialogViewport",
+      "useFocusAfterDialog"
     ],
     "./components/animated-preview": [
       "ANIMATED_PREVIEW_CARD_DELAY_MS",
