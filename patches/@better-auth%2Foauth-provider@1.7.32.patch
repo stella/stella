@@ -1,4 +1,4 @@
-Local changes to @better-auth/oauth-provider 1.7.31:
+Local changes to @better-auth/oauth-provider 1.7.32:
 - typed token refusal reasons on the request context
   (Symbol.for("stella.oauth.token-refusal"), read by
   apps/api/src/lib/auth/oauth-token-refusal.ts), never in the response body;
@@ -15,12 +15,12 @@ Local changes to @better-auth/oauth-provider 1.7.31:
 - `resourceSeedMode: "none"`.
 Remove each item when upstream ships it.
 
-diff --git a/dist/authorize-J-KKLn2h.mjs b/dist/authorize-J-KKLn2h.mjs
+diff --git a/dist/authorize-CLD6hoUb.mjs b/dist/authorize-CLD6hoUb.mjs
 index 0338aed..ea41649 100644
---- a/dist/authorize-J-KKLn2h.mjs
-+++ b/dist/authorize-J-KKLn2h.mjs
+--- a/dist/authorize-CLD6hoUb.mjs
++++ b/dist/authorize-CLD6hoUb.mjs
 @@ -2,7 +2,7 @@ import { $ as getSupportedAuthMethods, A as parseClientMetadata, B as toAudience
- import { a as postLoginClearedParam, i as getSignedQueryIssuedAt, o as setSignedOAuthQueryParameterNames, r as canonicalizeOAuthQueryParams, s as signedQueryIssuedAtParam, t as PACKAGE_VERSION } from "./version-DHxxFgg2.mjs";
+ import { a as postLoginClearedParam, i as getSignedQueryIssuedAt, o as setSignedOAuthQueryParameterNames, r as canonicalizeOAuthQueryParams, s as signedQueryIssuedAtParam, t as PACKAGE_VERSION } from "./version-CVKNTj-V.mjs";
  import { isBrowserFetchRequest } from "@better-auth/core/utils/fetch-metadata";
  import { isLoopbackHost, isLoopbackIP, isPublicRoutableHost } from "@better-auth/core/utils/host";
 -import { INSECURE_REDIRECT_URI_MESSAGE, RedirectUriSyntaxSchema, SafeUrlSchema, isNativePrivateUseRedirectUri } from "@better-auth/core/utils/redirect-uri";
@@ -616,10 +616,10 @@ index 0338aed..ea41649 100644
  	let requestedScopes = query.scope?.split(" ").filter((s) => s);
  	if (requestedScopes) {
  		const validScopes = new Set(client.scopes ?? opts.scopes);
-diff --git a/dist/oauth-DI2LneuZ.d.mts b/dist/oauth-DI2LneuZ.d.mts
+diff --git a/dist/oauth-1pvuT81v.d.mts b/dist/oauth-1pvuT81v.d.mts
 index 26784a7..85c5e8d 100644
---- a/dist/oauth-DI2LneuZ.d.mts
-+++ b/dist/oauth-DI2LneuZ.d.mts
+--- a/dist/oauth-1pvuT81v.d.mts
++++ b/dist/oauth-1pvuT81v.d.mts
 @@ -1242,6 +1242,8 @@ interface OAuthOptions<Scopes extends readonly Scope[] = InternallySupportedScop
    /**
     * Controls whether boot-time `resources` config overwrites DB-edited rows.
