@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import * as v from "valibot";
@@ -28,13 +28,17 @@ import {
   caseLawSources,
   relations,
 } from "@/api/db/schema";
+import { envBase } from "@/api/env-base";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import { observeDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import {
+  attachToHeldDecision,
   type AttachToHeldDecisionOptions,
   previewHostIdentifierChange,
 } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
+import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import { writeOwnedRawPayload } from "@/api/handlers/case-law/ingestion/pipeline/raw-payload";
 import { sourceContractForAdapter } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -51,11 +55,14 @@ import {
 } from "@/api/lib/legal-search/collection-document-part";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
 import {
+  openRawSourceWriteWindow,
   RAW_SOURCE_FAMILY,
   rawSourcePayloadKey,
 } from "@/api/lib/legal-search/raw-source-storage";
+import { logger } from "@/api/lib/observability/logger";
 import { WITHHELD_DESCRIPTOR } from "@/api/tests/helpers/controlled-source-row";
 import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import {
   createIngestionRoleScopedDb,
   createTestPglite,
@@ -930,4 +937,206 @@ test("the identifier preview answers what the attach write declares on its host"
   expect(atCap.preview).toEqual({ type: "too-many-identifiers" });
   expect(atCap.written.isErr()).toBe(true);
   expect(atCap.added).toEqual([]);
+});
+
+test("a parked record whose target holds other bytes is rejected without changing its host", async () => {
+  const f = await fixture(39);
+  const fake = startFakeS3();
+  const warned: unknown[] = [];
+  const warnSpy = spyOn(logger, "warn").mockImplementation(
+    (event, attributes) => {
+      warned.push({ event, ...attributes });
+    },
+  );
+  try {
+    // A held decision on another date parks the collection record for review.
+    await f.ingest(
+      {
+        ...f.input({ post: "other-date", ordinal: 0, text: "Other date" }),
+        decisionDate: "2024-02-02",
+      },
+      "publisher",
+    );
+    const page = "<h1>Section</h1><p>Parked section</p>";
+    const item = pageOf(
+      f.input({ post: "parked-part", ordinal: 1, text: "Parked section" }),
+      page,
+    );
+    expect(
+      (
+        await f.ingest(item, "collection", {
+          writer: writeOwnedRawPayload,
+        })
+      ).status,
+    ).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+    const parked = (await f.parts()).at(0) ?? panic("Parked row absent");
+    expect(parked.hostDecisionId).toBeNull();
+    expect(parked.sourceRawS3Key).toBeNull();
+
+    // The matching host arrives, while different bytes stand at its target key.
+    await f.ingest(
+      f.input({ post: "matching-host", ordinal: 0, text: "Matching host" }),
+      "publisher",
+    );
+    const hostId =
+      (
+        await db
+          .select({ id: caseLawDecisions.id })
+          .from(caseLawDecisions)
+          .where(
+            and(
+              eq(caseLawDecisions.sourceId, f.publisher.id),
+              eq(caseLawDecisions.sourceDocumentId, "matching-host"),
+            ),
+          )
+      ).at(0)?.id ?? panic("Matching host absent");
+    const targetKey = rawSourcePayloadKey({
+      owner: {
+        family: RAW_SOURCE_FAMILY.CASE_LAW,
+        sourceId: f.publisher.id,
+        documentId: hostId,
+      },
+      data: page,
+    });
+    const standing = "different standing bytes";
+    fake.put(envBase.S3_BUCKET, targetKey, standing, "text/html");
+
+    const rejected = await f.ingestOutcome(item, "collection", {
+      writer: writeOwnedRawPayload,
+    });
+    expect(rejected).toMatchObject({
+      status: "error",
+      error: { _tag: "RawSourceRecordError" },
+    });
+    const after = (await f.parts()).at(0) ?? panic("Parked row vanished");
+    expect(after.hostDecisionId).toBeNull();
+    expect(after.sourceRawS3Key).toBeNull();
+    expect(
+      new TextDecoder().decode(
+        fake.objects.get(`${envBase.S3_BUCKET}/${targetKey}`)?.bytes,
+      ),
+    ).toBe(standing);
+    expect(warned).toContainEqual(
+      expect.objectContaining({
+        event: "case_law.ingestion.source_raw_target_mismatch",
+        key: targetKey,
+        storedKey: null,
+      }),
+    );
+  } finally {
+    warnSpy.mockRestore();
+    fake.stop();
+  }
+});
+
+test("a companion moving hosts that meets other bytes at its new target stays unchanged on its previous host", async () => {
+  const f = await fixture(40);
+  const fake = startFakeS3();
+  const warned: unknown[] = [];
+  const warnSpy = spyOn(logger, "warn").mockImplementation(
+    (event, attributes) => {
+      warned.push({ event, ...attributes });
+    },
+  );
+  try {
+    const ecliOf = (n: number) => `ECLI:US:SCOTUS:2024:400${n}`;
+    for (const n of [1, 2]) {
+      await f.ingest(
+        {
+          ...f.input({
+            post: `held-${n}`,
+            ordinal: 0,
+            text: `Held ${n}`,
+            ecli: ecliOf(n),
+          }),
+          caseNumber: `24-400${n}`,
+        },
+        "publisher",
+      );
+    }
+    const hosts = await db
+      .select({ id: caseLawDecisions.id, ecli: caseLawDecisions.ecli })
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.sourceId, f.publisher.id));
+    const hostOf = (n: number) =>
+      hosts.find(({ ecli }) => ecli === ecliOf(n))?.id ??
+      panic("Host was not inserted");
+    const { hostAdapterKeys, metadataKey, metadataSchema } = f.declaration;
+    const attachment: HeldDecisionAttachment<string> = {
+      hostAdapterKeys,
+      metadataKey,
+      metadataSchema,
+      declaredIdentifierTypes: [],
+      recordKind: "companion",
+    };
+    const page = "<h1>Companion</h1><p>Retained companion text</p>";
+    const itemOn = (n: number) =>
+      pageOf(
+        f.input({
+          post: "companion-part",
+          ordinal: 1,
+          text: "Retained companion text",
+          ecli: ecliOf(n),
+        }),
+        page,
+      );
+    expect(
+      (
+        await f.ingest(itemOn(1), "collection", {
+          attachment,
+          writer: writeOwnedRawPayload,
+        })
+      ).status,
+    ).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+    const prior = (await f.parts()).at(0) ?? panic("Attachment absent");
+    expect(prior.hostDecisionId).toBe(hostOf(1));
+    expect(prior.sourceRawS3Key).not.toBeNull();
+
+    const targetKey = rawSourcePayloadKey({
+      owner: {
+        family: RAW_SOURCE_FAMILY.CASE_LAW,
+        sourceId: f.publisher.id,
+        documentId: hostOf(2),
+      },
+      data: page,
+    });
+    const standing = "different standing companion bytes";
+    fake.put(envBase.S3_BUCKET, targetKey, standing, "text/html");
+
+    const observation = observeDecision({
+      sourceId: f.collection.id,
+      input: plainTextIngestionResult(itemOn(2)),
+      heldDecisionAttachment: attachment,
+    }).unwrap();
+    const moved = (
+      await attachToHeldDecision({
+        declaration: attachment,
+        observation,
+        sourceId: f.collection.id,
+        scopedDb: f.scopedDb,
+        observedAt: new Date(Date.UTC(2026, 10, 19, 10, 5, 0)),
+        observationOrder: 100n,
+        rawWindow: openRawSourceWriteWindow(),
+        rawPayloadWriter: writeOwnedRawPayload,
+      })
+    ).unwrap();
+    expect(moved).toMatchObject({
+      type: "settled",
+      step: { status: PROCESS_DECISION_STATUS.COMPLETE, inserted: false },
+      disposition: { type: "unchanged", hostDecisionId: hostOf(1) },
+    });
+    const after = (await f.parts()).at(0) ?? panic("Attachment vanished");
+    expect(after.hostDecisionId).toBe(hostOf(1));
+    expect(after.sourceRawS3Key).toBe(prior.sourceRawS3Key);
+    expect(warned).toContainEqual(
+      expect.objectContaining({
+        event: "case_law.ingestion.source_raw_target_mismatch",
+        key: targetKey,
+        storedKey: prior.sourceRawS3Key,
+      }),
+    );
+  } finally {
+    warnSpy.mockRestore();
+    fake.stop();
+  }
 });

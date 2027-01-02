@@ -78,6 +78,11 @@ export default {
           "Reads a legislation source's own content-addressed original for ingestion.",
       },
       {
+        path: "apps/api/src/lib/legal-search/raw-source-storage.ts",
+        reason:
+          "Verifies an existing standing legislation or soft-law object on conditional write.",
+      },
+      {
         path: "apps/api/src/handlers/legislation/search-index.ts",
         reason:
           "Reads stored legislation text for its matching search index version.",

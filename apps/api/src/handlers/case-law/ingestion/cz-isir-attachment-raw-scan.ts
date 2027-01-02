@@ -115,7 +115,7 @@ const readProceeding = (payload: string) => {
 type RawScanIo = {
   head: typeof headS3ObjectWithSignal;
   list: typeof listS3ObjectPage;
-  read?: AdmittedPayloadReaders["readStoredRawFromS3"];
+  readStoredRaw?: AdmittedPayloadReaders["readStoredRawFromS3"];
 };
 
 const rawScanIo: RawScanIo = {
@@ -155,7 +155,8 @@ const readHistoricalKey = async ({
   const read = await readAdmittedCaseLawPayload(
     admission,
     async ({ readStoredRawFromS3 }) =>
-      await (io.read ?? readStoredRawFromS3)(
+      // oxlint-disable-next-line checked-stored-payload-read/checked-stored-payload-read -- Compared below with the whole key the host decision writes; a listed object under any other key is skipped, not refused.
+      await (io.readStoredRaw ?? readStoredRawFromS3)(
         key,
         RAW_ENVELOPE_MAX_BYTES,
         signal,

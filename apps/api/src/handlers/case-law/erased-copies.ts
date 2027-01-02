@@ -264,8 +264,8 @@ const removeDroppedCopy = async (
     await deleteRawKeys([address], signal);
     return;
   }
-  // Shared by content across a source: the source-wide sweep deletes it once
-  // it has proven that nothing live names it.
+  // Shared by content across a source: never deleted on one row's word;
+  // any single older copy removal is handled separately with owner approval.
   if (
     isLegacyCaseLawRawKey(address, sourceId) ||
     (hostSourceId !== null && isLegacyCaseLawRawKey(address, hostSourceId))

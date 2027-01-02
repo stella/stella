@@ -6,6 +6,7 @@ import {
   beforeEach,
   describe,
   expect,
+  spyOn,
   test,
 } from "bun:test";
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -20,7 +21,10 @@ import {
   plCourtsAdapter,
 } from "@stll/case-law-adapters/pl-courts";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
-import { PUBLISHER_REQUEST } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  PUBLISHER_REQUEST,
+  withSourceRawObjects,
+} from "@stll/case-law-ingestion-core/ingestion-types";
 import type {
   DecisionSupplement,
   IngestionResult,
@@ -42,6 +46,8 @@ import {
   caseLawDecisions,
   caseLawDecisionSupplements,
   caseLawIndexJobs,
+  caseLawIngestionFailureEvidence,
+  caseLawIngestionFailures,
   caseLawRemovalReconciliationItems,
   caseLawSearchDocuments,
   caseLawSources,
@@ -51,6 +57,10 @@ import {
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
 import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
+import {
+  buildCzNsSbirkaDecision,
+  czNsSbirkaAdapter,
+} from "@/api/handlers/case-law/ingestion/adapters/cz-ns-sbirka";
 import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import {
@@ -117,9 +127,12 @@ import {
   createReconcileAbsorptionHoldsTask,
   RECONCILE_ABSORPTION_HOLDS_TASK,
 } from "@/api/lib/scheduler/tasks/case-law-absorption-holds";
+import { czNsSbirkaRecordedPage } from "@/api/tests/helpers/case-law-enrolled-fixtures";
 import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
+import { DAMAGED_PAYLOADS } from "@/api/tests/helpers/damaged-payload";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   interruptedScopedDb,
@@ -243,6 +256,27 @@ const readStoredRaw: StoredRawResultReader = async (key) =>
   await Promise.resolve(
     Result.ok(fake.objects.get(`${envBase.S3_BUCKET}/${key}`)?.bytes ?? null),
   );
+
+const storedPayloadKeyOf = async (id: SafeId<"caseLawDecision">) =>
+  (
+    await db
+      .select({ key: caseLawDecisions.sourceRawS3Key })
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.id, id))
+  ).at(0)?.key ?? panic("the decision names no stored payload");
+
+/** Replace the decision's stored payload under the key it keeps. */
+const damageStoredPayload = async (
+  id: SafeId<"caseLawDecision">,
+  damage: (intact: Uint8Array) => Uint8Array,
+) => {
+  const key = await storedPayloadKeyOf(id);
+  const stored =
+    fake.objects.get(`${envBase.S3_BUCKET}/${key}`) ??
+    panic("the decision's payload is not stored");
+  fake.put(envBase.S3_BUCKET, key, damage(stored.bytes));
+  return key;
+};
 
 const reparseStoredRaw =
   plCourtsAdapter.reparseStoredRaw ??
@@ -508,6 +542,14 @@ const RULING = saosRow({
   judgmentDate: "2018-03-22",
   body: RULING_TEXT,
 });
+/** The same ruling, long enough that the middle of its payload is its text. */
+const LONG_RULING = saosRow({
+  id: 339_002,
+  judgmentType: "SENTENCE",
+  judgmentDate: "2018-03-22",
+  body: `${RULING_TEXT} `.repeat(40),
+});
+
 const REASONS = saosRow({
   id: 339_001,
   judgmentType: "REASONS",
@@ -1520,6 +1562,263 @@ test("the crawl places a page's reasons after its decisions, from the payload it
   );
 });
 
+const collectionDecision = (
+  postId: Parameters<typeof czNsSbirkaRecordedPage>[0],
+) =>
+  buildCzNsSbirkaDecision({
+    postId,
+    detailHtml: czNsSbirkaRecordedPage(postId),
+  }) ?? panic("Expected a recorded collection decision");
+
+test.each([
+  "decision",
+  "own part",
+  "supplement",
+  "outage",
+  "ledger outage",
+  "missing file",
+  "packed file",
+] as const)(
+  "a page advances only after accounting for a raw write failure (%s)",
+  async (kind) => {
+    const collection = kind === "own part";
+    const adapter = collection ? czNsSbirkaAdapter : plCourtsAdapter;
+    await db
+      .update(caseLawSources)
+      .set({ adapterKey: sql`'retired-' || ${caseLawSources.id}` })
+      .where(eq(caseLawSources.adapterKey, adapter.key));
+    const { sourceId } = await newSource(adapter.key);
+    const source =
+      (
+        await db
+          .select()
+          .from(caseLawSources)
+          .where(eq(caseLawSources.id, sourceId))
+      ).at(0) ?? panic("Missing source");
+    const pair = (id: number) => {
+      const common = {
+        caseNumber: `IV Ka ${id}/18`,
+        judgmentDate: "2018-03-12",
+      };
+      return {
+        ruling: decisionOf(
+          saosRow({
+            ...common,
+            id,
+            judgmentType: "SENTENCE",
+            body: RULING_TEXT,
+          }),
+        ),
+        reasons: supplementOf(
+          saosRow({
+            ...common,
+            id: id + 100,
+            judgmentType: "REASONS",
+            body: REASONS_TEXT,
+          }),
+        ),
+      };
+    };
+    const pairs = [301, 302, 303].map(pair);
+    const storedFile = kind === "missing file" || kind === "packed file";
+    const decisions = collection
+      ? [
+          collectionDecision("14085"),
+          collectionDecision("14098"),
+          collectionDecision("14095"),
+        ]
+      : pairs.map(({ ruling }, index) => {
+          if (!storedFile || index !== 1) {
+            return ruling;
+          }
+          const sha256 = sha256Hex("file");
+          return {
+            ...ruling,
+            sourceRaw: withSourceRawObjects(
+              ruling.sourceRaw ?? panic("Missing envelope"),
+              {
+                document: {
+                  sha256,
+                  byteLength: 4,
+                  contentType: "application/pdf",
+                  location:
+                    kind === "packed file"
+                      ? "pack:old"
+                      : `case-law/raw/${sourceId}/files/${sha256}`,
+                },
+              },
+            ),
+          };
+        });
+    const supplements =
+      kind === "supplement" ? pairs.map(({ reasons }) => reasons) : [];
+    const newer = collection ? collectionDecision("14047") : pair(304).ruling;
+    const middle =
+      supplements.at(1)?.document ??
+      decisions.at(1) ??
+      panic("Missing middle record");
+    const raw = middle.sourceRaw ?? panic("Missing raw envelope");
+    const digest = sha256Hex(raw);
+    let prefix: string | undefined;
+    let target: string | undefined;
+    fake.stop();
+    fake = startFakeS3({
+      isRefused: ({ key, method }) => {
+        if (method !== "PUT") {
+          return false;
+        }
+        if (key.endsWith(digest)) {
+          prefix = key.slice(0, -digest.length);
+        }
+        // The collection stores the original page first and its encoded part second.
+        if (
+          prefix !== undefined &&
+          key.startsWith(prefix) &&
+          key.endsWith(digest) !== collection
+        ) {
+          if (kind === "outage") {
+            return true;
+          }
+          target = key;
+          fake.put(envBase.S3_BUCKET, key, "standing bytes");
+        }
+        return false;
+      },
+    });
+    const sourceLease =
+      (await acquireCaseLawSourceIngestionLease({ scopedDb, sourceId })) ??
+      panic("Expected source lease");
+    const originalFetchPage = adapter.fetchPage;
+    if (kind === "ledger outage") {
+      await client.exec(`
+        CREATE FUNCTION pg_temp.refuse_evidence() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'Storage unavailable' USING ERRCODE = '55P03'; END $$;
+        CREATE TRIGGER refuse_evidence BEFORE INSERT ON case_law_ingestion_failure_evidence
+        FOR EACH ROW EXECUTE FUNCTION pg_temp.refuse_evidence();
+      `);
+    }
+    const run = async (syncCursor: string | null) =>
+      await runIngestionPipeline({
+        publisherGate: getPublisherRequestGate(),
+        checkPublisherProceedings: undefined,
+        source: { ...source, syncCursor },
+        sourceLease,
+        scopedDb,
+        maxPages: 1,
+      });
+    const logs = installRecordingLogger();
+    try {
+      adapter.fetchPage = async () =>
+        Result.ok({
+          decisions,
+          supplements,
+          publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+          nextCursor: "next",
+        });
+      const first = await run(null);
+      if (kind === "outage" || kind === "ledger outage") {
+        expect(first.haltReason).not.toBeNull();
+        expect(first.nextCursor).toBeNull();
+        if (kind === "ledger outage") {
+          expect(first.haltReason).toMatch(/failure record/iu);
+        }
+        return;
+      }
+      expect(first.haltReason).toBeNull();
+      expect(first.nextCursor).toBe("next");
+      if (!storedFile) {
+        const key = target ?? panic("Expected an occupied target");
+        expect(
+          new TextDecoder().decode(
+            fake.objects.get(`${envBase.S3_BUCKET}/${key}`)?.bytes,
+          ),
+        ).toBe("standing bytes");
+      }
+      expect(
+        await db
+          .select({
+            id: caseLawIngestionFailures.recordIdentity,
+            tag: caseLawIngestionFailures.errorType,
+          })
+          .from(caseLawIngestionFailures)
+          .where(eq(caseLawIngestionFailures.sourceId, sourceId)),
+      ).toEqual([
+        {
+          id: middle.sourceDocumentId ?? panic("Missing publisher id"),
+          tag: "RawSourceRecordError",
+        },
+      ]);
+      expect(
+        logs.records
+          .filter(
+            ({ attributes }) =>
+              attributes?.["error.type"] === "RawSourceRecordError",
+          )
+          .map(({ message, severityText }) => ({ message, severityText })),
+      ).toEqual([
+        {
+          message:
+            kind === "supplement"
+              ? "case_law.ingestion.supplement_failed"
+              : "case_law.ingestion.decision_failed",
+          severityText: "ERROR",
+        },
+      ]);
+      const evidence = await scopedDb(
+        async (tx) =>
+          await tx
+            .select()
+            .from(caseLawIngestionFailureEvidence)
+            .where(eq(caseLawIngestionFailureEvidence.sourceId, sourceId)),
+      );
+      expect(evidence).toHaveLength(1);
+      expect(evidence.at(0)?.payload).toContain(JSON.stringify(raw));
+      if (kind === "supplement") {
+        expect(
+          (await supplementRow(sourceId, "401")).sourceRawS3Key,
+        ).not.toBeNull();
+        expect(
+          (await supplementRow(sourceId, "402")).sourceRawS3Key,
+        ).toBeNull();
+        expect(
+          (await supplementRow(sourceId, "403")).sourceRawS3Key,
+        ).not.toBeNull();
+      } else {
+        expect(evidence.at(0)?.retryClass).toBe("internal");
+        expect(
+          (await decisionRows(sourceId)).map((row) => row.sourceDocumentId),
+        ).toEqual(
+          decisions
+            .filter((row) => row !== middle)
+            .map((row) => row.sourceDocumentId ?? panic("Missing publisher id"))
+            .toSorted(byCodeUnit),
+        );
+      }
+      adapter.fetchPage = async () =>
+        Result.ok({
+          decisions: [newer],
+          publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+          nextCursor: null,
+        });
+      expect((await run(first.nextCursor)).haltReason).toBeNull();
+      expect(
+        (await decisionRows(sourceId)).some(
+          (row) => row.sourceDocumentId === newer.sourceDocumentId,
+        ),
+      ).toBe(true);
+    } finally {
+      logs.restore();
+      adapter.fetchPage = originalFetchPage;
+      await sourceLease.release();
+      if (kind === "ledger outage") {
+        await client.exec(
+          "DROP TRIGGER refuse_evidence ON case_law_ingestion_failure_evidence; DROP FUNCTION pg_temp.refuse_evidence()",
+        );
+      }
+    }
+  },
+);
+
 describe("the reasons' stored payload", () => {
   test("absorption releases the standalone decision's raw pack reference", async () => {
     const fixture = await newSource();
@@ -1595,6 +1894,115 @@ describe("the reasons' stored payload", () => {
       (await supplementRow(fixture.sourceId, sourceDocumentId)).sourceRawS3Key,
     ).toBe(packed);
     expect(fake.requests).toHaveLength(before);
+  });
+
+  test.each(["source", "target"] as const)(
+    "a supplement keeps its address when the copy %s holds other bytes",
+    async (side) => {
+      const fixture = await newSource();
+      await ingestDecision(fixture, decisionOf(RULING));
+      await ingestSupplement(fixture, supplementOf(REASONS));
+      const ruling = await decisionBy(fixture.sourceId, "339002");
+      const sourceDocumentId = "339001";
+      const target =
+        (await supplementRow(fixture.sourceId, sourceDocumentId))
+          .sourceRawS3Key ?? panic("no pointer");
+      const { bytes } =
+        fake.objects.get(`${envBase.S3_BUCKET}/${target}`) ??
+        panic("no stored payload");
+      const sourceWide = `case-law/raw/${fixture.sourceId}/${target.slice(target.lastIndexOf("/") + 1)}`;
+      if (side === "source") {
+        fake.put(envBase.S3_BUCKET, sourceWide, bytes.slice(1));
+        fake.objects.delete(`${envBase.S3_BUCKET}/${target}`);
+      } else {
+        fake.put(envBase.S3_BUCKET, sourceWide, bytes);
+        fake.put(envBase.S3_BUCKET, target, bytes.slice(1));
+      }
+      await db
+        .update(caseLawDecisionSupplements)
+        .set({ sourceRawS3Key: sourceWide })
+        .where(
+          and(
+            eq(caseLawDecisionSupplements.sourceId, fixture.sourceId),
+            eq(caseLawDecisionSupplements.sourceDocumentId, sourceDocumentId),
+          ),
+        );
+
+      expect(
+        await rehomeSupplementRaw({
+          scopedDb,
+          sourceId: fixture.sourceId,
+          sourceDocumentId,
+          judgmentId: ruling.id,
+        }),
+      ).toMatchObject({ status: "error" });
+      expect(
+        (await supplementRow(fixture.sourceId, sourceDocumentId))
+          .sourceRawS3Key,
+      ).toBe(sourceWide);
+      expect(fake.objects.has(`${envBase.S3_BUCKET}/${sourceWide}`)).toBe(true);
+    },
+  );
+
+  test("other bytes at the address a supplement would move to keep the intact pointer, log the key, and hold up no crawl", async () => {
+    const fixture = await newSource();
+    await ingestDecision(fixture, decisionOf(RULING));
+    await ingestSupplement(fixture, supplementOf(REASONS));
+    const target =
+      (await supplementRow(fixture.sourceId, "339001")).sourceRawS3Key ??
+      panic("no pointer");
+    const { bytes } =
+      fake.objects.get(`${envBase.S3_BUCKET}/${target}`) ??
+      panic("no stored payload");
+    const sourceWide = `case-law/raw/${fixture.sourceId}/${target.slice(target.lastIndexOf("/") + 1)}`;
+    const corrupted = bytes.slice(1);
+    fake.put(envBase.S3_BUCKET, sourceWide, bytes);
+    fake.put(envBase.S3_BUCKET, target, corrupted);
+    await db
+      .update(caseLawDecisionSupplements)
+      .set({ sourceRawS3Key: sourceWide })
+      .where(
+        and(
+          eq(caseLawDecisionSupplements.sourceId, fixture.sourceId),
+          eq(caseLawDecisionSupplements.sourceDocumentId, "339001"),
+        ),
+      );
+
+    const warned: unknown[] = [];
+    const warnSpy = spyOn(logger, "warn").mockImplementation(
+      (event, attributes) => {
+        warned.push({ event, ...attributes });
+      },
+    );
+    try {
+      // A step that is not complete makes the crawl read the page again.
+      expect(await ingestDecision(fixture, decisionOf(RULING))).toMatchObject({
+        status: PROCESS_DECISION_STATUS.COMPLETE,
+      });
+      expect(
+        (await supplementRow(fixture.sourceId, "339001")).sourceRawS3Key,
+      ).toBe(sourceWide);
+      expect(
+        await ingestSupplement(fixture, supplementOf(REASONS)),
+      ).toMatchObject({ status: PROCESS_DECISION_STATUS.COMPLETE });
+    } finally {
+      warnSpy.mockRestore();
+    }
+    // The pointer stays on the intact object; the target is not overwritten.
+    expect(
+      (await supplementRow(fixture.sourceId, "339001")).sourceRawS3Key,
+    ).toBe(sourceWide);
+    expect(fake.objects.has(`${envBase.S3_BUCKET}/${sourceWide}`)).toBe(true);
+    expect(
+      Buffer.from(
+        fake.objects.get(`${envBase.S3_BUCKET}/${target}`)?.bytes ?? [],
+      ).equals(corrupted),
+    ).toBe(true);
+    expect(warned).toContainEqual(
+      expect.objectContaining({
+        key: target,
+      }),
+    );
   });
 
   test("stands under their own row while they stand alone", async () => {
@@ -2332,6 +2740,61 @@ describe("the reasons' stored payload", () => {
       nextErasureRetry: null,
     });
   });
+
+  test.each(DAMAGED_PAYLOADS)(
+    "erased after joining a ruling whose stored payload is $form leave it withdrawn, counted as one that cannot be rebuilt",
+    async ({ damage }) => {
+      const fixture = await newSource();
+      await ingestSupplement(fixture, supplementOf(REASONS));
+      await ingestDecision(fixture, decisionOf(LONG_RULING));
+      const absorbed = await decisionBy(fixture.sourceId, "339001");
+      const ruling = await decisionBy(fixture.sourceId, "339002");
+      await advanceSourceCounter(fixture.sourceId);
+      const key = await damageStoredPayload(ruling.id, damage);
+
+      const erased = await redactCaseLawDecisionWithSupplementHolders({
+        reason: "takedown",
+        decisionId: absorbed.id,
+        scopedDb,
+        readStoredRaw,
+        reparseStoredRaw,
+        leaseWaitMs: 0,
+      });
+
+      expect(Result.isOk(erased) && erased.value.holders).toEqual([
+        {
+          type: "cannot-rebuild",
+          judgmentId: ruling.id,
+          reason: "stored-payload-rejected",
+        },
+      ]);
+      const withheld = await decisionBy(fixture.sourceId, "339002");
+      expect(withheld.fulltext).toBeNull();
+      expect(await publishedIds(fixture.sourceId)).not.toContain("339002");
+      expect(await storedPayloadKeyOf(ruling.id)).toBe(key);
+    },
+  );
+
+  test.each(DAMAGED_PAYLOADS)(
+    "placed under a ruling whose stored payload is $form stand alone, and the ruling keeps what it holds",
+    async ({ damage }) => {
+      const fixture = await newSource();
+      await ingestDecision(fixture, decisionOf(LONG_RULING));
+      const ruling = await decisionBy(fixture.sourceId, "339002");
+      const key = await damageStoredPayload(ruling.id, damage);
+
+      expect(await ingestSupplement(fixture, supplementOf(REASONS))).toEqual({
+        status: PROCESS_DECISION_STATUS.COMPLETE,
+        disposition: { type: "standalone", reason: "judgment-unreadable" },
+      });
+
+      expect(await decisionBy(fixture.sourceId, "339002")).toEqual(ruling);
+      expect(await storedPayloadKeyOf(ruling.id)).toBe(key);
+      expect((await decisionBy(fixture.sourceId, "339001")).fulltext).toContain(
+        REASONS_TEXT,
+      );
+    },
+  );
 
   test("erased from a ruling whose source has no rebuilding adapter leave it withdrawn, counted with that reason", async () => {
     const fixture = await newSource();

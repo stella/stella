@@ -23,6 +23,10 @@ import {
 import { setSharedStatementTimeout } from "@/api/db/shared-pool-timeouts";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
+  checkedPayloadReader,
+  isStoredPayloadMismatch,
+} from "@/api/lib/case-law/checked-payload-reader";
+import {
   decisionTextReadableSql,
   whileDecisionTextShownSql,
 } from "@/api/lib/case-law/decision-text-availability";
@@ -57,6 +61,7 @@ import {
   type CourtParagraphReader,
 } from "@/api/lib/legal-search/processed-field-inventory";
 import { LIMITS } from "@/api/lib/limits";
+import { logger } from "@/api/lib/observability/logger";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 
 const CENSUS_BATCH_SIZE = 50;
@@ -286,18 +291,31 @@ const readCensusRaw = async (
       : { type: "raw", bytes: utf8Encoder.encode(inline) };
   }
 
-  const raw = await readAdmittedCaseLawStoredRaw(
-    caseLawPayloadOwnerFromSelection({ decisionId: id, generation: key }),
-    key,
-    LIMITS.corpusPayloadMaxDecompressedBytes,
-    signal,
-    {
-      mode: "maintenance-strict",
-      timeoutMs: RAW_CENSUS_READ_TIMEOUT_MS,
-    },
-  );
+  const owner = caseLawPayloadOwnerFromSelection({
+    decisionId: id,
+    generation: key,
+  });
+  const raw = await checkedPayloadReader(
+    async (asked) =>
+      await readAdmittedCaseLawStoredRaw(
+        owner,
+        asked,
+        LIMITS.corpusPayloadMaxDecompressedBytes,
+        signal,
+        {
+          mode: "maintenance-strict",
+          timeoutMs: RAW_CENSUS_READ_TIMEOUT_MS,
+        },
+      ),
+  ).read(key);
   signal.throwIfAborted();
   if (raw.isErr()) {
+    if (isStoredPayloadMismatch(raw.error)) {
+      logger.warn("case_law.source_raw_census.payload_mismatched", {
+        decisionId: id,
+        key,
+      });
+    }
     const { cause } = raw.error;
     return CorpusMemberTombstonedError.is(cause) && cause.refusal === "erased"
       ? { type: "withheld" }

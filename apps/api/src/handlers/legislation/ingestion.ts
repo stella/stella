@@ -124,6 +124,7 @@ import { syncLegislationWorkIdentifiersTx } from "@/api/lib/legal-search/legisla
 import { syncLegislationWorkNamesTx } from "@/api/lib/legal-search/legislation-work-names";
 import {
   RAW_SOURCE_FAMILY,
+  rawCopyTargetMismatchKey,
   rawSourcePayloadKey,
   writeRawSourcePayload,
 } from "@/api/lib/legal-search/raw-source-storage";
@@ -460,9 +461,11 @@ const storeSourceRaw = async ({
     catch: (cause) => cause,
   });
   if (Result.isError(written)) {
+    const mismatchKey = rawCopyTargetMismatchKey(written);
     logger.error("legislation.ingestion.source_raw_write_failed", {
       sourceId: input.sourceId,
       eli: input.eli,
+      ...(mismatchKey === null ? {} : { key: mismatchKey }),
     });
     captureError(
       written.error,

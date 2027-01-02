@@ -82,7 +82,6 @@ import {
   copyRawObject,
   deleteRawKeys,
   eraseRawDocument,
-  isUnmovableRawObjectError,
   openRawSourceWriteWindow,
   RAW_KEY_OWNERSHIP,
   RAW_SOURCE_FAMILY,
@@ -126,6 +125,8 @@ type RehomeSupplementRawOptions = {
  * source-wide older layout is shared and left to the legacy sweep. A packed
  * address stays on the supplement so erasure can tombstone it with that row.
  * An absent standalone object leaves the pointer clear until the next observation.
+ * Other bytes already at the new address are a failure: the pointer stays, and
+ * so does the copy it names.
  */
 export const rehomeSupplementRaw = async ({
   scopedDb,
@@ -256,11 +257,7 @@ export const rehomeSupplementRaw = async ({
     signal,
   });
   if (Result.isError(copied)) {
-    if (!isUnmovableRawObjectError(copied.error)) {
-      return copied;
-    }
-    await movePointer(null);
-    return Result.ok(undefined);
+    return copied;
   }
   await movePointer(to);
   const formerJudgmentCopy =

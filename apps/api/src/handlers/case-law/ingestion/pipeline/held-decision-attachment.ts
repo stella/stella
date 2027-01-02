@@ -43,7 +43,10 @@ import {
   PROCESS_DECISION_STATUS,
   type ProcessResult,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
-import { writeOwnedRawPayload } from "@/api/handlers/case-law/ingestion/pipeline/raw-payload";
+import {
+  RawSourceRecordError,
+  writeOwnedRawPayload,
+} from "@/api/handlers/case-law/ingestion/pipeline/raw-payload";
 import {
   type AttemptStep,
   RECONCILE_CONTENTION,
@@ -108,7 +111,10 @@ import {
   type HeldDecisionReview,
 } from "@/api/lib/legal-search/held-decision-attachment-values";
 import { resolveHeldDecisionCandidates } from "@/api/lib/legal-search/held-decision-candidates";
-import type { RawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
+import {
+  rawCopyTargetMismatchKey,
+  type RawSourceWriteWindow,
+} from "@/api/lib/legal-search/raw-source-storage";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -1512,7 +1518,10 @@ export const stageOwnCollectionPart = async ({
   s3Policy,
   rawPayloadWriter = writeOwnedRawPayload,
 }: StageOwnCollectionPartOptions): Promise<
-  Result<OwnCollectionPartStage, UnpersistableDecisionFieldError>
+  Result<
+    OwnCollectionPartStage,
+    UnpersistableDecisionFieldError | RawSourceRecordError
+  >
 > => {
   const prepared = prepareDocumentPart(declaration, observed);
   if (Result.isError(prepared)) {
@@ -1549,6 +1558,18 @@ export const stageOwnCollectionPart = async ({
   const stored = attempted.andThen((result) => result);
   if (Result.isError(stored)) {
     signal?.throwIfAborted();
+    const targetMismatchKey = rawCopyTargetMismatchKey(stored);
+    if (targetMismatchKey !== null) {
+      logger.warn("case_law.ingestion.source_raw_target_mismatch", {
+        sourceId,
+        decisionId,
+        key: targetMismatchKey,
+      });
+    }
+    const refusal = RawSourceRecordError.fromWrite(stored.error, decisionId);
+    if (refusal !== null) {
+      return Result.err(refusal);
+    }
     observeFailure(stored.error, {
       sink: heldDecisionRawWriteFailed,
       ctx: { source: sourceId, decisionId, step: "stageOwnCollectionPart" },
@@ -1786,6 +1807,21 @@ const attachmentChange = (
 };
 
 /**
+ * The host a stored attachment still belongs to when a raw rewrite meets other
+ * bytes at its target, or null when no attached raw pointer exists to retain.
+ */
+const retainedHostOnTargetMismatch = (
+  stored: StoredAttachment | undefined,
+): SafeId<"caseLawDecision"> | null => {
+  if (stored === undefined) {
+    return null;
+  }
+  return stored.hostDecisionId !== null && stored.sourceRawS3Key !== null
+    ? stored.hostDecisionId
+    : null;
+};
+
+/**
  * The write-time step of a source that declares `HeldDecisionAttachment`:
  * attach the record to the one held decision it names, park it when several
  * or a withdrawn one match, or hand it back to be written as a decision of
@@ -1797,7 +1833,9 @@ export const attachToHeldDecision = async (
 ): Promise<
   Result<
     HeldDecisionAttachmentStep,
-    UnpersistableDecisionFieldError | IngestionFailureEvidenceError
+    | UnpersistableDecisionFieldError
+    | IngestionFailureEvidenceError
+    | RawSourceRecordError
   >
 > => {
   const { declaration, observation, sourceId, scopedDb, signal } = options;
@@ -1893,7 +1931,32 @@ export const attachToHeldDecision = async (
     if (isIsirProceedingWithdrawal(raw.error)) {
       return Result.ok(settled(null, TAKEN_DOWN));
     }
-    // Retryable: the record is not held yet, so the cursor holds it.
+    const targetMismatchKey = rawCopyTargetMismatchKey(raw);
+    if (targetMismatchKey !== null) {
+      logger.warn("case_law.ingestion.source_raw_target_mismatch", {
+        sourceId,
+        hostDecisionId: host.id,
+        sourceDocumentId,
+        key: targetMismatchKey,
+        storedKey: stored?.sourceRawS3Key ?? null,
+      });
+      const retainedHostId = retainedHostOnTargetMismatch(stored);
+      if (retainedHostId !== null) {
+        return Result.ok(
+          writeRoute === "own-row"
+            ? { type: "own-row" }
+            : settled({
+                type: "unchanged",
+                hostDecisionId: retainedHostId,
+              }),
+        );
+      }
+    }
+    const refusal = RawSourceRecordError.fromWrite(raw.error);
+    if (refusal !== null) {
+      return Result.err(refusal);
+    }
+    // Transport failures hold the cursor.
     observeFailure(raw.error, {
       sink: heldDecisionRawWriteFailed,
       ctx: {

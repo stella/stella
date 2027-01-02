@@ -15,6 +15,10 @@ import { Temporal } from "@stll/time";
 import { envBase } from "@/api/env-base";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
+  checkedPayloadReader,
+  isStoredPayloadMismatch,
+} from "@/api/lib/case-law/checked-payload-reader";
+import {
   caseLawPayloadOwnerFromSelection,
   readAdmittedCaseLawStoredRaw,
 } from "@/api/lib/case-law/payload-read-admission";
@@ -32,6 +36,14 @@ import type {
   SourceBinaryInput,
 } from "@/api/lib/legal-search/raw-source-address";
 import { RAW_SOURCE_FAMILY } from "@/api/lib/legal-search/raw-source-family";
+import {
+  digestNamedByKey,
+  SHA256_HEX,
+} from "@/api/lib/legal-search/stored-payload-digest";
+import {
+  readStoredRawFromS3,
+  StoredRawBudgetError,
+} from "@/api/lib/legal-search/stored-raw";
 import { emitRawSourceStoredMetric } from "@/api/lib/observability/request-metrics";
 import {
   copyReplayS3Object,
@@ -105,57 +117,6 @@ export const rawSourcePayloadKey = ({
       owner satisfies never;
       return panic(`Unhandled raw source owner ${String(owner)}`);
   }
-};
-
-const SHA256_HEX = /^[0-9a-f]{64}$/u;
-
-/** The digest an object's key ends in; null for a key that names none. */
-const digestNamedByKey = (key: string): string | null => {
-  const name = key.slice(key.lastIndexOf("/") + 1);
-  return SHA256_HEX.test(name) ? name : null;
-};
-
-/** Why a stored key cannot say which bytes it should hold. */
-export const UNNAMED_PAYLOAD_KEY = {
-  /**
-   * A pack member. Its address carries the digest of the compressed frame,
-   * which the corpus reader compares before it decompresses, so the payload
-   * handed out has no digest of its own.
-   */
-  PACKED: "packed",
-  /** An object key that does not end in a digest. */
-  OTHER: "other",
-} as const;
-
-export type UnnamedPayloadKey =
-  (typeof UNNAMED_PAYLOAD_KEY)[keyof typeof UNNAMED_PAYLOAD_KEY];
-
-export type StoredPayloadDigestCheck =
-  | { type: "equal" }
-  | { type: "different"; digest: string }
-  | { type: "unnamed"; key: UnnamedPayloadKey };
-
-/**
- * Whether bytes read from storage are the ones {@link rawSourcePayloadKey}
- * named their object by. Takes the bytes as stored: decoding drops a
- * byte order mark and replaces a broken sequence.
- */
-export const checkStoredPayloadDigest = ({
-  key,
-  bytes,
-}: {
-  key: string;
-  bytes: Uint8Array;
-}): StoredPayloadDigestCheck => {
-  if (parseCorpusLocation(key).type === "packed") {
-    return { type: "unnamed", key: UNNAMED_PAYLOAD_KEY.PACKED };
-  }
-  const named = digestNamedByKey(key);
-  if (named === null) {
-    return { type: "unnamed", key: UNNAMED_PAYLOAD_KEY.OTHER };
-  }
-  const digest = hashSha256Hex(bytes);
-  return digest === named ? { type: "equal" } : { type: "different", digest };
 };
 
 /**
@@ -261,7 +222,7 @@ const putRawSourcePayload = async ({
   admission?: RawSourceUploadAdmission | undefined;
   owner: RawSourcePayloadOwner;
   key: string;
-}): Promise<void> => {
+}): Promise<"written" | "existing"> => {
   signal?.throwIfAborted();
   if (key !== storedKey) {
     const status = await createS3ObjectIfAbsent({
@@ -273,7 +234,7 @@ const putRawSourcePayload = async ({
     });
     switch (status) {
       case S3_OBJECT_CREATE_STATUS.EXISTING:
-        return;
+        return "existing";
       case S3_OBJECT_CREATE_STATUS.WRITTEN:
         admission?.onCreated(key);
         break;
@@ -299,6 +260,7 @@ const putRawSourcePayload = async ({
     kind: "payload",
     bytes: typeof data === "string" ? Buffer.byteLength(data) : data.byteLength,
   });
+  return "written";
 };
 
 /**
@@ -310,8 +272,9 @@ const putRawSourcePayload = async ({
  * key the row already records names an object with these exact bytes and is
  * not written at all, and any other key is created only if absent: a replay,
  * a late-landing retry or a concurrent writer of the same bytes adds no
- * version. A changed content type on the recorded key still re-uploads: it is
- * stored on the object, not derivable from the key.
+ * version. An object already standing at an unrecorded key is compared once
+ * before the key is returned. A changed content type on the recorded key still
+ * re-uploads: it is stored on the object, not derivable from the key.
  */
 export const writeRawSourcePayload = async ({
   owner,
@@ -324,7 +287,7 @@ export const writeRawSourcePayload = async ({
 }: WriteRawSourcePayloadOptions): Promise<string> => {
   const key = rawSourcePayloadKey({ owner, data });
   if (key !== storedKey || contentType !== storedContentType) {
-    await putRawSourcePayload({
+    const status = await putRawSourcePayload({
       owner,
       key,
       data,
@@ -333,6 +296,19 @@ export const writeRawSourcePayload = async ({
       ...(signal === undefined ? {} : { signal }),
       ...(s3Policy === undefined ? {} : { s3Policy }),
     });
+    if (status === "existing") {
+      const byteLength =
+        typeof data === "string" ? Buffer.byteLength(data) : data.byteLength;
+      const verified = await verifyStandingRawObject({
+        key,
+        byteLength,
+        signal,
+        s3Policy,
+      });
+      if (Result.isError(verified)) {
+        return await Promise.reject(verified.error);
+      }
+    }
   }
   return key;
 };
@@ -344,7 +320,8 @@ export type WriteRawSourcePayload = typeof writeRawSourcePayload;
  * {@link writeRawSourcePayload} for a decision's payload, which lives under
  * the decision's own prefix and so is written only inside the window of the
  * read that proved the decision live. A closed window is an error, and no
- * write starts.
+ * write starts. An existing object at an unrecorded key is compared before
+ * the key is returned.
  */
 export const writeCaseLawRawPayload = async ({
   owner,
@@ -356,7 +333,12 @@ export const writeCaseLawRawPayload = async ({
   signal,
   s3Policy,
 }: WriteCaseLawRawPayloadOptions): Promise<
-  Result<string, RawSourceWriteWindowClosedError>
+  Result<
+    string,
+    | RawSourceWriteWindowClosedError
+    | RawSourceObjectCopyError
+    | StoredRawReadError
+  >
 > => {
   const key = rawSourcePayloadKey({ owner, data });
   if (key === storedKey && contentType === storedContentType) {
@@ -370,7 +352,7 @@ export const writeCaseLawRawPayload = async ({
   if (Result.isError(open)) {
     return open;
   }
-  await putRawSourcePayload({
+  const status = await putRawSourcePayload({
     owner,
     key,
     data,
@@ -380,6 +362,21 @@ export const writeCaseLawRawPayload = async ({
     ...(signal === undefined ? {} : { signal }),
     ...(s3Policy === undefined ? {} : { s3Policy }),
   });
+  if (status === "existing") {
+    const byteLength =
+      typeof data === "string" ? Buffer.byteLength(data) : data.byteLength;
+    const verified = await verifyStandingCaseLawObject({
+      key,
+      byteLength,
+      owner,
+      window,
+      signal,
+      s3Policy,
+    });
+    if (Result.isError(verified)) {
+      return verified;
+    }
+  }
   return Result.ok(key);
 };
 
@@ -388,7 +385,8 @@ export const writeCaseLawRawPayload = async ({
  *
  * Content-addressed within its document and created only if absent, so
  * observing the same file again, by a crawl, a replay or a concurrent
- * worker, writes nothing.
+ * worker, writes nothing. An existing object at that address is compared once
+ * before the reference is returned.
  */
 export const writeSourceBinary = async ({
   window,
@@ -399,7 +397,14 @@ export const writeSourceBinary = async ({
   window: RawSourceWriteWindow;
   signal?: AbortSignal;
   s3Policy?: S3CredentialRefreshOptions;
-}): Promise<Result<SourceRawObjectRef, RawSourceWriteWindowClosedError>> => {
+}): Promise<
+  Result<
+    SourceRawObjectRef,
+    | RawSourceWriteWindowClosedError
+    | RawSourceObjectCopyError
+    | StoredRawReadError
+  >
+> => {
   signal?.throwIfAborted();
   const ref = sourceBinaryRef(input);
   const location = parseCorpusLocation(ref.location);
@@ -431,8 +436,32 @@ export const writeSourceBinary = async ({
         bytes: input.bytes.byteLength,
       });
       break;
-    case S3_OBJECT_CREATE_STATUS.EXISTING:
+    case S3_OBJECT_CREATE_STATUS.EXISTING: {
+      const verified =
+        input.family === RAW_SOURCE_FAMILY.CASE_LAW
+          ? await verifyStandingCaseLawObject({
+              key: location.key,
+              byteLength: input.bytes.byteLength,
+              owner: {
+                family: input.family,
+                sourceId: input.sourceId,
+                documentId: input.documentId,
+              },
+              window,
+              signal,
+              s3Policy,
+            })
+          : await verifyStandingRawObject({
+              key: location.key,
+              byteLength: input.bytes.byteLength,
+              signal,
+              s3Policy,
+            });
+      if (Result.isError(verified)) {
+        return verified;
+      }
       break;
+    }
     default:
       status satisfies never;
       return panic(`Unhandled raw object write status: ${String(status)}`);
@@ -560,11 +589,17 @@ export const homeRawPayloadObjects = ({
   const copies: RawObjectCopy[] = [];
   const homedEntries = new Map<string, SourceRawObjectRef>();
   for (const [part, ref] of named) {
-    if (classifyCaseLawRawKey(ref.location, owner) === RAW_KEY_OWNERSHIP.OWN) {
+    // Packed references cannot be rehomed, even when the address is
+    // malformed. Refuse them before parsing the address for ownership.
+    const packed = ref.location.startsWith("pack:");
+    if (
+      !packed &&
+      classifyCaseLawRawKey(ref.location, owner) === RAW_KEY_OWNERSHIP.OWN
+    ) {
       homedEntries.set(part, ref);
       continue;
     }
-    if (ref.location.startsWith("pack:") || !SHA256_HEX.test(ref.sha256)) {
+    if (packed || !SHA256_HEX.test(ref.sha256)) {
       return Result.err(
         new RawSourceObjectUnhomeableError({
           message: `Envelope names a file that cannot be copied: ${ref.location}`,
@@ -598,18 +633,40 @@ export const homeRawPayloadObjects = ({
 class RawSourceObjectCopyError extends TaggedError("RawSourceObjectCopyError")<{
   message: string;
   fromKey: string;
+  /** The standing destination key when `side === "target"`. */
+  targetKey?: string;
+  /** Which object is not the bytes the envelope states. */
+  side: "source" | "target";
 }> {}
 
 /**
- * The copy's source is absent or is not the bytes the envelope states: no
- * later attempt copies it either, as opposed to a transport failure.
+ * The copy's source is absent, or it or an object already at the target is
+ * not the bytes the envelope states: no later attempt copies it either, as
+ * opposed to a transport failure.
  */
 export const isUnmovableRawObjectError = (error: unknown): boolean =>
   error instanceof RawSourceObjectCopyError ||
   error instanceof RawSourceObjectUnhomeableError;
 
 /**
- * Why a copy did not happen: its source cannot be copied (see
+ * Whether a write or copy was refused for what stands at its target. Its
+ * source is then intact, and a caller keeps naming it.
+ */
+export const isRawCopyTargetMismatch = (error: unknown): boolean =>
+  error instanceof RawSourceObjectCopyError && error.side === "target";
+
+/** The standing target key refused by a target mismatch, or null. */
+export const rawCopyTargetMismatchKey = (
+  value: Result<unknown, unknown>,
+): string | null =>
+  Result.isError(value) &&
+  value.error instanceof RawSourceObjectCopyError &&
+  value.error.side === "target"
+    ? (value.error.targetKey ?? value.error.fromKey)
+    : null;
+
+/**
+ * Why a copy did not happen: it cannot be made (see
  * {@link isUnmovableRawObjectError}), the write window closed, or the
  * server-side copy or bounded read failed.
  */
@@ -625,6 +682,182 @@ export type RawSourceWriteFailure =
 
 /** Largest object a copy reads to check its bytes against its digest. */
 const RAW_COPY_VERIFY_MAX_BYTES = 64 * 1024 * 1024;
+/** Wall-clock bound when comparing an existing standing object on write. */
+const RAW_STANDING_VERIFY_TIMEOUT_MS = 60_000;
+
+type StandingRawObjectOptions = {
+  key: string;
+  owner: RawDocumentOwner;
+  window: RawSourceWriteWindow;
+  signal: AbortSignal;
+  s3Policy?: S3CredentialRefreshOptions | undefined;
+};
+
+/**
+ * Why an object that stands at an address is not the one its digest names,
+ * or null when it is. One read.
+ */
+const standingRawObjectMismatch = async ({
+  key,
+  owner,
+  window,
+  signal,
+  s3Policy,
+}: StandingRawObjectOptions): Promise<
+  Result<string | null, StoredRawReadError>
+> => {
+  const standing = checkedPayloadReader(
+    async (asked) =>
+      await readAdmittedCaseLawStoredRaw(
+        caseLawPayloadOwnerFromSelection({
+          decisionId: owner.documentId,
+          generation: String(window.closesAtMs),
+        }),
+        asked,
+        RAW_COPY_VERIFY_MAX_BYTES,
+        signal,
+        s3Policy,
+      ),
+  );
+  const read = await standing.read(key);
+  const mismatch = standing.mismatch();
+  if (mismatch !== null) {
+    return Result.ok(mismatch);
+  }
+  if (Result.isError(read)) {
+    return StoredRawBudgetError.is(read.error.cause)
+      ? Result.ok(`${key} holds more bytes than the payload states`)
+      : Result.err(read.error);
+  }
+  return Result.ok(
+    read.value === null ? `${key} was removed while it was compared` : null,
+  );
+};
+
+const verifyStandingCaseLawObject = async ({
+  key,
+  byteLength,
+  owner,
+  window,
+  signal,
+  s3Policy,
+}: {
+  key: string;
+  byteLength: number;
+  owner: RawDocumentOwner;
+  window: RawSourceWriteWindow;
+  signal?: AbortSignal | undefined;
+  s3Policy?: S3CredentialRefreshOptions | undefined;
+}): Promise<Result<void, RawSourceObjectCopyError | StoredRawReadError>> => {
+  const verifySignal =
+    signal ?? AbortSignal.timeout(RAW_STANDING_VERIFY_TIMEOUT_MS);
+  if (byteLength > RAW_COPY_VERIFY_MAX_BYTES) {
+    const standing = await headS3ObjectWithSignal(key, verifySignal, s3Policy);
+    if (standing === null || standing.contentLength !== byteLength) {
+      return Result.err(
+        new RawSourceObjectCopyError({
+          message: `${key} holds another length than the payload states`,
+          fromKey: key,
+          targetKey: key,
+          side: "target",
+        }),
+      );
+    }
+    return Result.ok(undefined);
+  }
+  const mismatch = await standingRawObjectMismatch({
+    key,
+    owner,
+    window,
+    signal: verifySignal,
+    s3Policy,
+  });
+  if (Result.isError(mismatch)) {
+    return mismatch;
+  }
+  return mismatch.value === null
+    ? Result.ok(undefined)
+    : Result.err(
+        new RawSourceObjectCopyError({
+          message: mismatch.value,
+          fromKey: key,
+          targetKey: key,
+          side: "target",
+        }),
+      );
+};
+
+const verifyStandingRawObject = async ({
+  key,
+  byteLength,
+  signal,
+  s3Policy,
+}: {
+  key: string;
+  byteLength: number;
+  signal?: AbortSignal | undefined;
+  s3Policy?: S3CredentialRefreshOptions | undefined;
+}): Promise<Result<void, RawSourceObjectCopyError | StoredRawReadError>> => {
+  const verifySignal =
+    signal ?? AbortSignal.timeout(RAW_STANDING_VERIFY_TIMEOUT_MS);
+  if (byteLength > RAW_COPY_VERIFY_MAX_BYTES) {
+    const standing = await headS3ObjectWithSignal(key, verifySignal, s3Policy);
+    if (standing === null || standing.contentLength !== byteLength) {
+      return Result.err(
+        new RawSourceObjectCopyError({
+          message: `${key} holds another length than the payload states`,
+          fromKey: key,
+          targetKey: key,
+          side: "target",
+        }),
+      );
+    }
+    return Result.ok(undefined);
+  }
+  const standing = checkedPayloadReader(
+    async (asked) =>
+      await readStoredRawFromS3(
+        asked,
+        RAW_COPY_VERIFY_MAX_BYTES,
+        verifySignal,
+        s3Policy,
+      ),
+  );
+  const read = await standing.read(key);
+  const mismatch = standing.mismatch();
+  if (mismatch !== null) {
+    return Result.err(
+      new RawSourceObjectCopyError({
+        message: mismatch,
+        fromKey: key,
+        targetKey: key,
+        side: "target",
+      }),
+    );
+  }
+  if (Result.isError(read)) {
+    return StoredRawBudgetError.is(read.error.cause)
+      ? Result.err(
+          new RawSourceObjectCopyError({
+            message: `${key} holds more bytes than the payload states`,
+            fromKey: key,
+            targetKey: key,
+            side: "target",
+          }),
+        )
+      : Result.err(read.error);
+  }
+  return read.value === null
+    ? Result.err(
+        new RawSourceObjectCopyError({
+          message: `${key} was removed while it was compared`,
+          fromKey: key,
+          targetKey: key,
+          side: "target",
+        }),
+      )
+    : Result.ok(undefined);
+};
 
 /**
  * Copy one object into its document.
@@ -634,8 +867,9 @@ const RAW_COPY_VERIFY_MAX_BYTES = 64 * 1024 * 1024;
  * states, or that is not stored at all cannot be copied, on this attempt or
  * any later one. The bytes are checked by reading them, up to a bound; a
  * larger object is copied server-side and trusted by its name. An object
- * already at the destination holds the same bytes, since that key is the
- * same digest, and is not copied again.
+ * already at the destination is not copied again and never overwritten: it is
+ * read once, under the same bound, and refused when it is not the bytes its
+ * name states.
  */
 export const copyRawObject = async ({
   copy: { fromKey, ref },
@@ -651,7 +885,18 @@ export const copyRawObject = async ({
   s3Policy?: S3CredentialRefreshOptions;
 }): Promise<Result<void, RawObjectCopyFailure>> => {
   const uncopyable = (message: string) =>
-    Result.err(new RawSourceObjectCopyError({ message, fromKey }));
+    Result.err(
+      new RawSourceObjectCopyError({ message, fromKey, side: "source" }),
+    );
+  const targetRefused = (message: string, targetKey: string) =>
+    Result.err(
+      new RawSourceObjectCopyError({
+        message,
+        fromKey,
+        targetKey,
+        side: "target",
+      }),
+    );
   if (digestNamedByKey(fromKey) !== ref.sha256) {
     return uncopyable(`A copy source is not named by its digest: ${fromKey}`);
   }
@@ -665,8 +910,30 @@ export const copyRawObject = async ({
   if (location.type !== "object") {
     return panic(`Unexpected raw object location ${ref.location}`);
   }
-  if ((await headS3ObjectWithSignal(location.key, signal, s3Policy)) !== null) {
-    return Result.ok(undefined);
+  const standing = await headS3ObjectWithSignal(location.key, signal, s3Policy);
+  if (standing !== null) {
+    if (standing.contentLength !== ref.byteLength) {
+      return targetRefused(
+        `${location.key} holds another length than its reference states`,
+        location.key,
+      );
+    }
+    if (ref.byteLength > RAW_COPY_VERIFY_MAX_BYTES) {
+      return Result.ok(undefined);
+    }
+    const mismatch = await standingRawObjectMismatch({
+      key: location.key,
+      owner,
+      window,
+      signal,
+      s3Policy,
+    });
+    if (Result.isError(mismatch)) {
+      return mismatch;
+    }
+    return mismatch.value === null
+      ? Result.ok(undefined)
+      : targetRefused(mismatch.value, location.key);
   }
   const admit = async () => {
     await window.admission?.beforeUpload(location.key);
@@ -708,25 +975,27 @@ export const copyRawObject = async ({
   if (Result.isError(openForRead)) {
     return openForRead;
   }
-  const read = await readAdmittedCaseLawStoredRaw(
-    caseLawPayloadOwnerFromSelection({
-      decisionId: owner.documentId,
-      generation: String(window.closesAtMs),
-    }),
-    fromKey,
-    RAW_COPY_VERIFY_MAX_BYTES,
-    signal,
-    s3Policy,
-  );
+  // The key was proven above to name the reference's digest.
+  const read = await checkedPayloadReader(
+    async (key) =>
+      await readAdmittedCaseLawStoredRaw(
+        caseLawPayloadOwnerFromSelection({
+          decisionId: owner.documentId,
+          generation: String(window.closesAtMs),
+        }),
+        key,
+        RAW_COPY_VERIFY_MAX_BYTES,
+        signal,
+        s3Policy,
+      ),
+  ).read(fromKey);
   if (Result.isError(read)) {
-    return read;
+    return isStoredPayloadMismatch(read.error)
+      ? uncopyable(read.error.message)
+      : read;
   }
   const bytes = read.value;
-  if (
-    bytes === null ||
-    bytes.byteLength !== ref.byteLength ||
-    hashSha256Hex(bytes) !== ref.sha256
-  ) {
+  if (bytes === null || bytes.byteLength !== ref.byteLength) {
     return uncopyable(
       `A copy source does not hold the bytes its name states: ${fromKey}`,
     );
@@ -746,6 +1015,18 @@ export const copyRawObject = async ({
   });
   if (status === S3_OBJECT_CREATE_STATUS.WRITTEN) {
     window.admission?.onCreated(location.key);
+  } else {
+    const verified = await verifyStandingCaseLawObject({
+      key: location.key,
+      byteLength: ref.byteLength,
+      owner,
+      window,
+      signal,
+      s3Policy,
+    });
+    if (Result.isError(verified)) {
+      return verified;
+    }
   }
   return Result.ok(undefined);
 };

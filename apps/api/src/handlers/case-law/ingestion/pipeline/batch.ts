@@ -47,6 +47,7 @@ import type {
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { openPackStage } from "@/api/handlers/case-law/ingestion/pipeline/pack-stage";
 import type { PackStage } from "@/api/handlers/case-law/ingestion/pipeline/pack-stage";
+import { RawSourceRecordError } from "@/api/handlers/case-law/ingestion/pipeline/raw-payload";
 import { createSourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import type { SourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
@@ -364,6 +365,10 @@ const rejectDecision = ({
     defect: EVIDENCE_RETRY_CLASS.INTERNAL,
   }[grade];
   tally.failures.push({
+    provisionalDecisionId:
+      error instanceof RawSourceRecordError
+        ? error.provisionalDecisionId
+        : undefined,
     evidenceRetryClass,
     sourceId,
     caseNumber: input.caseNumber,

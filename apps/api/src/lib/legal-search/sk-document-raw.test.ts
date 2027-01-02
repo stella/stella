@@ -8,14 +8,23 @@ import {
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
 } from "@stll/case-law-ingestion-core/source-raw-envelope";
 
+import { envBase } from "@/api/env-base";
 import { createSafeId } from "@/api/lib/branded-types";
 import { caseLawPayloadOwnerFromSelection } from "@/api/lib/case-law/payload-read-admission";
-import { openRawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
+import {
+  isRawCopyTargetMismatch,
+  openRawSourceWriteWindow,
+  RAW_SOURCE_FAMILY,
+  rawSourcePayloadKey,
+  sourceBinaryRef,
+} from "@/api/lib/legal-search/raw-source-storage";
 import {
   captureSkDocumentRaw,
   SK_DOCUMENT_RAW_PART,
   SkDocumentRawMissingError,
+  skDocumentRawStorage,
 } from "@/api/lib/legal-search/sk-document-raw";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { memorySkDocumentRawStorage } from "@/api/tests/helpers/sk-document-raw-storage";
 
 const bytes = new TextEncoder().encode("%PDF-1.7 not a pdf");
@@ -126,4 +135,58 @@ describe("deferred document raw capture", () => {
     expect(result.error).toBeInstanceOf(SkDocumentRawMissingError);
     expect(memory.objects.size).toBe(0);
   });
+
+  test.each(["binary", "envelope"] as const)(
+    "refuses capture when an existing target %s holds other bytes",
+    async (kind) => {
+      const fake = startFakeS3();
+      try {
+        const sourceId = createSafeId<"caseLawSource">();
+        const decisionId = createSafeId<"caseLawDecision">();
+        const owner = {
+          family: RAW_SOURCE_FAMILY.CASE_LAW,
+          sourceId,
+          documentId: decisionId,
+        } as const;
+        const parts = { listing: '{"id":9}' };
+        const raw = encodeSourceRawEnvelope(parts);
+        const binaryRef = sourceBinaryRef({
+          ...owner,
+          bytes,
+          contentType: "application/pdf",
+        });
+        const expectedEnvelope = encodeSourceRawEnvelope(parts, {
+          [SK_DOCUMENT_RAW_PART]: binaryRef,
+        });
+        const envelopeKey = rawSourcePayloadKey({
+          owner,
+          data: expectedEnvelope,
+        });
+        const targetKey = kind === "binary" ? binaryRef.location : envelopeKey;
+        fake.put(envBase.S3_BUCKET, targetKey, "other-bytes", "text/plain");
+
+        const captured = await captureSkDocumentRaw({
+          sourceId,
+          decisionId,
+          window: openRawSourceWriteWindow(),
+          storedKey: null,
+          storedContentType: null,
+          inlineRaw: raw,
+          bytes,
+          signal: new AbortController().signal,
+          storage: skDocumentRawStorage,
+          beforeRemoteEffect: async <T>(effect: () => Promise<T>) =>
+            await effect(),
+        });
+
+        expect(Result.isError(captured)).toBe(true);
+        if (Result.isError(captured)) {
+          expect(isRawCopyTargetMismatch(captured.error)).toBe(true);
+          expect(captured.error.message).toContain(targetKey);
+        }
+      } finally {
+        fake.stop();
+      }
+    },
+  );
 });

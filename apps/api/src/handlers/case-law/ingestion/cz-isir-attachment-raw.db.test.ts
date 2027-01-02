@@ -369,7 +369,7 @@ test("historical reads bind live hosts and admit only settled unreserved orphans
           contentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
         };
       },
-      read: async (key) => {
+      readStoredRaw: async (key) => {
         readKeys.push(key);
         return Result.ok(new TextEncoder().encode(payloadAt(key)));
       },
@@ -447,7 +447,7 @@ test("resumes a bounded historical scan and deletes only unreferenced objects of
                 ? "text/plain"
                 : SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
           }),
-        read: async (key) => {
+        readStoredRaw: async (key) => {
           expect(key).not.toBe(keyOf(oversized));
           const payload = raw.get(key);
           return await Promise.resolve(

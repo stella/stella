@@ -47,6 +47,7 @@ import type {
 import { unreadOutcomeOf } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
 import { shouldSkipRefresh } from "@/api/handlers/case-law/ingestion/refresh-policy";
 import type { SafeId } from "@/api/lib/branded-types";
+import { isStoredPayloadMismatch } from "@/api/lib/case-law/checked-payload-reader";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   clearedReadOutcomeMetadataSql,
@@ -675,6 +676,9 @@ export const resolveExistingDecisionPolicy = async ({
       logger.warn("case_law.ingestion.stored_source_fingerprint_unavailable", {
         decisionId: existing.id,
         "error.type": errorTag(fingerprint.error),
+        ...(isStoredPayloadMismatch(fingerprint.error)
+          ? { mismatchedPayloadOf: storedRawKey }
+          : {}),
       });
       // No comparable hash means the unchanged check cannot succeed, so the
       // incoming observation continues through the normal changed-write path.

@@ -85,6 +85,7 @@ import type {
   StoredIdentityConflictResult,
   StoredProcessResult,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import { RawSourceRecordError } from "@/api/handlers/case-law/ingestion/pipeline/raw-payload";
 import { createSourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import type { SourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import {
@@ -916,7 +917,7 @@ const settleOnExistingDecision = async (
     | "storedRederivation"
     | "endsWithdrawal"
   >,
-): Promise<AttemptStep | null> => {
+): Promise<AttemptStep | RawSourceRecordError | null> => {
   const { existing, inputProvenance } = rawOptions;
   if (
     inputProvenance.type === "stored" &&
@@ -1033,6 +1034,21 @@ const admitAttemptIdentity = async <
   return Result.ok({ type: "admitted", identity, prepared, rawOptions });
 };
 
+const settleRowWriteFailure = (
+  error: unknown,
+): Result<AttemptStep, unknown> => {
+  if (isPgError(error, PG_ERROR.CASE_LAW_MARKED_DECISION)) {
+    return Result.ok(COMPLETE_TAKEN_DOWN);
+  }
+  if (
+    isPgError(error, PG_ERROR.LOCK_NOT_AVAILABLE) ||
+    isConcurrentIdentityInsert(error)
+  ) {
+    return Result.ok(RECONCILE_CONTENTION);
+  }
+  return Result.err(error);
+};
+
 /**
  * One pass over a decision: resolve its identity, settle what an existing
  * row makes of it, store its raw payload, plan and write its row, then queue
@@ -1111,14 +1127,24 @@ const runDecisionAttempt = async <
     graphTurn,
     storedRederivation,
   });
+  if (settled instanceof RawSourceRecordError) {
+    return Result.err(settled);
+  }
   if (settled !== null) {
     return Result.ok(settled);
   }
   signal?.throwIfAborted();
   const sourceRawArtifact = await attemptRawArtifact(rawOptions);
-  if (sourceRawArtifact.type === "retry") {
+  if (sourceRawArtifact.type !== "acquired") {
     await abandonRawWrite();
-    return Result.ok(sourceRawArtifact.outcome);
+    if (sourceRawArtifact.type === "rejected") {
+      return Result.err(sourceRawArtifact.error);
+    }
+    return Result.ok(
+      sourceRawArtifact.type === "target-mismatch"
+        ? COMPLETE_WITHOUT_DECISION_WRITE
+        : sourceRawArtifact.outcome,
+    );
   }
   const rawArtifact = sourceRawArtifact.artifact;
   if (rawArtifact.s3UploadFailed) {
@@ -1216,16 +1242,7 @@ const runDecisionAttempt = async <
 
   if (Result.isError(rowWrite)) {
     await abandonRawWrite();
-    if (isPgError(rowWrite.error, PG_ERROR.CASE_LAW_MARKED_DECISION)) {
-      return Result.ok(COMPLETE_TAKEN_DOWN);
-    }
-    if (
-      isPgError(rowWrite.error, PG_ERROR.LOCK_NOT_AVAILABLE) ||
-      isConcurrentIdentityInsert(rowWrite.error)
-    ) {
-      return Result.ok(RECONCILE_CONTENTION);
-    }
-    return Result.err(rowWrite.error);
+    return settleRowWriteFailure(rowWrite.error);
   }
 
   if ("status" in rowWrite.value) {

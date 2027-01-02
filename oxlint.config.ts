@@ -2381,6 +2381,7 @@ const config = {
     "./.oxlint-plugins/confine-sql-close.ts",
     "./.oxlint-plugins/confine-online-ddl.ts",
     "./.oxlint-plugins/raw-hash-from-source-fingerprint.ts",
+    "./.oxlint-plugins/checked-stored-payload-read.ts",
     "./.oxlint-plugins/no-raw-sha256.ts",
     "./.oxlint-plugins/crypto-algorithm-policy.ts",
     "./.oxlint-plugins/no-hand-rolled-concurrency.ts",
@@ -8855,6 +8856,25 @@ const config = {
       rules: {
         "no-raw-cloudfront-viewer-header/no-raw-cloudfront-viewer-header":
           "error",
+      },
+    },
+    {
+      // Bytes of a stored source payload are compared with the digest their
+      // key names before anything reads them, so every transport is wrapped
+      // by `checkedPayloadReader`. No file is exempt: a reader that compares
+      // the bytes with its row's own digest or whole key says so inline.
+      files: [
+        "apps/api/src/**/*.ts",
+        "apps/api/scripts/**/*.ts",
+        ".oxlint-plugins/__fixtures__/checked-stored-payload-read.fixture.ts",
+      ],
+      excludeFiles: [
+        "**/*.test.ts",
+        "apps/api/src/tests/**/*.ts",
+        "**/__tests__/**",
+      ],
+      rules: {
+        "checked-stored-payload-read/checked-stored-payload-read": "error",
       },
     },
     {

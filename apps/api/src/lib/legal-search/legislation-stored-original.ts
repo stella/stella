@@ -24,6 +24,7 @@ type ReadLegislationOriginalOptions = {
 export const readLegislationOriginal = async ({
   sourceId,
   key,
+  // oxlint-disable-next-line checked-stored-payload-read/checked-stored-payload-read -- Compared below with the whole key this source writes, which also refuses another source's object.
   read = readStoredRawFromS3,
 }: ReadLegislationOriginalOptions) => {
   const owner = { family: RAW_SOURCE_FAMILY.LEGISLATION, sourceId } as const;

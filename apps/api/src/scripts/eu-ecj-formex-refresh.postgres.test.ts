@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -16,6 +16,7 @@ import {
 import { PARTIAL_OBSERVATION_KEY } from "@stll/case-law-ingestion-core/partial-observation";
 import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { encodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
 import { createIngestionDb, markRlsDatabase } from "@/api/db/scoped";
@@ -32,12 +33,15 @@ import {
   StoredCorpusValidationError,
 } from "@/api/lib/errors/tagged-errors";
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import { logger } from "@/api/lib/observability/logger";
+import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import {
   parseEcjFormexRefreshIds,
   runEcjFormexRefresh as runRefresh,
 } from "@/api/scripts/eu-ecj-formex-refresh";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import { DAMAGED_PAYLOADS } from "@/api/tests/helpers/damaged-payload";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { publisherRefusalFixture } from "@/api/tests/helpers/publisher-read";
 import { withdrawLinkedDecisions } from "@/api/tests/helpers/withdraw-linked-decisions";
@@ -606,6 +610,61 @@ if (!databaseUrl || !runPostgresTests) {
       expect(
         (await Bun.file(options.resultsOut).text()).trim().split("\n"),
       ).toHaveLength(ids.length);
+    });
+  });
+
+  test("a stored payload that is not the one its key names is a row outcome and the next row is refreshed", async () => {
+    await withFixture(async (options, { ids }) => {
+      const first = ids.at(0) ?? panic("Missing refresh fixture");
+      const intact = new TextEncoder().encode("The stored notice of a case.");
+      const key = `case-law/raw/${options.sourceId}/${sha256Hex(intact)}`;
+      await options.ingestionDb(
+        async (tx) =>
+          await tx
+            .update(caseLawDecisions)
+            .set({ sourceRawS3Key: key })
+            .where(
+              eq(caseLawDecisions.id, brandPersistedCaseLawDecisionId(first)),
+            ),
+      );
+      const asked: string[] = [];
+      for (const { form, damage } of DAMAGED_PAYLOADS) {
+        const warned: unknown[] = [];
+        const warnSpy = spyOn(logger, "warn").mockImplementation(
+          (event, attributes) => {
+            warned.push({ event, ...attributes });
+          },
+        );
+        let results: Awaited<ReturnType<typeof runEcjFormexRefresh>>;
+        try {
+          // db-await-in-loop: one dry run per damaged form
+          results = await runEcjFormexRefresh({
+            ...options,
+            apply: false,
+            resultsOut: `${options.resultsOut}.${form.replaceAll(" ", "-")}`,
+            readStoredRaw: async (read) =>
+              await Promise.resolve(
+                Result.ok(
+                  read === key
+                    ? damage(intact)
+                    : new TextEncoder().encode(read),
+                ),
+              ),
+            refreshStoredFormex: async ({ stored }) => {
+              asked.push(stored.sourceDocumentId ?? "");
+              return await Promise.resolve({ type: "notice-missing" });
+            },
+          });
+        } finally {
+          warnSpy.mockRestore();
+        }
+        expect(warned).toContainEqual(expect.objectContaining({ key }));
+        expect(results.map(({ id }) => id)).toEqual(ids);
+        expect(results.at(0)?.outcome).toBe("would-payload-mismatch");
+        expect(results.at(1)?.outcome).toBe("would-notice-missing");
+      }
+      expect(asked).not.toContain("62020CJ0001:cs");
+      expect(asked).toContain("62020CJ0002:cs");
     });
   });
 

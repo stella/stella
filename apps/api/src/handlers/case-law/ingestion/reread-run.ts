@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { and, eq } from "drizzle-orm";
 
+import type { StoredRawResultReader } from "@stll/case-law-ingestion-core/ingestion-types";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -49,7 +50,9 @@ export type RereadContext = {
   scopedDb: ScopedDb;
   sourceId: SafeId<"caseLawSource">;
   corpus: CaseLawCorpusDependencies;
-  raw?: typeof readAdmittedCaseLawStoredRaw;
+  raw?: (
+    ...args: Parameters<typeof readAdmittedCaseLawStoredRaw>
+  ) => ReturnType<StoredRawResultReader>;
   signal?: AbortSignal | undefined;
 };
 type Address = Pick<
@@ -65,6 +68,7 @@ export async function readPrior(
     sourceId,
     corpus,
     signal,
+    // oxlint-disable-next-line checked-stored-payload-read/checked-stored-payload-read -- Compared below with the whole key this decision writes, which also refuses another decision's object.
     raw = readAdmittedCaseLawStoredRaw,
   }: RereadContext,
   decisionId: string,

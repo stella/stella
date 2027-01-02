@@ -267,6 +267,7 @@ const loadCollectionSnapshots = async ({
     const raw = await readAdmittedCaseLawPayload(
       caseLawPayloadOwnerFromSelection({ decisionId, generation: rawSha256 }),
       async ({ readStoredRawFromS3 }) =>
+        // oxlint-disable-next-line checked-stored-payload-read/checked-stored-payload-read -- Compared below with the digest the row itself records, whatever its key names.
         await readStoredRawFromS3(rawKey, maxBytes, signal),
     );
     if (
@@ -428,6 +429,7 @@ const readLegacyCollectionBody = async (
       generation: attachment.retrievedAt.toISOString(),
     }),
     async ({ readStoredRawFromS3 }) =>
+      // oxlint-disable-next-line checked-stored-payload-read/checked-stored-payload-read -- Compared below, where a key that names no digest is refused too; the digest is kept as evidence.
       await readStoredRawFromS3(key, COLLECTION_DETAIL_MAX_BYTES),
   );
   if (Result.isError(raw) || raw.value === null) {

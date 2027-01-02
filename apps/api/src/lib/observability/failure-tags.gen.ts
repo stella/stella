@@ -547,6 +547,7 @@ export const FAILURE_TAGS = [
   "RawDocumentErasureIncompleteError",
   "RawSourceObjectCopyError",
   "RawSourceObjectUnhomeableError",
+  "RawSourceRecordError",
   "RawSourceWriteWindowClosedError",
   "ReadCommittedUnitError",
   "ReadOnlyDocxError",

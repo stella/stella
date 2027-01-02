@@ -1,5 +1,12 @@
 import { panic, Result } from "better-result";
-import { beforeAll, describe, expect, setSystemTime, test } from "bun:test";
+import {
+  beforeAll,
+  describe,
+  expect,
+  setSystemTime,
+  spyOn,
+  test,
+} from "bun:test";
 import { eq, sql } from "drizzle-orm";
 
 import { readPublisherCooldown } from "@stll/case-law-adapters/publisher-policy";
@@ -39,6 +46,7 @@ import {
   caseLawReconciliationItems,
   caseLawSources,
 } from "@/api/db/schema";
+import { envBase } from "@/api/env-base";
 import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
 import {
   euEcjAdapter,
@@ -50,6 +58,7 @@ import {
   resetPublisherGateFixtures,
 } from "@/api/handlers/case-law/ingestion/adapters/publisher-request-gate";
 import {
+  probeHeldCanaryPart,
   readDocumentCanary,
   selectDocumentCanary,
 } from "@/api/handlers/case-law/ingestion/pipeline/document-canary";
@@ -57,6 +66,7 @@ import {
   isHeldPublisherPartDeferral,
   withPublisherPartSourceKey,
 } from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
+import { registerPublisherPartRecovery } from "@/api/handlers/case-law/ingestion/pipeline/publisher-part-recovery";
 import { runReconciliationWorkUnit } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -79,6 +89,10 @@ import {
 } from "@/api/lib/legal-search/corpus-location";
 import { partialObservationFromMetadata } from "@/api/lib/legal-search/ingestion-normalization";
 import { OBSERVATION_DETAIL } from "@/api/lib/legal-search/partial-observation-sql";
+import {
+  RAW_SOURCE_FAMILY,
+  rawSourcePayloadKey,
+} from "@/api/lib/legal-search/raw-source-storage";
 import { reconciliationRevisionFingerprint } from "@/api/lib/legal-search/reconciliation-payload";
 import {
   countReconciliationItems,
@@ -87,8 +101,10 @@ import {
   selectDueReconciliationItems,
 } from "@/api/lib/legal-search/reconciliation-store";
 import { readStoredRawFromS3 } from "@/api/lib/legal-search/stored-raw";
+import { logger } from "@/api/lib/observability/logger";
 import { isRecord } from "@/api/lib/type-guards";
 import { EU_ECJ_BINDING } from "@/api/tests/helpers/case-law-enrolled-fixtures";
+import { DAMAGED_PAYLOADS } from "@/api/tests/helpers/damaged-payload";
 import {
   disableSortedPlansOtherThanIndexes,
   expectSourceLedCanaryPlan,
@@ -1797,6 +1813,182 @@ describe("the stored canary of a held document", () => {
           reason: "stored-copy-unreadable",
         }),
       ]);
+    },
+  );
+
+  test.each(DAMAGED_PAYLOADS)(
+    "a canary whose stored payload is $form is stepped over and asks the publisher nothing",
+    async ({ damage }) => {
+      const sourceId = await crawlSource(ADAPTER_KEYS.PL_KIO);
+      const id = "30317";
+      const canaryId = await insertCanary({
+        sourceId,
+        documentId: id,
+        payload: { id },
+        createdAt: new Date("2025-09-03"),
+      });
+      const intact = new TextEncoder().encode(
+        encodeSourceRawEnvelope({
+          listing: JSON.stringify({ id, note: "a stored listing ".repeat(20) }),
+        }),
+      );
+      const key = rawSourcePayloadKey({
+        owner: {
+          family: RAW_SOURCE_FAMILY.CASE_LAW,
+          sourceId,
+          documentId: canaryId,
+        },
+        data: intact,
+      });
+      await db
+        .update(caseLawDecisions)
+        .set({ sourceRaw: null, sourceRawS3Key: key })
+        .where(eq(caseLawDecisions.id, canaryId));
+      const reads: string[] = [];
+      let publisherReads = 0;
+      const failures = watchStoredCopyFailures();
+      try {
+        const outcome = await readDocumentCanary({
+          sourceId,
+          scopedDb,
+          corpus: postgresOnly,
+          state: {
+            documentId: "30306",
+            marker: {
+              type: "document-held",
+              scope: "document",
+              stopKind: "source_unreachable",
+              consecutiveCycles: 3,
+              reason: "Document request unavailable",
+            },
+          },
+          signal: new AbortController().signal,
+          cycleSignal: undefined,
+          withRemoteEffect: async (effect) => await effect(),
+          readStoredRaw: async (asked) => {
+            reads.push(asked);
+            return await Promise.resolve(Result.ok(damage(intact)));
+          },
+          identityOfStoredListing: (listing) =>
+            typeof listing["id"] === "string" ? listing["id"] : undefined,
+          buildDecision: async () => {
+            publisherReads += 1;
+            return await Promise.resolve({ type: "unkeyable" });
+          },
+        });
+        expect(outcome).toMatchObject({
+          skipped: [{ id: canaryId, reason: "stored-copy-unreadable" }],
+        });
+        expect(failures.records()).toEqual([
+          expect.objectContaining({ decisionId: canaryId, phase: "listing" }),
+        ]);
+        expect(failures.mismatches()).toEqual([
+          expect.objectContaining({
+            sourceId,
+            decisionId: canaryId,
+            documentId: id,
+            phase: "listing",
+            key,
+          }),
+        ]);
+      } finally {
+        failures.restore();
+      }
+      expect(publisherReads).toBe(0);
+      expect(reads).toEqual([key]);
+    },
+  );
+
+  test.each([
+    { form: "intact", damage: (intact: Uint8Array) => intact },
+    ...DAMAGED_PAYLOADS,
+  ])(
+    "a held part is probed at the address its stored payload names, payload $form",
+    async ({ form, damage }) => {
+      const sourceId = await crawlSource(ADAPTER_KEYS.PL_KIO);
+      const documentId = "30317";
+      const rowId = await insertCanary({
+        sourceId,
+        documentId,
+        payload: { id: documentId },
+        createdAt: new Date("2025-09-03"),
+      });
+      const named = { type: "formex", manifestationUri: "named" } as const;
+      const fallback = { type: "formex", manifestationUri: "legacy" } as const;
+      const read: string[] = [];
+      const probed: unknown[] = [];
+      const adapterKey = `stored-payload-probe-${sourceId}`;
+      registerPublisherPartRecovery(adapterKey, {
+        probe: async (target) => {
+          probed.push(target);
+          return await Promise.resolve(Result.ok({ type: "served" }));
+        },
+        targetFromRaw: (_part, raw) => {
+          read.push(raw);
+          return named;
+        },
+        legacyTarget: () => fallback,
+        evaluatePresence: () =>
+          panic("A probe does not ask whether the part is there"),
+      });
+      const payload = encodeSourceRawEnvelope({
+        listing: JSON.stringify({ id: documentId }),
+      });
+      const intact = new TextEncoder().encode(payload);
+      const key = rawSourcePayloadKey({
+        owner: {
+          family: RAW_SOURCE_FAMILY.CASE_LAW,
+          sourceId,
+          documentId: rowId,
+        },
+        data: intact,
+      });
+      await db
+        .update(caseLawDecisions)
+        .set({ sourceRaw: null, sourceRawS3Key: key })
+        .where(eq(caseLawDecisions.id, rowId));
+      const store = cycles.sourceObjects();
+      store.put(envBase.S3_BUCKET, key, damage(intact));
+      const warned: unknown[] = [];
+      const warnSpy = spyOn(logger, "warn").mockImplementation(
+        (event, attributes) => {
+          warned.push({ event, ...attributes });
+        },
+      );
+      try {
+        expect(
+          await probeHeldCanaryPart({
+            adapterKey,
+            sourceId,
+            scopedDb,
+            signal: new AbortController().signal,
+            state: {
+              documentId,
+              canaryPart: "formex",
+              marker: {
+                type: "document-held",
+                scope: "document",
+                stopKind: "source_unreachable",
+                consecutiveCycles: 3,
+                reason: "Document request unavailable",
+              },
+            },
+          }),
+        ).toEqual({ type: "served" });
+      } finally {
+        warnSpy.mockRestore();
+      }
+      expect(
+        store.requests.filter((request) => request.key === key),
+      ).toHaveLength(1);
+      // An address is never taken from bytes the key does not vouch for.
+      expect(read).toEqual(form === "intact" ? [payload] : []);
+      expect(probed).toEqual([form === "intact" ? named : fallback]);
+      if (form === "intact") {
+        expect(warned).toEqual([]);
+      } else {
+        expect(warned).toContainEqual(expect.objectContaining({ key }));
+      }
     },
   );
 

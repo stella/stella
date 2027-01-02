@@ -23,7 +23,6 @@ import {
 import {
   liveLegacyReferenceQuery,
   RAW_PREFIX_STATE,
-  sourceHasLiveLegacyReferences,
   sweepCaseLawRawDecision,
 } from "@/api/lib/legal-search/case-law-raw-sweeps";
 import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
@@ -57,7 +56,7 @@ const packedKey = packedAddress(0);
 
 let client: PGlite;
 let db: ReturnType<typeof drizzle>;
-type ReadTx = Parameters<typeof sourceHasLiveLegacyReferences>[0];
+type ReadTx = Parameters<typeof liveLegacyReferenceQuery>[0];
 let readTx: ReadTx;
 
 beforeAll(async () => {
@@ -117,25 +116,22 @@ afterAll(async () => {
 test(
   "source legacy probe seeks only live legacy pointers",
   async () => {
-    expect(await sourceHasLiveLegacyReferences(readTx, { sourceId })).toBe(
-      true,
-    );
     expect(
-      await sourceHasLiveLegacyReferences(readTx, {
-        sourceId,
-        exceptDecisionId: legacyId,
-      }),
-    ).toBe(false);
+      await liveLegacyReferenceQuery(readTx, { sourceId, limit: 10 }),
+    ).toEqual([{ id: legacyId, key: legacyKey, textWithdrawnAt: null }]);
 
     await db
       .update(caseLawDecisions)
       .set({ sourceRawS3Key: null })
       .where(eq(caseLawDecisions.id, legacyId));
-    expect(await sourceHasLiveLegacyReferences(readTx, { sourceId })).toBe(
-      false,
-    );
+    expect(
+      await liveLegacyReferenceQuery(readTx, { sourceId, limit: 10 }),
+    ).toEqual([]);
 
-    const query = liveLegacyReferenceQuery(readTx, { sourceId }).toSQL();
+    const query = liveLegacyReferenceQuery(readTx, {
+      sourceId,
+      limit: 1,
+    }).toSQL();
     const plan = await client.transaction(async (tx) => {
       await tx.query("SET LOCAL enable_seqscan = off");
       await tx.query("SET LOCAL enable_bitmapscan = off");

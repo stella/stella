@@ -21,11 +21,13 @@ import {
 import { envBase } from "@/api/env-base";
 import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import {
+  isRawCopyTargetMismatch,
   openRawSourceWriteWindow,
   RAW_SOURCE_FAMILY,
   rawSourcePayloadKey,
   sourceBinaryRef,
   writeCaseLawRawPayload,
+  writeRawSourcePayload,
   writeSourceBinary,
 } from "@/api/lib/legal-search/raw-source-storage";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -150,8 +152,11 @@ describe("storing a publisher file beside the decision's raw payload", () => {
 
     expect(second).toEqual(first);
     expect([...fake.versions.values()]).toEqual([1]);
-    // The repeat asked the store to create the object only if absent.
-    expect(fake.requests.at(-1)).toMatchObject({
+    // The repeat asked the store to create the object only if absent, then
+    // compared the standing bytes once.
+    expect(
+      fake.requests.findLast(({ method }) => method === "PUT"),
+    ).toMatchObject({
       method: "PUT",
       ifNoneMatch: "*",
     });
@@ -279,5 +284,98 @@ describe("storing a publisher's raw payload", () => {
     expect(
       fake.objects.get(`${envBase.S3_BUCKET}/${key}`)?.contentType,
     ).toMatch(/^text\/html\b/u);
+  });
+
+  test.each([
+    { length: "shorter", other: "<html>other</html>" },
+    {
+      length: "same",
+      other: "<html>a decisioX</html>",
+    },
+  ] as const)(
+    "refuses a case-law payload whose target already holds other bytes of $length length",
+    async ({ other }) => {
+      const key = rawSourcePayloadKey(payload);
+      fake.put(envBase.S3_BUCKET, key, other, "text/html");
+
+      const written = await writeCaseLawRawPayload({
+        ...payload,
+        storedKey: `case-law/raw/${SOURCE_ID}/${key.slice(key.lastIndexOf("/") + 1)}`,
+        storedContentType: "text/html",
+      });
+
+      expect(Result.isError(written)).toBe(true);
+      if (Result.isError(written)) {
+        expect(isRawCopyTargetMismatch(written.error)).toBe(true);
+        expect(written.error.message).toContain(key);
+      }
+      expect(
+        new TextDecoder().decode(
+          fake.objects.get(`${envBase.S3_BUCKET}/${key}`)?.bytes,
+        ),
+      ).toBe(other);
+    },
+  );
+
+  test.each([
+    { length: "shorter", other: "%PDF" },
+    { length: "same", other: "%PDF-1.4 a decisioX" },
+  ] as const)(
+    "refuses a binary file whose target already holds other bytes of $length length",
+    async ({ other }) => {
+      const input = fileInput("%PDF-1.4 a decision");
+      const ref = sourceBinaryRef(input);
+      const location = parseCorpusLocation(ref.location);
+      if (location.type !== "object") {
+        throw new Error("Expected object location");
+      }
+      fake.put(envBase.S3_BUCKET, location.key, other, "application/pdf");
+
+      const written = await writeSourceBinary(input);
+
+      expect(Result.isError(written)).toBe(true);
+      if (Result.isError(written)) {
+        expect(isRawCopyTargetMismatch(written.error)).toBe(true);
+        expect(written.error.message).toContain(location.key);
+      }
+      expect(
+        new TextDecoder().decode(
+          fake.objects.get(`${envBase.S3_BUCKET}/${location.key}`)?.bytes,
+        ),
+      ).toBe(other);
+    },
+  );
+
+  test("refuses a legislation payload whose target already holds other bytes", async () => {
+    const owner = {
+      family: RAW_SOURCE_FAMILY.LEGISLATION,
+      sourceId: SOURCE_ID,
+    } as const;
+    const data = "<statute>original</statute>";
+    const other = "<statute>altered!</statute>";
+    const key = rawSourcePayloadKey({ owner, data });
+    fake.put(envBase.S3_BUCKET, key, other, "application/xml");
+
+    const written = await Result.tryPromise({
+      try: async () =>
+        await writeRawSourcePayload({
+          owner,
+          data,
+          contentType: "application/xml",
+          storedKey: null,
+          storedContentType: null,
+        }),
+      catch: (cause) => cause,
+    });
+
+    expect(Result.isError(written)).toBe(true);
+    if (Result.isError(written)) {
+      expect(isRawCopyTargetMismatch(written.error)).toBe(true);
+    }
+    expect(
+      new TextDecoder().decode(
+        fake.objects.get(`${envBase.S3_BUCKET}/${key}`)?.bytes,
+      ),
+    ).toBe(other);
   });
 });

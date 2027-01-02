@@ -68,6 +68,7 @@ import {
   listingIdentityKey,
   parseListingIdentityKey,
   SOURCE_TOTAL_BASIS,
+  StoredRawReadError,
   unkeyableErrorTag,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
@@ -211,6 +212,11 @@ import {
   sourceTotalOriginOf,
 } from "@/api/handlers/case-law/ingestion/source-totals";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import {
+  type CheckedPayloadReader,
+  checkedPayloadReader,
+  isStoredPayloadMismatch,
+} from "@/api/lib/case-law/checked-payload-reader";
 import { censusScope } from "@/api/lib/case-law/completeness-census";
 import { recordCompletenessCensus } from "@/api/lib/case-law/completeness-census-writer";
 import { decisionAbsorptionSql } from "@/api/lib/case-law/decision-absorption";
@@ -218,6 +224,7 @@ import { decisionTextAvailabilitySelection } from "@/api/lib/case-law/decision-t
 import { selectAttachmentDocumentIds } from "@/api/lib/case-law/held-attachment-reads";
 import {
   bindAdmittedCaseLawEnvelopeObjects,
+  type CaseLawPayloadOwner,
   caseLawPayloadOwnerFromRow,
   readAdmittedCaseLawPayload,
 } from "@/api/lib/case-law/payload-read-admission";
@@ -929,7 +936,8 @@ type HeldDocumentIdsOptions = {
  * Which of these publisher document ids this source already holds, placed
  * where it belongs: a decision row of its own, or a supplement its judgment's
  * document holds in its current version with no standalone row left beside
- * it. A merged supplement with no standalone row is held; one with an
+ * it. A merged supplement needs its raw pointer too: placement writes it
+ * after the merge, so a failed placement may have only the text. One with an
  * unabsorbed, unredacted standalone row is listed again for absorption. A
  * supplement stored but not placed, with no held standalone row, is listed
  * again. So is an unmerged supplement with a textless, unmarked, unredacted
@@ -971,6 +979,7 @@ const selectHeldDocumentIds = async (
       .select({
         sourceDocumentId: caseLawDecisionSupplements.sourceDocumentId,
         merged: supplementIsMergedFor(caseLawDecisionSupplements),
+        rawKey: caseLawDecisionSupplements.sourceRawS3Key,
       })
       .from(caseLawDecisionSupplements)
       .where(
@@ -984,11 +993,8 @@ const selectHeldDocumentIds = async (
       .limit(documentIds.length),
     attached: await selectAttachmentDocumentIds(tx, { sourceId, documentIds }),
   }));
-  const supplementStateById = new Map(
-    supplements.map(
-      (row) =>
-        [row.sourceDocumentId, row.merged ? "merged" : "unmerged"] as const,
-    ),
+  const supplementById = new Map(
+    supplements.map((row) => [row.sourceDocumentId, row]),
   );
   const rowsById = new Map(
     decisions.flatMap((row) =>
@@ -1001,13 +1007,13 @@ const selectHeldDocumentIds = async (
     if (row === undefined && attached.has(sourceDocumentId)) {
       return true;
     }
-    const supplementState = supplementStateById.get(sourceDocumentId);
-    if (supplementState === "merged") {
-      return row === undefined || row.settled;
+    const supplement = supplementById.get(sourceDocumentId);
+    if (supplement?.merged) {
+      return row === undefined ? supplement.rawKey !== null : row.settled;
     }
     if (
       row !== undefined &&
-      supplementState === "unmerged" &&
+      supplement !== undefined &&
       !row.settled &&
       row.hasStoredDetail &&
       !row.hasStoredDocument
@@ -3890,6 +3896,81 @@ type RecheckTextlessHeldOptions = Pick<
 const isDocxBrakeTickExhausted = (budget: DocxBrakeTickBudget): boolean =>
   budget.busy || budget.used >= budget.max;
 
+const heldRowIdentity = ({
+  sourceDocumentId,
+  caseNumber,
+  language,
+}: {
+  sourceDocumentId: string | null;
+  caseNumber: string;
+  language: string;
+}): ListingIdentity =>
+  sourceDocumentId === null
+    ? { type: "case-number", caseNumber, language }
+    : { type: "document", sourceDocumentId };
+
+/** One row's stored payload, each object compared with its key and named. */
+const textlessRecheckPayloads = ({
+  adapterKey,
+  owner,
+  readStoredRaw,
+}: {
+  adapterKey: string;
+  owner: CaseLawPayloadOwner;
+  readStoredRaw: StoredRawResultReader | undefined;
+}): CheckedPayloadReader<[]> => {
+  const payloads = checkedPayloadReader(
+    async (key) =>
+      await readAdmittedCaseLawPayload(
+        owner,
+        async ({ readStoredRawFromS3 }) =>
+          await (readStoredRaw ?? readStoredRawFromS3)(key),
+      ),
+  );
+  return {
+    ...payloads,
+    read: async (key) => {
+      const read = await payloads.read(key);
+      if (read.isErr() && isStoredPayloadMismatch(read.error)) {
+        logger.warn(
+          "case_law.reconciliation.textless_recheck_payload_mismatched",
+          { adapterKey, decisionId: owner.decisionId, key },
+        );
+      }
+      return read;
+    },
+  };
+};
+
+/** What the recheck builds, refused when a part it read does not match. */
+const buildTextlessFromStored = async ({
+  recheck,
+  stored,
+  payloads,
+  payloadKey,
+  signal,
+}: {
+  recheck: NonNullable<SourceReconciliation["textlessHeldRecheck"]>;
+  stored: StoredRawReparseInput;
+  payloads: CheckedPayloadReader<[]>;
+  /** Null where the row itself holds the payload. */
+  payloadKey: string | null;
+  signal: AbortSignal | undefined;
+}): Promise<ReconciliationBuildOutcome> => {
+  const built = await recheck.buildDecisionFromStored(stored, signal);
+  const mismatch = payloads.mismatch();
+  return mismatch === null
+    ? built
+    : await Promise.reject(
+        new StoredRawReadError({
+          message: mismatch,
+          key: payloadKey ?? "the row's own payload",
+          cause: null,
+          permanent: true,
+        }),
+      );
+};
+
 const recheckTextlessHeldRows = async ({
   admitOwedBatch,
   adapterKey,
@@ -3982,18 +4063,17 @@ const recheckTextlessHeldRows = async ({
       redactedAt: row.redactedAt,
       textWithdrawnAt: row.textWithdrawnAt,
     });
-    const readRaw: StoredRawResultReader = async (key) =>
-      await readAdmittedCaseLawPayload(
-        owner,
-        async ({ readStoredRawFromS3 }) =>
-          await (readStoredRaw ?? readStoredRawFromS3)(key),
-      );
+    const payloads = textlessRecheckPayloads({
+      adapterKey,
+      owner,
+      readStoredRaw,
+    });
     let raw: Uint8Array;
     if (row.sourceRaw !== null) {
       raw = new TextEncoder().encode(row.sourceRaw);
     } else if (row.sourceRawS3Key !== null) {
       const { sourceRawS3Key } = row;
-      const stored = await readRaw(sourceRawS3Key);
+      const stored = await payloads.read(sourceRawS3Key);
       if (Result.isError(stored) || stored.value === null) {
         summary.failed += 1;
         if (Result.isError(stored)) {
@@ -4019,14 +4099,7 @@ const recheckTextlessHeldRows = async ({
       continue;
     }
 
-    const identity: ListingIdentity =
-      row.sourceDocumentId === null
-        ? {
-            type: "case-number",
-            caseNumber: row.caseNumber,
-            language: row.language,
-          }
-        : { type: "document", sourceDocumentId: row.sourceDocumentId };
+    const identity = heldRowIdentity(row);
     const identityKey = listingIdentityKey(identity);
     if (identityKey === null) {
       summary.failed += 1;
@@ -4043,7 +4116,7 @@ const recheckTextlessHeldRows = async ({
       readObject: bindAdmittedCaseLawEnvelopeObjects({
         owner,
         envelope: raw,
-        read: readRaw,
+        read: payloads.read,
       }),
       contentType: row.sourceRawContentType,
       caseNumber: row.caseNumber,
@@ -4071,7 +4144,13 @@ const recheckTextlessHeldRows = async ({
       summary,
       turn,
       buildDecision: async (_payload, buildSignal) =>
-        await recheck.buildDecisionFromStored(stored, buildSignal),
+        await buildTextlessFromStored({
+          recheck,
+          stored,
+          payloads,
+          payloadKey: row.sourceRawS3Key,
+          signal: buildSignal,
+        }),
       failureDisposition: "hold",
       signal,
       docxBrakeTickBudget,

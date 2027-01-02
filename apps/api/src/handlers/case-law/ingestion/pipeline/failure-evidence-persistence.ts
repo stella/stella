@@ -214,12 +214,16 @@ export const lockParkedDecisionTx = async (
 const protectFailureEvidenceTx = async (
   tx: Transaction,
   row: FailureEvidenceRow,
+  provisionalDecisionId?: SafeId<"caseLawDecision">,
 ): Promise<
   Result<FailureEvidenceRow | null, IngestionFailureEvidenceError>
 > => {
   const { sourceId, sourceDocumentId } = row;
   if (sourceDocumentId === undefined || sourceDocumentId === null) {
     return Result.ok(row);
+  }
+  if (provisionalDecisionId !== undefined) {
+    await lockSourceIdentitiesTx(tx, sourceId, [sourceDocumentId]);
   }
   const { attached, decisionIds } = await linkedDecisionsTx(tx, {
     sourceId,
@@ -237,7 +241,14 @@ const protectFailureEvidenceTx = async (
     live.some(({ redactedAt }) => redactedAt !== null) ||
     attached.some(({ withdrawnAt }) => withdrawnAt !== null);
   if (!withdrawn) {
-    if (live.length !== decisionIds.length) {
+    // A new decision reserves its identity before writing raw bytes. Only
+    // that exact, still unbacked reservation can account for an absent row.
+    const ownReservation =
+      provisionalDecisionId !== undefined &&
+      attached.length === 0 &&
+      decisionIds.length === 1 &&
+      decisionIds[0] === provisionalDecisionId;
+    if (live.length !== decisionIds.length && !ownReservation) {
       return Result.err(
         new IngestionFailureEvidenceError({
           message: "Publisher identity ownership is not available",
@@ -275,6 +286,7 @@ const protectFailureEvidenceTx = async (
 export type IngestionFailureRow =
   typeof caseLawIngestionFailures.$inferInsert & {
     replayEvidence?: IngestionFailureEvidence;
+    provisionalDecisionId?: SafeId<"caseLawDecision"> | undefined;
     identityKind?: IngestionFailureIdentityKind;
     evidenceRetryClass?: FailureEvidenceRow["retryClass"];
   };
@@ -567,6 +579,7 @@ export const writeIngestionFailureRowsTx = async (
   const rows = failures.map(
     ({
       replayEvidence: _evidence,
+      provisionalDecisionId: _provisional,
       identityKind: _kind,
       evidenceRetryClass: _retryClass,
       ...row
@@ -575,6 +588,7 @@ export const writeIngestionFailureRowsTx = async (
   const evidenceRows = failures.flatMap(
     ({
       replayEvidence,
+      provisionalDecisionId,
       recordIdentity,
       identityKind,
       evidenceRetryClass,
@@ -589,6 +603,7 @@ export const writeIngestionFailureRowsTx = async (
         : [
             {
               ...replayEvidence,
+              provisionalDecisionId,
               recordIdentity,
               identityKind,
               sourceId,
@@ -608,9 +623,13 @@ export const writeIngestionFailureRowsTx = async (
   );
   const protectedRows = [];
   const refusals = [];
-  for (const row of evidenceRows) {
+  for (const { provisionalDecisionId, ...row } of evidenceRows) {
     // db-await-in-loop: lock each known decision before retaining its publisher bytes
-    const protectedRow = await protectFailureEvidenceTx(tx, row);
+    const protectedRow = await protectFailureEvidenceTx(
+      tx,
+      row,
+      provisionalDecisionId,
+    );
     if (Result.isError(protectedRow)) {
       refusals.push(protectedRow.error);
     } else if (protectedRow.value !== null) {

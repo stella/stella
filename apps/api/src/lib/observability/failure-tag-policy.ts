@@ -560,6 +560,7 @@ export const TAGGED_FAILURE_REASON = {
   RawDocumentErasureIncompleteError: "tagged_failure",
   RawSourceObjectCopyError: "tagged_failure",
   RawSourceObjectUnhomeableError: "tagged_failure",
+  RawSourceRecordError: "tagged_failure",
   RawSourceWriteWindowClosedError: "tagged_failure",
   ReadCommittedUnitError: "tagged_failure",
   ReadOnlyDocxError: "tagged_failure",

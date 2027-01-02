@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { expect, mock, test } from "bun:test";
+import { expect, mock, spyOn, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -15,6 +15,7 @@ import {
 import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
 import { TimeoutError } from "@stll/concurrency/with-timeout";
 import { rejectionOf } from "@stll/property-testing/rejection";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -37,6 +38,7 @@ import {
   createStoredRawS3Reader,
   type readStoredRawFromS3,
 } from "@/api/lib/legal-search/stored-raw";
+import { logger } from "@/api/lib/observability/logger";
 import {
   createS3CredentialGuard,
   type S3CredentialRefreshOptions,
@@ -60,6 +62,7 @@ import {
   runQuarantineReplay,
 } from "@/api/scripts/eu-ecj-maintenance/quarantine";
 import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
+import { DAMAGED_PAYLOADS } from "@/api/tests/helpers/damaged-payload";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock, asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
@@ -792,7 +795,7 @@ test("rechecks each candidate after the health gate before deciding whether to w
 }, 120_000);
 
 // timeout: Applies the embedded schema and proves a stalled refresh leaves later candidates eligible.
-test("a hung raw credential refresh times out the affected row and the next row is promoted", async () => {
+test("a hung raw credential refresh or a mismatched payload fails its own row and the next row is promoted", async () => {
   const fixture = await createReplayFixture(["en", "fr"]);
   try {
     const { db, ids, shared } = fixture;
@@ -800,8 +803,8 @@ test("a hung raw credential refresh times out the affected row and the next row 
     if (first === undefined) {
       panic("Expected the English fixture row");
     }
-    const key = "test-stored-raw/english";
     const bytes = new TextEncoder().encode(await readFixture());
+    const key = `test-stored-raw/${sha256Hex(bytes)}`;
     await db
       .update(caseLawDecisions)
       .set({
@@ -862,6 +865,53 @@ test("a hung raw credential refresh times out the affected row and the next row 
       identity: `${celex}:en`,
       outcome: { type: "failed", reason: "raw-read-timeout" },
     });
+
+    // The English row alone is still quarantined; its copy is not the one
+    // its key names, so neither a plan nor the replay touches it.
+    const stored = async () =>
+      await db
+        .select()
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, first));
+    const before = await stored();
+    for (const { damage } of DAMAGED_PAYLOADS) {
+      const readStoredRaw = async () =>
+        await Promise.resolve(Result.ok(damage(bytes)));
+      shared.journal.mockClear();
+      const warned: unknown[] = [];
+      const warnSpy = spyOn(logger, "warn").mockImplementation(
+        (event, attributes) => {
+          warned.push({ event, ...attributes });
+        },
+      );
+      try {
+        // db-await-in-loop: one plan and one replay per damaged form
+        expect(
+          await runQuarantineReplay({ ...shared, mode: "plan", readStoredRaw }),
+        ).toMatchObject({
+          type: "quarantine-plan-incomplete",
+          attempted: 1,
+          failures: [{ identity: `${celex}:en`, reason: "payload-mismatch" }],
+        });
+        // db-await-in-loop: one plan and one replay per damaged form
+        expect(await fixture.apply(plan, { readStoredRaw })).toMatchObject({
+          type: "quarantine-remaining",
+          promotedThisRun: 0,
+          failed: 1,
+          remaining: 1,
+        });
+      } finally {
+        warnSpy.mockRestore();
+      }
+      expect(warned).toContainEqual(expect.objectContaining({ key }));
+      expect(shared.journal).toHaveBeenCalledWith({
+        type: "quarantine-candidate",
+        identity: `${celex}:en`,
+        outcome: { type: "failed", reason: "payload-mismatch" },
+      });
+      // db-await-in-loop: one read per damaged form
+      expect(await stored()).toEqual(before);
+    }
   } finally {
     await fixture.client.close();
   }

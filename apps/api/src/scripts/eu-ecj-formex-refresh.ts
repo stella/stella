@@ -23,6 +23,10 @@ import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipel
 import { decisionRecoveryRowFingerprint } from "@/api/handlers/case-law/ingestion/pipeline/recovery-fence";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  checkedPayloadReader,
+  isStoredPayloadMismatch,
+} from "@/api/lib/case-law/checked-payload-reader";
 import { loadableDecisionSql } from "@/api/lib/case-law/loadable-decision";
 import {
   type CaseLawIngestionHandle,
@@ -38,6 +42,7 @@ import {
   timestampCasToken,
 } from "@/api/lib/db/timestamp-cas";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
+import { logger } from "@/api/lib/observability/logger";
 import { iterateCursorPages } from "@/api/lib/pagination";
 
 import { hashArtifactBytes as rawDigest } from "./artifact-content-hash";
@@ -93,10 +98,10 @@ type RefreshRow = Pick<
   "id" | "sourceDocumentId" | "language"
 >;
 type RefreshOutcome = Awaited<ReturnType<typeof refreshEcjStoredFormex>>;
-type TerminalRefreshOutcome = Exclude<
-  RefreshOutcome["type"],
-  "rate-limited" | "held"
->;
+type TerminalRefreshOutcome =
+  | Exclude<RefreshOutcome["type"], "rate-limited" | "held">
+  /** The stored notice is not the one its key names; nothing was asked. */
+  | "payload-mismatch";
 type ResultOutcome =
   TerminalRefreshOutcome | "skipped-resume" | `would-${TerminalRefreshOutcome}`;
 export type EcjFormexRefreshResult = {
@@ -364,6 +369,7 @@ const REFRESH_OUTCOMES = {
   "formex-refused": true,
   "retryable-exhausted": true,
   "write-rejected": true,
+  "payload-mismatch": true,
 } as const satisfies Record<TerminalRefreshOutcome, true>;
 
 const isRefreshOutcome = (value: string): value is TerminalRefreshOutcome =>
@@ -463,9 +469,41 @@ const readRefreshRaw = async ({
           sourceRaw === null ? null : new TextEncoder().encode(sourceRaw),
         );
       }
-      return await (readStoredRaw ?? readStoredRawFromS3)(sourceRawS3Key);
+      return await checkedPayloadReader(
+        readStoredRaw ?? readStoredRawFromS3,
+      ).read(sourceRawS3Key);
     },
   );
+};
+
+const settleRefreshReadError = ({
+  rawError,
+  row,
+  sourceId,
+  apply,
+}: {
+  rawError: unknown;
+  row: Pick<
+    RefreshStoredRowOptions["row"],
+    "id" | "sourceDocumentId" | "sourceRawS3Key"
+  >;
+  sourceId: SafeId<"caseLawSource">;
+  apply: boolean;
+}): RowRefreshResult => {
+  const mismatch = isStoredPayloadMismatch(rawError);
+  if (mismatch) {
+    logger.warn("case_law.eu_ecj_formex_refresh.payload_mismatched", {
+      sourceId,
+      decisionId: row.id,
+      sourceDocumentId: row.sourceDocumentId,
+      key: row.sourceRawS3Key,
+    });
+  }
+  const outcome = mismatch ? "payload-mismatch" : "retryable-exhausted";
+  return {
+    type: "terminal",
+    outcome: apply ? outcome : `would-${outcome}`,
+  };
 };
 
 const refreshStoredRow = async ({
@@ -484,10 +522,12 @@ const refreshStoredRow = async ({
 }: RefreshStoredRowOptions): Promise<RowRefreshResult> => {
   const rawResult = await readRefreshRaw({ row, readStoredRaw });
   if (Result.isError(rawResult)) {
-    return {
-      type: "terminal",
-      outcome: apply ? "retryable-exhausted" : "would-retryable-exhausted",
-    };
+    return settleRefreshReadError({
+      rawError: rawResult.error,
+      row,
+      sourceId,
+      apply,
+    });
   }
   if (rawResult.value === null) {
     return {
