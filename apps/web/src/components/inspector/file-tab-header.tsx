@@ -161,6 +161,7 @@ export const fileTabHeaderActions = ({
   const startDownload = (variant: DownloadVariant) => {
     detached(
       downloadTabFile({
+        content: "screen",
         target: desktopEditTarget
           ? {
               ...desktopEditTarget,

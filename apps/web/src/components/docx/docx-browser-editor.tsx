@@ -494,15 +494,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
   // The final snapshot is taken while the draft closes, so nothing may change
   // the document then, the inspector included.
   const canEdit = isUnlocked && !autosave.isClosing;
-  useActiveDocxRegistration({
-    editorRef,
-    entityId,
-    fieldId,
-    canEdit,
-    requestEditMode,
-  });
-
-  const { handleFinalize, ...leaving } = useDocxSessionEnding({
+  const { handleFinalize, shownDocument, ...leaving } = useDocxSessionEnding({
     copySource: shown.copySource,
     autosave,
     collaboration: collaborationRuntime,
@@ -517,6 +509,16 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     previewFile,
     requestEditMode,
     setAutosaveStatus,
+  });
+  useActiveDocxRegistration({
+    editorRef,
+    entityId,
+    fieldId,
+    canEdit,
+    editSession,
+    isLoadingDraft: opening.isLoadingDraft,
+    shown: shownDocument,
+    requestEditMode,
   });
 
   const toolbarExtra = docxEditorToolbarExtra({

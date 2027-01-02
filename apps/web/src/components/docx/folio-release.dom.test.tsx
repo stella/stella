@@ -2,11 +2,13 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, jest, test } from "bun:test";
 
+import { ZipArchive } from "@stll/docx-core/zip";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { ReviewSuggestion } from "@/components/ai-suggestions/review-store";
 
 import type { DocxEditorRef } from "./app-docx-editor";
+import { writeDocumentCopy } from "./editor-snapshot";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/document" });
 
@@ -129,6 +131,49 @@ test("published editor holds agent comments and saves applied operations for reo
       documentComments().find((entry) => entry.id === comment.id)?.done,
     ).toBe(true),
   );
+
+  // A copy holds the text and the comments, as a save does, and leaves both
+  // unsaved.
+  await act(async () => {
+    const added = getEditor().applyDocumentOperations({
+      undefinedReferences: "refuse",
+      snapshot:
+        getEditor().createAIEditSnapshot() ?? panic("No document snapshot"),
+      batch: {
+        version: 1,
+        mode: "direct",
+        operations: [
+          {
+            id: "copy-insert",
+            type: "insertAfterBlock",
+            blockId: block.id,
+            text: "Added paragraph",
+          },
+        ],
+      },
+    });
+    expect(added.status).toBe("committed");
+  });
+  expect(getEditor().hasPendingChanges()).toBe(true);
+  const copy =
+    (await act(async () => await writeDocumentCopy(getEditor()))) ??
+    panic("The editor wrote no copy");
+  expect(getEditor().hasPendingChanges()).toBe(true);
+  const saved =
+    (await act(async () => await getEditor().save({ selective: false }))) ??
+    panic("The editor wrote no document");
+  expect(getEditor().hasPendingChanges()).toBe(false);
+  const partsOf = async (bytes: ArrayBuffer) => {
+    const zip = await ZipArchive.read(bytes);
+    return {
+      body: await zip.entry("word/document.xml")?.text(),
+      comments: await zip.entry("word/comments.xml")?.text(),
+    };
+  };
+  const copied = await partsOf(copy);
+  expect(copied.body).toContain("Added paragraph");
+  expect(copied.comments).toContain("Review this paragraph");
+  expect(copied).toEqual(await partsOf(saved));
 
   const operationSnapshot = getEditor().createAIEditSnapshot();
   if (!operationSnapshot) {

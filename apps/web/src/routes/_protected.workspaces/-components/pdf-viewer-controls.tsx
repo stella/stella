@@ -228,6 +228,7 @@ export const PdfViewerControls = ({
           onDownload={(downloadVariant) =>
             detached(
               downloadTabFile({
+                content: "screen",
                 fieldId,
                 pdfDownloadField,
                 fileName: file.fileName,

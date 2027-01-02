@@ -76,8 +76,9 @@ const EXPORT_TIMEOUT_MS = 60_000;
  * The document a "Send to counterparty" export produces, and nothing else.
  *
  * Deliberately only the field the document lives on and the name to save it
- * under: the reviewed document's current version, carrying the tracked changes
- * and the notes the reviewer typed into it, straight from storage. No run, no
+ * under: the reviewed document as it stands on the screen while it is edited,
+ * else its current version from storage, carrying the tracked changes and the
+ * notes the reviewer typed into it. No run, no
  * finding, no basis is in scope here, so no rationale, reference quote or flag
  * can reach the counterparty even by accident — the review record has no path
  * into these bytes.
@@ -156,6 +157,7 @@ export const ReviewExportMenu = ({
   const handleCounterpartyExport = async (target: CounterpartyExportTarget) => {
     setPending({ audience: EXPORT_AUDIENCE.COUNTERPARTY });
     await downloadTabFile({
+      content: "screen",
       fieldId: target.fileFieldId,
       fileName: target.fileName,
       // The reviewed file as it was uploaded: this export names the

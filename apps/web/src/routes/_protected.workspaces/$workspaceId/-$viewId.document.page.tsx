@@ -661,6 +661,7 @@ function RouteComponentInner({
   ) => {
     detached(
       downloadTabFile({
+        content: "screen",
         target:
           canUpdateEntity &&
           isDocxFile &&

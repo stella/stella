@@ -310,6 +310,7 @@ export const useEditSession = ({
   const hasDraft = useRef(false);
   /** The draft whose version the server makes, because it took no finish. */
   const leftToServer = useRef<DocxDraft | null>(null);
+  const finished = useRef<{ from: string; to: string } | null>(null);
   const latestDraft = useRef<ArrayBuffer | null>(null);
   const localOnly = useRef<File | null>(null);
   // An upload the server may have stored without its reply reaching us. Its
@@ -405,6 +406,7 @@ export const useEditSession = ({
     } = response.data;
     const held = heldIn(response.data);
     hasDraft.current = resumedFromCheckpoint;
+    finished.current = null;
     unanswered.current = null;
     finishing.current = false;
     const releaseEmptySession = async () => {
@@ -1070,6 +1072,7 @@ export const useEditSession = ({
 
     const finalizedFieldId =
       response.data.outcome === "finalized" ? response.data.fieldId : fieldId;
+    finished.current = { from: fieldId, to: finalizedFieldId };
     await Promise.all(
       [
         invalidateChangedEntities({
@@ -1139,6 +1142,11 @@ export const useEditSession = ({
     state,
     /** Whether the current edit session has user-visible changes. */
     isDirty,
+    /** Whether the open session has text on the server that is no version. */
+    hasStoredDraft: () => hasDraft.current,
+    /** The version this edit became, while the page still names the old one. */
+    finishedVersion: () =>
+      finished.current?.from === fieldId ? finished.current.to : null,
     /** Acquire lock and load the DOCX. */
     open,
     /** Whether the server has the document the editor shows. */

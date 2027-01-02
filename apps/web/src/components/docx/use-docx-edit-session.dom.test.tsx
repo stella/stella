@@ -1,6 +1,6 @@
 import { type Ref, type RefObject, useImperativeHandle, useRef } from "react";
 
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import {
   afterAll,
   afterEach,
@@ -41,12 +41,13 @@ import {
   docxEditorHostKey,
   EMPTY_DOCX_EDITOR_REGISTRY,
 } from "./docx-editor-host.logic";
-import type { SnapshotEditor } from "./editor-snapshot";
+import type { CopyWriter, SnapshotEditor } from "./editor-snapshot";
 import {
   changedEditor,
   createTypingEditor,
 } from "./editor-snapshot.test-fixtures";
 import type { DocxBrowserEditorActions } from "./use-docx-browser-editor-actions";
+import type { DocxDownloadSource } from "./use-docx-download-source";
 import type { DocxEditorSurface } from "./use-docx-editor-viewport";
 import { isStorageFull } from "./use-edit-session.logic";
 
@@ -114,6 +115,7 @@ const {
 } = await import("./docx-draft-suggestions");
 const { acceptedDirectly } =
   await import("./docx-draft-suggestions.test-fixtures");
+const { useDocxDownloadSource } = await import("./use-docx-download-source");
 const { useDocxEditOpening } = await import("./use-docx-edit-opening");
 const { useDocxEditSession } = await import("./use-docx-session-finish");
 const { useDocxSessionLeave } = await import("./use-docx-session-leave");
@@ -184,15 +186,17 @@ type EditSession = ReturnType<typeof useDocxEditSession> &
   Pick<
     ReturnType<typeof useDocxSessionLeave>,
     "handleFinalize" | "leaveWithCopy"
-  >;
+  > & { readDownload: ReturnType<typeof useDocxDownloadSource> };
+
+type DocumentWriter = SnapshotEditor & CopyWriter;
 
 /** The document's editor, which hands out its handle as the real one does. */
 const DocumentEditor = ({
   editor,
   ref,
 }: {
-  editor: SnapshotEditor;
-  ref: Ref<SnapshotEditor>;
+  editor: DocumentWriter;
+  ref: Ref<DocumentWriter>;
 }) => {
   useImperativeHandle(ref, () => editor, [editor]);
   return null;
@@ -210,7 +214,7 @@ const Editor = ({
   setAutosaveStatus,
   surface,
 }: {
-  editor: SnapshotEditor | null;
+  editor: DocumentWriter | null;
   hostActionsRef: RefObject<DocxBrowserEditorActions | null>;
   leave: () => Promise<boolean>;
   onClose: () => void;
@@ -219,7 +223,7 @@ const Editor = ({
   setAutosaveStatus: (status: AutosaveStatus) => void;
   surface: DocxEditorSurface;
 }) => {
-  const editorRef = useRef<SnapshotEditor | null>(null);
+  const editorRef = useRef<DocumentWriter | null>(null);
   const sharepoint = useSharepointPushAfterPublish({
     workspaceId: WORKSPACE_ID,
     entityId: ENTITY_ID,
@@ -293,7 +297,7 @@ const Editor = ({
     setAutosaveStatus,
     timingSurface: "inspector",
   });
-  const { handleFinalize, leaveWithCopy } = useDocxSessionLeave({
+  const { handleFinalize, leaveWithCopy, shownDocument } = useDocxSessionLeave({
     finishAfterCheckpoints,
     collaboration: {
       canEditCollaboratively: false,
@@ -320,6 +324,12 @@ const Editor = ({
     setAutosaveStatus,
     workspaceId: WORKSPACE_ID,
   });
+  const readDownload = useDocxDownloadSource({
+    editSession,
+    fieldId: "019a0000-0000-7000-8000-000000000006",
+    isLoadingDraft: false,
+    shown: shownDocument,
+  });
   useDocxBrowserEditorActions({
     actionsKey: undefined,
     actionsMapRef: undefined,
@@ -340,8 +350,9 @@ const Editor = ({
     leaveWithCopy,
     handleFinalize,
     handleLockedEditAttempt,
+    readDownload,
   }));
-  const editorHandle = useComposedRefs<SnapshotEditor>(
+  const editorHandle = useComposedRefs<DocumentWriter>(
     editorRef,
     editSession.record.attachEditor,
   );
@@ -374,11 +385,12 @@ const mount = (
     heldSuggestions?: { id: string; appliedMode: "direct" }[];
     newerVersionNumber?: number | null;
   },
-  editor: SnapshotEditor | null = null,
+  editor: DocumentWriter | null = null,
   onSaved?: (fieldId: string) => void,
 ) => {
   const checkpoints: Request[] = [];
   const opens: Request[] = [];
+  const openRefusals: (Response | Promise<Response>)[] = [];
   // Answers taken from here first; an error stands for a reply that was lost.
   const checkpointAnswers: (Response | Error | Promise<Response>)[] = [];
   const copies: Request[] = [];
@@ -406,6 +418,10 @@ const mount = (
       const { pathname } = new URL(request.url);
       if (pathname.endsWith("/desktop-edit-sessions/open")) {
         opens.push(request);
+        const refused = await openRefusals.shift();
+        if (refused) {
+          return refused;
+        }
         if (finalized.outcome === "olderVersion") {
           return Response.json(
             { code: API_VERSION_CONFLICT_ERROR_CODE, message: "Older." },
@@ -601,6 +617,7 @@ const mount = (
   return {
     sessionRef,
     opens,
+    openRefusals,
     checkpoints,
     checkpointAnswers,
     copies,
@@ -736,6 +753,86 @@ test("a save with no changes writes nothing to SharePoint", async () => {
 
   expect(server.onClose).toHaveBeenCalledTimes(1);
   expect(server.pushes).toEqual([]);
+});
+
+test.each([FINALIZED, { outcome: "no_changes" } as const])(
+  "a finished edit names its version until the document is edited again (%j)",
+  async (answer) => {
+    const server = mount(answer);
+    const session = await server.opened();
+    expect(session().finishedVersion()).toBeNull();
+
+    await act(async () => {
+      await session().finalize();
+    });
+    await settled(server);
+    expect(session().finishedVersion()).toBe(
+      answer.outcome === "finalized"
+        ? answer.fieldId
+        : "019a0000-0000-7000-8000-000000000006",
+    );
+
+    act(() => session().handleLockedEditAttempt());
+    await waitFor(() => expect(session().state.status).toBe("editing"));
+    expect(session().finishedVersion()).toBeNull();
+  },
+);
+
+test("a resumed edit closed without typing downloads as its new version", async () => {
+  const server = mount(FINALIZED, {
+    resumedFromCheckpoint: true,
+    read: async () => new Response(new Uint8Array([80, 75, 3, 4])),
+  });
+  const session = await server.opened();
+  await act(async () => {
+    await session().finalize();
+  });
+  await settled(server);
+  const newVersion: DocxDownloadSource = Result.ok({
+    type: "version",
+    fieldId: FINALIZED.fieldId,
+  });
+  expect(await session().readDownload()).toEqual(newVersion);
+
+  // The next edit does not open, so the document is still that version.
+  server.openRefusals.push(
+    Response.json({ message: "Try again later." }, { status: 503 }),
+  );
+  await act(async () => {
+    expect(await session().open()).toBe(false);
+  });
+  expect(server.opens).toHaveLength(2);
+  expect(await session().readDownload()).toEqual(newVersion);
+});
+
+test("no file is handed over while the next edit opens after one without changes", async () => {
+  const server = mount({ outcome: "no_changes" });
+  const session = await server.opened();
+  await act(async () => {
+    await session().finalize();
+  });
+  await settled(server);
+  expect((await session().readDownload()).isOk()).toBe(true);
+
+  // The edit may hold text typed elsewhere since, which the version lacks.
+  const answer = Promise.withResolvers<Response>();
+  server.openRefusals.push(answer.promise);
+  let opening: ReturnType<EditSession["open"]> = Promise.resolve(true);
+  act(() => {
+    opening = session().open();
+  });
+  await waitFor(() => expect(server.opens).toHaveLength(2));
+  const download = await session().readDownload();
+  expect(download.isErr() && download.error).toMatchObject({
+    _tag: "DocumentCopyUnavailableError",
+  });
+
+  answer.resolve(
+    Response.json({ message: "Try again later." }, { status: 503 }),
+  );
+  await act(async () => {
+    expect(await opening).toBe(false);
+  });
 });
 
 test.each([true, false])(
@@ -1303,8 +1400,11 @@ const copiedTexts = async ({
   );
 
 /** An open document whose editor never tells of a change: every test ends before that. */
-const openLateEditor = async (download?: Parameters<typeof mount>[1]) => {
-  const { editor, setOnPage, type } = createTypingEditor();
+const openLateEditor = async (
+  download?: Parameters<typeof mount>[1],
+  options?: Parameters<typeof createTypingEditor>[0],
+) => {
+  const { editor, setOnPage, type } = createTypingEditor(options);
   if (download?.resumedFromCheckpoint) {
     // What the server stored is on screen, and nobody has typed since.
     type(LATE);
@@ -1372,6 +1472,224 @@ test("typing without a pause is asked about on closing the tab, and never sealed
   expect(hasUnsavedWork()).toBe(false);
   act(hidePage);
   await waitFor(() => expect(server.finalizedRequests).toHaveLength(1));
+});
+
+test("a download during a save leaves the newer words unsaved, and they are saved next", async () => {
+  const { sentTexts, server, session, type } = await openLateEditor();
+  const answer = Promise.withResolvers<Response>();
+  server.checkpointAnswers.push(answer.promise);
+  jest.useFakeTimers();
+  try {
+    type(EARLIER);
+    act(() => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { ctrlKey: true, key: "s" }),
+      );
+    });
+    await passTime(CLOCK_STEP_MS);
+    expect(server.checkpoints).toHaveLength(1);
+
+    type(LATE);
+    await act(async () => {
+      const download = await session().readDownload();
+      expect(
+        Result.isOk(download) && download.value.type === "screen"
+          ? new TextDecoder().decode(download.value.buffer)
+          : download,
+      ).toBe(`${EARLIER}${LATE}`);
+    });
+    await act(async () => {
+      answer.resolve(confirmed("renewed"));
+    });
+    await passTime(CLOCK_STEP_MS);
+    expect(server.checkpoints).toHaveLength(1);
+    expect(asksBeforeClosing()).toBe(true);
+
+    // The editor tells of the change late, as without a download. Nothing
+    // more is typed, and nobody asks for a save.
+    act(() => session().handleChange());
+    expect(server.checkpoints).toHaveLength(1);
+    // The save waits two seconds for the typing to stop, then at most two more
+    // for an idle moment. A later one would leave the words unsaved too long.
+    await passTime(5 * CLOCK_STEP_MS);
+    expect(await sentTexts()).toEqual([EARLIER, `${EARLIER}${LATE}`]);
+    expect(asksBeforeClosing()).toBe(false);
+  } finally {
+    restoreRealTimers();
+  }
+});
+
+const downloadedText = async (session: LateEditor["session"]) => {
+  const download = await session().readDownload();
+  return Result.isOk(download) && download.value.type === "screen"
+    ? new TextDecoder().decode(download.value.buffer)
+    : panic("Expected the text on the screen");
+};
+
+test("a download while the last text is written leaves the close as it is", async () => {
+  const gate = Promise.withResolvers<undefined>();
+  const { sentTexts, server, session, type } = await openLateEditor(undefined, {
+    writing: async () => {
+      await gate.promise;
+      return true;
+    },
+  });
+  type(LATE);
+  let closed: Promise<boolean> | undefined;
+  act(() => {
+    closed = session().handleFinalize();
+  });
+  await waitFor(() => expect(session().isClosing).toBe(true));
+  const before = server.autosaveStatuses.length;
+
+  await act(async () => {
+    const download = downloadedText(session);
+    gate.resolve(undefined);
+    expect(await download).toBe(LATE);
+    expect(await closed).toBe(true);
+  });
+  await settled(server);
+  expect(await sentTexts()).toEqual([LATE]);
+  expect(server.finalizedRequests).toHaveLength(1);
+  expect(server.autosaveStatuses.slice(before)).not.toContain("pending");
+  expect(server.autosaveStatuses.at(-1)).toBe("synced");
+});
+
+test("a download while the close waits for an older save leaves the last words to the close", async () => {
+  const { sentTexts, server, session, type } = await openLateEditor();
+  const answer = Promise.withResolvers<Response>();
+  server.checkpointAnswers.push(answer.promise);
+  type(EARLIER);
+  let saving: Promise<void> | undefined;
+  act(() => {
+    saving = session().flushPendingChanges();
+  });
+  await waitFor(() => expect(server.checkpoints).toHaveLength(1));
+
+  type(LATE);
+  let closed: Promise<boolean> | undefined;
+  act(() => {
+    closed = session().handleFinalize();
+  });
+  await act(async () => {
+    expect(await downloadedText(session)).toBe(`${EARLIER}${LATE}`);
+  });
+  // The close still waits: nothing newer was sent, and nothing was finished.
+  expect(server.checkpoints).toHaveLength(1);
+  expect(server.finalizedRequests).toHaveLength(0);
+
+  await act(async () => {
+    answer.resolve(confirmed("renewed"));
+    await saving;
+    expect(await closed).toBe(true);
+  });
+  await settled(server);
+  expect((await sentTexts()).at(-1)).toBe(`${EARLIER}${LATE}`);
+  expect(server.finalizedRequests).toHaveLength(1);
+  expect(asksBeforeClosing()).toBe(false);
+});
+
+test("a change told after the last snapshot is part of the close, also once downloaded", async () => {
+  const { sentTexts, server, session, type } = await openLateEditor();
+  const answer = Promise.withResolvers<Response>();
+  server.checkpointAnswers.push(answer.promise);
+  type(EARLIER);
+  let closed: Promise<boolean> | undefined;
+  act(() => {
+    closed = session().handleFinalize();
+  });
+  await waitFor(() => expect(server.checkpoints).toHaveLength(1));
+  expect(session().isClosing).toBe(true);
+
+  type(LATE);
+  await act(async () => {
+    expect(await downloadedText(session)).toBe(`${EARLIER}${LATE}`);
+  });
+  await act(async () => {
+    answer.resolve(confirmed("renewed"));
+    expect(await closed).toBe(true);
+  });
+  await settled(server);
+  expect((await sentTexts()).at(-1)).toBe(`${EARLIER}${LATE}`);
+  expect(server.finalizedRequests).toHaveLength(1);
+});
+
+test("a download during a flush leaves the newer words to the flush", async () => {
+  const { sentTexts, server, session, type } = await openLateEditor();
+  const answer = Promise.withResolvers<Response>();
+  server.checkpointAnswers.push(answer.promise);
+  type(EARLIER);
+  let flushed: Promise<void> | undefined;
+  act(() => {
+    flushed = session().flushPendingChanges();
+  });
+  await waitFor(() => expect(server.checkpoints).toHaveLength(1));
+
+  type(LATE);
+  await act(async () => {
+    expect(await downloadedText(session)).toBe(`${EARLIER}${LATE}`);
+  });
+  await act(async () => {
+    answer.resolve(confirmed("renewed"));
+    await flushed;
+  });
+  // The caller takes the editor away as soon as the flush is done.
+  expect(await sentTexts()).toEqual([EARLIER, `${EARLIER}${LATE}`]);
+  expect(asksBeforeClosing()).toBe(false);
+});
+
+test("a download after a takeover sends no save to the edit it lost", async () => {
+  const { server, session, type } = await openLateEditor();
+  server.checkpointAnswers.push(
+    Response.json({ message: "Session moved." }, { status: 409 }),
+  );
+  type(EARLIER);
+  await act(async () => await session().flushPendingChanges());
+  expect(server.autosaveStatuses.at(-1)).toBe("kept");
+  type(LATE);
+
+  await act(async () => {
+    expect(await downloadedText(session)).toBe(`${EARLIER}${LATE}`);
+  });
+  // The newer words are kept beside the document, as after typing.
+  await act(async () => await session().flushPendingChanges());
+  await settled(server);
+  const kept = (await server.copies.at(-1)?.clone().formData())?.get("file");
+  expect(kept instanceof File && (await kept.text())).toBe(`${EARLIER}${LATE}`);
+  expect(server.autosaveStatuses.at(-1)).toBe("kept");
+  expect(server.checkpoints).toHaveLength(1);
+  expect(server.opens).toHaveLength(1);
+  expect(server.finalizedRequests).toHaveLength(0);
+});
+
+test("a download after the server ended the edit sends nothing and opens nothing", async () => {
+  const { server, session, type } = await openLateEditor();
+  server.checkpointAnswers.push(
+    Response.json({ message: "Session not found." }, { status: 404 }),
+  );
+  type(LATE);
+  await act(async () => {
+    const saving = session().saveCheckpoint(new ArrayBuffer(4), []);
+    reportSessionEnded(draftOf(session));
+    await saving;
+  });
+  await waitFor(() => expect(session().state.status).toBe("released"));
+  await settled(server);
+  const seen = () => ({
+    checkpoints: server.checkpoints.length,
+    copies: server.copies.length,
+    finalized: server.finalizedRequests.length,
+    opens: server.opens.length,
+    statuses: [...server.autosaveStatuses],
+  });
+  const before = seen();
+
+  await act(async () => {
+    expect(await downloadedText(session)).toBe(LATE);
+  });
+  await settled(server);
+  expect(seen()).toEqual(before);
+  expect(session().state.status).toBe("released");
 });
 
 test("closing the document finishes its session only when it holds nothing unsaved", async () => {
@@ -2006,6 +2324,7 @@ test("hiding the page checkpoints typing the editor has not told of", async () =
 
 test("a document that is not being edited is never asked about", async () => {
   mount(FINALIZED, undefined, {
+    getEditor: () => null,
     hasPendingChanges: () => true,
     save: async () => panic("Nothing is stored"),
   });
