@@ -544,7 +544,9 @@ const LIFTABLE_WITHDRAWAL_BASES: readonly LegislationWindowDispositionBasis[] =
  * that states no origin proves what the publisher listed at some point, not
  * now. Nor does one that brings no document lift the withdrawal of a row that
  * keeps its own: the withdrawal took that text from readers, and only a text
- * read again gives one back.
+ * read again gives one back. Nor one whose document comes without an original
+ * where the row has one: its words would stand beside an original they were
+ * not read from.
  */
 const liftsWithdrawal = (
   revision: LegislationRevision,
@@ -553,6 +555,9 @@ const liftsWithdrawal = (
   existing?.windowDisposition === "withdrawn" &&
   revision.origin === "live" &&
   !keepsStoredDocument(existing, revision) &&
+  (!revision.carriesDocument ||
+    revision.carriesOriginal ||
+    existing.sourceRawS3Key === null) &&
   existing.windowDispositionBasis !== null &&
   LIFTABLE_WITHDRAWAL_BASES.includes(existing.windowDispositionBasis);
 
@@ -1401,13 +1406,14 @@ const comparePublisherWording = async ({
   return before === after ? "hold" : "publish";
 };
 
+/** Everything a comparison and the decision on it read from the stored row. */
 const sameWordingEvidence = (
-  revision: LegislationRevision,
   before: StoredVersion | undefined,
   locked: StoredVersion | undefined,
 ) =>
-  liftsWithdrawal(revision, before) === liftsWithdrawal(revision, locked) &&
   before?.id === locked?.id &&
+  before?.windowDisposition === locked?.windowDisposition &&
+  before?.windowDispositionBasis === locked?.windowDispositionBasis &&
   before?.holdsDocument === locked?.holdsDocument &&
   before?.sourceHash === locked?.sourceHash &&
   before?.sourceRawS3Key === locked?.sourceRawS3Key &&
@@ -1579,10 +1585,7 @@ const commitLegislationVersion = async ({
     }
     // The comparison happened before object writes, outside the transaction.
     // Retry if a concurrent writer replaced either side of its evidence.
-    if (
-      wording !== "ordinary" &&
-      !sameWordingEvidence(revision, compared, row)
-    ) {
+    if (wording !== "ordinary" && !sameWordingEvidence(compared, row)) {
       return { type: "moved", id: documentId, row } as const;
     }
     const lost = await lostAddressTx(tx, {
