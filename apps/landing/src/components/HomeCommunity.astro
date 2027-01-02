@@ -159,7 +159,7 @@ else {
     for (const portrait of portraits) {
       const active = portrait === current;
       portrait.setAttribute("aria-pressed", String(active));
-      const action = playing ? group.dataset.pause : group.dataset.play;
+      const action = playing ? group.dataset["pause"] : group.dataset["play"];
       if (active && action) portrait.setAttribute("aria-description", action);
       else portrait.removeAttribute("aria-description");
     }
@@ -168,7 +168,7 @@ else {
     map
       .querySelectorAll<SVGPathElement>("path")
       .forEach((path) =>
-        path.classList.toggle("active", path.dataset.region === country),
+        path.classList.toggle("active", path.dataset["region"] === country),
       );
     label.textContent = current.getAttribute("aria-label");
   };
