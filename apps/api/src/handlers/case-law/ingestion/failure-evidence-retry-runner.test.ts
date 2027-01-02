@@ -37,6 +37,7 @@ import {
 import type { FailureEvidenceSettlement } from "./failure-evidence-retry-types";
 import { encodeIngestionFailureEvidence } from "./pipeline/failure-evidence";
 import { PROCESS_DECISION_STATUS } from "./pipeline/outcomes";
+import { RawSourceRecordError } from "./pipeline/raw-payload";
 
 const record = courtListenerRecord();
 const payload = JSON.stringify(record);
@@ -121,6 +122,29 @@ test("retained evidence reaches canonical apply once under the original observat
       expect(writes).toBe(1);
     },
   );
+});
+
+test("a permanent raw refusal spends the claim without stopping other replay work", async () => {
+  const result = await runRetainedFailureEvidence(
+    { source, claim },
+    {
+      ...dependencies(),
+      apply: async () =>
+        Result.err(
+          new RawSourceRecordError({
+            message: "Stored file cannot be copied",
+            cause: undefined,
+            provisionalDecisionId: undefined,
+          }),
+        ),
+      settle: async (_reserved, settlement) => {
+        expect(settlement).toEqual({ type: "retry" });
+        return "retryable";
+      },
+      log: () => {},
+    },
+  );
+  expect(result).toEqual({ outcome: "retryable" });
 });
 
 test("an absent exact claim leaves the newer observation alone", async () => {

@@ -85,6 +85,7 @@ import type {
   StoredIdentityConflictResult,
   StoredProcessResult,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import { RawSourceRecordError } from "@/api/handlers/case-law/ingestion/pipeline/raw-payload";
 import { createSourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import type { SourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import {
@@ -916,7 +917,7 @@ const settleOnExistingDecision = async (
     | "storedRederivation"
     | "endsWithdrawal"
   >,
-): Promise<AttemptStep | null> => {
+): Promise<AttemptStep | RawSourceRecordError | null> => {
   const { existing, inputProvenance } = rawOptions;
   if (
     inputProvenance.type === "stored" &&
@@ -1126,6 +1127,9 @@ const runDecisionAttempt = async <
     graphTurn,
     storedRederivation,
   });
+  if (settled instanceof RawSourceRecordError) {
+    return Result.err(settled);
+  }
   if (settled !== null) {
     return Result.ok(settled);
   }
@@ -1133,6 +1137,9 @@ const runDecisionAttempt = async <
   const sourceRawArtifact = await attemptRawArtifact(rawOptions);
   if (sourceRawArtifact.type !== "acquired") {
     await abandonRawWrite();
+    if (sourceRawArtifact.type === "rejected") {
+      return Result.err(sourceRawArtifact.error);
+    }
     return Result.ok(
       sourceRawArtifact.type === "target-mismatch"
         ? COMPLETE_WITHOUT_DECISION_WRITE

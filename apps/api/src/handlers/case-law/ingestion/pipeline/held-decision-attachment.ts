@@ -43,7 +43,10 @@ import {
   PROCESS_DECISION_STATUS,
   type ProcessResult,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
-import { writeOwnedRawPayload } from "@/api/handlers/case-law/ingestion/pipeline/raw-payload";
+import {
+  RawSourceRecordError,
+  writeOwnedRawPayload,
+} from "@/api/handlers/case-law/ingestion/pipeline/raw-payload";
 import {
   type AttemptStep,
   RECONCILE_CONTENTION,
@@ -1515,7 +1518,10 @@ export const stageOwnCollectionPart = async ({
   s3Policy,
   rawPayloadWriter = writeOwnedRawPayload,
 }: StageOwnCollectionPartOptions): Promise<
-  Result<OwnCollectionPartStage, UnpersistableDecisionFieldError>
+  Result<
+    OwnCollectionPartStage,
+    UnpersistableDecisionFieldError | RawSourceRecordError
+  >
 > => {
   const prepared = prepareDocumentPart(declaration, observed);
   if (Result.isError(prepared)) {
@@ -1559,6 +1565,10 @@ export const stageOwnCollectionPart = async ({
         decisionId,
         key: targetMismatchKey,
       });
+    }
+    const refusal = RawSourceRecordError.fromWrite(stored.error, decisionId);
+    if (refusal !== null) {
+      return Result.err(refusal);
     }
     observeFailure(stored.error, {
       sink: heldDecisionRawWriteFailed,
@@ -1823,7 +1833,9 @@ export const attachToHeldDecision = async (
 ): Promise<
   Result<
     HeldDecisionAttachmentStep,
-    UnpersistableDecisionFieldError | IngestionFailureEvidenceError
+    | UnpersistableDecisionFieldError
+    | IngestionFailureEvidenceError
+    | RawSourceRecordError
   >
 > => {
   const { declaration, observation, sourceId, scopedDb, signal } = options;
@@ -1940,7 +1952,11 @@ export const attachToHeldDecision = async (
         );
       }
     }
-    // Retryable: the record is not held yet, so the cursor holds it.
+    const refusal = RawSourceRecordError.fromWrite(raw.error);
+    if (refusal !== null) {
+      return Result.err(refusal);
+    }
+    // Transport failures hold the cursor.
     observeFailure(raw.error, {
       sink: heldDecisionRawWriteFailed,
       ctx: {

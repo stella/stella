@@ -37,10 +37,7 @@ import {
   type AttachToHeldDecisionOptions,
   previewHostIdentifierChange,
 } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
-import {
-  PROCESS_DECISION_RETRY_REASON,
-  PROCESS_DECISION_STATUS,
-} from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { writeOwnedRawPayload } from "@/api/handlers/case-law/ingestion/pipeline/raw-payload";
 import { sourceContractForAdapter } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -942,7 +939,7 @@ test("the identifier preview answers what the attach write declares on its host"
   expect(atCap.added).toEqual([]);
 });
 
-test("a parked record whose target holds other bytes is retried rather than marked unchanged", async () => {
+test("a parked record whose target holds other bytes is rejected without changing its host", async () => {
   const f = await fixture(39);
   const fake = startFakeS3();
   const warned: unknown[] = [];
@@ -1004,13 +1001,12 @@ test("a parked record whose target holds other bytes is retried rather than mark
     const standing = "different standing bytes";
     fake.put(envBase.S3_BUCKET, targetKey, standing, "text/html");
 
-    const retry = await f.ingest(item, "collection", {
+    const rejected = await f.ingestOutcome(item, "collection", {
       writer: writeOwnedRawPayload,
     });
-    expect(retry).toEqual({
-      status: PROCESS_DECISION_STATUS.RETRYABLE,
-      inserted: false,
-      reason: PROCESS_DECISION_RETRY_REASON.SOURCE_RAW_WRITE,
+    expect(rejected).toMatchObject({
+      status: "error",
+      error: { _tag: "RawSourceRecordError" },
     });
     const after = (await f.parts()).at(0) ?? panic("Parked row vanished");
     expect(after.hostDecisionId).toBeNull();

@@ -20,6 +20,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import {
   RAW_OBJECT_COPY_TIMEOUT_MS,
+  RawSourceRecordError,
   writeOwnedRawPayload,
 } from "@/api/handlers/case-law/ingestion/pipeline/raw-payload";
 import type { SourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
@@ -385,7 +386,7 @@ const pointSupplementRawAt = async (
 export const judgmentOwnsSupplementRaw = async (
   placement: SupplementPlacement,
   judgmentId: SafeId<"caseLawDecision">,
-): Promise<ProcessSupplementResult | null> => {
+): Promise<Result<ProcessSupplementResult, RawSourceRecordError> | null> => {
   const {
     scopedDb,
     sourceId,
@@ -425,7 +426,7 @@ export const judgmentOwnsSupplementRaw = async (
     catch: (cause) => cause,
   });
   if (Result.isError(written)) {
-    return supplementRawWriteFailed(placement, written.error);
+    return Result.ok(supplementRawWriteFailed(placement, written.error));
   }
   const writtenResult = written.value;
   if (Result.isError(writtenResult)) {
@@ -442,7 +443,10 @@ export const judgmentOwnsSupplementRaw = async (
         return null;
       }
     }
-    return supplementRawWriteFailed(placement, writtenResult.error);
+    const refusal = RawSourceRecordError.fromWrite(writtenResult.error);
+    return refusal === null
+      ? Result.ok(supplementRawWriteFailed(placement, writtenResult.error))
+      : Result.err(refusal);
   }
   const writtenKey = writtenResult.value;
   if (writtenKey === undefined) {
@@ -457,7 +461,7 @@ export const judgmentOwnsSupplementRaw = async (
     catch: (cause) => cause,
   });
   return Result.isError(pointed)
-    ? supplementRawWriteFailed(placement, pointed.error)
+    ? Result.ok(supplementRawWriteFailed(placement, pointed.error))
     : null;
 };
 
@@ -607,7 +611,7 @@ export const absorbSupplementIntoJudgment = async (
   }: SupplementPlacement,
   judgmentId: SafeId<"caseLawDecision">,
   disposition: SupplementDisposition,
-): Promise<ProcessSupplementResult> => {
+): Promise<Result<ProcessSupplementResult, RawSourceRecordError>> => {
   const outcome = await absorbComposedSupplementRows({
     scopedDb,
     sourceId,
@@ -618,12 +622,17 @@ export const absorbSupplementIntoJudgment = async (
   });
   switch (outcome.type) {
     case "absorbed":
-      return { status: PROCESS_DECISION_STATUS.COMPLETE, disposition };
+      return Result.ok({
+        status: PROCESS_DECISION_STATUS.COMPLETE,
+        disposition,
+      });
     case "incomplete":
-      return {
-        status: PROCESS_DECISION_STATUS.RETRYABLE,
-        reason: SUPPLEMENT_RETRY_REASON.ABSORB,
-      };
+      return outcome.refusal === null
+        ? Result.ok({
+            status: PROCESS_DECISION_STATUS.RETRYABLE,
+            reason: SUPPLEMENT_RETRY_REASON.ABSORB,
+          })
+        : Result.err(outcome.refusal);
     default: {
       outcome satisfies never;
       return panic(`Unhandled absorption: ${JSON.stringify(outcome)}`);

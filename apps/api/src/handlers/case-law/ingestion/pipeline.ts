@@ -96,6 +96,7 @@ import {
   PROCESS_DECISION_STATUS,
   wrappedErrorDetail,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import { RawSourceRecordError } from "@/api/handlers/case-law/ingestion/pipeline/raw-payload";
 import { createSourceContractResolver } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { processSupplement } from "@/api/handlers/case-law/ingestion/pipeline/supplement";
@@ -1433,6 +1434,10 @@ const runScopedIngestionPipeline = async ({
           observation,
         });
         failures.push({
+          provisionalDecisionId:
+            error instanceof RawSourceRecordError
+              ? error.provisionalDecisionId
+              : undefined,
           sourceId: source.id,
           caseNumber: document.caseNumber,
           language: document.language,

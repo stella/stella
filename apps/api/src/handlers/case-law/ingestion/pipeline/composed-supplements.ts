@@ -7,6 +7,7 @@ import { sanitizeErrorForOutput } from "@stll/errors";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawDecisions, caseLawDecisionSupplements } from "@/api/db/schema";
 import { wrappedErrorDetail } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import { RawSourceRecordError } from "@/api/handlers/case-law/ingestion/pipeline/raw-payload";
 import {
   absorbStandaloneSupplementRow,
   rehomeSupplementRaw,
@@ -41,7 +42,11 @@ type AbsorbComposedSupplementRowsOptions = {
 type AbsorbComposedSupplementRowsOutcome =
   | { type: "absorbed" }
   /** Rows still standing beside the judgment; see the function comment. */
-  | { type: "incomplete"; sourceDocumentIds: string[] };
+  | {
+      type: "incomplete";
+      sourceDocumentIds: string[];
+      refusal: RawSourceRecordError | null;
+    };
 
 /**
  * Take the standalone rows of supplements this judgment now holds out of the
@@ -87,7 +92,7 @@ export const absorbComposedSupplementRows = async ({
           });
           // Leave the standalone row alone if its prefix holds the intact copy;
           // otherwise absorption does not touch the intact copy and can proceed.
-          const standaloneHoldsIntactCopy = await scopedDb(async (tx) => {
+          const retained = await scopedDb(async (tx) => {
             const supplementKey = (
               await tx
                 .select({ key: caseLawDecisionSupplements.sourceRawS3Key })
@@ -104,7 +109,7 @@ export const absorbComposedSupplementRows = async ({
                 .limit(1)
             ).at(0)?.key;
             if (supplementKey === null || supplementKey === undefined) {
-              return false;
+              return null;
             }
             const standaloneId = (
               await tx
@@ -127,7 +132,15 @@ export const absorbComposedSupplementRows = async ({
               }) === RAW_KEY_OWNERSHIP.OWN
             );
           });
-          if (standaloneHoldsIntactCopy) {
+          if (retained === null) {
+            return [
+              {
+                sourceDocumentId,
+                refusal: RawSourceRecordError.fromWrite(rehomeOutcome.error),
+              },
+            ];
+          }
+          if (retained) {
             return [];
           }
         } else {
@@ -139,7 +152,12 @@ export const absorbComposedSupplementRows = async ({
             ...errorSystemFields(rehomeOutcome.error),
             "error.detail": wrappedErrorDetail(safeError),
           });
-          return [sourceDocumentId];
+          return [
+            {
+              sourceDocumentId,
+              refusal: RawSourceRecordError.fromWrite(rehomeOutcome.error),
+            },
+          ];
         }
       }
       const absorbed = await absorb({
@@ -166,7 +184,7 @@ export const absorbComposedSupplementRows = async ({
             step: "absorbComposedSupplementRows",
           }),
         );
-        return [sourceDocumentId];
+        return [{ sourceDocumentId, refusal: null }];
       }
       if (absorbed.value.type === "withdraw-incomplete") {
         logger.error(SUPPLEMENT_ABSORB_FAILED, {
@@ -176,7 +194,7 @@ export const absorbComposedSupplementRows = async ({
           "error.detail":
             "a corpus object still holds the standalone row's document",
         });
-        return [sourceDocumentId];
+        return [{ sourceDocumentId, refusal: null }];
       }
       // Not a failure: a later observation already wrote the standalone row,
       // so this older absorption leaves it alone.
@@ -187,7 +205,7 @@ export const absorbComposedSupplementRows = async ({
           sourceDocumentId,
           outcome: "superseded",
         });
-        return [sourceDocumentId];
+        return [{ sourceDocumentId, refusal: null }];
       }
       if (absorbed.value.type === "raw-incomplete") {
         logger.error(SUPPLEMENT_ABSORB_FAILED, {
@@ -198,13 +216,20 @@ export const absorbComposedSupplementRows = async ({
           "error.detail":
             "a raw object still holds the standalone row's payload",
         });
-        return [sourceDocumentId];
+        return [{ sourceDocumentId, refusal: null }];
       }
       return [];
     },
   });
-  const sourceDocumentIds = standing.flat();
-  return sourceDocumentIds.length === 0
+  const incomplete = standing.flat();
+  return incomplete.length === 0
     ? { type: "absorbed" }
-    : { type: "incomplete", sourceDocumentIds };
+    : {
+        type: "incomplete",
+        sourceDocumentIds: incomplete.map(
+          ({ sourceDocumentId }) => sourceDocumentId,
+        ),
+        refusal:
+          incomplete.find(({ refusal }) => refusal !== null)?.refusal ?? null,
+      };
 };

@@ -41,6 +41,7 @@ import type {
 } from "./failure-evidence-retry-types";
 import type { processDecision } from "./pipeline/decision";
 import { PROCESS_DECISION_STATUS } from "./pipeline/outcomes";
+import { RawSourceRecordError } from "./pipeline/raw-payload";
 import {
   type BackgroundReplaySource,
   classifyReplayFailure,
@@ -322,6 +323,11 @@ export const runRetainedFailureEvidence = async (
   signal?.throwIfAborted();
   const written = attempted.isOk() ? attempted.value : attempted;
   if (written.isErr()) {
+    if (written.error instanceof RawSourceRecordError) {
+      // Spend the reserved attempt on this record. A systemic failure
+      // would end the tick before the next record could run.
+      return await finish({ type: "retry" });
+    }
     return await retry(classifyReplayFailure(written.error));
   }
   const outcome = written.value;

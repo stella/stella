@@ -4902,38 +4902,52 @@ const seedJudgment = async (
   return id;
 };
 
-test("a supplement stored but not placed is listed again", async () => {
-  // Its judgment's write failed after the supplement row committed: the
-  // document is neither in a judgment nor readable on its own, and only this
-  // walk can ask for it again.
-  const sourceId = await seedSource();
-  await seedWalkableSlice(sourceId);
-  const [parked, merged] = listedDocumentIds();
-  const judgmentId = await seedJudgment(sourceId);
-  await seedSupplement({
-    sourceId,
-    sourceDocumentId: parked,
-    judgmentId: null,
-  });
-  await seedSupplement({ sourceId, sourceDocumentId: merged, judgmentId });
+test.each(["parked", "merged without raw"] as const)(
+  "a supplement %s is listed again",
+  async (state) => {
+    // Placement can stop before the merge or between the merge and the
+    // pointer write. Either way the walk still owes the publisher's file.
+    const sourceId = await seedSource();
+    await seedWalkableSlice(sourceId);
+    const [parked, merged] = listedDocumentIds();
+    const judgmentId = await seedJudgment(sourceId);
+    await seedSupplement({
+      sourceId,
+      sourceDocumentId: parked,
+      judgmentId: state === "parked" ? null : judgmentId,
+    });
+    await seedSupplement({ sourceId, sourceDocumentId: merged, judgmentId });
+    await db
+      .update(caseLawDecisionSupplements)
+      .set({
+        sourceRawS3Key: "stored/reasons",
+        sourceRawContentType: "text/plain",
+      })
+      .where(
+        and(
+          eq(caseLawDecisionSupplements.sourceId, sourceId),
+          eq(caseLawDecisionSupplements.sourceDocumentId, merged),
+        ),
+      );
 
-  expect(await runUnit(sourceId)).toMatchObject({
-    type: "worked",
-    summary: {
-      slice: OWED_SLICE,
-      keyable: 2,
-      heldBefore: 1,
-      scheduled: 1,
-      parked: 0,
-    },
-  });
-  expect(builds).toEqual([]);
-  expect(await runUnit(sourceId)).toMatchObject({
-    type: "worked",
-    summary: { unit: "parked-retries", parked: 1 },
-  });
-  expect(builds).toHaveLength(1);
-});
+    expect(await runUnit(sourceId)).toMatchObject({
+      type: "worked",
+      summary: {
+        slice: OWED_SLICE,
+        keyable: 2,
+        heldBefore: 1,
+        scheduled: 1,
+        parked: 0,
+      },
+    });
+    expect(builds).toEqual([]);
+    expect(await runUnit(sourceId)).toMatchObject({
+      type: "worked",
+      summary: { unit: "parked-retries", parked: 1 },
+    });
+    expect(builds).toHaveLength(1);
+  },
+);
 
 test.each(["unlinked", "linked elsewhere"] as const)(
   "a textless unmarked supplement row is re-listed when %s",

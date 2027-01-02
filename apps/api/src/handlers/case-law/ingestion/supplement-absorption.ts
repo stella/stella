@@ -82,8 +82,6 @@ import {
   copyRawObject,
   deleteRawKeys,
   eraseRawDocument,
-  isRawCopyTargetMismatch,
-  isUnmovableRawObjectError,
   openRawSourceWriteWindow,
   RAW_KEY_OWNERSHIP,
   RAW_SOURCE_FAMILY,
@@ -259,14 +257,7 @@ export const rehomeSupplementRaw = async ({
     signal,
   });
   if (Result.isError(copied)) {
-    if (
-      !isUnmovableRawObjectError(copied.error) ||
-      isRawCopyTargetMismatch(copied.error)
-    ) {
-      return copied;
-    }
-    await movePointer(null);
-    return Result.ok(undefined);
+    return copied;
   }
   await movePointer(to);
   const formerJudgmentCopy =

@@ -936,7 +936,8 @@ type HeldDocumentIdsOptions = {
  * Which of these publisher document ids this source already holds, placed
  * where it belongs: a decision row of its own, or a supplement its judgment's
  * document holds in its current version with no standalone row left beside
- * it. A merged supplement with no standalone row is held; one with an
+ * it. A merged supplement needs its raw pointer too: placement writes it
+ * after the merge, so a failed placement may have only the text. One with an
  * unabsorbed, unredacted standalone row is listed again for absorption. A
  * supplement stored but not placed, with no held standalone row, is listed
  * again. So is an unmerged supplement with a textless, unmarked, unredacted
@@ -978,6 +979,7 @@ const selectHeldDocumentIds = async (
       .select({
         sourceDocumentId: caseLawDecisionSupplements.sourceDocumentId,
         merged: supplementIsMergedFor(caseLawDecisionSupplements),
+        rawKey: caseLawDecisionSupplements.sourceRawS3Key,
       })
       .from(caseLawDecisionSupplements)
       .where(
@@ -991,11 +993,8 @@ const selectHeldDocumentIds = async (
       .limit(documentIds.length),
     attached: await selectAttachmentDocumentIds(tx, { sourceId, documentIds }),
   }));
-  const supplementStateById = new Map(
-    supplements.map(
-      (row) =>
-        [row.sourceDocumentId, row.merged ? "merged" : "unmerged"] as const,
-    ),
+  const supplementById = new Map(
+    supplements.map((row) => [row.sourceDocumentId, row]),
   );
   const rowsById = new Map(
     decisions.flatMap((row) =>
@@ -1008,13 +1007,13 @@ const selectHeldDocumentIds = async (
     if (row === undefined && attached.has(sourceDocumentId)) {
       return true;
     }
-    const supplementState = supplementStateById.get(sourceDocumentId);
-    if (supplementState === "merged") {
-      return row === undefined || row.settled;
+    const supplement = supplementById.get(sourceDocumentId);
+    if (supplement?.merged) {
+      return row === undefined ? supplement.rawKey !== null : row.settled;
     }
     if (
       row !== undefined &&
-      supplementState === "unmerged" &&
+      supplement !== undefined &&
       !row.settled &&
       row.hasStoredDetail &&
       !row.hasStoredDocument

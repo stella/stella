@@ -589,11 +589,17 @@ export const homeRawPayloadObjects = ({
   const copies: RawObjectCopy[] = [];
   const homedEntries = new Map<string, SourceRawObjectRef>();
   for (const [part, ref] of named) {
-    if (classifyCaseLawRawKey(ref.location, owner) === RAW_KEY_OWNERSHIP.OWN) {
+    // Packed references cannot be rehomed, even when the address is
+    // malformed. Refuse them before parsing the address for ownership.
+    const packed = ref.location.startsWith("pack:");
+    if (
+      !packed &&
+      classifyCaseLawRawKey(ref.location, owner) === RAW_KEY_OWNERSHIP.OWN
+    ) {
       homedEntries.set(part, ref);
       continue;
     }
-    if (ref.location.startsWith("pack:") || !SHA256_HEX.test(ref.sha256)) {
+    if (packed || !SHA256_HEX.test(ref.sha256)) {
       return Result.err(
         new RawSourceObjectUnhomeableError({
           message: `Envelope names a file that cannot be copied: ${ref.location}`,
