@@ -259,10 +259,10 @@ describe("reader marks", () => {
     );
 
     expect(html).toContain(
-      `<span class="sr-only select-none" data-reader-chrome="">${messages.statutes.diffRemoved} </span>old</del>`,
+      `<span class="sr-only select-none" data-reader-chrome="" data-reader-change-label="">${messages.statutes.diffRemoved} </span>old</del>`,
     );
     expect(html).toContain(
-      `<span class="sr-only select-none" data-reader-chrome="">${messages.statutes.diffInserted} </span>new</ins>`,
+      `<span class="sr-only select-none" data-reader-chrome="" data-reader-change-label="">${messages.statutes.diffInserted} </span>new</ins>`,
     );
     expect(html).toContain(
       `<mark class="${textMarkClass({ ...SEARCH_HIT_MARK, state: "active" })}" data-slot="text-mark" data-reader-match-index="0">found</mark>`,
