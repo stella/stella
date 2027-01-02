@@ -25,6 +25,27 @@ const pushDataSchema = v.object({
 
 const pushSchema = v.object({ stella: pushDataSchema });
 
+/** iOS hands the app all of a push under its trigger and nothing as content. */
+const pushTriggerSchema = v.object({
+  type: v.literal("push"),
+  payload: v.record(v.string(), v.unknown()),
+});
+
+/** A notification as the phone hands it over. */
+type PushRequest = {
+  readonly content: { readonly data?: unknown };
+  readonly trigger: unknown;
+};
+
+/** What the server put in a push, under `stella` beside `aps`. */
+const readPush = ({ content, trigger }: PushRequest) => {
+  const pushed = v.safeParse(pushTriggerSchema, trigger);
+  return v.safeParse(
+    pushSchema,
+    pushed.success ? pushed.output.payload : content.data,
+  );
+};
+
 type NotificationPointer = v.InferOutput<
   v.ObjectSchema<typeof pointerEntries, undefined>
 >;
@@ -110,14 +131,33 @@ export const routeForNotification = ({
       });
 
 /**
+ * Whether a push only repeats what the person already sees: news of the chat
+ * on their screen. A comment may sit out of view there, so it still alerts.
+ */
+export const isPushOnScreen = (
+  request: PushRequest,
+  threadOnScreen: string | undefined,
+): boolean => {
+  const parsed = readPush(request);
+  if (!parsed.success || threadOnScreen === undefined) {
+    return false;
+  }
+  const { commentId, entityId, entityType } = parsed.output.stella;
+  return (
+    entityType === "chat_thread" &&
+    entityId === threadOnScreen &&
+    (commentId === null || commentId === undefined)
+  );
+};
+
+/**
  * What a tapped push opens, and the notification it told of. Data the app
  * cannot read opens the app's first tab and nothing more.
  */
 export const openedPush = (
-  data: unknown,
+  request: PushRequest,
 ): { href: Href; notificationId: string | null } => {
-  // The server puts its part beside `aps`, under `stella`.
-  const parsed = v.safeParse(pushSchema, data);
+  const parsed = readPush(request);
   if (!parsed.success) {
     return { href: "/", notificationId: null };
   }
