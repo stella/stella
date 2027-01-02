@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
 
+import { ENTITY_KINDS } from "@stll/api-contract";
 import { assertProperty } from "@stll/property-testing";
 
 import {
@@ -11,6 +12,7 @@ import {
   FILESYSTEM_UPDATED_AT_ID,
   FILESYSTEM_VERSION_ID,
   filesystemRowContentStyle,
+  filesystemRowHeight,
   MIN_COLUMN_WIDTH_PX,
   NAME_COL_ID,
 } from "./tree-view-columns.logic";
@@ -164,18 +166,24 @@ describe("buildGridTemplate", () => {
 
   test("a column nobody sized yields between the minimum and its default width", () => {
     const tracks = tracksOf(buildGridTemplate(METADATA_COLUMNS, {}), 1024);
-    for (const track of tracks.slice(1, -1)) {
-      expect(track).toEqual({
-        narrowest: MIN_COLUMN_WIDTH_PX,
-        widest: DEFAULT_EXTRA_WIDTH_PX,
-      });
-    }
+    expect(tracks.slice(1, -1)).toEqual([
+      { narrowest: MIN_COLUMN_WIDTH_PX, widest: DEFAULT_EXTRA_WIDTH_PX },
+      { narrowest: MIN_COLUMN_WIDTH_PX, widest: 192 },
+      { narrowest: MIN_COLUMN_WIDTH_PX, widest: DEFAULT_EXTRA_WIDTH_PX },
+    ]);
     expect(tracks.at(0)?.widest).toBeNull();
+  });
+
+  test("Last updated gets room for longer translations when the list is wide", () => {
+    const wide = resolvedWidths(buildGridTemplate(METADATA_COLUMNS, {}), 1024);
+    const narrow = resolvedWidths(buildGridTemplate(METADATA_COLUMNS, {}), 640);
+    expect(wide.at(2)).toBe(192);
+    expect(narrow.at(2)).toBeLessThan(DEFAULT_EXTRA_WIDTH_PX);
   });
 
   test("a width someone dragged a column to is kept as it is", () => {
     const nameWidth = DEFAULT_EXTRA_WIDTH_PX * 3;
-    const updatedWidth = DEFAULT_EXTRA_WIDTH_PX + MIN_COLUMN_WIDTH_PX;
+    const updatedWidth = MIN_COLUMN_WIDTH_PX + 16;
     const tracks = tracksOf(
       buildGridTemplate(METADATA_COLUMNS, {
         [NAME_COL_ID]: nameWidth,
@@ -228,5 +236,21 @@ describe("buildGridTemplate", () => {
         },
       ),
     );
+  });
+});
+
+describe("filesystemRowHeight", () => {
+  test("gives every kind one height in a wide list", () => {
+    const heights = ENTITY_KINDS.map((kind) =>
+      filesystemRowHeight({ compact: false, kind }),
+    );
+    expect(new Set(heights).size).toBe(1);
+  });
+
+  test("keeps a narrow list's folders shorter than its files, which have a second line", () => {
+    const folder = filesystemRowHeight({ compact: true, kind: "folder" });
+    for (const kind of ENTITY_KINDS.filter((entry) => entry !== "folder")) {
+      expect(folder).toBeLessThan(filesystemRowHeight({ compact: true, kind }));
+    }
   });
 });

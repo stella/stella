@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 
+import { isCachedEntitiesCountAtLimit } from "@/components/workspaces/hooks/use-limits.logic";
 import type { WorkspaceView } from "@/lib/types";
 import { CalendarViewPending } from "@/routes/_protected.workspaces/$workspaceId/-components/calendar/calendar-view.pending";
 import { CorrespondenceViewSkeleton } from "@/routes/_protected.workspaces/$workspaceId/-components/correspondence-view.pending";
@@ -67,6 +68,9 @@ export const ViewBodyPending = ({
     }
     return (
       <FilesystemViewPending
+        atEntitiesLimit={
+          cache !== null && isCachedEntitiesCountAtLimit(cache, workspaceId)
+        }
         properties={properties}
         view={{ ...view, layout }}
         workspaceId={workspaceId}

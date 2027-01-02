@@ -66,7 +66,7 @@ const REFUSED_UPLOAD =
  */
 const refusedListReads = ({ id }: TestWorkspace) =>
   new RegExp(
-    String.raw`status of 412 \(Precondition Failed\).*/v1/(?:entities/${id}/(?:filesystem-tree|folders|files)|workspaces/${id}/activity)/?\)$`,
+    String.raw`status of 412 \(Precondition Failed\).*/v1/(?:entities/${id}/(?:filesystem-tree|folders|files|summaries/count)|workspaces/${id}/activity)/?\)$`,
     "u",
   );
 

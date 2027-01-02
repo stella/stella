@@ -298,6 +298,7 @@ type PendingTextMessageKey =
   | "common.tryAgain"
   | "common.type"
   | "common.uncategorized"
+  | "common.uploadFiles"
   | "common.user"
   | "common.vatId"
   | "common.verify"

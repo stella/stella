@@ -10,6 +10,18 @@ export const entitiesRootKey = (workspaceId: string) => [
   workspaceId,
 ];
 
+/** A matter's entities without their fields, and what is counted from them. */
+export const entitySummariesKey = (workspaceId: string) => [
+  ...entitiesRootKey(workspaceId),
+  "summaries",
+];
+
+/** How many entities a matter holds. */
+export const entitySummariesCountKey = (workspaceId: string) => [
+  ...entitySummariesKey(workspaceId),
+  "count",
+];
+
 /** One entity of a matter, as the entity page reads it. */
 export const entityDetailKey = (workspaceId: string, entityId: string) => [
   ...entitiesRootKey(workspaceId),

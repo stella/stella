@@ -11,6 +11,9 @@ GlobalRegistrator.register({ url: "http://localhost:3000/workspaces" });
 const testing = await import("@testing-library/react");
 const router = await import("@tanstack/react-router");
 const { toSafeId } = await import("@/lib/safe-id");
+const { FILE_TREE_ROW_HEIGHT_PX } =
+  await import("@/components/file-tree/file-tree.pending");
+const { TOOLBAR_ROW_HEIGHT } = await import("@stll/ui/layout-tokens");
 const columns =
   await import("@/routes/_protected.workspaces/$workspaceId/-components/filesystem/tree-view-columns.logic");
 const {
@@ -89,6 +92,7 @@ const renderAt = async (pathname: string, Page: RouteComponent) => {
 
 const Face = () => (
   <FilesystemViewPending
+    atEntitiesLimit={false}
     properties={properties}
     view={view}
     workspaceId={WORKSPACE_ID}
@@ -122,7 +126,11 @@ describe("a filesystem view before its entities load", () => {
     byClass(root, FILESYSTEM_BREADCRUMB_ROW_CLASS);
     const scroller = byClass(root, FILESYSTEM_SCROLL_CLASS);
     byClass(scroller, FILESYSTEM_CONTENT_CLASS);
-    byClass(root, FILESYSTEM_FOOTER_CLASS);
+    expect(
+      byClass(root, FILESYSTEM_FOOTER_CLASS).classList.contains(
+        TOOLBAR_ROW_HEIGHT,
+      ),
+    ).toBe(true);
 
     const extra = columns.resolveExtraColumns(
       view.layout.hiddenProperties,
@@ -148,11 +156,9 @@ describe("a filesystem view before its entities load", () => {
     const rows = [...rowsBox.children].filter(
       (row): row is HTMLElement => row instanceof HTMLElement,
     );
-    expect(rows.length).toBe(12);
+    expect(rows.length).toBe(20);
     for (const row of rows) {
-      expect(row.style.height).toBe(
-        `${String(columns.FILESYSTEM_ROW_HEIGHT_PX)}px`,
-      );
+      expect(row.style.height).toBe(`${String(FILE_TREE_ROW_HEIGHT_PX)}px`);
       const grid = byClass(row, FILESYSTEM_ROW_GRID_CLASS);
       expect(grid.style.gridTemplateColumns).toBe(template);
       expect(
@@ -168,10 +174,12 @@ describe("a filesystem view before its entities load", () => {
   test("stands stored column widths in the template", async () => {
     // A column nobody sized yields from its default width to the minimum.
     const YIELDING_TRACK = `minmax(${String(columns.MIN_COLUMN_WIDTH_PX)}px, ${String(columns.DEFAULT_EXTRA_WIDTH_PX)}px)`;
+    const UPDATED_AT_TRACK = `minmax(${String(columns.MIN_COLUMN_WIDTH_PX)}px, 192px)`;
     const container = await renderAt(
       `/workspaces/${WORKSPACE_ID}/view-files`,
       () => (
         <FilesystemViewPending
+          atEntitiesLimit={false}
           columnWidths={{ [columns.NAME_COL_ID]: 300, notes: 200 }}
           properties={properties}
           view={view}
@@ -181,8 +189,51 @@ describe("a filesystem view before its entities load", () => {
     );
     const header = byClass(container, FILESYSTEM_COLUMN_HEADER_CLASS);
     expect(header.style.gridTemplateColumns).toBe(
-      `300px ${YIELDING_TRACK} ${YIELDING_TRACK} 200px 3.5rem`,
+      `300px ${YIELDING_TRACK} ${UPDATED_AT_TRACK} 200px 3.5rem`,
     );
+  });
+
+  test("opens its toolbar with the action the loaded toolbar opens with", async () => {
+    const footerOf = async (given: readonly WorkspaceProperty[]) => {
+      const container = await renderAt(
+        `/workspaces/${WORKSPACE_ID}/view-files`,
+        () => (
+          <FilesystemViewPending
+            atEntitiesLimit={false}
+            properties={given}
+            view={view}
+            workspaceId={WORKSPACE_ID}
+          />
+        ),
+      );
+      return byClass(container, FILESYSTEM_FOOTER_CLASS);
+    };
+    const withFiles = await footerOf(properties);
+    expect(withFiles.querySelectorAll(".lucide-upload").length).toBe(1);
+    expect(withFiles.querySelectorAll(".lucide-plus").length).toBe(0);
+    testing.cleanup();
+
+    const withoutFiles = await footerOf(
+      properties.filter(({ content }) => content.type !== "file"),
+    );
+    expect(withoutFiles.querySelectorAll(".lucide-upload").length).toBe(0);
+    expect(withoutFiles.querySelectorAll(".lucide-plus").length).toBe(1);
+  });
+
+  test("leaves the toolbar out of a full matter", async () => {
+    const container = await renderAt(
+      `/workspaces/${WORKSPACE_ID}/view-files`,
+      () => (
+        <FilesystemViewPending
+          atEntitiesLimit
+          properties={properties}
+          view={view}
+          workspaceId={WORKSPACE_ID}
+        />
+      ),
+    );
+    expect(container.querySelector('[data-slot="button-face"]')).toBeNull();
+    expect(container.querySelector(`.${TOOLBAR_ROW_HEIGHT}`)).toBeNull();
   });
 
   test("keeps the breadcrumb line only inside a folder", async () => {

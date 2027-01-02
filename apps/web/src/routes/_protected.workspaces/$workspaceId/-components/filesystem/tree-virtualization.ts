@@ -17,7 +17,12 @@ export const flattenFilesystemRows = (
     depth: number,
     ancestorIds: Set<string>,
   ) => {
-    for (const node of nodes) {
+    const foldersFirst = [
+      ...nodes.filter((node) => node.kind === "folder"),
+      ...nodes.filter((node) => node.kind !== "folder"),
+    ];
+
+    for (const node of foldersFirst) {
       rows.push({ node, depth, ancestorIds });
 
       if (node.kind !== "folder" || !expandedIds.has(node.entityId)) {

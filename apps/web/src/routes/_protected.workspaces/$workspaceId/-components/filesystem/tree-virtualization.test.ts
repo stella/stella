@@ -62,6 +62,36 @@ const entity = (
 });
 
 describe("filesystem row virtualization", () => {
+  test("puts folders first while keeping the existing order within each sibling group", () => {
+    const rows = flattenFilesystemRows(
+      [
+        entity("document-root-first", "document"),
+        entity("folder-root-first", "folder", [
+          entity("document-child-first", "document"),
+          entity("folder-child-first", "folder"),
+          entity("document-child-second", "document"),
+          entity("folder-child-second", "folder"),
+        ]),
+        entity("document-root-second", "document"),
+        entity("folder-root-second", "folder"),
+      ],
+      new Set(["folder-root-first"]),
+    );
+
+    expect(rows.map((row) => row.node.entityId)).toEqual(
+      entityIds(
+        "folder-root-first",
+        "folder-child-first",
+        "folder-child-second",
+        "document-child-first",
+        "document-child-second",
+        "folder-root-second",
+        "document-root-first",
+        "document-root-second",
+      ),
+    );
+  });
+
   test("flattens expanded folders depth-first", () => {
     const rows = flattenFilesystemRows(
       [
@@ -75,10 +105,10 @@ describe("filesystem row virtualization", () => {
     );
 
     expect(rows.map((row) => row.node.entityId)).toEqual(
-      entityIds("folder-a", "doc-a-1", "folder-b", "doc-b-1", "doc-root"),
+      entityIds("folder-a", "folder-b", "doc-b-1", "doc-a-1", "doc-root"),
     );
-    expect(rows.map((row) => row.depth)).toEqual([0, 1, 1, 2, 0]);
-    const nestedDoc = rows.at(3);
+    expect(rows.map((row) => row.depth)).toEqual([0, 1, 2, 1, 0]);
+    const nestedDoc = rows.at(2);
     expect(nestedDoc).toBeDefined();
     if (!nestedDoc) {
       throw new Error("Expected nested document row");
@@ -99,9 +129,9 @@ describe("filesystem row virtualization", () => {
     );
 
     expect(rows.map((row) => row.node.entityId)).toEqual(
-      entityIds("folder-a", "doc-a-1", "folder-b", "doc-root"),
+      entityIds("folder-a", "folder-b", "doc-a-1", "doc-root"),
     );
-    const nestedFolder = rows.at(2);
+    const nestedFolder = rows.at(1);
     expect(nestedFolder).toBeDefined();
     if (!nestedFolder) {
       throw new Error("Expected nested folder row");
@@ -145,7 +175,7 @@ describe("filesystem reveal", () => {
       roots,
     });
 
-    // folder-a, doc-a-1, folder-b (still collapsed), doc-root
+    // Expanded folder-a keeps folder-b ahead of its document sibling.
     expect(reveal?.rowIndex).toBe(3);
     expect(reveal?.expandedIds.has("folder-a")).toBe(true);
   });
