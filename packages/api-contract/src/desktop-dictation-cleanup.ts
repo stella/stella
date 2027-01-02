@@ -48,10 +48,10 @@ export type DesktopDictationAppKind =
   (typeof DESKTOP_DICTATION_APP_KINDS)[number];
 
 /** How cleanup writes a dictation: `polished` fixes recognition mistakes
- *  and keeps the wording (the form when a request names none), `casual`
- *  keeps a relaxed tone, `notes` writes terse points, and `verbatim`
- *  changes no word, only casing, punctuation and spoken commands. `styles`
- *  in the JSON file lists the same values. */
+ *  and leaves fillers out, every other word kept (the form when a request
+ *  names none), `casual` keeps a relaxed tone, `notes` writes terse points,
+ *  and `verbatim` changes no word, only casing, punctuation and spoken
+ *  commands. `styles` in the JSON file lists the same values. */
 export const DESKTOP_DICTATION_CLEANUP_STYLES = [
   "polished",
   "casual",
