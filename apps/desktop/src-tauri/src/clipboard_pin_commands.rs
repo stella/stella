@@ -70,21 +70,26 @@ pub async fn clipboard_pin_sync_status(
 #[tauri::command]
 pub async fn clipboard_set_pin_sync(
   _caller: ClipboardCaller,
-  state: State<'_, ClipboardAppState>,
-  accounts: State<'_, AccountState>,
+  app: AppHandle,
   expected_identity: DesktopAccountIdentity,
   expected_server: String,
   enabled: bool,
   group_ids: Vec<String>,
   previous_group_ids: Vec<String>,
 ) -> Result<Selection, &'static str> {
+  let accounts = app.state::<AccountState>();
+  let state = app.state::<ClipboardAppState>();
   let account = linked_account(&accounts, &expected_identity, &expected_server).await?;
   let owner = owner_of(&account);
   let mut manager = state.lock().map_err(|_error| FAILED)?;
   manager
     .configure_cloud(owner.clone(), enabled, &previous_group_ids, &group_ids)
     .map_err(|()| FAILED)?;
-  Ok(manager.selection(&owner))
+  let selection = manager.selection(&owner);
+  drop(manager);
+  // Hold the account lease through the selection commit.
+  drop(account);
+  Ok(selection)
 }
 
 pub(crate) fn start(app: AppHandle) {

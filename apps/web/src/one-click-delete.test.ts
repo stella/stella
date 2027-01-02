@@ -370,10 +370,6 @@ const ASKED_IN_PLACE = new Map([
     "apps/web/src/features/billing/invoice-removal-action.tsx#remove",
     "The dialog names the invoice and asks for a reason.",
   ],
-  [
-    "apps/desktop/src/clipboard/ClipboardPinDialog.tsx#clipboard_remove_pins",
-    "The dialog names the account and organization the groups leave.",
-  ],
 ]);
 const REASONED = new Map([...IMMEDIATE, ...ASKED_IN_PLACE]);
 

@@ -1071,7 +1071,7 @@ impl ClipboardSnapshot {
 #[serde(rename_all = "camelCase")]
 pub struct PersistedClipboardState {
   #[serde(default, skip_serializing_if = "Option::is_none")]
-  pub(crate) cloud: Option<cloud::Settings>,
+  pub(crate) cloud: Option<Box<cloud::Settings>>,
   pub capture_status: ClipboardCaptureStatus,
   #[serde(default)]
   pub groups: Vec<ClipboardGroup>,
@@ -1805,7 +1805,7 @@ impl ClipboardManager {
         self.image_discovery_status = image_discovery_status;
         if let Some(state) = state {
           self.capture_status = state.capture_status;
-          self.cloud = state.cloud;
+          self.cloud = state.cloud.map(|settings| *settings);
           self.groups = state.groups;
           self.image_source_name_migrated = state.image_source_name_migrated;
           self.retention = state.retention;
@@ -3188,7 +3188,7 @@ impl ClipboardManager {
     source_app_visuals.sort_by(|left, right| left.key.cmp(&right.key));
     PersistedClipboardState {
       capture_status: self.capture_status,
-      cloud: self.cloud.clone(),
+      cloud: self.cloud.clone().map(Box::new),
       groups: self.groups.clone(),
       image_source_name_migrated: self.image_source_name_migrated,
       items: self.items.clone(),

@@ -315,6 +315,11 @@ const installNativeBoundary = async (
         get_desktop_appearance: () => "system",
         get_desktop_language: () => (navigator.language === "ar" ? "ar" : "en"),
         clipboard_get_snapshot: () => clipboardSnapshot,
+        clipboard_pin_sync_status: () => ({
+          enabled: false,
+          groupIds: [],
+          status: "synced",
+        }),
         clipboard_complete_welcome: () => ({
           ...clipboardSnapshot,
           welcomeStatus: "completed",
