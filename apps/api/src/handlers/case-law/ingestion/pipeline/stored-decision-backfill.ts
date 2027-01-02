@@ -64,23 +64,21 @@ export const readStoredBackfillPayload = async ({
   owner,
   readStoredRaw,
 }: ReadStoredBackfillPayloadOptions): Promise<StoredBackfillPayload> => {
-  const read = await checkedPayloadReader(
-    async (key) =>
-      await readAdmittedCaseLawPayload(
-        owner,
-        async () =>
-          await storedRawResultReader(
-            async () => await readStoredRaw(key, owner),
-          )(key),
-      ),
-  ).read(row.sourceRawS3Key);
+  const read = await checkedPayloadReader(async (key) => {
+    const stored = readAdmittedCaseLawPayload(
+      owner,
+      async () => await readStoredRaw(key, owner),
+    );
+    const result = await storedRawResultReader(async () => await stored)(key);
+    // Any other failed read raises here as the store raised it.
+    return result.isErr() && !isStoredPayloadMismatch(result.error)
+      ? Result.ok(await stored)
+      : result;
+  }).read(row.sourceRawS3Key);
   if (Result.isOk(read)) {
     return read.value === null
       ? { type: "absent" }
       : { type: "present", bytes: read.value };
-  }
-  if (!isStoredPayloadMismatch(read.error)) {
-    throw read.error.cause;
   }
   logger.warn("case_law.stored_backfill.payload_mismatched", {
     decisionId: row.id,

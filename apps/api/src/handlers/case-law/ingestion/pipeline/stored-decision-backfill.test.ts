@@ -6,12 +6,16 @@ import { EMPTY_AST } from "@stll/legal-ast/document-types";
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import type { StoredProcessResult } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
-import { applyStoredDecisionBackfill } from "@/api/handlers/case-law/ingestion/pipeline/stored-decision-backfill";
+import {
+  applyStoredDecisionBackfill,
+  readStoredBackfillPayload,
+} from "@/api/handlers/case-law/ingestion/pipeline/stored-decision-backfill";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
+import { caseLawPayloadOwnerFromRow } from "@/api/lib/case-law/payload-read-authority";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 
@@ -128,3 +132,32 @@ test.each(BACKFILL_OUTCOMES)(
     }
   },
 );
+
+test("a failed read of the stored payload raises the store's own error", async () => {
+  const report = { mismatched: 0 };
+  const id = createSafeId<"caseLawDecision">();
+  const failure = new Error("the store is not reachable");
+  let reads = 0;
+
+  const raised: unknown = await readStoredBackfillPayload({
+    report,
+    row: { id, sourceRawS3Key: "raw/captured-input" },
+    owner: caseLawPayloadOwnerFromRow({
+      decisionId: id,
+      generation: "1",
+      redactedAt: null,
+      textWithdrawnAt: null,
+    }),
+    readStoredRaw: async () => {
+      reads += 1;
+      return await Promise.reject(failure);
+    },
+  }).then(
+    () => null,
+    (error: unknown) => error,
+  );
+
+  expect(raised).toBe(failure);
+  expect(reads).toBe(1);
+  expect(report).toEqual({ mismatched: 0 });
+});

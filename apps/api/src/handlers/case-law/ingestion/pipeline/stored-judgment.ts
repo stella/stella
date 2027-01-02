@@ -148,38 +148,33 @@ export const rebuildStoredJudgment = async ({
       detail: `no object at ${row.sourceRawS3Key}`,
     };
   }
-  const attempted = await Result.tryPromise({
-    try: async () =>
-      await reparseStoredRaw({
-        raw,
-        readObject: bindAdmittedCaseLawEnvelopeObjects({
-          owner,
-          envelope: raw,
-          read: payloads.read,
-        }),
-        contentType: row.sourceRawContentType,
-        caseNumber: row.caseNumber,
-        sourceDocumentId: row.sourceDocumentId,
-        language: row.language,
-        court: row.court,
-        ecli: row.ecli,
-        decisionDate: row.decisionDate,
-        decisionType: row.decisionType,
-        sourceUrl: row.sourceUrl,
-        documentUrl: row.documentUrl,
-        metadata: row.metadata ?? {},
-      }),
-    catch: (cause) => cause,
+  const reparse = reparseStoredRaw({
+    raw,
+    readObject: bindAdmittedCaseLawEnvelopeObjects({
+      owner,
+      envelope: raw,
+      read: payloads.read,
+    }),
+    contentType: row.sourceRawContentType,
+    caseNumber: row.caseNumber,
+    sourceDocumentId: row.sourceDocumentId,
+    language: row.language,
+    court: row.court,
+    ecli: row.ecli,
+    decisionDate: row.decisionDate,
+    decisionType: row.decisionType,
+    sourceUrl: row.sourceUrl,
+    documentUrl: row.documentUrl,
+    metadata: row.metadata ?? {},
   });
+  // A failed reparse raises below, once the bytes it read are known to be good.
+  await Promise.allSettled([reparse]);
   // Whatever the adapter made of it: the result lacks a part that is stored.
   const damagedObject = payloads.mismatch();
   if (damagedObject !== null) {
     return rejectedPayload(damagedObject);
   }
-  if (Result.isError(attempted)) {
-    throw attempted.error;
-  }
-  const reparsed = attempted.value;
+  const reparsed = await reparse;
   switch (reparsed.type) {
     case "rejected":
       return rejectedPayload(`${reparsed.rejection}: ${reparsed.detail}`);
