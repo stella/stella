@@ -15,6 +15,7 @@ import {
 } from "@/api/lib/desktop-runner/run-output-mask";
 import { sanitizeOutputCredentials } from "@/api/lib/observability/credential-text";
 import {
+  AWS_SECRET_KEY,
   CREDENTIALS,
   OPAQUE_TOKEN,
 } from "@/api/tests/helpers/credential-fixtures";
@@ -62,6 +63,7 @@ describe("a run's text in pieces", () => {
     const pieces = fc.constantFrom(
       ...Object.values(CREDENTIALS),
       `Authorization: Bearer ${OPAQUE_TOKEN}`,
+      `export AWS_SECRET_ACCESS_KEY="${AWS_SECRET_KEY}"`,
       `https://spis:${OPAQUE_TOKEN}@db.kancelar.cz/spisy`,
       "Smlouva je účinná od 1. 1. 2025:",
       "- bod a",
@@ -208,6 +210,7 @@ describe("a run message on its own", () => {
 
   test("masked arguments still name the call the server answered", () => {
     const args = {
+      SecretAccessKey: AWS_SECRET_KEY,
       title: "Obnovit přístup",
       note: `Authorization: Bearer ${OPAQUE_TOKEN}\nplatí do pátku`,
     };
