@@ -233,23 +233,9 @@ export const KanbanColumn = ({
 
   // Its place depends on whether the column holds cards, so it waits for them
   // rather than jump from the foot to the head of an empty column.
-  const restingFooterPlacement = entities.length === 0 ? "start" : "end";
-  // A field being typed into stays put while the saved cards arrive.
-  const [openFooterPlacement, setOpenFooterPlacement] = useState(
-    restingFooterPlacement,
-  );
-  const taskFooterPlacement = quickAdd.isShown
-    ? openFooterPlacement
-    : restingFooterPlacement;
-  const openQuickAdd = () => {
-    if (!quickAdd.isShown) {
-      setOpenFooterPlacement(restingFooterPlacement);
-    }
-    quickAdd.open();
-  };
-  const showsAddButton = taskOnly && onCreate && !entitiesPending;
+  const taskFooterPlacement = entities.length === 0 ? "start" : "end";
   const taskFooter =
-    showsAddButton || quickAdd.isShown ? (
+    taskOnly && onCreate && !entitiesPending ? (
       <div
         className={cn(
           "pb-2",
@@ -258,17 +244,9 @@ export const KanbanColumn = ({
           taskFooterPlacement === "start" ? "-mt-2" : "px-2",
         )}
       >
-        <TaskQuickAdd
-          className={cn(taskFooterPlacement === "start" && "pt-2")}
-          label={t("tasks.newTask")}
-          layout="card"
-          quickAdd={quickAdd}
-        />
-        {showsAddButton && (
-          <KanbanCellAction id={quickAdd.triggerId} onClick={openQuickAdd}>
-            {t("tasks.newTask")}
-          </KanbanCellAction>
-        )}
+        <KanbanCellAction id={quickAdd.triggerId} onClick={quickAdd.open}>
+          {t("tasks.newTask")}
+        </KanbanCellAction>
       </div>
     ) : null;
 
@@ -368,7 +346,7 @@ export const KanbanColumn = ({
                 {
                   label: t("tasks.newTask"),
                   icon: <SquareCheckIcon />,
-                  onClick: openQuickAdd,
+                  onClick: quickAdd.open,
                 },
               ]
             : []
@@ -422,6 +400,12 @@ export const KanbanColumn = ({
             ref={loadMoreSentinelRef}
           />
         </div>
+        {/* Among the cards, where the saved task will stand. */}
+        <TaskQuickAdd
+          label={t("tasks.newTask")}
+          layout="card"
+          quickAdd={quickAdd}
+        />
       </EntityActions>
       {taskFooterPlacement === "end" ? taskFooter : null}
       {!taskOnly && onFileUpload && (
