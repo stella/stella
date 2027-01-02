@@ -9,12 +9,11 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { childExitStatus } from "../packages/scripts/src/child-exit-status";
-import { resolveBetterleaks } from "./betterleaks";
 import { BETTERLEAKS_VERSION } from "./betterleaks-pins";
 
 const SCRIPT = fileURLToPath(
@@ -24,14 +23,26 @@ const ZERO_OID = "0".repeat(40);
 /** A commit id no clone has: what a remote tip looks like before a fetch. */
 const UNFETCHED_OID = "1".repeat(40);
 const REAL_GIT = Bun.which("git") ?? "git";
-/** The pinned scanner when this host already has it; tests never download it. */
-const REAL_SCANNER = (
-  await resolveBetterleaks({
-    download: () => {
-      throw new Error("tests do not download the scanner");
-    },
-  })
-).unwrapOr(null);
+const scannerCache = (cacheHome: string) =>
+  path.join(
+    cacheHome,
+    "stella",
+    "betterleaks",
+    BETTERLEAKS_VERSION,
+    `${process.platform}-${process.arch}`,
+  );
+/**
+ * Whether this host has provisioned the pinned scanner. CI runs this file before
+ * the dependency install, so it cannot ask the provisioner, which needs them.
+ */
+const HAS_REAL_SCANNER = existsSync(
+  path.join(
+    scannerCache(
+      process.env["XDG_CACHE_HOME"] ?? path.join(homedir(), ".cache"),
+    ),
+    "betterleaks",
+  ),
+);
 
 const root = mkdtempSync(path.join(tmpdir(), "pushed-secrets-"));
 afterAll(() => {
@@ -494,7 +505,7 @@ describe("merge replay fallback", () => {
       expect(run(dir, ["git", "show-ref"])).toBe(beforeRefs);
       expect(run(dir, ["git", "status", "--porcelain"])).toBe("");
       // The real scanner reads the same patch when this host has it.
-      if (REAL_SCANNER !== null) {
+      if (HAS_REAL_SCANNER) {
         const real = scan(push, {
           cwd: dir,
           pathPrefix: replayErrorGitBin,
@@ -593,22 +604,13 @@ describe("a host without a scanner on PATH", () => {
   }
   symlinkSync(process.execPath, path.join(toolsBin, "bun"));
   const searchPath = toolsBin;
-  const platformKey = `${process.platform}-${process.arch}`;
-  const pinnedCache = (cacheHome: string) =>
-    path.join(
-      cacheHome,
-      "stella",
-      "betterleaks",
-      BETTERLEAKS_VERSION,
-      platformKey,
-    );
 
   test("an unverifiable scanner download refuses the push", () => {
     const cacheHome = mkdtempSync(path.join(root, "cache-"));
-    mkdirSync(pinnedCache(cacheHome), { recursive: true });
+    mkdirSync(scannerCache(cacheHome), { recursive: true });
     // A cached archive is reverified before use, so this one never runs.
     writeFileSync(
-      path.join(pinnedCache(cacheHome), "archive.tar.gz"),
+      path.join(scannerCache(cacheHome), "archive.tar.gz"),
       "not the release",
     );
     const result = scan(push, { cwd: dir, path: searchPath, cacheHome });
