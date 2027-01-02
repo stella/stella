@@ -1247,9 +1247,8 @@ const fn allowed(letters: usize) -> usize {
   }
 }
 
-/// `spelling` as the speaker wrote it, with a capital first letter when the
-/// replaced text had one and the custom word starts in lower case, as at the
-/// start of a sentence.
+/// The titlecase form of a one-character digraph, which differs from its
+/// uppercase form.
 const fn titlecase_digraph(letter: char) -> Option<char> {
   match letter {
     'ǆ' => Some('ǅ'),
@@ -1264,6 +1263,9 @@ const fn is_titlecase_digraph(letter: char) -> bool {
   matches!(letter, 'ǅ' | 'ǈ' | 'ǋ' | 'ǲ')
 }
 
+/// `spelling` as the speaker wrote it, with a capital first letter when the
+/// replaced text had one and the custom word starts in lower case, as at the
+/// start of a sentence.
 pub(crate) fn cased_like(spelling: &str, original: &str) -> String {
   let starts_capital = original
     .chars()
