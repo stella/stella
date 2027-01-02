@@ -376,6 +376,7 @@ pub fn run() {
       // keychain can block on authorization and the watcher runs continuously.
       // Managed policy can turn it off: then nothing is read or recorded.
       if !managed_policy::current().clipboard_disabled {
+        clipboard_pin_commands::start(handle.clone());
         let clipboard_manager = Arc::clone(&clipboard_manager);
         let clipboard_handle = handle.clone();
         let watcher_telemetry = desktop_telemetry.clone();

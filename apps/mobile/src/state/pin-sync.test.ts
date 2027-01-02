@@ -22,6 +22,8 @@ const groups = [{ name: "Čísla", pins: ["§ 12", "第二"] }];
 test("only an active owner can open selected groups, and the request never carries the code", async () => {
   for (const scenario of [
     "open",
+    "sync",
+    "noText",
     "removed",
     "changed",
     "different",
@@ -30,9 +32,24 @@ test("only an active owner can open selected groups, and the request never carri
     "extra",
   ]) {
     let active = true;
-    const pins =
-      scenario === "extra" ? [{ ...groups[0], source: "notes" }] : groups;
-    const json = JSON.stringify(scenario === "empty" ? [] : pins);
+    const emptyGroup = {
+      syncId: "c2d07245-031c-4f91-a022-f7f1725306ee",
+      name: "Images",
+      pins: [],
+    };
+    const fixtures = new Map<string, unknown>([
+      ["empty", []],
+      ["extra", [{ ...groups[0], source: "notes" }]],
+      ["noText", [emptyGroup]],
+      [
+        "sync",
+        [
+          { ...groups[0], syncId: "9b4269bc-bff0-4041-8123-a433ac79f976" },
+          emptyGroup,
+        ],
+      ],
+    ]);
+    const json = JSON.stringify(fixtures.get(scenario) ?? groups);
     const calls: unknown[] = [];
     const outcome = await unlockPins({
       source: {
@@ -77,9 +94,14 @@ test("only an active owner can open selected groups, and the request never carri
       expect(calls).toEqual([requested, '["stella-pins-v2","member","firm"]']);
     }
     expect(outcome).toEqual(
-      scenario === "open"
+      scenario === "open" || scenario === "sync"
         ? { type: "open", groups }
-        : { type: scenario === "removed" ? "unavailable" : "failed" },
+        : {
+            type:
+              scenario === "removed" || scenario === "noText"
+                ? "unavailable"
+                : "failed",
+          },
     );
   }
 });

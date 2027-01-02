@@ -29,10 +29,15 @@ export const pinResponse = v.strictObject({
 
 const groups = v.pipe(
   v.array(
-    v.strictObject({
-      name: v.pipe(v.string(), v.nonEmpty()),
-      pins: v.pipe(v.array(v.pipe(v.string(), v.nonEmpty())), v.nonEmpty()),
-    }),
+    v.pipe(
+      v.strictObject({
+        syncId: v.optional(v.pipe(v.string(), v.uuid())),
+        name: v.pipe(v.string(), v.nonEmpty()),
+        pins: v.array(v.pipe(v.string(), v.nonEmpty())),
+      }),
+      // The phone and keyboard only need display content.
+      v.transform(({ name, pins }) => ({ name, pins })),
+    ),
   ),
   v.nonEmpty(),
   v.maxLength(24),
@@ -85,5 +90,11 @@ export const openPinSnapshot = async ({
   if (opened.isErr() || opened.value === null) {
     return { type: "failed" } as const;
   }
-  return { type: "open", groups: opened.value } as const;
+  // Desktop can sync a group before its first clip. Keyboard grants
+  // require every offered group to contain at least one usable pin.
+  const available = opened.value.filter((group) => group.pins.length > 0);
+  if (available.length === 0) {
+    return { type: "unavailable" } as const;
+  }
+  return { type: "open", groups: available } as const;
 };

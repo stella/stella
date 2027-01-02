@@ -17,19 +17,24 @@ no row there.
 
 ## Selected pins
 
-Clips can publish a snapshot of plain text from explicitly selected groups.
-The native confirmation identifies the account, server and groups. Changing
-the selection data invalidates confirmation. Only an encrypted snapshot goes
-to stella. Each replacement uses a new code shown in a native dialog. History,
-source apps, rich content and subsequent changes stay local. Removing a
-snapshot prevents further downloads. It cannot retract text already unlocked
-on a device.
+Cloud sync is off by default. Turning it on links this desktop to the
+current server, user and organization. The Clips window chooses which local
+groups to sync. Only group names, random sync IDs and ordinary copied
+plain text are shared. Ungrouped history, source apps, dictation, long
+clips, images and formatted content stay local.
 
-A linked desktop requests the sealed snapshot only from the Clips window.
-The unlock code stays in that window. The receiver checks the linked identity,
-decrypts in memory, and closes on focus loss or account change. Viewing a
-group neither reads nor writes the system clipboard. Explicitly copying
-selected text is an ordinary system copy subject to local capture settings.
+The native worker reads the encrypted cloud copy on startup, after changes
+and once a minute while enabled. It imports groups as editable local copies
+without writing to the system clipboard. An existing local group with the
+same name stays separate. The selection and merge base live in the encrypted
+clipboard store. Only sealed packets cross the device-authenticated transport.
+A conditional write rejects stale changes so the next pass can merge them.
+If two desktops edit the same text independently, both versions are kept.
+
+Turning sync off pauses this desktop. Unchecking or deleting a synced group
+removes it from the cloud on the next successful sync. Other desktops keep
+their existing local copies and stop syncing that group. A signed-in phone
+can read the cloud groups when it opens Pins.
 
 ## Checklist
 

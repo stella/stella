@@ -1,9 +1,12 @@
 use crate::{
   account::{AccountRequest, AccountState, request_account},
-  clipboard::ClipboardAppState,
-  i18n::t,
+  clipboard::{
+    ClipboardAppState, HISTORY_EVENT,
+    cloud::{Group, Owner, Selection, Status},
+  },
   local_window::ClipboardCaller,
-  pin_transport::{self, Change},
+  logging::best_effort,
+  pin_transport::{self, Change, Packet},
   types::DesktopAccountIdentity,
 };
 use aes_gcm::{
@@ -11,76 +14,22 @@ use aes_gcm::{
   aead::{Aead, Generate, KeyInit, Payload},
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use tauri::{AppHandle, Manager, State};
-use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+use std::time::Duration;
+use tauri::{AppHandle, Emitter, Manager, State};
 use zeroize::Zeroizing;
 
 const FAILED: &str = "pin sync unavailable";
 const MAX_PACKET: usize = 65_536 - 32;
+const CHANGED: &str = "clipboard-pin-sync-changed";
+const REFRESH: Duration = Duration::from_secs(60);
+const COALESCE: Duration = Duration::from_millis(750);
 
-struct Publication {
-  group_ids: Vec<String>,
-  revision: u32,
-}
-
-#[tauri::command]
-pub async fn clipboard_publish_pins(
-  caller: ClipboardCaller,
-  app: AppHandle,
-  state: State<'_, ClipboardAppState>,
-  expected_identity: DesktopAccountIdentity,
-  expected_server: String,
-  group_ids: Vec<String>,
-  revision: u32,
-) -> Result<(), &'static str> {
-  let accounts = app.state::<AccountState>();
-  sync_pins(
-    &caller,
-    &app,
-    &state,
-    &accounts,
-    expected_identity,
-    expected_server,
-    Some(Publication {
-      group_ids,
-      revision,
-    }),
-  )
-  .await
-}
-
-#[tauri::command]
-pub async fn clipboard_remove_pins(
-  caller: ClipboardCaller,
-  app: AppHandle,
-  state: State<'_, ClipboardAppState>,
-  accounts: State<'_, AccountState>,
-  expected_identity: DesktopAccountIdentity,
-  expected_server: String,
-) -> Result<(), &'static str> {
-  sync_pins(
-    &caller,
-    &app,
-    &state,
-    &accounts,
-    expected_identity,
-    expected_server,
-    None,
-  )
-  .await
-}
-
-#[tauri::command]
-pub async fn clipboard_receive_pins(
-  _caller: ClipboardCaller,
-  accounts: State<'_, AccountState>,
-  expected_identity: DesktopAccountIdentity,
-  expected_server: String,
-) -> Result<pin_transport::Snapshot, &'static str> {
-  let account = linked_account(&accounts, &expected_identity, &expected_server).await?;
-  pin_transport::receive(&account)
-    .await
-    .map_err(|_error| FAILED)
+fn owner_of(account: &AccountRequest) -> Owner {
+  Owner {
+    server: account.web_origin.clone(),
+    user: account.identity.user_id.clone(),
+    organization: account.identity.organization_id.clone(),
+  }
 }
 
 async fn linked_account(
@@ -101,100 +50,238 @@ async fn linked_account(
   Ok(account)
 }
 
-async fn sync_pins(
-  caller: &ClipboardCaller,
-  app: &AppHandle,
-  state: &ClipboardAppState,
-  accounts: &AccountState,
-  expected: DesktopAccountIdentity,
-  server: String,
-  selection: Option<Publication>,
-) -> Result<(), &'static str> {
-  let linked = || linked_account(accounts, &expected, &server);
-  let email = linked().await?.account.email.clone();
-  let prompt = if let Some(selected) = &selection {
-    let names = state
+#[tauri::command]
+pub async fn clipboard_pin_sync_status(
+  _caller: ClipboardCaller,
+  state: State<'_, ClipboardAppState>,
+  accounts: State<'_, AccountState>,
+  expected_identity: DesktopAccountIdentity,
+  expected_server: String,
+) -> Result<Selection, &'static str> {
+  let account = linked_account(&accounts, &expected_identity, &expected_server).await?;
+  Ok(
+    state
       .lock()
       .map_err(|_error| FAILED)?
-      .pin_group_names(caller, &selected.group_ids, selected.revision)
-      .ok_or(FAILED)?;
-    format!(
-      "{}\n{}\n\n{}",
-      t("clipboard.pinSync.nativeConfirm"),
-      t("clipboard.pinSync.snapshot"),
-      names
-        .iter()
-        .map(|name| format!("{name:?}"))
-        .collect::<Vec<_>>()
-        .join("\n")
-    )
-  } else {
-    t("clipboard.pinSync.removeDescription").to_string()
-  };
-  let (tx, rx) = tokio::sync::oneshot::channel();
-  app
-    .dialog()
-    .message(format!("{email}\n{server}\n\n{prompt}"))
-    .buttons(MessageDialogButtons::OkCancel)
-    .show(move |approved| {
-      let _result = tx.send(approved);
-    });
-  if !rx.await.unwrap_or(false) {
-    return Err(FAILED);
+      .selection(&owner_of(&account)),
+  )
+}
+
+#[tauri::command]
+pub async fn clipboard_set_pin_sync(
+  _caller: ClipboardCaller,
+  state: State<'_, ClipboardAppState>,
+  accounts: State<'_, AccountState>,
+  expected_identity: DesktopAccountIdentity,
+  expected_server: String,
+  enabled: bool,
+  group_ids: Vec<String>,
+  previous_group_ids: Vec<String>,
+) -> Result<Selection, &'static str> {
+  let account = linked_account(&accounts, &expected_identity, &expected_server).await?;
+  let owner = owner_of(&account);
+  let mut manager = state.lock().map_err(|_error| FAILED)?;
+  manager
+    .configure_cloud(owner.clone(), enabled, &previous_group_ids, &group_ids)
+    .map_err(|()| FAILED)?;
+  Ok(manager.selection(&owner))
+}
+
+pub(crate) fn start(app: AppHandle) {
+  tauri::async_runtime::spawn(async move {
+    let state = app.state::<ClipboardAppState>();
+    let wake = match state.lock() {
+      Ok(manager) => manager.cloud_wake.clone(),
+      Err(_error) => return,
+    };
+    loop {
+      let enabled = state
+        .lock()
+        .is_ok_and(|manager| manager.cloud_owner().is_some());
+      if enabled {
+        tokio::select! {
+          () = wake.notified() => tokio::time::sleep(COALESCE).await,
+          () = tokio::time::sleep(REFRESH) => {}
+        }
+      } else {
+        wake.notified().await;
+        tokio::time::sleep(COALESCE).await;
+      }
+      let Some((owner, generation)) = state.lock().ok().and_then(|manager| {
+        manager
+          .cloud_owner()
+          .cloned()
+          .map(|owner| (owner, manager.cloud_generation))
+      }) else {
+        continue;
+      };
+      let result = synchronize(&app, &state, &owner).await;
+      let status = if result.is_ok() {
+        Status::Synced
+      } else {
+        Status::Failed
+      };
+      if let Ok(mut manager) = state.lock()
+        && manager.cloud_owner() == Some(&owner)
+        && manager.cloud_generation == generation
+        && manager.cloud_status != status
+      {
+        manager.cloud_status = status;
+        drop(manager);
+        best_effort(app.emit(CHANGED, ()), "cloud sync status was not announced");
+      }
+    }
+  });
+}
+
+async fn synchronize(
+  app: &AppHandle,
+  state: &ClipboardAppState,
+  owner: &Owner,
+) -> Result<(), ()> {
+  // The account lease serializes configuration, sign-out and this exchange.
+  // Never hold the history lock across a network request.
+  let account = request_account(&app.state::<AccountState>())
+    .await
+    .map_err(|_error| ())?
+    .ok_or(())?;
+  if &owner_of(&account) != owner
+    || state.lock().map_err(|_error| ())?.cloud_owner() != Some(owner)
+  {
+    return Err(());
   }
-  // Acquire the account lease again after confirmation, and check the
-  // revision under the same lock as the final membership projection.
-  let account = linked().await?;
-  let Some(selected) = selection else {
-    return pin_transport::submit(&account, Change::Remove)
-      .await
-      .map_err(|_error| FAILED);
+  let snapshot = pin_transport::receive(&account).await?;
+  let (expected_ciphertext, remote) = match snapshot.envelope {
+    Some(envelope) => {
+      let groups = open(&envelope.ciphertext, envelope.key, &account.identity)?;
+      (Some(envelope.ciphertext), groups)
+    }
+    None => (None, Vec::new()),
   };
-  let publication = pin_transport::prepare(&account)
-    .await
-    .map_err(|_error| FAILED)?;
-  let bytes = state
+  let (groups, changed) = state
     .lock()
-    .map_err(|_error| FAILED)?
-    .pin_bytes(caller, &selected.group_ids, selected.revision)
-    .ok_or(FAILED)?;
-  let packet = seal(&bytes, &expected, publication)?;
-  drop(bytes);
-  pin_transport::submit(&account, packet)
-    .await
-    .map_err(|_error| FAILED)?;
-  drop(account);
-  Ok(())
+    .map_err(|_error| ())?
+    .reconcile(&remote, chrono::Utc::now())?;
+  if changed {
+    best_effort(
+      app.emit(HISTORY_EVENT, ()),
+      "cloud groups were not announced",
+    );
+    best_effort(app.emit(CHANGED, ()), "cloud selection was not announced");
+  }
+  if groups == remote {
+    return Ok(());
+  }
+  let next = if groups.is_empty() {
+    None
+  } else {
+    let bytes = Zeroizing::new(serde_json::to_vec(&groups).map_err(|_error| ())?);
+    if bytes.len() + 28 > MAX_PACKET {
+      return Err(());
+    }
+    let publication = pin_transport::prepare(&account).await?;
+    Some(seal(&bytes, &account.identity, publication)?)
+  };
+  pin_transport::submit(
+    &account,
+    Change::Sync {
+      expected_ciphertext,
+      next,
+    },
+  )
+  .await?;
+  state.lock().map_err(|_error| ())?.acknowledge(&groups)
+}
+
+fn cipher(encoded: String) -> Result<Aes256Gcm, ()> {
+  let encoded = Zeroizing::new(encoded);
+  let key = Zeroizing::new(hex::decode(encoded.as_bytes()).map_err(|_error| ())?);
+  Aes256Gcm::new_from_slice(key.as_ref()).map_err(|_error| ())
+}
+
+fn associated_data(owner: &DesktopAccountIdentity) -> Result<Vec<u8>, ()> {
+  serde_json::to_vec(&("stella-pins-v2", &owner.user_id, &owner.organization_id))
+    .map_err(|_error| ())
+}
+
+fn open(
+  encoded: &str,
+  key: String,
+  owner: &DesktopAccountIdentity,
+) -> Result<Vec<Group>, ()> {
+  let packet = STANDARD.decode(encoded).map_err(|_error| ())?;
+  if packet.len() > MAX_PACKET || packet.len() < 29 {
+    return Err(());
+  }
+  let (nonce, msg) = packet.split_at(12);
+  let nonce = Nonce::try_from(nonce).map_err(|_error| ())?;
+  let bytes = Zeroizing::new(
+    cipher(key)?
+      .decrypt(
+        &nonce,
+        Payload {
+          msg,
+          aad: &associated_data(owner)?,
+        },
+      )
+      .map_err(|_error| ())?,
+  );
+  let groups: Vec<Group> = serde_json::from_slice(&bytes).map_err(|_error| ())?;
+  if groups.is_empty() {
+    return Err(());
+  }
+  Ok(groups)
 }
 
 fn seal(
   bytes: &[u8],
   owner: &DesktopAccountIdentity,
   publication: pin_transport::PublicationKey,
-) -> Result<Change, &'static str> {
-  let encoded = Zeroizing::new(publication.key);
-  let key = Zeroizing::new(hex::decode(encoded.as_bytes()).map_err(|_error| FAILED)?);
-  let cipher = Aes256Gcm::new_from_slice(key.as_ref()).map_err(|_error| FAILED)?;
+) -> Result<Packet, ()> {
   let nonce = Nonce::generate();
-  let aad =
-    serde_json::to_vec(&("stella-pins-v2", &owner.user_id, &owner.organization_id))
-      .map_err(|_error| FAILED)?;
-  let encrypted = cipher
+  let encrypted = cipher(publication.key)?
     .encrypt(
       &nonce,
       Payload {
         msg: bytes,
-        aad: &aad,
+        aad: &associated_data(owner)?,
       },
     )
-    .map_err(|_error| FAILED)?;
+    .map_err(|_error| ())?;
   let mut combined = nonce.to_vec();
   combined.extend_from_slice(&encrypted);
   if combined.len() > MAX_PACKET {
-    return Err(FAILED);
+    return Err(());
   }
-  Ok(Change::Replace {
+  Ok(Packet {
     ciphertext: STANDARD.encode(combined),
     salt: publication.salt,
   })
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn cloud_data_is_bound_to_the_linked_member() {
+    let mut owner = DesktopAccountIdentity {
+      user_id: "member".into(),
+      organization_id: "firm".into(),
+    };
+    let key = "ab".repeat(32);
+    let packet = seal(
+      br#"[{"name":"Templates","pins":["one"]}]"#,
+      &owner,
+      pin_transport::PublicationKey {
+        key: key.clone(),
+        salt: "cd".repeat(32),
+      },
+    )
+    .unwrap();
+    let groups = open(&packet.ciphertext, key.clone(), &owner).unwrap();
+    assert_eq!(groups.len(), 1);
+    owner.organization_id = "other".into();
+    assert!(open(&packet.ciphertext, key, &owner).is_err());
+  }
 }

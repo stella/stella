@@ -10,9 +10,18 @@ use std::time::Duration;
 #[serde(tag = "type", rename_all = "camelCase")]
 pub(crate) enum Change {
   Prepare,
-  Replace { ciphertext: String, salt: String },
-  Remove,
+  Sync {
+    #[serde(rename = "expectedCiphertext")]
+    expected_ciphertext: Option<String>,
+    next: Option<Packet>,
+  },
   Receive,
+}
+
+#[derive(Serialize)]
+pub(crate) struct Packet {
+  pub ciphertext: String,
+  pub salt: String,
 }
 
 #[derive(Deserialize)]
@@ -36,15 +45,15 @@ pub(crate) async fn submit(account: &AccountRequest, change: Change) -> Result<(
 pub struct Envelope {
   user_id: String,
   organization_id: String,
-  ciphertext: String,
-  key: String,
+  pub(crate) ciphertext: String,
+  pub(crate) key: String,
 }
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Snapshot {
   #[serde(deserialize_with = "Deserialize::deserialize")]
-  envelope: Option<Envelope>,
+  pub(crate) envelope: Option<Envelope>,
 }
 
 pub(crate) async fn receive(account: &AccountRequest) -> Result<Snapshot, ()> {

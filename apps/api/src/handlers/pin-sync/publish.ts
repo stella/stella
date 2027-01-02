@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { API_VERSION_CONFLICT_ERROR_CODE } from "@stll/api-contract";
 import {
   MAX_PIN_BYTES,
   PIN_SALT_BYTES,
@@ -28,7 +29,7 @@ import { pinSnapshotKey } from "@/api/lib/content-encryption";
 import { lockMemberAccessRow } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
-import { readPinSnapshot } from "./read";
+import { readPinEnvelope, readPinSnapshot } from "./read";
 
 // No clipboard access or group identifiers are needed to prepare a publication.
 const saltSchema = v.pipe(
@@ -36,24 +37,30 @@ const saltSchema = v.pipe(
   v.length(PIN_SALT_BYTES * 2),
   v.hexadecimal(),
 );
+const ciphertextSchema = v.pipe(
+  pinCiphertext,
+  v.check((value) => {
+    const bytes = Buffer.from(value, "base64");
+    return (
+      bytes.length >= 29 &&
+      bytes.length <= MAX_PIN_BYTES &&
+      bytes.toString("base64") === value
+    );
+  }),
+);
+const envelopeFields = { salt: saltSchema, ciphertext: ciphertextSchema };
 const change = v.variant("type", [
   v.strictObject({ type: v.literal("prepare") }),
   v.strictObject({ type: v.literal("receive") }),
   v.strictObject({ type: v.literal("remove") }),
   v.strictObject({
     type: v.literal("replace"),
-    salt: saltSchema,
-    ciphertext: v.pipe(
-      pinCiphertext,
-      v.check((value) => {
-        const bytes = Buffer.from(value, "base64");
-        return (
-          bytes.length >= 29 &&
-          bytes.length <= MAX_PIN_BYTES &&
-          bytes.toString("base64") === value
-        );
-      }),
-    ),
+    ...envelopeFields,
+  }),
+  v.strictObject({
+    type: v.literal("sync"),
+    expectedCiphertext: v.nullable(ciphertextSchema),
+    next: v.nullable(v.strictObject(envelopeFields)),
   }),
 ]);
 
@@ -113,46 +120,63 @@ export const createPinPublisher = (
         request,
         server: null,
       });
-      const applied = yield* Result.await(
+      const outcome = yield* Result.await(
         safeDbFromScoped(scopedDb)(async (tx) => {
-          // Membership removal locks the same row before deleting private data.
+          // Serialize all publishers even when there is no envelope to lock.
+          // Membership removal takes this row before deleting private data.
           const current = await lockMemberAccessRow({
             tx,
             organizationId,
             userId,
-            mode: "share",
+            mode: "update",
           });
           if (current === undefined) {
-            return false;
+            return "forbidden" as const;
           }
+          let next;
           switch (body.type) {
-            case "remove":
-              await tx
-                .delete(clipboardPinEnvelopes)
-                .where(
-                  and(
-                    eq(clipboardPinEnvelopes.organizationId, organizationId),
-                    eq(clipboardPinEnvelopes.userId, userId),
-                  ),
-                );
-              break;
-            case "replace": {
-              const ciphertext = Buffer.concat([
-                Buffer.from(body.salt, "hex"),
-                Buffer.from(body.ciphertext, "base64"),
-              ]);
-              await tx
-                .insert(clipboardPinEnvelopes)
-                .values({ userId, organizationId, ciphertext })
-                .onConflictDoUpdate({
-                  target: [
-                    clipboardPinEnvelopes.organizationId,
-                    clipboardPinEnvelopes.userId,
-                  ],
-                  set: { ciphertext, updatedAt: sql`clock_timestamp()` },
-                });
+            case "sync": {
+              const previous = await readPinEnvelope(tx, {
+                userId,
+                organizationId,
+              });
+              if ((previous?.ciphertext ?? null) !== body.expectedCiphertext) {
+                return "stale" as const;
+              }
+              next = body.next;
               break;
             }
+            case "replace":
+              next = body;
+              break;
+            case "remove":
+              next = null;
+              break;
+          }
+          if (next === null) {
+            await tx
+              .delete(clipboardPinEnvelopes)
+              .where(
+                and(
+                  eq(clipboardPinEnvelopes.organizationId, organizationId),
+                  eq(clipboardPinEnvelopes.userId, userId),
+                ),
+              );
+          } else {
+            const ciphertext = Buffer.concat([
+              Buffer.from(next.salt, "hex"),
+              Buffer.from(next.ciphertext, "base64"),
+            ]);
+            await tx
+              .insert(clipboardPinEnvelopes)
+              .values({ userId, organizationId, ciphertext })
+              .onConflictDoUpdate({
+                target: [
+                  clipboardPinEnvelopes.organizationId,
+                  clipboardPinEnvelopes.userId,
+                ],
+                set: { ciphertext, updatedAt: sql`clock_timestamp()` },
+              });
           }
           await record(tx, {
             action: AUDIT_ACTION.UPDATE,
@@ -160,10 +184,19 @@ export const createPinPublisher = (
             resourceId: userId,
             metadata: { settings: "personal-pin-sync", change: body.type },
           });
-          return true;
+          return "saved" as const;
         }),
       );
-      if (!applied) {
+      if (outcome === "stale") {
+        return Result.err(
+          new HandlerError({
+            code: API_VERSION_CONFLICT_ERROR_CODE,
+            status: 409,
+            message: "Pin snapshot changed",
+          }),
+        );
+      }
+      if (outcome === "forbidden") {
         return Result.err(
           new HandlerError({ status: 403, message: "Membership required" }),
         );

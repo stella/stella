@@ -1,3 +1,4 @@
+pub(crate) mod cloud;
 use crate::logging::best_effort;
 use ammonia::Builder as HtmlSanitizer;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -1069,6 +1070,8 @@ impl ClipboardSnapshot {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PersistedClipboardState {
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub(crate) cloud: Option<cloud::Settings>,
   pub capture_status: ClipboardCaptureStatus,
   #[serde(default)]
   pub groups: Vec<ClipboardGroup>,
@@ -1243,6 +1246,10 @@ pub(crate) fn with_dictation_write<R>(
 }
 
 pub struct ClipboardManager {
+  cloud: Option<cloud::Settings>,
+  pub(crate) cloud_wake: Arc<tokio::sync::Notify>,
+  pub(crate) cloud_status: cloud::Status,
+  pub(crate) cloud_generation: u64,
   revision: u32,
   latest_capture_update: Option<ClipboardCaptureUpdate>,
   capture_status: ClipboardCaptureStatus,
@@ -1377,6 +1384,7 @@ impl ClipboardPersistence {
 }
 
 struct ClipboardManagerCheckpoint {
+  cloud: Option<cloud::Settings>,
   capture_status: ClipboardCaptureStatus,
   groups: Vec<ClipboardGroup>,
   image_discovery_status: ClipboardImageCleanupStatus,
@@ -1548,6 +1556,7 @@ pub fn load_persisted() -> (ClipboardLoad, ClipboardInitTimings) {
       }
       let mut state = PersistedClipboardState {
         capture_status: ClipboardCaptureStatus::Active,
+        cloud: None,
         groups: Vec::new(),
         image_source_name_migrated: true,
         items: Vec::new(),
@@ -1746,6 +1755,10 @@ pub(crate) fn compose_clipboard_items(
 impl ClipboardManager {
   pub fn new() -> Self {
     Self {
+      cloud: None,
+      cloud_wake: Arc::default(),
+      cloud_status: cloud::Status::Pending,
+      cloud_generation: 0,
       revision: 0,
       latest_capture_update: None,
       capture_status: ClipboardCaptureStatus::Active,
@@ -1792,6 +1805,7 @@ impl ClipboardManager {
         self.image_discovery_status = image_discovery_status;
         if let Some(state) = state {
           self.capture_status = state.capture_status;
+          self.cloud = state.cloud;
           self.groups = state.groups;
           self.image_source_name_migrated = state.image_source_name_migrated;
           self.retention = state.retention;
@@ -1818,6 +1832,9 @@ impl ClipboardManager {
         ClipboardPersistence::Encrypted(store)
       }
     };
+    if self.cloud_owner().is_some() {
+      self.cloud_wake.notify_one();
+    }
   }
 
   pub fn snapshot(&self, _caller: &ClipboardCaller) -> ClipboardSnapshot {
@@ -1853,75 +1870,6 @@ impl ClipboardManager {
       source_app_visuals,
       welcome_status: self.welcome.status(crate::onboarding::window_state()),
     }
-  }
-
-  pub(crate) fn pin_group_names(
-    &self,
-    _caller: &ClipboardCaller,
-    ids: &[String],
-    revision: u32,
-  ) -> Option<Vec<String>> {
-    if revision != self.revision
-      || ids.is_empty()
-      || ids.len() > MAX_GROUPS
-      || ids.iter().collect::<HashSet<_>>().len() != ids.len()
-    {
-      return None;
-    }
-    ids
-      .iter()
-      .map(|id| {
-        let group = self.groups.iter().find(|group| &group.id == id)?;
-        Some(group.name.clone())
-      })
-      .collect()
-  }
-
-  /// Build a separate wire type. The history snapshot contains unrelated
-  /// matches, source metadata, images and previews which never belong here.
-  pub(crate) fn pin_bytes(
-    &self,
-    caller: &ClipboardCaller,
-    ids: &[String],
-    revision: u32,
-  ) -> Option<zeroize::Zeroizing<Vec<u8>>> {
-    #[derive(Serialize)]
-    struct Group<'a> {
-      name: String,
-      pins: Vec<&'a str>,
-    }
-    let names = self.pin_group_names(caller, ids, revision)?;
-    let mut groups = Vec::new();
-    let mut remaining = MAX_ITEM_TEXT_BYTES;
-    for (id, name) in ids.iter().zip(names) {
-      let mut pins = Vec::new();
-      for item in &self.items {
-        if let ClipboardItem::Text {
-          group_id: Some(group),
-          plain_text,
-          full_byte_size: None,
-          origin: ClipboardItemOrigin::Copied,
-          ..
-        } = item
-          && group == id
-          && !item.is_large_text()
-          && !plain_text.trim().is_empty()
-        {
-          remaining = remaining.checked_sub(plain_text.len())?;
-          pins.push(plain_text.as_str());
-        }
-      }
-      if pins.is_empty() {
-        return None;
-      }
-      groups.push(Group { name, pins });
-    }
-    if groups.is_empty() {
-      return None;
-    }
-    serde_json::to_vec(&groups)
-      .ok()
-      .map(zeroize::Zeroizing::new)
   }
 
   pub fn settings_snapshot(
@@ -3159,6 +3107,7 @@ impl ClipboardManager {
 
   fn checkpoint(&self) -> ClipboardManagerCheckpoint {
     ClipboardManagerCheckpoint {
+      cloud: self.cloud.clone(),
       capture_status: self.capture_status,
       groups: self.groups.clone(),
       image_discovery_status: self.image_discovery_status,
@@ -3173,6 +3122,7 @@ impl ClipboardManager {
   }
 
   fn restore(&mut self, checkpoint: ClipboardManagerCheckpoint) {
+    self.cloud = checkpoint.cloud;
     self.capture_status = checkpoint.capture_status;
     self.groups = checkpoint.groups;
     self.image_discovery_status = checkpoint.image_discovery_status;
@@ -3223,6 +3173,7 @@ impl ClipboardManager {
       }
       return Err(error);
     }
+    self.wake_for_pin_changes(&checkpoint);
     self.latest_capture_update = None;
     self.revision = self
       .revision
@@ -3237,6 +3188,7 @@ impl ClipboardManager {
     source_app_visuals.sort_by(|left, right| left.key.cmp(&right.key));
     PersistedClipboardState {
       capture_status: self.capture_status,
+      cloud: self.cloud.clone(),
       groups: self.groups.clone(),
       image_source_name_migrated: self.image_source_name_migrated,
       items: self.items.clone(),
@@ -5859,58 +5811,58 @@ mod tests {
   }
 
   #[test]
-  fn pin_selection_is_bound_to_the_exact_groups_and_revision() {
-    let caller = ClipboardCaller::for_test();
-    let mut manager = ready_manager();
+  fn cloud_projection_includes_only_eligible_text_from_selected_groups() {
+    let owner = cloud::Owner {
+      server: "https://example.test".into(),
+      user: "person".into(),
+      organization: "firm".into(),
+    };
     let now = Utc::now();
-    for id in ["first", "second", "third"] {
-      manager.groups.push(ClipboardGroup {
-        id: id.into(),
-        name: id.into(),
-        color: ClipboardGroupColor::default(),
-      });
-      let mut item = text_item(now, id);
-      item.set_group_id(Some(id.into()), now);
-      manager.items.push(item);
-      let mut picture = image_item(id, "blob", "checksum", 4);
-      picture.set_group_id(Some(id.into()), now);
-      manager.items.push(picture);
-    }
-    let mut long = text_item(now, &"x".repeat(MAX_ITEM_TEXT_BYTES + 1));
-    long.set_group_id(Some("first".into()), now);
-    manager.items.push(long);
-    manager.items.push(text_item(now, "ungrouped"));
-    for mask in 1..8 {
-      let ids: Vec<_> = manager
-        .groups
-        .iter()
-        .enumerate()
-        .filter(|(index, _)| mask & (1 << index) != 0)
-        .map(|(_, group)| group.id.clone())
-        .collect();
-      let bytes = manager.pin_bytes(&caller, &ids, manager.revision).unwrap();
-      let projected: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-      let expected: Vec<_> = ids
-        .iter()
-        .map(|id| serde_json::json!({"name":id, "pins":[id]}))
-        .collect();
-      assert_eq!(projected, serde_json::Value::Array(expected));
-      assert!(
-        manager
-          .pin_bytes(&caller, &ids, manager.revision + 1)
-          .is_none()
-      );
-    }
-    manager
-      .items
-      .retain(|item| item.plain_text() != Some("first"));
-    for ids in [
-      vec!["first".into(), "second".into()],
-      vec![],
-      vec!["first".into(), "first".into()],
-      vec!["unknown".into()],
-    ] {
-      assert!(manager.pin_bytes(&caller, &ids, manager.revision).is_none());
+    for mask in 0..8 {
+      let mut manager = ready_manager();
+      let mut selected = Vec::new();
+      let mut expected = Vec::new();
+      for (index, name) in ["first", "second", "third"].iter().enumerate() {
+        let id = manager
+          .create_group(name, ClipboardGroupColor::default(), None)
+          .unwrap();
+        let mut dictated = text_item(now, "dictated");
+        if let ClipboardItem::Text { origin, .. } = &mut dictated {
+          *origin = ClipboardItemOrigin::Dictation;
+        }
+        let mut formatted = text_item(now, "rich");
+        formatted.replace_content("rich".into(), Some("<b>rich</b>".into()));
+        for mut item in [
+          text_item(now, name),
+          dictated,
+          formatted,
+          image_item(name, "blob", "checksum", 4),
+          text_item(now, &"x".repeat(MAX_ITEM_TEXT_BYTES + 1)),
+        ] {
+          item.set_group_id(Some(id.clone()), now);
+          manager.items.push(item);
+        }
+        if mask & (1 << index) != 0 {
+          selected.push(id);
+          expected.push(*name);
+        }
+      }
+      manager.items.push(text_item(now, "ungrouped"));
+      manager
+        .configure_cloud(owner.clone(), true, &[], &selected)
+        .unwrap();
+      let (groups, _) = manager.reconcile(&[], now).unwrap();
+      let values = serde_json::to_value(groups).unwrap();
+      let mut actual = Vec::new();
+      for group in values.as_array().unwrap() {
+        let name = group["name"].as_str().unwrap();
+        assert_eq!(group["pins"], serde_json::json!([name]));
+        assert_eq!(group.as_object().unwrap().len(), 3);
+        assert!(uuid::Uuid::parse_str(group["syncId"].as_str().unwrap()).is_ok());
+        actual.push(name);
+      }
+      actual.sort();
+      assert_eq!(actual, expected);
     }
   }
 
@@ -8012,6 +7964,7 @@ mod tests {
     let now = Utc::now();
     let state = PersistedClipboardState {
       capture_status: ClipboardCaptureStatus::Active,
+      cloud: None,
       groups: Vec::new(),
       image_source_name_migrated: false,
       items: vec![
@@ -8131,6 +8084,7 @@ mod tests {
       store: ClipboardStore::new([9; 32], unique_store_path()),
       state: Some(PersistedClipboardState {
         capture_status: ClipboardCaptureStatus::Active,
+        cloud: None,
         groups: Vec::new(),
         image_source_name_migrated: true,
         items: Vec::new(),
@@ -8692,6 +8646,7 @@ mod tests {
 
     let mut state = PersistedClipboardState {
       capture_status: ClipboardCaptureStatus::Active,
+      cloud: None,
       groups: Vec::new(),
       image_source_name_migrated: false,
       items: vec![ungrouped, grouped, kept],
@@ -9336,6 +9291,7 @@ mod tests {
 
     let persisted = PersistedClipboardState {
       capture_status: manager.capture_status,
+      cloud: None,
       groups: manager.groups.clone(),
       image_source_name_migrated: manager.image_source_name_migrated,
       items: manager.items.clone(),

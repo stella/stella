@@ -851,6 +851,7 @@ mod tests {
   fn stored_snapshot_fixture() -> PersistedClipboardState {
     PersistedClipboardState {
       capture_status: ClipboardCaptureStatus::Active,
+      cloud: None,
       groups: Vec::new(),
       image_source_name_migrated: false,
       items: vec![ClipboardItem::Text {
@@ -887,6 +888,7 @@ mod tests {
         .with_timezone(&Utc);
       let mut state = PersistedClipboardState {
         capture_status: ClipboardCaptureStatus::Active,
+        cloud: None,
         groups: Vec::new(),
         image_source_name_migrated: false,
         items: (0..count)
@@ -991,6 +993,7 @@ mod tests {
     let store = ClipboardStore::new([7; 32], path.clone());
     let mut state = PersistedClipboardState {
       capture_status: ClipboardCaptureStatus::Active,
+      cloud: None,
       groups: Vec::new(),
       image_source_name_migrated: false,
       items: vec![ClipboardItem::Text {
@@ -1064,6 +1067,7 @@ mod tests {
       .with_timezone(&Utc);
     let mut state = PersistedClipboardState {
       capture_status: ClipboardCaptureStatus::Active,
+      cloud: None,
       groups: Vec::new(),
       image_source_name_migrated: false,
       items: [0, 0, 5, -5]
@@ -1390,6 +1394,7 @@ mod tests {
     store
       .persist(&PersistedClipboardState {
         capture_status: ClipboardCaptureStatus::Active,
+        cloud: None,
         groups: Vec::new(),
         image_source_name_migrated: false,
         items: Vec::new(),

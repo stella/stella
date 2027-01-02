@@ -58,6 +58,7 @@ import {
   CircleHelpIcon,
   ClipboardIcon,
   ClockIcon,
+  CloudIcon,
   CopyPlusIcon,
   DictateIcon,
   EllipsisVerticalIcon,
@@ -74,7 +75,6 @@ import {
   RotateCcwIcon,
   SearchIcon,
   ShieldAlertIcon,
-  SmartphoneIcon,
   TagsIcon,
   Trash2Icon,
   VideoIcon,
@@ -246,7 +246,7 @@ import {
 } from "./ClipboardGroupDialog";
 import { NewGroupRow, nextClipboardGroupColor } from "./ClipboardGroupFields";
 import type { ClipboardImagePreviewStatus } from "./ClipboardImagePreview";
-import { ClipboardPinDialog, type PinAction } from "./ClipboardPinDialog";
+import { ClipboardPinDialog } from "./ClipboardPinDialog";
 import {
   ClipboardRailDivider,
   clipboardRailDivider,
@@ -1042,7 +1042,7 @@ type ClipboardDialogState =
   | { type: "clearHistory" }
   | { type: "shortenRetention"; retention: ClipboardRetention }
   | { type: "disconnectAccount"; step: Exclude<DisconnectStep, "idle"> }
-  | PinAction
+  | { type: "pinSync" }
   | ClipboardGroupDialogState;
 
 type DialogShellProps = {
@@ -1196,10 +1196,8 @@ const ClipboardDialog = ({
     case "disconnectAccount":
       // The registry search shows the question about disconnecting.
       return null;
-    case "receivePins":
-    case "publishPins":
-    case "removePins":
-      return <ClipboardPinDialog action={dialog} onClose={close} />;
+    case "pinSync":
+      return <ClipboardPinDialog groups={groups} onClose={close} />;
     case "clearHistory":
       return (
         <DialogShell
@@ -3627,17 +3625,6 @@ const ClipboardApp = () => {
                                 }),
                             },
                             {
-                              icon: <SmartphoneIcon aria-hidden="true" />,
-                              label: t("pinSync.publish"),
-                              onClick: () =>
-                                setDialog({
-                                  type: "publishPins",
-                                  groupId: group.id,
-                                  groups: snapshot.groups,
-                                  revision: snapshot.revision,
-                                }),
-                            },
-                            {
                               disabled: groupIndex === 0,
                               icon: (
                                 <ArrowLeftIcon
@@ -3838,17 +3825,10 @@ const ClipboardApp = () => {
                     </MenuCheckboxItem>
                     <MenuItem
                       className="min-h-11 rounded-xl"
-                      onClick={() => setDialog({ type: "receivePins" })}
+                      onClick={() => setDialog({ type: "pinSync" })}
                     >
-                      <SmartphoneIcon />
-                      {t("pinSync.receive")}
-                    </MenuItem>
-                    <MenuItem
-                      className="min-h-11 rounded-xl"
-                      onClick={() => setDialog({ type: "removePins" })}
-                    >
-                      <SmartphoneIcon />
-                      {t("pinSync.remove")}
+                      <CloudIcon />
+                      {t("pinSync.title")}
                     </MenuItem>
                     <MenuItem
                       className="min-h-11 rounded-xl"
