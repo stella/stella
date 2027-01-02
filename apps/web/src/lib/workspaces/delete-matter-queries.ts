@@ -7,6 +7,7 @@ import { VISIBLE_WORKSPACE_STATUSES } from "@stll/api-contract/workspace-status"
 import { rootKeys } from "@/lib/account/auth-query-keys.logic";
 import { detached } from "@/lib/detached";
 import { APIError, toAPIError } from "@/lib/errors/api";
+import { noteWithdrawnAnswer } from "@/lib/errors/use-visible-data";
 import { isWorkspaceQueryKey } from "@/lib/workspace-realtime";
 import {
   workspaceOptions,
@@ -164,9 +165,11 @@ const refuse = (query: Query): void => {
   const keepsAnswer = query.observers.some(
     ({ options }) => options.suspense === true,
   );
+  const error = toAPIError({ status: MATTER_NOT_FOUND_STATUS, value: null });
+  noteWithdrawnAnswer(error, query);
   query.setState({
     ...(keepsAnswer ? {} : { data: undefined, dataUpdatedAt: 0 }),
-    error: toAPIError({ status: MATTER_NOT_FOUND_STATUS, value: null }),
+    error,
     // Counted as an answer: a view still waiting for its first one has it now.
     errorUpdateCount: query.state.errorUpdateCount + 1,
     isInvalidated: true,

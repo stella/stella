@@ -44,6 +44,7 @@ import {
 } from "@/components/inspector/email-html-viewer.logic";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
+import { useVisibleData } from "@/lib/errors/use-visible-data";
 import {
   EMAIL_CITATION_SCROLL_EVENT,
   isEmailCitationTargetDetail,
@@ -243,21 +244,25 @@ export const EmailHtmlViewer = ({
   const previewQuery = useQuery(
     emailHtmlPreviewOptions({ workspaceId, fieldId, part }),
   );
+  const preview = useVisibleData(
+    emailHtmlPreviewOptions({ workspaceId, fieldId, part }).queryKey,
+    previewQuery,
+  );
 
   useMountEffect(() => () => {
     bodyResizeObserverRef.current?.disconnect();
   });
 
   useExternalSyncEffect(() => {
-    if (!previewQuery.data || entityId === undefined) {
+    if (preview === undefined || entityId === undefined) {
       return undefined;
     }
     return registerEmailCitationBlocks({
-      blockIds: previewQuery.data.citationBlocks.map(({ id }) => id),
+      blockIds: preview.citationBlocks.map(({ id }) => id),
       entityId,
       fieldId,
     });
-  }, [entityId, fieldId, previewQuery.data]);
+  }, [entityId, fieldId, preview]);
 
   useExternalSyncEffect(() => {
     if (entityId === undefined) {
@@ -301,7 +306,7 @@ export const EmailHtmlViewer = ({
     );
   }
 
-  if (previewQuery.isError) {
+  if (preview === undefined) {
     return (
       <div
         className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center"
@@ -324,7 +329,6 @@ export const EmailHtmlViewer = ({
     );
   }
 
-  const preview = previewQuery.data;
   const subject = preview.subject?.trim() || t("emailViewer.noSubject");
   const parsedDate = parseEmailDate(preview.date);
   const formattedDate = parsedDate

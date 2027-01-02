@@ -20,6 +20,7 @@ import {
   type EmailChatMode,
 } from "@/components/inspector/email-html-viewer.logic";
 import type { ZoomDirection } from "@/components/inspector/zoom-controls";
+import { useVisibleData } from "@/lib/errors/use-visible-data";
 import { emailHtmlPreviewOptions } from "@/lib/files/queries";
 
 type EmailAttachmentsFacetProps = {
@@ -61,11 +62,15 @@ export const EmailAttachmentsFacet = ({
   const previewQuery = useQuery(
     emailHtmlPreviewOptions({ fieldId, workspaceId }),
   );
+  const preview = useVisibleData(
+    emailHtmlPreviewOptions({ fieldId, workspaceId }).queryKey,
+    previewQuery,
+  );
 
   if (previewQuery.isPending) {
     return <Skeleton className="m-3 h-24 rounded-sm" />;
   }
-  if (previewQuery.isError) {
+  if (preview === undefined) {
     return (
       <div
         className="text-muted-foreground flex min-h-0 flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-sm"
@@ -77,7 +82,7 @@ export const EmailAttachmentsFacet = ({
     );
   }
 
-  const { attachments } = previewQuery.data;
+  const { attachments } = preview;
   const selected = attachments.find(({ part }) => part === selectedId);
   const contextual = chatMode === EMAIL_CHAT_MODE.contextual;
   const facet = (
