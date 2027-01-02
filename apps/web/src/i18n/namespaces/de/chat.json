@@ -669,6 +669,7 @@
       "permissionPlan": "Planen",
       "permissionPlanDescription": "Liest und plant zuerst; fragt vor jeder Änderung, bis Sie den Plan genehmigen.",
       "permissionSandboxed": "Läuft in einer Sandbox; fragt, bevor es etwas an Ihrem Computer ändert.",
+      "permissionUnavailable": "Auf diesem Computer nicht verfügbar",
       "permissions": "Berechtigungen",
       "refusalConflictingRunMode": "Diese Anfrage soll zugleich in der Cloud und auf Ihrem Computer laufen. Wählen Sie unter „Ausführen auf“ eines aus.",
       "refusalFolderNotApproved": "Erlauben Sie der KI zuerst, im mit diesem Chat verknüpften Ordner zu arbeiten.",

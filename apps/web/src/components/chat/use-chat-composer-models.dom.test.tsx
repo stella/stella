@@ -96,7 +96,7 @@ const serve = ({
   computers,
 }: {
   /** The member's computers as the API reads them now; unread otherwise. */
-  computers?: () => ChatLocalRunReadiness;
+  computers?: () => ChatLocalRunReadiness | Promise<ChatLocalRunReadiness>;
 } = {}) => {
   const patches: v.InferOutput<typeof patchBodySchema>[] = [];
   /** The thread each of them named. */
@@ -122,7 +122,7 @@ const serve = ({
         return Response.json({ lastRunOn: null });
       }
       if (pathname.endsWith("/chat/local-runners") && computers) {
-        return Response.json(computers());
+        return Response.json(await computers());
       }
       return Response.json(
         { message: `Unexpected request: ${pathname}` },
@@ -491,6 +491,25 @@ test("a held draft retries with the permission carried by its first send", async
   }
 });
 
+test("a quick send waits for the permission ceiling before using the automatic default", async () => {
+  const read = Promise.withResolvers<ChatLocalRunReadiness>();
+  serve({ computers: async () => await read.promise });
+  const { result } = renderNewChat(startsOn(IN_CLOUD));
+  await waitFor(() => expect(result.current.runTarget).toEqual(IN_CLOUD));
+  const asked: ChatRunTarget[] = [];
+  const sending = result.current.awaitRunTarget(async (target) => {
+    asked.push(target);
+    return true;
+  });
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(asked).toEqual([]);
+  read.resolve({ ...CODEX_READY, maxApprovals: "ask" });
+  expect(await sending).toEqual(IN_CLOUD);
+  expect(asked).toEqual([IN_CLOUD]);
+});
+
 test("a new cloud chat respects the organization's permission ceiling", async () => {
   const server = serve({
     computers: () => ({ ...CODEX_READY, maxApprovals: "auto" }),
@@ -518,11 +537,8 @@ test("a new cloud chat respects the organization's permission ceiling", async ()
 test("a new chat starts where the server's read says, and a send carries it", async () => {
   const server = serve({ computers: codexReady });
   const { result } = renderNewChat(startsOn(CODEX));
-  await waitFor(() =>
-    expect(result.current.models.state).toEqual({ type: "ready" }),
-  );
+  await waitFor(() => expect(result.current.runTarget).toEqual(NEW_CODEX));
 
-  expect(result.current.runTarget).toEqual(NEW_CODEX);
   (await result.current.awaitPendingSelection()).unwrap();
   expect(result.current.getRunTarget()).toEqual(NEW_CODEX);
   // Nothing is written to start there: the first send carries the target.
@@ -690,9 +706,7 @@ test("a last choice whose model is gone starts on the model the chip names", asy
   const { result } = renderNewChat(
     startsOn(CODEX, "available", { ...LAST_ON_CODEX, model: "gpt-gone" }),
   );
-  await waitFor(() =>
-    expect(result.current.models.state).toEqual({ type: "ready" }),
-  );
+  await waitFor(() => expect(result.current.runTarget).toEqual(NEW_CODEX));
   // The model chip reads its model off this target.
   expect(result.current.models.runTarget).toMatchObject({
     selected: { model: CODEX.model },
@@ -703,9 +717,7 @@ test("a last choice whose model is gone starts on the model the chip names", asy
 test("a model picked on a new chat stores the remembered target with it, and the chat keeps it", async () => {
   const server = serve({ computers: codexReady });
   const { result } = renderNewChat(startsOn(CODEX));
-  await waitFor(() =>
-    expect(result.current.models.state).toEqual({ type: "ready" }),
-  );
+  await waitFor(() => expect(result.current.runTarget).toEqual(NEW_CODEX));
 
   act(() => {
     result.current.models.selectModel({
@@ -730,25 +742,24 @@ test("a new chat with no choice made before starts on the computer the server fo
     expect(result.current.models.state).toEqual({ type: "ready" }),
   );
 
-  expect(result.current.runTarget).toEqual(NEW_CODEX);
-  expect(result.current.getRunTarget()).toEqual(NEW_CODEX);
+  expect(result.current.runTarget).toEqual(CODEX);
+  expect(result.current.getRunTarget()).toEqual(CODEX);
   expect(result.current.models.runTarget).toMatchObject({
     startedInCloud: null,
   });
+  expect(await result.current.awaitRunTarget(canRunAnywhere)).toEqual(CODEX);
   expect(server.patches).toEqual([]);
 });
 
 test("an anonymized new chat never starts on a computer, which would refuse it", async () => {
-  serve();
+  serve({ computers: codexReady });
   setChatAnonymized(threadRef, true);
   for (const source of [
     CHAT_RUN_TARGET_SOURCE.available,
     CHAT_RUN_TARGET_SOURCE.lastChoice,
   ]) {
     const { result, unmount } = renderNewChat(startsOn(CODEX, source));
-    await waitFor(() =>
-      expect(result.current.models.state).toEqual({ type: "ready" }),
-    );
+    await waitFor(() => expect(result.current.runTarget).toEqual(NEW_CLOUD));
     expect(result.current.runTarget).toEqual(NEW_CLOUD);
     expect(result.current.getRunTarget()).toEqual(NEW_CLOUD);
     unmount();
@@ -756,7 +767,7 @@ test("an anonymized new chat never starts on a computer, which would refuse it",
 });
 
 test("a chat that has started runs where it stores, not where it started", async () => {
-  serve();
+  serve({ computers: codexReady });
   const { result, queryClient, queryKey } = renderNewChat(
     startsOn(CODEX, "available"),
   );
@@ -872,9 +883,7 @@ test("a new chat keeps its start until its first send, whatever a later read wou
   const { result, queryClient, queryKey } = renderNewChat(
     startsOn(CODEX, "available"),
   );
-  await waitFor(() =>
-    expect(result.current.models.state).toEqual({ type: "ready" }),
-  );
+  await waitFor(() => expect(result.current.runTarget).toEqual(NEW_CODEX));
 
   // Web search turned on creates the row, which is read again; the computer
   // has gone offline since, so the server would start the chat elsewhere.
@@ -963,9 +972,7 @@ test("a new chat whose remembered computer is offline starts in the cloud and sa
   const { result } = renderNewChat(
     startsOn(IN_CLOUD, "available", LAST_ON_CODEX),
   );
-  await waitFor(() =>
-    expect(result.current.models.state).toEqual({ type: "ready" }),
-  );
+  await waitFor(() => expect(result.current.runTarget).toEqual(NEW_CLOUD));
 
   expect(result.current.runTarget).toEqual(NEW_CLOUD);
   expect(result.current.getRunTarget()).toEqual(NEW_CLOUD);
@@ -997,7 +1004,7 @@ test("a new chat whose computers cannot be read starts in the cloud and says so"
     expect(result.current.models.state).toEqual({ type: "ready" }),
   );
 
-  expect(result.current.getRunTarget()).toEqual(NEW_CLOUD);
+  expect(result.current.getRunTarget()).toEqual(IN_CLOUD);
   await waitFor(() =>
     expect(result.current.models.runTarget).toMatchObject({
       startedInCloud: { harness: "codex", why: { type: "check_failed" } },
@@ -1160,9 +1167,7 @@ test("a new chat whose remembered computer is not connected opens nothing, and i
   const { result } = renderNewChat(
     startsOn(IN_CLOUD, "available", LAST_ON_CODEX),
   );
-  await waitFor(() =>
-    expect(result.current.models.state).toEqual({ type: "ready" }),
-  );
+  await waitFor(() => expect(result.current.runTarget).toEqual(NEW_CLOUD));
 
   act(() => {
     result.current.openDesktopForSend(CHAT_SEND_INTENT.start);
@@ -1173,7 +1178,11 @@ test("a new chat whose remembered computer is not connected opens nothing, and i
 });
 
 test("a send before the first read opens stella desktop once the read names the computer, ahead of its message", async () => {
-  for (const [start, expected] of NEW_TARGETS) {
+  // Until a computer reports a ready agent, its server-provided Ask remains in force.
+  for (const [start, expected] of [
+    [CODEX, CODEX],
+    [IN_CLOUD, NEW_CLOUD],
+  ] as const) {
     const desktop = computerConnectingOnOpen();
     serve({ computers: desktop.computers });
     const read = Promise.withResolvers<StoredChoice>();

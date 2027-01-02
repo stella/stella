@@ -669,6 +669,7 @@
       "permissionPlan": "Planifier",
       "permissionPlanDescription": "Lit et planifie d’abord ; demande avant chaque modification tant que vous n’avez pas approuvé le plan.",
       "permissionSandboxed": "S’exécute dans un bac à sable ; demande avant de modifier votre ordinateur.",
+      "permissionUnavailable": "Indisponible sur cet ordinateur",
       "permissions": "Autorisations",
       "refusalConflictingRunMode": "Cette demande doit s’exécuter à la fois dans le cloud et sur votre ordinateur. Choisissez-en un sous Exécuter sur.",
       "refusalFolderNotApproved": "Autorisez d’abord l’IA à travailler dans le dossier lié à cette conversation.",

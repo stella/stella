@@ -248,6 +248,18 @@ test("an existing plan stays selected until a different mode is chosen", async (
   expect(chosen).toEqual([LOCAL]);
 });
 
+test("a saved mode the computer no longer offers stays checked with a reason", async () => {
+  const { view, chosen } = renderMenu({ ...CODEX, approvals: "auto" });
+  const auto = await radioItem(view, "Auto");
+  expect(auto.getAttribute("aria-checked")).toBe("true");
+  expect(auto.getAttribute("aria-disabled")).toBe("true");
+  expect(
+    view.getByText(messages.chat.localRun.permissionUnavailable),
+  ).toBeTruthy();
+  fireEvent.click(await radioItem(view, "Ask"));
+  expect(chosen).toEqual([CODEX]);
+});
+
 test("a mode above the organization's limit is disabled with the reason", async () => {
   const { view, chosen } = renderMenu(LOCAL, {
     ...READINESS,

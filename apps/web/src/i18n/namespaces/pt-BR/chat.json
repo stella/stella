@@ -669,6 +669,7 @@
       "permissionPlan": "Plano",
       "permissionPlanDescription": "Primeiro lê e planeja; pergunta antes de cada alteração até você aprovar o plano.",
       "permissionSandboxed": "É executado em um ambiente isolado; pergunta antes de alterar seu computador.",
+      "permissionUnavailable": "Indisponível neste computador",
       "permissions": "Permissões",
       "refusalConflictingRunMode": "Esta solicitação pede para rodar na nuvem e no seu computador ao mesmo tempo. Escolha um em Executar em.",
       "refusalFolderNotApproved": "Primeiro permita que a IA trabalhe na pasta vinculada a este chat.",

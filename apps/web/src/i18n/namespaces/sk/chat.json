@@ -669,6 +669,7 @@
       "permissionPlan": "Plán",
       "permissionPlanDescription": "Najprv číta a plánuje; pred každou zmenou sa opýta, kým plán neschválite.",
       "permissionSandboxed": "Beží v izolovanom prostredí; skôr než zmení niečo vo vašom počítači, opýta sa.",
+      "permissionUnavailable": "V tomto počítači nie je k dispozícii",
       "permissions": "Oprávnenia",
       "refusalConflictingRunMode": "Táto požiadavka sa má spustiť zároveň v cloude aj vo vašom počítači. Vyberte jedno v ponuke Spustiť na.",
       "refusalFolderNotApproved": "Najprv povoľte AI pracovať v priečinku prepojenom s týmto chatom.",

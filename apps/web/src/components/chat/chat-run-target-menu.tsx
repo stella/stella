@@ -875,8 +875,11 @@ const PermissionChoice = ({
         </p>
         {modes.map(({ mode, availability }) => {
           const label = t(keys[mode].label);
-          const restricted = availability === "organization";
-          const reason = t("chat.localRun.permissionAboveLimit");
+          const restricted = availability !== "available";
+          const reason =
+            availability === "computer"
+              ? t("chat.localRun.permissionUnavailable")
+              : t("chat.localRun.permissionAboveLimit");
           return (
             <MenuRadioItem
               aria-label={

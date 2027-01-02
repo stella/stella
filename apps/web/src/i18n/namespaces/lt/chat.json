@@ -669,6 +669,7 @@
       "permissionPlan": "Planas",
       "permissionPlanDescription": "Pirmiausia skaito ir planuoja; prieš kiekvieną pakeitimą klausia, kol nepatvirtinsite plano.",
       "permissionSandboxed": "Veikia izoliuotoje aplinkoje; prieš ką nors keisdamas jūsų kompiuteryje, paklausia.",
+      "permissionUnavailable": "Šiame kompiuteryje nepasiekiama",
       "permissions": "Leidimai",
       "refusalConflictingRunMode": "Ši užklausa prašo veikti debesyje ir jūsų kompiuteryje. Pasirinkite vieną meniu Paleisti.",
       "refusalFolderNotApproved": "Pirmiausia leiskite DI dirbti su šiuo pokalbiu susietame aplanke.",
@@ -926,7 +927,7 @@
     "richContentTitle": "Interaktyvus turinys",
     "richContentUnavailable": "Šio turinio negalima saugiai rodyti.",
     "runOn": {
-      "browserScope": "Taikoma naršyklės skirtukui, kurią bendrinate su DI.",
+      "browserScope": "Taikoma naršyklės skirtukui, kurį bendrinate su DI.",
       "checkFailed": "Nepavyko patikrinti jūsų kompiuterio",
       "chipLabel": "Kur veikia: {place}",
       "cloud": "Debesis",

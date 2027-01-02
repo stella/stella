@@ -669,6 +669,7 @@
       "permissionPlan": "Plāns",
       "permissionPlanDescription": "Vispirms lasa un plāno; pirms katras izmaiņas jautā, kamēr neapstiprināsiet plānu.",
       "permissionSandboxed": "Darbojas izolētā vidē; pirms kaut ko maina jūsu datorā, pajautā.",
+      "permissionUnavailable": "Šajā datorā nav pieejams",
       "permissions": "Atļaujas",
       "refusalConflictingRunMode": "Šis pieprasījums vienlaikus prasa darboties mākonī un jūsu datorā. Izvēlieties vienu izvēlnē Palaist.",
       "refusalFolderNotApproved": "Vispirms atļaujiet AI strādāt ar šo tērzēšanu saistītajā mapē.",

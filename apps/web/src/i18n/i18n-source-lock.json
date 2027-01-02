@@ -2332,6 +2332,7 @@
   "chat.localRun.permissionPlan": "Plan",
   "chat.localRun.permissionPlanDescription": "Reads and plans first; asks before any change until you approve the plan.",
   "chat.localRun.permissionSandboxed": "Runs in a sandbox; asks before changing your computer.",
+  "chat.localRun.permissionUnavailable": "Not available on this computer",
   "chat.localRun.permissions": "Permissions",
   "chat.localRun.refusalConflictingRunMode": "This request asks to run both in the cloud and on your computer. Choose one under Run on.",
   "chat.localRun.refusalFolderNotApproved": "Allow AI to work in the folder linked to this chat first.",

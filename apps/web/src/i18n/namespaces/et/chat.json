@@ -669,6 +669,7 @@
       "permissionPlan": "Plaan",
       "permissionPlanDescription": "Kõigepealt loeb ja planeerib; küsib enne iga muudatust, kuni plaani kinnitad.",
       "permissionSandboxed": "Töötab liivakastis; küsib enne, kui teie arvutis midagi muudab.",
+      "permissionUnavailable": "Selles arvutis pole saadaval",
       "permissions": "Õigused",
       "refusalConflictingRunMode": "See päring soovib käivituda korraga pilves ja teie arvutis. Valige menüüs Käivita üks.",
       "refusalFolderNotApproved": "Lubage esmalt AI-l töötada selle vestlusega seotud kaustas.",

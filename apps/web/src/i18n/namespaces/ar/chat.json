@@ -669,6 +669,7 @@
       "permissionPlan": "خطة",
       "permissionPlanDescription": "يقرأ ويخطط أولًا، ويسأل قبل أي تغيير حتى توافق على الخطة.",
       "permissionSandboxed": "يعمل في بيئة معزولة، ويسأل قبل تغيير أي شيء على حاسوبك.",
+      "permissionUnavailable": "غير متاح على هذا الحاسوب",
       "permissions": "الأذونات",
       "refusalConflictingRunMode": "يطلب هذا الطلب التشغيل في السحابة وعلى حاسوبك معًا. اختر واحدًا من قائمة التشغيل على.",
       "refusalFolderNotApproved": "اسمح أولًا للذكاء الاصطناعي بالعمل في المجلد المرتبط بهذه الدردشة.",

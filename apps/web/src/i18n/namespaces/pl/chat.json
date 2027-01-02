@@ -669,6 +669,7 @@
       "permissionPlan": "Planowanie",
       "permissionPlanDescription": "Najpierw czyta i planuje; pyta przed każdą zmianą, dopóki nie zatwierdzisz planu.",
       "permissionSandboxed": "Działa w piaskownicy; pyta, zanim zmieni coś na Twoim komputerze.",
+      "permissionUnavailable": "Niedostępne na tym komputerze",
       "permissions": "Uprawnienia",
       "refusalConflictingRunMode": "To żądanie ma działać jednocześnie w chmurze i na Twoim komputerze. Wybierz jedno w menu Uruchom na.",
       "refusalFolderNotApproved": "Najpierw pozwól AI pracować w folderze połączonym z tym czatem.",

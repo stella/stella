@@ -417,8 +417,9 @@ describe("the selected run target", () => {
     });
     expect(
       effectiveRunTarget(
-        { ...CLAUDE, approvals: "auto" },
+        CLAUDE,
         readiness(NO_LIMIT, { ...sandboxingClaude, approvalModes: ["ask"] }),
+        "initial",
       ),
     ).toEqual(CLAUDE);
     const stored = { ...CLAUDE, approvals: "full_auto" } as const;

@@ -348,6 +348,9 @@ const targetOf = (
 ): ChatRunTarget =>
   owner.desired()?.runTarget ?? storedTargetOf(options, stored);
 
+const permissionsFor = (start: ThreadStart, desired: ComposerChoice | null) =>
+  desired === null && start.type === "decided" ? start.permissions : "preserve";
+
 /** Whether that place is known, rather than the cloud standing in for it. */
 const isPlaceRead = ({
   desired,
@@ -531,23 +534,28 @@ const chatSendWait = ({
   threadRef,
 }: ChatSendWaitOptions) => {
   const { owner } = thread;
+  const runners = localRunnersOptions(activeOrganizationId);
   const readRunTarget = (): ChatRunTarget => {
     if (runOn === "cloud_only") {
       return CHAT_CLOUD_RUN_TARGET;
     }
     const read = queryClient.getQueryData(queryKey);
+    const start = thread.startFor(read);
+    const permissions = permissionsFor(start, owner.desired());
+    const readiness = queryClient.getQueryState(runners.queryKey);
     return effectiveRunTarget(
       targetOf(
         {
           owner,
-          start: thread.startFor(read),
+          start,
           anonymized: getChatSendMode(threadRef) === CHAT_SEND_MODE.anonymized,
         },
         read,
       ),
-      queryClient.getQueryData(
-        localRunnersOptions(activeOrganizationId).queryKey,
-      ),
+      permissions === "initial" && readiness?.status === "error"
+        ? undefined
+        : readiness?.data,
+      permissions,
     );
   };
   const isStartKnown = () => {
@@ -602,6 +610,23 @@ const chatSendWait = ({
       }
       if (Result.isError(await owner.settled())) {
         return null;
+      }
+      // Join the initial limits read even if the composer has since unmounted.
+      // Without a result the server's Ask start remains in force.
+      if (
+        runOn !== "cloud_only" &&
+        permissionsFor(
+          thread.startFor(queryClient.getQueryData(queryKey)),
+          owner.desired(),
+        ) === "initial" &&
+        (queryClient.getQueryState(runners.queryKey)?.status ?? "pending") ===
+          "pending"
+      ) {
+        await withinStartWait(
+          Result.tryPromise(
+            async () => await queryClient.query({ ...runners, retry: false }),
+          ),
+        );
       }
       const target = readRunTarget();
       if (!(await isAvailable(target))) {
@@ -720,6 +745,7 @@ export const useChatComposerModels = ({
     runOn === "cloud_only"
       ? undefined
       : targetOf({ owner, start, anonymized }, stored),
+    runOn === "cloud_only" ? "preserve" : permissionsFor(start, desired),
   );
   const placeOfChoice = isPlaceRead({ desired, start, stored })
     ? choiceTarget

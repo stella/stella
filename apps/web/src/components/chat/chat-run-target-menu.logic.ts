@@ -257,7 +257,7 @@ export type PermissionView =
       type: "choice";
       modes: {
         mode: DesktopRunnerApprovalMode;
-        availability: "available" | "organization";
+        availability: "available" | "organization" | "computer";
       }[];
     }
   | { type: "fixed"; harness: ChatLocalRunHarness };
@@ -274,7 +274,11 @@ export const permissionView = (
   if (option !== null && option?.state !== "ready") {
     return null;
   }
-  if (option !== null && option.approvalModes.length <= 1) {
+  if (
+    option !== null &&
+    option.approvalModes.length <= 1 &&
+    option.approvalModes.includes(selected.approvals)
+  ) {
     return { type: "fixed", harness: option.harness };
   }
   const offered = option?.approvalModes ?? DESKTOP_RUNNER_APPROVAL_MODES;
@@ -292,13 +296,18 @@ export const permissionView = (
   return {
     type: "choice",
     modes: [...choices]
-      .filter((mode) => offered.includes(mode))
-      .map((mode) => ({
-        mode,
-        availability: isApprovalModeWithin(mode, maxApprovals)
-          ? "available"
-          : "organization",
-      })),
+      .filter((mode) => mode === selected.approvals || offered.includes(mode))
+      .map((mode) => {
+        if (!offered.includes(mode)) {
+          return { mode, availability: "computer" };
+        }
+        return {
+          mode,
+          availability: isApprovalModeWithin(mode, maxApprovals)
+            ? "available"
+            : "organization",
+        };
+      }),
   };
 };
 
@@ -313,13 +322,17 @@ export const permissionView = (
 export const effectiveRunTarget = (
   target: ChatRunTarget | undefined,
   readiness?: ChatLocalRunReadiness,
+  permissions: "initial" | "preserve" = "preserve",
 ): ChatRunTarget => {
   const chosen = target ?? CHAT_CLOUD_RUN_TARGET;
   if (readiness === undefined) {
     return chosen;
   }
   if (chosen.kind === CHAT_RUN_TARGET_KIND.cloud) {
-    return cloudRunTargetWithin(chosen.approvals, readiness.maxApprovals);
+    return cloudRunTargetWithin(
+      permissions === "initial" ? AUTOMATIC_APPROVALS.cloud : chosen.approvals,
+      readiness.maxApprovals,
+    );
   }
   if (readiness.status !== "enabled") {
     return chosen;
@@ -329,10 +342,10 @@ export const effectiveRunTarget = (
   );
   const approvals = approvalModeWithin({
     mode:
-      chosen.approvals === AUTOMATIC_APPROVALS.local &&
+      permissions === "initial" &&
       option?.state === "ready" &&
-      !option.approvalModes.includes(chosen.approvals)
-        ? DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE
+      option.approvalModes.includes(AUTOMATIC_APPROVALS.local)
+        ? AUTOMATIC_APPROVALS.local
         : chosen.approvals,
     ceiling: readiness.maxApprovals,
     offered: option?.state === "ready" ? option.approvalModes : undefined,
