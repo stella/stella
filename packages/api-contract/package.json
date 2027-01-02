@@ -358,6 +358,7 @@
     "./notification-preferences": "./src/notification-preferences.ts",
     "./comment-draft": "./src/comment-draft.ts",
     "./document-comment": "./src/document-comment.ts",
+    "./document-place": "./src/document-place.ts",
     "./comments": "./src/comments.ts",
     "./notifications": "./src/notifications.ts",
     "./provision-key": "./src/provision-key.ts",

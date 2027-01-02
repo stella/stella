@@ -1,10 +1,17 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
+import { VERSION_PREDECESSOR_CHANGED_ERROR_CODE } from "@stll/api-contract/error";
 
 import { api } from "@/lib/api";
 import type { WebApiRoutes } from "@/lib/api-contract";
-import { shouldRetryAPIRequest, unwrapApiResponse } from "@/lib/errors/api";
+import { detached } from "@/lib/detached";
+import {
+  shouldRetryAPIRequest,
+  toAPIError,
+  unwrapApiResponse,
+} from "@/lib/errors/api";
 import { stringCursorSeed } from "@/lib/infinite-query";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
@@ -39,6 +46,7 @@ export type EntityVersion = {
   sourceKind: EntityVersionSourceKind;
   /** Where a file the member's browser downloaded for a chat came from. */
   browserDownload: EntityVersionsResponseData["versions"][number]["browserDownload"];
+  importOrigin: EntityVersionsResponseData["versions"][number]["importOrigin"];
   /** What a saved comparison could not accept or reject in each version. */
   unresolvedTrackedChanges: EntityVersionsResponseData["versions"][number]["unresolvedTrackedChanges"];
   createdAt: string;
@@ -180,6 +188,147 @@ export const entityVersionsOptions = ({
     },
   );
 
+export type VersionChangesKey = {
+  workspaceId: string;
+  entityId: string;
+  versionId: string;
+  /** The version's own file. */
+  fieldId: string;
+  /** The version the changes are counted from; a deletion can move it. */
+  previousVersionId: string;
+};
+
+/** The two files a comparison names, so the server never answers another. */
+const comparedFiles = ({
+  fieldId,
+  previousVersionId,
+}: Pick<VersionChangesKey, "fieldId" | "previousVersionId">) => ({
+  fieldId: toSafeId<"field">(fieldId),
+  previousVersionId: toSafeId<"entityVersion">(previousVersionId),
+});
+
+type RefreshMovedPredecessorOptions = {
+  client: QueryClient;
+  entityId: string;
+  error: Parameters<typeof toAPIError>[0];
+  workspaceId: string;
+};
+
+/** Another version stands before this one now: a colleague deleted the one the
+ *  list still names. Starting the list over drops its older pages as well: an
+ *  unchanged newest page would leave them as they were. */
+const refreshMovedPredecessor = ({
+  client,
+  entityId,
+  error,
+  workspaceId,
+}: RefreshMovedPredecessorOptions) => {
+  if (toAPIError(error).code === VERSION_PREDECESSOR_CHANGED_ERROR_CODE) {
+    detached(
+      client.resetQueries({
+        queryKey: entityVersionsKeys.all({ workspaceId, entityId }),
+      }),
+      "entity-versions.refresh-moved-predecessor",
+    );
+  }
+};
+
+/** What one version changed. Saved versions never change, so neither does this. */
+export const versionChangesOptions = ({
+  workspaceId,
+  entityId,
+  versionId,
+  fieldId,
+  previousVersionId,
+}: VersionChangesKey) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: [
+        "entity-version-changes",
+        workspaceId,
+        entityId,
+        versionId,
+        fieldId,
+        previousVersionId,
+      ],
+      staleTime: Number.POSITIVE_INFINITY,
+      retry: shouldRetryAPIRequest,
+      queryFn: async ({ client, signal }) => {
+        const response = await api
+          .entities({ workspaceId })
+          .entity({ entityId })
+          .versions({ versionId: toSafeId<"entityVersion">(versionId) })
+          .diff.get({
+            query: comparedFiles({ fieldId, previousVersionId }),
+            fetch: { signal },
+          });
+        if (response.error) {
+          refreshMovedPredecessor({
+            client,
+            entityId,
+            error: response.error,
+            workspaceId,
+          });
+        }
+        const { changes } = unwrapApiResponse(response);
+        return { changes };
+      },
+    }),
+    {
+      resources: [RESOURCE_TYPE.ENTITY_VERSION],
+      scope: { type: "workspace", workspaceId },
+    },
+  );
+
+/** The changed paragraphs of one clause, read as somebody opens it. */
+export const versionChangeSectionOptions = ({
+  workspaceId,
+  entityId,
+  versionId,
+  fieldId,
+  previousVersionId,
+  section,
+}: VersionChangesKey & { section: number }) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: [
+        "entity-version-changes",
+        workspaceId,
+        entityId,
+        versionId,
+        fieldId,
+        previousVersionId,
+        section,
+      ],
+      staleTime: Number.POSITIVE_INFINITY,
+      retry: shouldRetryAPIRequest,
+      queryFn: async ({ client, signal }) => {
+        const response = await api
+          .entities({ workspaceId })
+          .entity({ entityId })
+          .versions({ versionId: toSafeId<"entityVersion">(versionId) })
+          .changes({ section })
+          .get({
+            query: comparedFiles({ fieldId, previousVersionId }),
+            fetch: { signal },
+          });
+        if (response.error) {
+          refreshMovedPredecessor({
+            client,
+            entityId,
+            error: response.error,
+            workspaceId,
+          });
+        }
+        return unwrapApiResponse(response);
+      },
+    }),
+    {
+      resources: [RESOURCE_TYPE.ENTITY_VERSION],
+      scope: { type: "workspace", workspaceId },
+    },
+  );
+
 export const fetchOlderVersions = async ({
   workspaceId,
   entityId,
@@ -237,6 +386,57 @@ export const fieldFileOptions = ({
     {
       // A deleted version takes its file with it.
       resources: [RESOURCE_TYPE.ENTITY_VERSION, RESOURCE_TYPE.FIELD],
+      scope: { type: "workspace", workspaceId },
+    },
+  );
+
+export const VERSION_CHANGE_QUERY_MAX_LENGTH = 200;
+
+/** The changes that hold the words, in all the text the version changed. */
+export const versionChangeSearchOptions = ({
+  workspaceId,
+  entityId,
+  versionId,
+  fieldId,
+  previousVersionId,
+  query,
+}: VersionChangesKey & { query: string }) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: [
+        "entity-version-changes",
+        workspaceId,
+        entityId,
+        versionId,
+        fieldId,
+        previousVersionId,
+        "search",
+        query,
+      ],
+      staleTime: Number.POSITIVE_INFINITY,
+      retry: shouldRetryAPIRequest,
+      queryFn: async ({ client, signal }) => {
+        const response = await api
+          .entities({ workspaceId })
+          .entity({ entityId })
+          .versions({ versionId: toSafeId<"entityVersion">(versionId) })
+          .changes.get({
+            query: { ...comparedFiles({ fieldId, previousVersionId }), query },
+            fetch: { signal },
+          });
+        if (response.error) {
+          refreshMovedPredecessor({
+            client,
+            entityId,
+            error: response.error,
+            workspaceId,
+          });
+        }
+        return unwrapApiResponse(response);
+      },
+    }),
+    {
+      resources: [RESOURCE_TYPE.ENTITY_VERSION],
       scope: { type: "workspace", workspaceId },
     },
   );

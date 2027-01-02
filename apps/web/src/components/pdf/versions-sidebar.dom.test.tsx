@@ -1,7 +1,11 @@
+import type { ComponentProps } from "react";
+
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
+import { VERSION_NOTES_UNREAD_ERROR_CODE } from "@stll/api-contract/error";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { Version } from "@/components/pdf/versions-sidebar";
@@ -14,6 +18,12 @@ const { cleanup, fireEvent, render, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
+const {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterContextProvider,
+} = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
@@ -34,6 +44,7 @@ const version = {
   diffWordsRemoved: null,
   sourceKind: "upload",
   browserDownload: null,
+  importOrigin: null,
   unresolvedTrackedChanges: null,
   createdAt: "2026-10-01T12:00:00.000Z",
   author: null,
@@ -57,11 +68,23 @@ afterEach(() => {
 });
 afterAll(unregisterDomEnvironment);
 
+type Shown = {
+  currentVersionId?: string;
+  onCompareVersions?: ComponentProps<
+    typeof VersionsSidebar
+  >["onCompareVersions"];
+};
+
 const mount = (
   reply: (request: Request) => Response | Promise<Response>,
   shown: Version = version,
   older: Version[] = [],
+  { currentVersionId = version.id, onCompareVersions }: Shown = {},
 ) => {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routeTree: createRootRoute(),
+  });
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -92,14 +115,17 @@ const mount = (
           }}
         >
           <QueryClientProvider client={client}>
-            <VersionsSidebar
-              currentFieldId={fieldId}
-              currentVersionId={version.id}
-              entityId={entityId}
-              onSwitchVersion={() => undefined}
-              versions={[shown, ...older]}
-              workspaceId={workspaceId}
-            />
+            <RouterContextProvider router={router}>
+              <VersionsSidebar
+                currentFieldId={fieldId}
+                currentVersionId={currentVersionId}
+                entityId={entityId}
+                onCompareVersions={onCompareVersions}
+                onSwitchVersion={() => undefined}
+                versions={[shown, ...older]}
+                workspaceId={workspaceId}
+              />
+            </RouterContextProvider>
           </QueryClientProvider>
         </AuthenticatedUserProvider>
       </FormattingProvider>
@@ -161,7 +187,7 @@ test("a refused label stays in the open editor, and saving it closes the editor"
     }
   };
 
-  fireEvent.contextMenu(view.getByText("v1"));
+  fireEvent.contextMenu(view.getByText(messages.fileDetail.firstVersion));
   await waitFor(() => expect(editor()).not.toBeNull());
   fireEvent.change(editor() ?? panic("Expected the label editor"), {
     target: { value: "Signed by both" },
@@ -232,7 +258,9 @@ test("deleting a version names the text it would end, and asks again when the se
     [{ ...version, id: "019a0000-0000-7000-8000-000000000206" }],
   );
   const words = messages.workspaces.endingText;
-  const row = view.getAllByText("v1").at(0) ?? panic("Expected the version");
+  const row =
+    view.getAllByText(messages.fileDetail.firstVersion).at(0) ??
+    panic("Expected the version");
   fireEvent.contextMenu(row);
   fireEvent.click(await view.findByText(messages.fileDetail.deleteVersion));
 
@@ -263,4 +291,57 @@ test("deleting a version names the text it would end, and asks again when the se
 test("a version says what its file was called on upload", () => {
   const { getByText } = mount(refusal);
   expect(getByText("Uploaded as scan-0042.pdf")).toBeTruthy();
+});
+
+const DOCX = { mimeType: DOCX_MIME_TYPE, fileName: "lease.docx" };
+
+test("comparing an older version with the current one asks for those two", () => {
+  const chosen = mock(() => undefined);
+  const older = { ...version, file: { ...version.file, ...DOCX } };
+  const newer = (versionNumber: number) => ({
+    ...older,
+    id: `019a0000-0000-7000-8000-00000000030${String(versionNumber)}`,
+    versionNumber,
+    file: { ...older.file, fieldId: `field-${String(versionNumber)}` },
+  });
+  const current = newer(3);
+  const view = mount(refusal, older, [newer(2), current], {
+    currentVersionId: current.id,
+    onCompareVersions: chosen,
+  });
+  fireEvent.click(view.getByText(messages.fileDetail.compareWithCurrent));
+  expect(chosen).toHaveBeenCalledWith({
+    baseVersionId: older.id,
+    targetVersionId: current.id,
+  });
+});
+
+test("a summary that could not read the notes says so", async () => {
+  const current = {
+    ...version,
+    versionNumber: 2,
+    file: { ...version.file, ...DOCX },
+  };
+  const older = {
+    ...current,
+    id: "019a0000-0000-7000-8000-000000000302",
+    versionNumber: 1,
+    file: { ...current.file, fieldId: "019a0000-0000-7000-8000-000000000303" },
+  };
+  const view = mount(
+    (request) =>
+      request.url.includes("summarize")
+        ? Response.json(
+            {
+              code: VERSION_NOTES_UNREAD_ERROR_CODE,
+              message: "The notes could not be read",
+            },
+            { status: 422 },
+          )
+        : refusal(),
+    current,
+    [older],
+  );
+  fireEvent.click(await view.findByText(messages.common.summarizeChanges));
+  expect(await view.findByText(messages.fileDetail.notesUnread)).toBeTruthy();
 });

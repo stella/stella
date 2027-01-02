@@ -17,6 +17,7 @@ const { createEmptyDocument } = await import("@stll/folio-react");
 const { useDocxBlockScroll } = await import("./use-docx-block-scroll");
 const { useInspectorCommandStore } =
   await import("../inspector/inspector-command-store");
+const { documentPlaceKey } = await import("@stll/api-contract/document-place");
 const { FOLIO_SCROLL_EVENT } = await import("@/lib/folio-scroll-event");
 
 afterEach(async () => {
@@ -83,6 +84,13 @@ const harness = (missing = false) => {
       { commentId: 7, blockId: "three", quote: "24 000 Kč" },
     ],
     getDocument: () => commented,
+    createAIEditSnapshot: () => ({
+      blocks: [
+        { id: "price", text: "5. Cena" },
+        { id: "first", text: "Cena činí 24 000 Kč." },
+        { id: "second", text: "5.2 Cena činí\u00a024 000 Kč." },
+      ],
+    }),
     setCommentsPanelOpen: (open: boolean) => {
       calls.push(`comments ${open ? "open" : "closed"}`);
     },
@@ -177,6 +185,78 @@ test("a comment the document no longer has is said to be gone", () => {
       messages.folio.comments.gone,
     );
     expect(useInspectorCommandStore.getState().pendingDocxComment).toBeNull();
+  } finally {
+    toasts.mockRestore();
+  }
+});
+
+test("a change is shown in its own paragraph, also where another says the same", () => {
+  const h = harness();
+  h.mount();
+  h.live();
+  h.paint();
+  act(() => {
+    useInspectorCommandStore.getState().requestDocxPlace({
+      tabId: "doc",
+      place: {
+        key: documentPlaceKey("Cena činí 24 000 Kč."),
+        nth: 1,
+        twins: 2,
+      },
+    });
+  });
+  expect(h.calls).toEqual(["second/5.2 Cena činí\u00a024 000 Kč."]);
+  expect(useInspectorCommandStore.getState().pendingDocxPlace).toBeNull();
+});
+
+test("a change whose paragraph is gone from the open document says so", () => {
+  const toasts = spyOn(stellaToast, "add");
+  try {
+    const h = harness();
+    h.mount();
+    h.live();
+    h.paint();
+    act(() => {
+      useInspectorCommandStore.getState().requestDocxPlace({
+        tabId: "doc",
+        place: { key: documentPlaceKey("Smluvní pokuta"), nth: 0, twins: 1 },
+      });
+    });
+    expect(h.calls).toEqual([]);
+    expect(toasts).toHaveBeenCalledTimes(1);
+    expect(toasts).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: messages.fileDetail.changeNotInDocument,
+      }),
+    );
+    expect(useInspectorCommandStore.getState().pendingDocxPlace).toBeNull();
+  } finally {
+    toasts.mockRestore();
+  }
+});
+
+test("a repeated sentence in a document edited since is shown with a word of doubt", () => {
+  const toasts = spyOn(stellaToast, "add");
+  try {
+    const h = harness();
+    h.mount();
+    h.live();
+    h.paint();
+    act(() => {
+      useInspectorCommandStore.getState().requestDocxPlace({
+        tabId: "doc",
+        place: {
+          key: documentPlaceKey("Cena činí 24 000 Kč."),
+          nth: 0,
+          twins: 3,
+        },
+      });
+    });
+    expect(h.calls).toHaveLength(1);
+    expect(toasts).toHaveBeenCalledTimes(1);
+    expect(toasts).toHaveBeenCalledWith(
+      expect.objectContaining({ title: messages.fileDetail.changePlaceUnsure }),
+    );
   } finally {
     toasts.mockRestore();
   }

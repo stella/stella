@@ -2,6 +2,7 @@ import type { RegisteredRouter, RouteIds } from "@tanstack/react-router";
 import type { StoreApi } from "zustand";
 
 import type { SkillState, TaskStatus } from "@stll/api-contract";
+import type { CountedDocumentPlace } from "@stll/api-contract/document-place";
 
 import type { ComposerSource } from "@/components/chat-editor-source";
 import type { PastedTextAttrs } from "@/components/chat-pasted-text-extension";
@@ -293,7 +294,14 @@ type InspectorCommandState = {
   /** The comment a notification opens in a DOCX tab, until its editor has
    *  shown it or found it gone. */
   pendingDocxComment: { tabId: string; commentKey: string; seq: number } | null;
-  /** Last issued {@link pendingBlockScroll} or {@link pendingDocxComment}
+  /** The change a version list shows in the open document, until its editor has
+   *  shown it or found it gone. */
+  pendingDocxPlace: {
+    tabId: string;
+    place: CountedDocumentPlace;
+    seq: number;
+  } | null;
+  /** Last issued {@link pendingBlockScroll}, place or comment
    *  sequence. Never reset by a clear, so a cleared-and-re-requested scroll is
    *  never mistaken for the old one. */
   blockScrollSeq: number;
@@ -578,6 +586,12 @@ type InspectorCommandActions = {
   /** Asks a DOCX tab to show a comment, as `documentCommentKey` names it. */
   requestDocxComment: (request: { tabId: string; commentKey: string }) => void;
   clearPendingDocxComment: (seq: number) => void;
+  /** Asks a DOCX tab to show a paragraph named by what it says. */
+  requestDocxPlace: (request: {
+    tabId: string;
+    place: CountedDocumentPlace;
+  }) => void;
+  clearPendingDocxPlace: (seq: number) => void;
   requestPdfPageScroll: (request: {
     tabId: string;
     pageNumber: number;

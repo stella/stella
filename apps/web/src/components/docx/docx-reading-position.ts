@@ -67,11 +67,12 @@ export const readDocxPosition = (
 };
 
 const requested = (fieldId: string) => {
-  const { pendingBlockScroll, pendingDocxComment } =
+  const { pendingBlockScroll, pendingDocxComment, pendingDocxPlace } =
     useInspectorCommandStore.getState();
   return (
     pendingBlockScroll?.tabId === fieldId ||
-    pendingDocxComment?.tabId === fieldId
+    pendingDocxComment?.tabId === fieldId ||
+    pendingDocxPlace?.tabId === fieldId
   );
 };
 

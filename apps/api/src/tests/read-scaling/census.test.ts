@@ -195,6 +195,7 @@ import {
   verificationGraphScalingScenarios,
 } from "./verification-graph";
 import { verifyQuoteApiScalingScenario } from "./verify-quote";
+import { versionChangesScalingScenarios } from "./version-changes";
 import { writeScalingScenarios } from "./write-scenarios";
 import { zipArchiveScalingScenario } from "./zip-archive";
 
@@ -301,6 +302,7 @@ const measuredApiScenarios = [
   taskPeopleScalingScenario,
   notificationsScalingScenario,
   hiddenTextScalingScenario,
+  ...versionChangesScalingScenarios,
   mobileUpdateScalingScenario,
   pinSyncScalingScenario,
   ...invoicePaymentScalingScenarios,

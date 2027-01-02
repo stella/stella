@@ -47,6 +47,13 @@ const withoutCommandsFor = (
     changed = true;
   }
   if (
+    state.pendingDocxPlace !== null &&
+    !tabIds.has(state.pendingDocxPlace.tabId)
+  ) {
+    patch.pendingDocxPlace = null;
+    changed = true;
+  }
+  if (
     state.pendingPdfPageScroll !== null &&
     !tabIds.has(state.pendingPdfPageScroll.tabId)
   ) {
@@ -85,6 +92,7 @@ export const createInspectorCommandSlice = (
   pendingCommentFocus: null,
   pendingBlockScroll: null,
   pendingDocxComment: null,
+  pendingDocxPlace: null,
   blockScrollSeq: 0,
   pendingPdfPageScroll: null,
   pdfPassage: null,
@@ -220,6 +228,17 @@ export const createInspectorCommandSlice = (
       state.pendingDocxComment?.seq === seq
         ? { pendingDocxComment: null }
         : state,
+    ),
+
+  requestDocxPlace: ({ tabId, place }) =>
+    set((state) => {
+      const seq = state.blockScrollSeq + 1;
+      return { blockScrollSeq: seq, pendingDocxPlace: { tabId, place, seq } };
+    }),
+
+  clearPendingDocxPlace: (seq) =>
+    set((state) =>
+      state.pendingDocxPlace?.seq === seq ? { pendingDocxPlace: null } : state,
     ),
 
   requestPdfPageScroll: ({ tabId, pageNumber }) =>

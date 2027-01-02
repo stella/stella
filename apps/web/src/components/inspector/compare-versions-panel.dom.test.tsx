@@ -4,6 +4,7 @@ import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import type { CompareVersionSelection } from "@/components/inspector/compare-facet.logic";
 import type { EntityVersion } from "@/lib/workspaces/queries/entity-versions";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
@@ -31,6 +32,7 @@ const version = (versionNumber: number): EntityVersion => ({
   description: null,
   diffWordsAdded: null,
   diffWordsRemoved: null,
+  importOrigin: null,
   sourceKind: "upload",
   browserDownload: null,
   unresolvedTrackedChanges: null,
@@ -62,7 +64,11 @@ type Counts = { base: number; target: number };
 
 /** The panel with an API whose comparison left `counts` in the versions;
  *  undefined for a server that does not answer them yet. */
-const mount = (counts: Counts | undefined) => {
+const mount = (
+  counts: Counts | undefined,
+  initialSelection: CompareVersionSelection | null = null,
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) => {
   spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(
       async () =>
@@ -85,9 +91,6 @@ const mount = (counts: Counts | undefined) => {
       { preconnect: globalThis.fetch.preconnect },
     ),
   );
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
   clients.push(client);
   const app = router.createRouter({
     history: router.createMemoryHistory(),
@@ -102,7 +105,8 @@ const mount = (counts: Counts | undefined) => {
               currentFieldId={target.file?.fieldId ?? ""}
               entityId={entityId}
               filePropertyId={propertyId}
-              versions={[target, base]}
+              initialSelection={initialSelection}
+              versions={[version(3), target, base]}
               workspaceId={workspaceId}
             />
           </FormattingProvider>
@@ -110,6 +114,7 @@ const mount = (counts: Counts | undefined) => {
       </router.RouterContextProvider>
     </QueryClientProvider>,
   );
+  return client;
 };
 
 const LEFT = /could not be accepted or rejected/u;
@@ -150,3 +155,21 @@ test.each(CASES)(
     );
   },
 );
+
+test("a kept comparison stands only for the versions it compared", async () => {
+  const compareButton = { name: messages.fileDetail.compare };
+  const saveButton = { name: messages.fileDetail.saveComparison };
+  const client = mount(undefined);
+  fireEvent.click(screen.getByRole("button", compareButton));
+  await screen.findByRole("button", saveButton);
+  cleanup();
+
+  const same = { baseVersionId: base.id, targetVersionId: target.id };
+  mount(undefined, same, client);
+  expect(screen.getByRole("button", saveButton)).toBeTruthy();
+  cleanup();
+
+  mount(undefined, { ...same, targetVersionId: version(3).id }, client);
+  expect(screen.queryByRole("button", saveButton)).toBeNull();
+  expect(screen.getByRole("button", compareButton)).toBeTruthy();
+});

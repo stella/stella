@@ -174,14 +174,25 @@ describe("buildLineDiffSegments", () => {
     expect(swapped.filter((s) => s.kind === "changed")).toHaveLength(1);
   });
 
-  test("falls back to positional pairing above the 64-line alignment bound", () => {
-    const oldLines = Array.from({ length: 65 }, (_, i) => `old item ${i}`);
-    const newLines = Array.from({ length: 65 }, (_, i) => `new entry ${i}`);
-    const segments = buildLineDiffSegments(
+  test("an inserted line shifts no pair below it in a block above the 64-line alignment bound", () => {
+    const line = (index: number, days: number) =>
+      `party ${index} delivers item ${index} within ${days} days of order ${index}`;
+    const oldLines = Array.from({ length: 80 }, (_, i) => line(i, 1000 + i));
+    const newLines = [
+      "An entirely unrelated opening sentence.",
+      ...Array.from({ length: 80 }, (_, i) => line(i, 2000 + i)),
+    ];
+    const changed = buildLineDiffSegments(
       oldLines.join("\n"),
       newLines.join("\n"),
-    );
-    expect(segments.filter((s) => s.kind === "changed")).toHaveLength(65);
+    ).flatMap((segment) => (segment.kind === "changed" ? [segment.runs] : []));
+    expect(changed).toHaveLength(80);
+    for (const [index, runs] of changed.entries()) {
+      expect(runs.filter(({ kind }) => kind !== "same")).toEqual([
+        { kind: "del", text: String(1000 + index) },
+        { kind: "ins", text: String(2000 + index) },
+      ]);
+    }
   });
 
   test("caps total response size and ends with a gap marker", () => {

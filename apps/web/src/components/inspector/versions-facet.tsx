@@ -22,6 +22,7 @@ import { ArrowLeftIcon } from "@stll/ui/icons";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import type { CompareVersionSelection } from "@/components/inspector/compare-facet.logic";
 import { CompareVersionsPanel } from "@/components/inspector/compare-versions-panel";
 import { useShowVersionFile } from "@/components/inspector/use-show-version-file";
 import { VersionsSidebar } from "@/components/pdf/versions-sidebar";
@@ -47,6 +48,11 @@ type VersionsFacetProps = {
   currentFieldId: string;
   currentFilePropertyId?: string | undefined;
 };
+
+/** `selection` is null where the reader chose no versions to compare. */
+type VersionsView =
+  | { type: "history" }
+  | { type: "compare"; selection: CompareVersionSelection | null };
 
 export const VersionsFacet = ({
   workspaceId,
@@ -87,7 +93,7 @@ export const VersionsFacet = ({
   );
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
   const [loadOlderError, setLoadOlderError] = useState(false);
-  const [view, setView] = useState<"history" | "compare">("history");
+  const [view, setView] = useState<VersionsView>({ type: "history" });
   const [seededData, setSeededData] = useState(data);
   const olderCursorRef = useRef<string | null>(data?.olderCursor ?? null);
   const isLoadingOlderRef = useRef(false);
@@ -210,7 +216,7 @@ export const VersionsFacet = ({
     accumulated.filter(({ file }) => file?.mimeType === DOCX_MIME_TYPE)
       .length >= 2;
 
-  if (view === "compare" && currentFilePropertyId !== undefined) {
+  if (view.type === "compare" && currentFilePropertyId !== undefined) {
     return (
       <div className="bg-background flex h-full min-h-0 flex-col">
         {shouldLoadDeepLinkedVersion && olderCursor !== null && (
@@ -219,7 +225,7 @@ export const VersionsFacet = ({
         <div className={cn("flex shrink-0 border-b", TOOLBAR_ROW_HEIGHT)}>
           <Button
             className="text-muted-foreground hover:text-foreground hover:bg-accent flex h-full w-full justify-start gap-2 rounded-none border-0 px-3 font-normal before:rounded-none"
-            onClick={() => setView("history")}
+            onClick={() => setView({ type: "history" })}
             type="button"
             variant="ghost"
           >
@@ -231,6 +237,7 @@ export const VersionsFacet = ({
           currentFieldId={currentFieldId}
           entityId={entityId}
           filePropertyId={currentFilePropertyId}
+          initialSelection={view.selection}
           versions={accumulated}
           workspaceId={workspaceId}
         />
@@ -263,7 +270,11 @@ export const VersionsFacet = ({
         versions={accumulated}
         workspaceId={workspaceId}
         compareNeedsDocx={!canCompare && accumulated.length >= 2}
-        onCompareVersions={canCompare ? () => setView("compare") : undefined}
+        onCompareVersions={
+          canCompare
+            ? (selection) => setView({ type: "compare", selection })
+            : undefined
+        }
         onLoadOlder={loadOlder}
         onSwitchVersion={handleSwitchVersion}
       />

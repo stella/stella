@@ -84,7 +84,7 @@ export type AsyncContent<T> =
   | { status: "idle" }
   | { status: "loading" }
   | { status: "ready"; value: T }
-  | { status: "error" };
+  | { status: "error"; message?: string };
 
 export const VersionRow = ({
   title,
@@ -466,7 +466,7 @@ export const VersionSummaryBlock = ({
   if (state.status === "error") {
     return (
       <p className="text-muted-foreground px-3 pb-2 text-xs">
-        {t("search.summaryError")}
+        {state.message ?? t("search.summaryError")}
       </p>
     );
   }

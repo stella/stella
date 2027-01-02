@@ -11,7 +11,7 @@
 
 import { panic } from "better-result";
 
-type VersionDiffRun = {
+export type VersionDiffRun = {
   kind: "same" | "del" | "ins";
   text: string;
 };
@@ -119,6 +119,7 @@ const totalLineChars = (lines: readonly string[]): number => {
 const alignSimilarLines = (
   oldLines: readonly string[],
   newLines: readonly string[],
+  isOver: () => boolean,
 ): AlignedPair[] => {
   const rows = oldLines.length;
   const cols = newLines.length;
@@ -136,6 +137,9 @@ const alignSimilarLines = (
   );
 
   for (let i = rows - 1; i >= 0; i -= 1) {
+    if (isOver()) {
+      return [];
+    }
     const oldTokenBag = tokenizeForSimilarity(
       oldLines[i] ?? panic("Missing old line during diff alignment"),
     );
@@ -194,6 +198,46 @@ const alignSimilarLines = (
   return pairs;
 };
 
+/** How far down a long block a line looks for the one it became. */
+const NEARBY_LINES = 24;
+
+/**
+ * Order-preserving pairing for blocks too long for `alignSimilarLines`: each
+ * old line takes the most similar new line among the next few. Linear in the
+ * block, so a rewritten chapter costs no more per line than a short one.
+ */
+const alignNearbyLines = (
+  oldLines: readonly string[],
+  newLines: readonly string[],
+  isOver: () => boolean,
+): AlignedPair[] => {
+  const newTokens = newLines.map(tokenizeForSimilarity);
+  const pairs: AlignedPair[] = [];
+  let from = 0;
+  for (const [oldIndex, line] of oldLines.entries()) {
+    if (isOver()) {
+      return pairs;
+    }
+    const tokens = tokenizeForSimilarity(line);
+    let best = { similarity: MIN_PAIR_SIMILARITY, newIndex: -1 };
+    const to = Math.min(newLines.length, from + NEARBY_LINES);
+    for (let newIndex = from; newIndex < to; newIndex += 1) {
+      const similarity = tokenDiceSimilarity(
+        tokens,
+        newTokens[newIndex] ?? panic("Missing new line during diff alignment"),
+      );
+      if (similarity > best.similarity) {
+        best = { similarity, newIndex };
+      }
+    }
+    if (best.newIndex >= 0) {
+      pairs.push({ oldIndex, newIndex: best.newIndex });
+      from = best.newIndex + 1;
+    }
+  }
+  return pairs;
+};
+
 export const buildWordDiffRuns = (
   oldLine: string,
   newLine: string,
@@ -214,7 +258,14 @@ export const buildWordDiffRuns = (
 export const buildLineDiffSegments = (
   prevText: string,
   nextText: string,
+  /** `whole` keeps every unchanged line and cuts nothing off. */
+  scope: "excerpt" | "whole" = "excerpt",
+  /** Once true, the comparison stops where it is; its answer is then
+   *  incomplete, and the caller must refuse it. */
+  isOver: () => boolean = () => false,
 ): VersionDiffSegment[] => {
+  const maxTotalChars =
+    scope === "whole" ? Number.POSITIVE_INFINITY : MAX_TOTAL_CHARS;
   if (prevText === nextText) {
     return [];
   }
@@ -228,7 +279,7 @@ export const buildLineDiffSegments = (
   let totalChars = 0;
 
   const push = (segment: VersionDiffSegment): void => {
-    if (totalChars >= MAX_TOTAL_CHARS) {
+    if (totalChars >= maxTotalChars) {
       const last = segments.at(-1);
       if (last?.kind !== "gap") {
         segments.push({ kind: "gap", text: "" });
@@ -238,7 +289,7 @@ export const buildLineDiffSegments = (
     // "changed" segments are bounded by construction (a pair only gets
     // word-diffed when its combined length fits the per-segment cap).
     const bounded: VersionDiffSegment =
-      segment.kind === "changed"
+      segment.kind === "changed" || scope === "whole"
         ? segment
         : { kind: segment.kind, text: clampSegmentText(segment.text) };
     totalChars += segmentLength(bounded);
@@ -287,29 +338,22 @@ export const buildLineDiffSegments = (
       pushWordDiffPair(oldLines[0] ?? "", newLines[0] ?? "");
       return;
     }
-    if (
+    const isLong =
       oldLines.length > MAX_SIMILARITY_ALIGN_LINES ||
       newLines.length > MAX_SIMILARITY_ALIGN_LINES ||
       totalLineChars(oldLines) + totalLineChars(newLines) >
-        MAX_SIMILARITY_ALIGN_CHARS
-    ) {
-      const pairCount = Math.min(oldLines.length, newLines.length);
-      for (let i = 0; i < pairCount; i += 1) {
-        pushWordDiffPair(oldLines[i] ?? "", newLines[i] ?? "");
-      }
-      if (oldLines.length > pairCount) {
-        pushLineSlice("removed", oldLines.slice(pairCount));
-      }
-      if (newLines.length > pairCount) {
-        pushLineSlice("added", newLines.slice(pairCount));
-      }
-      return;
-    }
-
-    const pairs = alignSimilarLines(oldLines, newLines);
+        MAX_SIMILARITY_ALIGN_CHARS;
+    const pairs = (isLong ? alignNearbyLines : alignSimilarLines)(
+      oldLines,
+      newLines,
+      isOver,
+    );
     let oldCursor = 0;
     let newCursor = 0;
     for (const { oldIndex, newIndex } of pairs) {
+      if (isOver()) {
+        return;
+      }
       if (oldIndex > oldCursor) {
         pushLineSlice("removed", oldLines.slice(oldCursor, oldIndex));
       }
@@ -329,7 +373,7 @@ export const buildLineDiffSegments = (
   };
 
   let index = 0;
-  while (index < changes.length) {
+  while (index < changes.length && !isOver()) {
     const change = changes.at(index);
     if (!change) {
       break;
@@ -359,7 +403,7 @@ export const buildLineDiffSegments = (
     const head = isFirst ? [] : lines.slice(0, CONTEXT_LINES);
     const tail = isLast ? [] : lines.slice(-CONTEXT_LINES);
 
-    if (head.length + tail.length >= lines.length) {
+    if (scope === "whole" || head.length + tail.length >= lines.length) {
       push({ kind: "unchanged", text: lines.join("\n") });
       index += 1;
       continue;

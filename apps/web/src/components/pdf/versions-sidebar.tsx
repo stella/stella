@@ -1,9 +1,14 @@
 import { useRef, useState } from "react";
 
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { UseQueryResult } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import {
+  VERSION_NOTES_UNREAD_ERROR_CODE,
+  VERSION_PREDECESSOR_NOT_DOCX_ERROR_CODE,
+} from "@stll/api-contract/error";
 import { DOCUMENT_VERSION_ANNOTATION_LIMITS } from "@stll/api-contract/limits";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
@@ -18,12 +23,18 @@ import {
 } from "@stll/ui/alert-dialog";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { DecisionBar } from "@stll/ui/decision-bar";
+import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
+import { useIntersecting } from "@stll/ui/effects-dom";
+import { ContextMenuSurface } from "@stll/ui/entity-actions";
 import { openFilePicker } from "@stll/ui/file-picker";
 import { Form } from "@stll/ui/form";
 import {
+  AiActionIcon,
   CheckIcon,
   DownloadIcon,
+  EllipsisIcon,
   FileDiffIcon,
   GitCommitHorizontalIcon,
   HistoryIcon,
@@ -36,34 +47,46 @@ import { ScrollArea } from "@stll/ui/scroll-area";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import type { CompareVersionSelection } from "@/components/inspector/compare-facet.logic";
 import { downloadTabFile } from "@/components/inspector/file-download-service";
 import { RecoveryDrafts } from "@/components/inspector/recovery-drafts";
+import { useShowInDocument } from "@/components/inspector/use-show-in-document";
 import { isMenuNavigationKey } from "@/components/menu-input-keys";
-import Tooltip from "@/components/tooltip";
 import { UnresolvedTrackedChanges } from "@/components/versions/unresolved-tracked-changes";
 import { countUnresolvedTrackedChanges } from "@/components/versions/unresolved-tracked-changes.logic";
+import type { VersionChangesState } from "@/components/versions/version-changes-view";
+import type { VersionChanges } from "@/components/versions/version-changes.logic";
+import { VersionEntry } from "@/components/versions/version-entry";
+import { groupVersions } from "@/components/versions/version-groups.logic";
 import { versionDisplayLabel } from "@/components/versions/version-label";
-import { VersionList, VersionRow } from "@/components/versions/version-list";
-import type { VersionDiffSegment } from "@/components/versions/version-list";
+import { VersionSummaryBlock } from "@/components/versions/version-list";
+import type { AsyncContent } from "@/components/versions/version-list";
 import {
   EndingTextQuestion,
   useEndingText,
 } from "@/components/workspaces/ending-text-question";
 import { ConfirmDeletion } from "@/components/workspaces/row-delete-dialog";
 import { useTextSubmission } from "@/hooks/use-text-submission";
+import { getFormatter } from "@/i18n/i18n-store";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { detached } from "@/lib/detached";
-import { unwrapApiResponse } from "@/lib/errors/api";
+import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { filesKeys } from "@/lib/files/queries";
 import { useEntityVersionUpload } from "@/lib/files/use-entity-version-upload";
+import {
+  DAY_AND_MONTH_FORMAT,
+  MEDIUM_DATE_FORMAT,
+  MEDIUM_DATE_SHORT_TIME_FORMAT,
+} from "@/lib/relative-time";
 import { toSafeId } from "@/lib/safe-id";
 import { isUnsavedTextRefusal } from "@/lib/workspaces/mutations/entities.logic";
 import {
   type EntityVersion as Version,
   entityVersionsKeys,
+  versionChangesOptions,
 } from "@/lib/workspaces/queries/entity-versions";
 
 const ERROR_CAPTURE = {
@@ -109,7 +132,9 @@ type VersionsSidebarProps = {
   /** Fetch + prepend the page immediately older than the current top. */
   onLoadOlder?: (() => void | PromiseLike<void>) | undefined;
   /** Open document comparison within the version-history facet. */
-  onCompareVersions?: (() => void) | undefined;
+  /** Opens the comparison, of the given two versions where the reader chose them. */
+  onCompareVersions?:
+    ((selection: CompareVersionSelection | null) => void) | undefined;
   /** Two or more versions exist, but not two DOCX files to compare. */
   compareNeedsDocx?: boolean | undefined;
 };
@@ -310,25 +335,19 @@ export const VersionsSidebar = ({
     });
   };
 
-  // Diff + AI summary loaders for the shared VersionRow. Only DOCX
-  // versions can be diffed; non-DOCX rows get neither control.
-  const buildLoadDiff =
-    (versionId: string) => async (): Promise<VersionDiffSegment[]> => {
-      const response = await api
-        .entities({ workspaceId: toSafeId<"workspace">(workspaceId) })
-        .entity({ entityId: toSafeId<"entity">(entityId) })
-        .versions({ versionId: toSafeId<"entityVersion">(versionId) })
-        .diff.get();
-      return unwrapApiResponse(response).segments;
-    };
-
   const buildSummarize =
-    (versionId: string) => async (): Promise<string | null> => {
+    (versionId: string, fieldId: string) =>
+    async (): Promise<string | null> => {
       const response = await api
         .entities({ workspaceId: toSafeId<"workspace">(workspaceId) })
         .entity({ entityId: toSafeId<"entity">(entityId) })
         .versions({ versionId: toSafeId<"entityVersion">(versionId) })
-        .summarize.post({});
+        .summarize.post(
+          {},
+          {
+            query: { fieldId: toSafeId<"field">(fieldId) },
+          },
+        );
       return unwrapApiResponse(response).summary;
     };
 
@@ -339,59 +358,91 @@ export const VersionsSidebar = ({
   const orderedVersions = [...versions].toSorted(
     (a, b) => b.versionNumber - a.versionNumber,
   );
+  const previousIds = new Map(
+    orderedVersions.map((version, index) => [
+      version.id,
+      orderedVersions.at(index + 1)?.id ?? null,
+    ]),
+  );
+  const groups = groupVersions({
+    versions: orderedVersions,
+    staysInSight: (version) =>
+      version.id === currentVersionId ||
+      version.file?.fieldId === currentFieldId ||
+      version.versionNumber === 1 ||
+      countUnresolvedTrackedChanges(version.unresolvedTrackedChanges) > 0,
+  });
+  const current = versions.find(({ id }) => id === currentVersionId);
+  const compareWithCurrent = (version: Version) =>
+    onCompareVersions !== undefined &&
+    version.id !== currentVersionId &&
+    version.file?.mimeType === DOCX_MIME_TYPE &&
+    current?.file?.mimeType === DOCX_MIME_TYPE
+      ? () =>
+          onCompareVersions({
+            baseVersionId: version.id,
+            targetVersionId: current.id,
+          })
+      : undefined;
+  const renderVersion = (version: Version) => (
+    <VersionItem
+      canDelete={versions.length > 1}
+      currentFieldId={currentFieldId}
+      currentVersionId={currentVersionId}
+      entityId={entityId}
+      key={version.id}
+      onCompare={compareWithCurrent(version)}
+      onDelete={handleDeleteVersion}
+      onDownload={(fid) => {
+        const file = version.file;
+        if (!file) {
+          return;
+        }
+        detached(
+          handleDownload(fid, file.uploadedFileName ?? file.fileName),
+          "versions-sidebar.download",
+        );
+      }}
+      onRestore={(vid) => {
+        detached(handleRestore(vid), "versions-sidebar.restore");
+      }}
+      onSetLabel={handleSetLabel}
+      onSwitchVersion={onSwitchVersion}
+      previousVersionId={previousIds.get(version.id) ?? null}
+      summarize={
+        version.file?.mimeType === DOCX_MIME_TYPE
+          ? buildSummarize(version.id, version.file.fieldId)
+          : null
+      }
+      version={version}
+      workspaceId={workspaceId}
+    />
+  );
 
   return (
     <div className="flex h-full flex-col">
       {/* Version list */}
       <ScrollArea className="flex-1" viewportRef={viewportRef}>
         <RecoveryDrafts entityId={entityId} workspaceId={workspaceId} />
-        <VersionList>
-          {orderedVersions.map((version, idx) => {
-            const isDocx = version.file?.mimeType === DOCX_MIME_TYPE;
-            return (
-              <VersionItem
-                key={version.id}
-                canDelete={versions.length > 1}
-                currentFieldId={currentFieldId}
-                currentVersionId={currentVersionId}
-                loadDiff={isDocx ? buildLoadDiff(version.id) : null}
-                showPhaseDivider={
-                  idx > 0 &&
-                  version.label !== orderedVersions[idx - 1]?.label &&
-                  (version.label !== null ||
-                    (orderedVersions[idx - 1]?.label ?? null) !== null)
-                }
-                summarize={isDocx ? buildSummarize(version.id) : null}
-                version={version}
-                workspaceId={workspaceId}
-                onDelete={handleDeleteVersion}
-                onDownload={(fid) => {
-                  const file = version.file;
-                  if (!file) {
-                    return;
-                  }
-                  detached(
-                    handleDownload(fid, file.uploadedFileName ?? file.fileName),
-                    "versions-sidebar.download",
-                  );
-                }}
-                onRestore={(vid) => {
-                  detached(handleRestore(vid), "versions-sidebar.restore");
-                }}
-                onSetLabel={handleSetLabel}
-                onSwitchVersion={onSwitchVersion}
-              />
-            );
-          })}
-          {canLoadOlder && (
-            <LoadOlderVersions
-              isLoadingOlder={isLoadingOlder}
-              loadOlderError={loadOlderError}
-              onLoadOlder={triggerLoadOlder}
-              ref={sentinelRef}
-            />
+        <ol className="flex flex-col gap-3 p-3">
+          {groups.map((group) =>
+            group.type === "version" ? (
+              renderVersion(group.version)
+            ) : (
+              <VersionsBetween key={group.id} versions={group.versions}>
+                {group.versions.map(renderVersion)}
+              </VersionsBetween>
+            ),
           )}
-        </VersionList>
+        </ol>
+        {canLoadOlder && (
+          <LoadOlderVersions
+            isLoadingOlder={isLoadingOlder}
+            loadOlderError={loadOlderError}
+            onLoadOlder={triggerLoadOlder}
+            ref={sentinelRef}
+          />
+        )}
       </ScrollArea>
 
       {/* Footer row — version operations stay in the history facet.
@@ -407,7 +458,7 @@ export const VersionsSidebar = ({
             className="text-muted-foreground hover:text-foreground hover:bg-accent flex h-full min-w-0 flex-1 justify-start gap-2 rounded-none border-0 border-e px-3 font-normal before:rounded-none"
             disabled={onCompareVersions === undefined}
             disabledReason={t("fileDetail.compareDocxOnly")}
-            onClick={onCompareVersions}
+            onClick={() => onCompareVersions?.(null)}
             type="button"
             variant="ghost"
           >
@@ -500,13 +551,17 @@ const LoadOlderVersions = ({
 
 // -- Version item with context menu --
 
+/** When the version was written: an imported one keeps its own date. */
+const savedAtOf = ({ createdAt, importOrigin }: Version) =>
+  importOrigin?.modifiedAt ?? importOrigin?.createdAt ?? createdAt;
+
 type VersionItemProps = {
   version: Version;
   currentFieldId: string;
   currentVersionId: string | null;
-  showPhaseDivider: boolean;
+  entityId: string;
   canDelete: boolean;
-  loadDiff: (() => Promise<VersionDiffSegment[]>) | null;
+  previousVersionId: string | null;
   summarize: (() => Promise<string | null>) | null;
   onSwitchVersion: (fieldId: string, versionId: string) => Promise<void> | void;
   onDelete: (
@@ -517,27 +572,28 @@ type VersionItemProps = {
   onSetLabel: (versionId: string, label: string | null) => Promise<boolean>;
   onRestore: (versionId: string) => void;
   onDownload: (fieldId: string) => void;
+  onCompare: (() => void) | undefined;
 };
 
 const VersionItem = ({
   version,
-  showPhaseDivider,
+  entityId,
   currentFieldId,
   currentVersionId,
   canDelete,
-  loadDiff,
+  previousVersionId,
   summarize,
   onSwitchVersion,
   onDelete,
   onSetLabel,
   onRestore,
   onDownload,
+  onCompare,
   workspaceId,
 }: VersionItemProps) => {
   const t = useTranslations();
   const isSelected = version.file?.fieldId === currentFieldId;
   const isCurrent = version.id === currentVersionId;
-  const uploadedFileName = version.file?.uploadedFileName ?? null;
   const [deletion, setDeletion] = useState<VersionDeletion>({
     status: "closed",
   });
@@ -554,96 +610,104 @@ const VersionItem = ({
     getBoundingClientRect: () => DOMRect;
   } | null>(null);
   const isContextOpen = contextAnchor !== null;
+  const [isRestoring, setIsRestoring] = useState(false);
 
-  // Build translated label → color map for this render
-  const labelColorMap = new Map(
-    LABEL_PRESETS.map((p) => [t(`fileDetail.labelPresets.${p.key}`), p.color]),
-  );
-  const labelDotColor =
-    version.label !== null
-      ? (labelColorMap.get(version.label) ?? DEFAULT_LABEL_COLOR)
-      : DEFAULT_LABEL_COLOR;
-
-  const stats =
-    version.diffWordsAdded !== null &&
-    version.diffWordsRemoved !== null &&
-    (version.diffWordsAdded > 0 || version.diffWordsRemoved > 0)
-      ? { added: version.diffWordsAdded, removed: version.diffWordsRemoved }
-      : null;
+  const [element, setElement] = useState<HTMLLIElement | null>(null);
+  const isNear = useIntersecting(element, { once: true, rootMargin: "200px" });
+  const hasText = version.file?.mimeType === DOCX_MIME_TYPE;
+  const inDocument = useShowInDocument({ entityId, fieldId: currentFieldId });
+  const changesKey = {
+    workspaceId,
+    entityId,
+    versionId: version.id,
+    fieldId: version.file?.fieldId ?? "",
+    previousVersionId: previousVersionId ?? "",
+  };
+  const changes = useQuery({
+    ...versionChangesOptions(changesKey),
+    enabled: isNear && hasText && previousVersionId !== null,
+  });
+  const origin = version.importOrigin;
+  const savedAt = savedAtOf(version);
+  const savedBy = origin?.authorName ?? version.author?.name ?? null;
 
   const saveLabel = async (label: string) =>
     await onSetLabel(version.id, label);
 
   return (
-    <div key={version.id}>
-      {showPhaseDivider && <div className="border-border my-1 border-t" />}
-      <VersionRow
-        author={version.author}
-        diffLabel={
-          version.versionNumber === 1 ? t("fileDetail.showText") : undefined
-        }
-        createdAt={version.createdAt}
-        isCurrent={isCurrent}
-        isSelected={isSelected}
-        isViewing={isSelected && !isCurrent}
-        loadDiff={loadDiff}
-        meta={
-          (version.stamp !== null ||
-            version.label !== null ||
-            uploadedFileName !== null ||
-            countUnresolvedTrackedChanges(version.unresolvedTrackedChanges) >
-              0) && (
-            <div className="flex w-full min-w-0 flex-wrap items-center gap-1.5">
-              {version.stamp !== null && (
-                <Tooltip
-                  content={t("common.documentReference")}
-                  render={
-                    <span className="text-muted-foreground text-3xs min-w-0 font-mono" />
+    <>
+      <ContextMenuSurface
+        onOpenContextMenu={({ anchor }) => setContextAnchor(anchor)}
+      >
+        <VersionEntry
+          actions={
+            <Button
+              aria-expanded={isContextOpen}
+              aria-haspopup="menu"
+              aria-label={t("fileDetail.versionActions", {
+                version: String(version.versionNumber),
+              })}
+              onClick={({ currentTarget }) => setContextAnchor(currentTarget)}
+              size="icon-xs"
+              variant="muted"
+            >
+              <EllipsisIcon className="size-3.5" />
+            </Button>
+          }
+          byline={[
+            savedBy,
+            getFormatter().dateTime(
+              new Date(savedAt),
+              MEDIUM_DATE_SHORT_TIME_FORMAT,
+            ),
+          ]
+            .filter((part) => part !== null)
+            .join(" · ")}
+          changes={changesView(changes, hasText && previousVersionId !== null, {
+            inDocument,
+            source: changesKey,
+          })}
+          details={
+            <VersionDetails
+              isCurrent={isCurrent}
+              onCompare={onCompare}
+              onDownload={onDownload}
+              onRestore={() => setIsRestoring(true)}
+              summarize={previousVersionId === null ? null : summarize}
+              version={version}
+            />
+          }
+          isCurrent={isCurrent}
+          isOpen={isSelected}
+          name={
+            versionDisplayLabel(version, t) ??
+            (version.versionNumber === 1 ? t("fileDetail.firstVersion") : null)
+          }
+          onOpen={
+            version.file === null
+              ? null
+              : () => {
+                  if (version.file) {
+                    detached(
+                      onSwitchVersion(version.file.fieldId, version.id),
+                      "versions-sidebar.switch-version",
+                    );
                   }
-                >
-                  <TruncatedText render={<BidiText direction="ltr" />}>
-                    {version.stamp}
-                  </TruncatedText>
-                </Tooltip>
-              )}
-              {version.label !== null && (
-                <span className="text-accent-foreground text-3xs inline-flex w-fit min-w-0 items-center gap-1.5 font-medium">
-                  <span
-                    className={cn(
-                      "size-2 shrink-0 rounded-full",
-                      labelDotColor,
-                    )}
-                  />
-                  <TruncatedText>
-                    {versionDisplayLabel(version, t)}
-                  </TruncatedText>
-                </span>
-              )}
-              {uploadedFileName !== null && (
-                <span className="text-muted-foreground text-3xs w-full wrap-anywhere">
-                  {t("fileDetail.uploadedAs", { name: uploadedFileName })}
-                </span>
-              )}
+                }
+          }
+          ref={setElement}
+          versionNumber={version.versionNumber}
+          warning={
+            countUnresolvedTrackedChanges(version.unresolvedTrackedChanges) >
+            0 ? (
               <UnresolvedTrackedChanges
-                className="text-warning-foreground w-full text-xs text-pretty"
+                className="text-warning-foreground text-xs text-pretty"
                 counts={version.unresolvedTrackedChanges}
               />
-            </div>
-          )
-        }
-        stats={stats}
-        summarize={summarize}
-        title={`v${version.versionNumber}`}
-        onActivate={() => {
-          if (version.file) {
-            detached(
-              onSwitchVersion(version.file.fieldId, version.id),
-              "versions-sidebar.switch-version",
-            );
+            ) : undefined
           }
-        }}
-        onOpenContextMenu={({ anchor }) => setContextAnchor(anchor)}
-      />
+        />
+      </ContextMenuSurface>
 
       <Menu
         open={isContextOpen}
@@ -701,9 +765,9 @@ const VersionItem = ({
 
           {/* Restore */}
           {!isCurrent && (
-            <MenuItem onClick={() => onRestore(version.id)}>
+            <MenuItem onClick={() => setIsRestoring(true)}>
               <HistoryIcon />
-              {t("fileDetail.makeCurrent")}
+              {t("clauses.restoreVersion")}
             </MenuItem>
           )}
 
@@ -723,6 +787,38 @@ const VersionItem = ({
         </MenuPopup>
       </Menu>
       {/* Outside the menu so the menu can close under the confirmation. */}
+      <AlertDialog onOpenChange={setIsRestoring} open={isRestoring}>
+        <AlertDialogPopup>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t("fileDetail.restoreQuestion", {
+                version: String(version.versionNumber),
+              })}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("fileDetail.restoreKeepsVersions")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <DecisionBar
+              cancel={
+                <AlertDialogClose render={<Button variant="ghost" />}>
+                  {t("common.cancel")}
+                </AlertDialogClose>
+              }
+              footer
+              main={
+                <AlertDialogClose
+                  onClick={() => onRestore(version.id)}
+                  render={<Button />}
+                >
+                  {t("clauses.restoreVersion")}
+                </AlertDialogClose>
+              }
+            />
+          </AlertDialogFooter>
+        </AlertDialogPopup>
+      </AlertDialog>
       {deletion.status !== "closed" && (
         <VersionDeleteDialog
           onClose={() =>
@@ -746,7 +842,178 @@ const VersionItem = ({
           workspaceId={workspaceId}
         />
       )}
-    </div>
+    </>
+  );
+};
+
+type ReadyChanges = Extract<VersionChangesState, { status: "ready" }>;
+
+const changesView = (
+  query: UseQueryResult<{ changes: VersionChanges }, unknown>,
+  canCompare: boolean,
+  reading: Pick<ReadyChanges, "inDocument" | "source">,
+): VersionChangesState => {
+  if (!canCompare) {
+    return { status: "none" };
+  }
+  if (query.data !== undefined) {
+    return { status: "ready", changes: query.data.changes, ...reading };
+  }
+  if (!query.isError) {
+    return { status: "loading" };
+  }
+  return APIError.is(query.error) &&
+    query.error.code === VERSION_PREDECESSOR_NOT_DOCX_ERROR_CODE
+    ? { status: "incomparable" }
+    : { status: "failed" };
+};
+
+type VersionDetailsProps = {
+  version: Version;
+  isCurrent: boolean;
+  summarize: (() => Promise<string | null>) | null;
+  onCompare: (() => void) | undefined;
+  onRestore: () => void;
+  onDownload: (fieldId: string) => void;
+};
+
+/** What only the open version shows: where it came from and what to do next. */
+const VersionDetails = ({
+  version,
+  isCurrent,
+  summarize,
+  onCompare,
+  onRestore,
+  onDownload,
+}: VersionDetailsProps) => {
+  const t = useTranslations();
+  const [summary, setSummary] = useState<AsyncContent<string | null>>({
+    status: "idle",
+  });
+  const { file, importOrigin } = version;
+  const showSummary = async () => {
+    if (!summarize) {
+      return;
+    }
+    setSummary({ status: "loading" });
+    const written = await Result.tryPromise(summarize);
+    if (Result.isOk(written)) {
+      setSummary({ status: "ready", value: written.value });
+      return;
+    }
+    const { cause } = written.error;
+    setSummary(
+      APIError.is(cause) && cause.code === VERSION_NOTES_UNREAD_ERROR_CODE
+        ? { status: "error", message: t("fileDetail.notesUnread") }
+        : { status: "error" },
+    );
+  };
+  return (
+    <>
+      {version.description !== null && (
+        <p className="text-sm text-pretty wrap-anywhere" dir="auto">
+          {version.description}
+        </p>
+      )}
+      <div className="text-muted-foreground flex flex-col gap-0.5 text-xs">
+        {importOrigin !== null && (
+          <span>
+            {t("fileDetail.importedOn", {
+              date: getFormatter().dateTime(
+                new Date(version.createdAt),
+                MEDIUM_DATE_FORMAT,
+              ),
+              name: version.author?.name ?? importOrigin.source,
+            })}
+          </span>
+        )}
+        {file !== null && file.uploadedFileName !== null && (
+          <span className="wrap-anywhere">
+            {t("fileDetail.uploadedAs", { name: file.uploadedFileName })}
+          </span>
+        )}
+        {version.stamp !== null && (
+          <span>
+            {t("common.documentReference")}{" "}
+            <BidiText as="span" className="wrap-anywhere" direction="ltr">
+              {version.stamp}
+            </BidiText>
+          </span>
+        )}
+      </div>
+      <VersionSummaryBlock state={summary} />
+      <div className="flex flex-wrap items-center gap-1.5">
+        {onCompare !== undefined && (
+          <Button onClick={onCompare} size="sm" variant="outline">
+            {t("fileDetail.compareWithCurrent")}
+          </Button>
+        )}
+        {!isCurrent && (
+          <Button onClick={onRestore} size="sm" variant="outline">
+            {t("clauses.restoreVersion")}
+          </Button>
+        )}
+        {isCurrent && file !== null && (
+          <Button
+            onClick={() => onDownload(file.fieldId)}
+            size="sm"
+            variant="outline"
+          >
+            {t("common.download")}
+          </Button>
+        )}
+        {summarize !== null && summary.status !== "ready" && (
+          <Button
+            disabled={summary.status === "loading"}
+            disabledReason={t("common.loading")}
+            onClick={() =>
+              detached(showSummary(), "versions-sidebar.summarize")
+            }
+            size="sm"
+            variant="ghost"
+          >
+            <AiActionIcon className="size-3.5" />
+            {t("common.summarizeChanges")}
+          </Button>
+        )}
+      </div>
+    </>
+  );
+};
+
+type VersionsBetweenProps = {
+  /** Newest first. */
+  versions: readonly Version[];
+  children: React.ReactNode;
+};
+
+/** Ordinary saves between two named versions. */
+const VersionsBetween = ({ versions, children }: VersionsBetweenProps) => {
+  const t = useTranslations();
+  const [isOpen, setIsOpen] = useState(false);
+  const newest = versions.at(0);
+  const oldest = versions.at(-1);
+  const dates =
+    newest !== undefined && oldest !== undefined
+      ? getFormatter().dateTimeRange(
+          new Date(savedAtOf(oldest)),
+          new Date(savedAtOf(newest)),
+          DAY_AND_MONTH_FORMAT,
+        )
+      : "";
+  return (
+    <li>
+      <Button
+        aria-expanded={isOpen}
+        onClick={() => setIsOpen(!isOpen)}
+        size="sm"
+        variant="muted"
+      >
+        <DisclosureChevron className="size-3.5" open={isOpen} />
+        {t("fileDetail.versionsBetween", { count: versions.length, dates })}
+      </Button>
+      {isOpen && <ol className="flex flex-col gap-3 pt-2">{children}</ol>}
+    </li>
   );
 };
 
@@ -827,8 +1094,6 @@ const VersionDeleteDialog = ({
     </AlertDialog>
   );
 };
-
-const DEFAULT_LABEL_COLOR = "bg-foreground-disabled";
 
 type VersionLabelFormProps = {
   /** Resolves to whether the label was saved. */
