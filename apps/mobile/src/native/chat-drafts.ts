@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import {
   aesDecryptAsync,
   aesEncryptAsync,
@@ -46,11 +47,20 @@ const createDeviceDrafts = () =>
         return { type: "key-unavailable" } as const;
       }
       const key = await AESEncryptionKey.import(stored, "base64");
-      const sealed = AESSealedData.fromCombined(await file.bytes());
-      const bytes = await decryptDraft(sealed, key, {
-        additionalData: new TextEncoder().encode(slot),
-      });
-      return decodeDraftContent(bytes);
+      const combined = await file.bytes();
+      // The key and the file were read, so a draft that does not decrypt is
+      // damaged and no later read mends it.
+      const opened = await Result.tryPromise(
+        async () =>
+          await decryptDraft(AESSealedData.fromCombined(combined), key, {
+            additionalData: new TextEncoder().encode(slot),
+          }),
+      );
+      // One that decrypts is whole. If its content cannot be read, another
+      // version of the app wrote it, so this throws and the draft stays.
+      return Result.isError(opened)
+        ? ({ type: "damaged" } as const)
+        : decodeDraftContent(opened.value);
     },
     write: async ({ owner, slot }, text) => {
       const { name, folder } = await filesFor(owner);

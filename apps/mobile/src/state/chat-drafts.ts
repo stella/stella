@@ -17,9 +17,13 @@ type Destination = {
 };
 
 export type DraftStorage = {
+  /**
+   * `key-unavailable` and a failed read leave the draft as it is on the
+   * phone, for it may be readable later. A `damaged` one never will be.
+   */
   read: (
     destination: Destination,
-  ) => Promise<DraftContent | { type: "key-unavailable" }>;
+  ) => Promise<DraftContent | { type: "key-unavailable" | "damaged" }>;
   write: (destination: Destination, text: DraftContent) => Promise<void>;
   forget: (owner: string) => Promise<void>;
 };
@@ -55,6 +59,18 @@ type OpenDraft = {
   // first send it has one scratch draft per matter.
   threadId: string | undefined;
   fresh?: boolean;
+};
+
+/** What a slot starts from; undefined while what it holds must stay as it is. */
+const savedDraft = (content: Awaited<ReturnType<DraftStorage["read"]>>) => {
+  if (typeof content === "string") {
+    return { text: content, pending: [] };
+  }
+  if ("text" in content) {
+    return content;
+  }
+  // Nothing can be restored from a damaged draft, so the next one replaces it.
+  return content.type === "damaged" ? { text: "", pending: [] } : undefined;
 };
 
 /** One writer also orders a remount's read and session cleanup after a save. */
@@ -133,12 +149,9 @@ export const createChatDrafts = (storage: DraftStorage) => {
           if (current() !== created) {
             return;
           }
-          const content = Result.isError(read) ? undefined : read.value;
-          const loaded =
-            typeof content === "string"
-              ? { text: content, pending: [] }
-              : content;
-          const saved = loaded && "text" in loaded ? loaded : undefined;
+          const saved = Result.isError(read)
+            ? undefined
+            : savedDraft(read.value);
           const drafts = createComposerDrafts(
             saved?.text,
             saved?.pending,

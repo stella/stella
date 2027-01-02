@@ -211,6 +211,25 @@ test("an unreadable draft survives new input and clearing", async () => {
   );
 });
 
+test("a damaged draft starts empty and the next one replaces it", async () => {
+  const { storage } = device();
+  const first = createChatDrafts(storage);
+  (await mount(first, target)).drafts.setText("lost");
+  await first.settled();
+  const damaged = createChatDrafts({
+    ...storage,
+    read: async () => await Promise.resolve({ type: "damaged" } as const),
+  });
+  const editor = await mount(damaged, target);
+  expect(editor.snapshot()?.storage).toBe("available");
+  expect(editor.text()).toBe("");
+  editor.drafts.setText("written after");
+  await damaged.settled();
+  expect((await mount(createChatDrafts(storage), target)).text()).toBe(
+    "written after",
+  );
+});
+
 test("sign-out drains an in-flight save before deleting the grant and blocks subsequent writes", async () => {
   const { storage, files } = device();
   const started = Promise.withResolvers<undefined>();
