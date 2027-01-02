@@ -1086,22 +1086,34 @@
       "title": "Spartusis klavišas diktavimui taisyti"
     },
     "fixPanel": {
+      "changesFound": "{count, plural, one {Rastas # pakeitimas} few {Rasti # pakeitimai} many {Rasta # pakeitimo} other {Rasta # pakeitimų}}",
       "dictatedAs": "Padiktuota kaip",
-      "hint": "stella šiuos žodžius kituose diktavimuose rašys taip, visuose jūsų įrenginiuose.",
+      "diffFailed": "Nepavyko patikrinti pakeitimų.",
+      "doNotRemember": "Neįsiminti",
+      "doNotRememberPair": "Neįsiminti: {from} → {to}",
+      "hint": "stella kituose diktavimuose rašys taip, visuose jūsų įrenginiuose.",
+      "hintLast": "stella rašys taip visuose jūsų įrenginiuose. Dokumentas lieka toks pat.",
       "notSaved": "Pataisymo išsaugoti nepavyko. Patikrinkite, ar stella prijungta prie jūsų paskyros.",
-      "nothing": "Pirma pažymėkite klaidingus žodžius programoje arba įrašykite juos čia.",
-      "pick": "Pasirinkite klaidingus žodžius iš paskutinio diktavimo:",
+      "nothing": "Paskutinio diktavimo čia nebėra.",
       "refused": {
+        "conflict": "Prieštarauja kitam pakeitimui.",
         "empty": "Užpildykite abu laukus.",
         "lineBreak": "Pataisymas yra viena teksto eilutė.",
         "punctuation": "Pasirinkite padiktuotus žodžius be skyrybos ženklų.",
         "same": "Žodžiai jau parašyti taip.",
         "tooLong": "Vienam pataisymui tai per ilga.",
+        "tooManyFixes": "Per daug pataisymų vienu metu.",
         "tooManyWords": "Pataisymą gali sudaryti ne daugiau kaip trys žodžiai."
       },
       "save": "Išsaugoti pataisymą",
+      "saveCount": "{count, plural, one {Išsaugoti pataisymą} few {Išsaugoti pataisymus} many {Išsaugoti pataisymus} other {Išsaugoti pataisymus}}",
       "saving": "Saugomas pataisymas…",
       "title": "Taisyti padiktuotą žodį",
+      "titleLast": "Taisyti paskutinį diktavimą",
+      "tooLarge": "Per daug pakeitimų palyginti.",
+      "tooLongRun": "Iki trijų žodžių vienu metu.",
+      "truncated": "Rodomi pirmieji {count} žodžių.",
+      "unrememberable": "Kai kurių pakeitimų negalima įsiminti.",
       "writtenAs": "Teisinga rašyba"
     },
     "groups": {

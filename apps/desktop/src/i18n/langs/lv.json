@@ -1086,22 +1086,34 @@
       "title": "Īsinājumtaustiņš diktāta labošanai"
     },
     "fixPanel": {
+      "changesFound": "{count, plural, zero {Atrastas # izmaiņas} one {Atrasta # izmaiņa} other {Atrastas # izmaiņas}}",
       "dictatedAs": "Diktēts kā",
-      "hint": "stella turpmākajos diktātos šos vārdus rakstīs tā visās jūsu ierīcēs.",
+      "diffFailed": "Izmaiņas neizdevās pārbaudīt.",
+      "doNotRemember": "Neiegaumēt",
+      "doNotRememberPair": "Neiegaumēt: {from} → {to}",
+      "hint": "stella turpmākajos diktātos to rakstīs tā visās jūsu ierīcēs.",
+      "hintLast": "stella to rakstīs tā visās jūsu ierīcēs. Dokuments paliek nemainīgs.",
       "notSaved": "Labojumu neizdevās saglabāt. Pārbaudiet, vai stella ir savienota ar jūsu kontu.",
-      "nothing": "Vispirms lietotnē atlasiet nepareizos vārdus vai ierakstiet tos šeit.",
-      "pick": "Izvēlieties nepareizos vārdus no pēdējā diktāta:",
+      "nothing": "Pēdējā diktāta šeit vairs nav.",
       "refused": {
+        "conflict": "Konfliktē ar citu izmaiņu.",
         "empty": "Aizpildiet abus laukus.",
         "lineBreak": "Labojums ir viena teksta rinda.",
         "punctuation": "Izvēlieties diktētos vārdus bez pieturzīmēm.",
         "same": "Vārdi jau ir uzrakstīti tā.",
         "tooLong": "Vienam labojumam tas ir par garu.",
+        "tooManyFixes": "Pārāk daudz labojumu vienā reizē.",
         "tooManyWords": "Labojumā var būt ne vairāk kā trīs vārdi."
       },
       "save": "Saglabāt labojumu",
+      "saveCount": "{count, plural, zero {Saglabāt labojumus} one {Saglabāt labojumu} other {Saglabāt labojumus}}",
       "saving": "Saglabā labojumu…",
       "title": "Labot diktētu vārdu",
+      "titleLast": "Labot pēdējo diktātu",
+      "tooLarge": "Pārāk daudz izmaiņu salīdzināšanai.",
+      "tooLongRun": "Līdz trim vārdiem vienā reizē.",
+      "truncated": "Tiek rādīti pirmie {count} vārdi.",
+      "unrememberable": "Dažas izmaiņas nevar iegaumēt.",
       "writtenAs": "Pareizā rakstība"
     },
     "groups": {

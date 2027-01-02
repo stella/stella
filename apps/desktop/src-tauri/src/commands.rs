@@ -226,24 +226,44 @@ pub async fn fit_static_dialog(
 ) -> Result<StaticDialogBounds, String> {
   if !matches!(
     window.label(),
-    "selfhost-connect-dialog" | "pdf-sign-dialog" | "takeover-dialog"
+    "selfhost-connect-dialog" | "pdf-sign-dialog" | "takeover-dialog" | "dictation-fix"
   ) {
     return Err("Only static approval dialogs can request content sizing".into());
   }
   if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
     return Err("Invalid dialog content size".into());
   }
-  let area = crate::window_placement::target_work_area(window.app_handle());
+  let keep_top = window.label() == "dictation-fix";
+  let area = if keep_top {
+    crate::window_placement::window_work_area(&window)
+  } else {
+    crate::window_placement::target_work_area(window.app_handle())
+  };
   let max_width = area.map_or(720.0, |area| (area.width - 64.0).min(720.0));
   let max_height = area.map_or(960.0, |area| (area.height - 64.0).min(960.0));
   let size = tauri::LogicalSize::new(width.min(max_width), height.min(max_height));
   match area {
-    Some(area) => crate::window_placement::place_window(
-      &window,
-      area,
-      crate::window_placement::centered_origin(area, size),
-      size,
-    ),
+    Some(area) => {
+      let origin = if keep_top {
+        let current = window
+          .outer_position()
+          .ok()
+          .zip(window.scale_factor().ok())
+          .map(|(pos, scale)| {
+            tauri::LogicalPosition::new(
+              f64::from(pos.x) / scale,
+              f64::from(pos.y) / scale,
+            )
+          });
+        match current {
+          Some(pos) => crate::window_placement::anchored_top_origin(pos, area, size),
+          None => crate::window_placement::centered_origin(area, size),
+        }
+      } else {
+        crate::window_placement::centered_origin(area, size)
+      };
+      crate::window_placement::place_window(&window, area, origin, size)
+    }
     None => window.set_size(size),
   }
   .map_err(|error| error.to_string())?;

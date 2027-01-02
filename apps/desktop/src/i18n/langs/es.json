@@ -1086,22 +1086,34 @@
       "title": "Atajo para corregir un dictado"
     },
     "fixPanel": {
+      "changesFound": "{count, plural, one {1 cambio encontrado} other {# cambios encontrados}}",
       "dictatedAs": "Dictado como",
-      "hint": "stella escribirá estas palabras así en tus próximos dictados, en todos tus dispositivos.",
+      "diffFailed": "No se pudieron comprobar los cambios.",
+      "doNotRemember": "No recordar",
+      "doNotRememberPair": "No recordar: {from} → {to}",
+      "hint": "stella lo escribirá así en tus próximos dictados, en todos tus dispositivos.",
+      "hintLast": "stella lo escribirá así en todos tus dispositivos. Tu documento permanece igual.",
       "notSaved": "No se pudo guardar la corrección. Comprueba que stella esté conectada a tu cuenta.",
-      "nothing": "Primero selecciona las palabras incorrectas en la app o escríbelas aquí.",
-      "pick": "Elige las palabras incorrectas de tu último dictado:",
+      "nothing": "Tu último dictado ya no está aquí.",
       "refused": {
+        "conflict": "Entra en conflicto con otro cambio.",
         "empty": "Rellena los dos campos.",
         "lineBreak": "Una corrección es una sola línea de texto.",
         "punctuation": "Elija las palabras dictadas sin signos de puntuación.",
         "same": "Las palabras ya están escritas así.",
         "tooLong": "Es demasiado largo para una corrección.",
+        "tooManyFixes": "Demasiadas correcciones a la vez.",
         "tooManyWords": "Una corrección admite como máximo tres palabras."
       },
       "save": "Guardar corrección",
+      "saveCount": "{count, plural, one {Guardar corrección} other {Guardar correcciones}}",
       "saving": "Guardando la corrección…",
       "title": "Corregir una palabra dictada",
+      "titleLast": "Corregir tu último dictado",
+      "tooLarge": "Demasiados cambios para comparar.",
+      "tooLongRun": "Hasta tres palabras a la vez.",
+      "truncated": "Se muestran las primeras {count} palabras.",
+      "unrememberable": "Algunos cambios no se pueden recordar.",
       "writtenAs": "Se escribe"
     },
     "groups": {

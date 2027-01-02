@@ -1086,22 +1086,34 @@
       "title": "Scorciatoia da tastiera per correggere una dettatura"
     },
     "fixPanel": {
+      "changesFound": "{count, plural, one {1 modifica trovata} other {# modifiche trovate}}",
       "dictatedAs": "Dettato come",
-      "hint": "stella scriverà queste parole in questo modo nelle prossime dettature, su tutti i tuoi dispositivi.",
+      "diffFailed": "Impossibile verificare le modifiche.",
+      "doNotRemember": "Non ricordare",
+      "doNotRememberPair": "Non ricordare: {from} → {to}",
+      "hint": "stella la scriverà in questo modo nelle prossime dettature, su tutti i tuoi dispositivi.",
+      "hintLast": "stella la scriverà così su tutti i tuoi dispositivi. Il documento resta invariato.",
       "notSaved": "Non è stato possibile salvare la correzione. Verifica che stella sia connessa al tuo account.",
-      "nothing": "Seleziona prima le parole sbagliate nell’app, oppure digitale qui.",
-      "pick": "Scegli le parole sbagliate dalla tua ultima dettatura:",
+      "nothing": "La tua ultima dettatura non è più qui.",
       "refused": {
+        "conflict": "In conflitto con un’altra modifica.",
         "empty": "Compila entrambi i campi.",
         "lineBreak": "Una correzione è una sola riga di testo.",
         "punctuation": "Scegli le parole dettate senza punteggiatura.",
         "same": "Le parole sono già scritte in questo modo.",
         "tooLong": "È troppo lungo per una sola correzione.",
+        "tooManyFixes": "Troppe correzioni alla volta.",
         "tooManyWords": "Una correzione può contenere al massimo tre parole."
       },
       "save": "Salva correzione",
+      "saveCount": "{count, plural, one {Salva correzione} other {Salva correzioni}}",
       "saving": "Salvataggio della correzione…",
       "title": "Correggi una parola dettata",
+      "titleLast": "Correggi l’ultima dettatura",
+      "tooLarge": "Troppe modifiche da confrontare.",
+      "tooLongRun": "Fino a tre parole alla volta.",
+      "truncated": "Visualizzazione delle prime {count} parole.",
+      "unrememberable": "Alcune modifiche non possono essere memorizzate.",
       "writtenAs": "Scritto come"
     },
     "groups": {

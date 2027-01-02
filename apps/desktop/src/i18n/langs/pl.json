@@ -1086,22 +1086,34 @@
       "title": "Skrót do poprawiania dyktowania"
     },
     "fixPanel": {
+      "changesFound": "{count, plural, one {Znaleziono 1 zmianę} few {Znaleziono # zmiany} many {Znaleziono # zmian} other {Znaleziono # zmiany}}",
       "dictatedAs": "Podyktowano jako",
-      "hint": "stella zapisze te słowa tak w kolejnych dyktowaniach, na wszystkich Twoich urządzeniach.",
+      "diffFailed": "Nie udało się sprawdzić zmian.",
+      "doNotRemember": "Nie zapamiętuj",
+      "doNotRememberPair": "Nie zapamiętuj: {from} → {to}",
+      "hint": "stella zapisze to tak w kolejnych dyktowaniach, na wszystkich Twoich urządzeniach.",
+      "hintLast": "stella zapisze to tak na wszystkich Twoich urządzeniach. Dokument pozostaje bez zmian.",
       "notSaved": "Nie udało się zapisać poprawki. Sprawdź, czy stella jest połączona z Twoim kontem.",
-      "nothing": "Najpierw zaznacz błędne słowa w aplikacji albo wpisz je tutaj.",
-      "pick": "Wybierz błędne słowa z ostatniego dyktowania:",
+      "nothing": "Twojego ostatniego dyktowania już tu nie ma.",
       "refused": {
+        "conflict": "Koliduje z inną zmianą.",
         "empty": "Wypełnij oba pola.",
         "lineBreak": "Poprawka to jeden wiersz tekstu.",
         "punctuation": "Wybierz podyktowane słowa bez znaków interpunkcyjnych.",
         "same": "Słowa są już tak zapisane.",
         "tooLong": "To za długie na jedną poprawkę.",
+        "tooManyFixes": "Zbyt wiele poprawek naraz.",
         "tooManyWords": "Poprawka może mieć najwyżej trzy słowa."
       },
       "save": "Zapisz poprawkę",
+      "saveCount": "{count, plural, one {Zapisz poprawkę} few {Zapisz poprawki} many {Zapisz poprawki} other {Zapisz poprawki}}",
       "saving": "Zapisywanie poprawki…",
       "title": "Popraw podyktowane słowo",
+      "titleLast": "Popraw ostatnie dyktowanie",
+      "tooLarge": "Zbyt wiele zmian do porównania.",
+      "tooLongRun": "Maksymalnie trzy słowa naraz.",
+      "truncated": "Wyświetlono pierwsze {count} słów.",
+      "unrememberable": "Niektórych zmian nie można zapamiętać.",
       "writtenAs": "Poprawna pisownia"
     },
     "groups": {

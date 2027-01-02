@@ -11,6 +11,7 @@ import { cn } from "@stll/ui/utils";
 
 import { clipboardTimelineKeyAction } from "../clipboard/clipboard-logic";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
+import { isImeComposing } from "../shared/ime";
 import { Keycaps } from "../shared/Keycaps";
 import type { Keycap } from "../shared/Keycaps";
 import {
@@ -199,7 +200,7 @@ const ShortcutTryout = ({ keys, layout, onChange }: ShortcutTryoutProps) => {
       }
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.isComposing) {
+      if (isImeComposing(event)) {
         return;
       }
       if (event.repeat && swallowedKeys.current.has(event.key)) {

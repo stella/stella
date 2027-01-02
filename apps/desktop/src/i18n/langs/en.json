@@ -1086,22 +1086,34 @@
       "title": "Shortcut to fix a dictation"
     },
     "fixPanel": {
+      "changesFound": "{count, plural, one {1 change found} other {# changes found}}",
       "dictatedAs": "Dictated as",
-      "hint": "stella will write these words this way in your next dictations, on all your devices.",
+      "diffFailed": "Changes could not be checked.",
+      "doNotRemember": "Do not remember",
+      "doNotRememberPair": "Do not remember: {from} → {to}",
+      "hint": "stella will write it this way in your next dictations, on all your devices.",
+      "hintLast": "stella will write it this way on all your devices. Your document stays as it is.",
       "notSaved": "The fix could not be saved. Check that stella is connected to your account.",
-      "nothing": "Select the wrong words in the app first, or type them here.",
-      "pick": "Pick the wrong words from your last dictation:",
+      "nothing": "Your last dictation is no longer here.",
       "refused": {
+        "conflict": "Conflicts with another change.",
         "empty": "Fill in both fields.",
         "lineBreak": "A fix is one line of text.",
         "punctuation": "Pick the dictated words without punctuation.",
         "same": "The words are already written this way.",
         "tooLong": "That is too long for one fix.",
+        "tooManyFixes": "Too many fixes at once.",
         "tooManyWords": "A fix takes at most three words."
       },
       "save": "Save fix",
+      "saveCount": "{count, plural, one {Save fix} other {Save fixes}}",
       "saving": "Saving the fix…",
       "title": "Fix a dictated word",
+      "titleLast": "Fix your last dictation",
+      "tooLarge": "Too many changes to compare.",
+      "tooLongRun": "Up to three words at a time.",
+      "truncated": "Showing the first {count} words.",
+      "unrememberable": "Some changes cannot be remembered.",
       "writtenAs": "Written as"
     },
     "groups": {

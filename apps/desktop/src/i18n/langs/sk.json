@@ -1086,22 +1086,34 @@
       "title": "Skratka na opravu diktátu"
     },
     "fixPanel": {
+      "changesFound": "{count, plural, one {Nájdená 1 zmena} few {Nájdené # zmeny} many {Nájdených # zmeny} other {Nájdených # zmien}}",
       "dictatedAs": "Nadiktované ako",
-      "hint": "stella tieto slová v ďalších diktátoch napíše takto, na všetkých vašich zariadeniach.",
+      "diffFailed": "Zmeny sa nepodarilo overiť.",
+      "doNotRemember": "Nezapamätať",
+      "doNotRememberPair": "Nezapamätať: {from} → {to}",
+      "hint": "stella to v ďalších diktátoch napíše takto, na všetkých vašich zariadeniach.",
+      "hintLast": "stella to takto napíše na všetkých vašich zariadeniach. Dokument zostane bez zmeny.",
       "notSaved": "Opravu sa nepodarilo uložiť. Skontrolujte, či je stella pripojená k vášmu účtu.",
-      "nothing": "Najprv v aplikácii označte chybné slová alebo ich napíšte sem.",
-      "pick": "Vyberte chybné slová z posledného diktátu:",
+      "nothing": "Posledný diktát tu už nie je.",
       "refused": {
+        "conflict": "Koliduje s inou zmenou.",
         "empty": "Vyplňte obe polia.",
         "lineBreak": "Oprava je jeden riadok textu.",
         "punctuation": "Vyberte nadiktované slová bez interpunkcie.",
         "same": "Slová sú už napísané takto.",
         "tooLong": "Na jednu opravu je to príliš dlhé.",
+        "tooManyFixes": "Príliš veľa opráv naraz.",
         "tooManyWords": "Oprava môže mať najviac tri slová."
       },
       "save": "Uložiť opravu",
+      "saveCount": "{count, plural, one {Uložiť opravu} few {Uložiť opravy} many {Uložiť opravy} other {Uložiť opravy}}",
       "saving": "Ukladá sa oprava…",
       "title": "Opraviť nadiktované slovo",
+      "titleLast": "Opraviť posledný diktát",
+      "tooLarge": "Príliš veľa zmien na porovnanie.",
+      "tooLongRun": "Najviac tri slová naraz.",
+      "truncated": "Zobrazuje sa prvých {count} slov.",
+      "unrememberable": "Niektoré zmeny si nemožno zapamätať.",
       "writtenAs": "Správne"
     },
     "groups": {

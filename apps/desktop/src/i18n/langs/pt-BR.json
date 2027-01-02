@@ -1086,22 +1086,34 @@
       "title": "Atalho para corrigir um ditado"
     },
     "fixPanel": {
+      "changesFound": "{count, plural, one {1 alteração encontrada} other {# alterações encontradas}}",
       "dictatedAs": "Ditado como",
-      "hint": "A stella vai escrever essas palavras assim nos seus próximos ditados, em todos os seus dispositivos.",
+      "diffFailed": "Não foi possível verificar as alterações.",
+      "doNotRemember": "Não lembrar",
+      "doNotRememberPair": "Não lembrar: {from} → {to}",
+      "hint": "A stella vai escrever assim nos seus próximos ditados, em todos os seus dispositivos.",
+      "hintLast": "A stella vai escrever assim em todos os seus dispositivos. Seu documento continua igual.",
       "notSaved": "Não foi possível salvar a correção. Verifique se a stella está conectada à sua conta.",
-      "nothing": "Selecione primeiro as palavras erradas no app ou digite-as aqui.",
-      "pick": "Escolha as palavras erradas do seu último ditado:",
+      "nothing": "Seu último ditado não está mais aqui.",
       "refused": {
+        "conflict": "Entra em conflito com outra alteração.",
         "empty": "Preencha os dois campos.",
         "lineBreak": "Uma correção é uma única linha de texto.",
         "punctuation": "Escolha as palavras ditadas sem pontuação.",
         "same": "As palavras já estão escritas assim.",
         "tooLong": "É longo demais para uma correção.",
+        "tooManyFixes": "Correções demais de uma vez.",
         "tooManyWords": "Uma correção tem no máximo três palavras."
       },
       "save": "Salvar correção",
+      "saveCount": "{count, plural, one {Salvar correção} other {Salvar correções}}",
       "saving": "Salvando a correção…",
       "title": "Corrigir uma palavra ditada",
+      "titleLast": "Corrigir seu último ditado",
+      "tooLarge": "Alterações demais para comparar.",
+      "tooLongRun": "Até três palavras por vez.",
+      "truncated": "Mostrando as primeiras {count} palavras.",
+      "unrememberable": "Algumas alterações não podem ser lembradas.",
       "writtenAs": "Grafia correta"
     },
     "groups": {
