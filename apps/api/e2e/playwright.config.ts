@@ -35,5 +35,17 @@ export default defineConfig({
     screenshot: "only-on-failure",
     actionTimeout: 10_000,
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  projects: [
+    { name: "chromium", use: { ...devices["Desktop Chrome"] } },
+    // A view's height is the engine's own layout. CI's browser image has both.
+    ...(IS_CI
+      ? [
+          {
+            name: "webkit",
+            grep: /the frame fits/u,
+            use: { ...devices["Desktop Safari"] },
+          },
+        ]
+      : []),
+  ],
 });

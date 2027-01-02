@@ -8,7 +8,6 @@ import {
 import {
   VISUAL_GUEST_MARKER_ATTRIBUTE,
   VISUAL_RENDER_ID_SCRIPT_ID,
-  VISUAL_SANDBOX_LIMITS,
   visualGuestPortMessageSchema,
   visualLinkSchema,
 } from "@stll/api-contract/visual-sandbox";
@@ -22,6 +21,7 @@ import { createVisualMessageHandler, visualGuestPortFrom } from "../bridge";
 import { composeVisualDocument } from "../srcdoc";
 import { parseVisualOuterConfig, whenVisualDocumentReady } from "./boot";
 import { createVisualCharts } from "./charts";
+import { createVisualHeightMeter } from "./content-height";
 import { createVisualGuestApi } from "./guest-api";
 import {
   captureGestureEventReader,
@@ -49,6 +49,7 @@ const bootGuest = (): void => {
     }),
   });
   gesture.listen(window);
+  const measureHeight = createVisualHeightMeter(window);
   try {
     const renderIdElement = document.querySelector(
       `#${VISUAL_RENDER_ID_SCRIPT_ID}`,
@@ -102,13 +103,7 @@ const bootGuest = (): void => {
               1,
               Math.min(10_000, Math.ceil(document.documentElement.scrollWidth)),
             ),
-            height: Math.max(
-              1,
-              Math.min(
-                VISUAL_SANDBOX_LIMITS.height,
-                Math.ceil(document.documentElement.scrollHeight),
-              ),
-            ),
+            height: measureHeight(),
           }),
         }),
         charts: createVisualCharts(window),
@@ -158,23 +153,24 @@ const bootGuest = (): void => {
       requestLink(event);
     }
   });
-  const reportSize = () =>
-    send({
-      kind: "resize",
-      height: Math.max(
-        1,
-        Math.min(
-          VISUAL_SANDBOX_LIMITS.height,
-          Math.ceil(document.documentElement.scrollHeight),
-        ),
-      ),
-    });
+  let reported = 0;
+  const reportSize = () => {
+    reported = measureHeight();
+    send({ kind: "resize", height: reported });
+  };
+  // Asked again in the frame it got, so the meter sees when it fits.
+  const checkSize = () => {
+    if (measureHeight() !== reported) {
+      reportSize();
+    }
+  };
   whenVisualDocumentReady(document, () => {
     for (const anchor of document.querySelectorAll("a[data-stella-link]")) {
       anchor.setAttribute("role", "link");
       anchor.setAttribute("tabindex", "0");
     }
     new ResizeObserver(reportSize).observe(document.body);
+    window.addEventListener("resize", checkSize);
     reportSize();
   });
 };

@@ -136,13 +136,14 @@ export const settleMarketingAgentThread = async (
     await document.fonts.ready;
   });
   // The frame takes the guest's reported height after it renders; a shot
-  // taken before then crops the matrix or leaves blank space under it.
+  // taken before then crops the matrix or leaves blank space under it. The
+  // root's box is measured, as its `scrollHeight` is never below the frame's.
   await expect
     .poll(
       async () => {
         const contentHeight = await guest
           .locator("html")
-          .evaluate((element) => element.scrollHeight);
+          .evaluate((element) => element.getBoundingClientRect().height);
         const frameHeight = await outer.evaluate(
           (element) => element.getBoundingClientRect().height,
         );
