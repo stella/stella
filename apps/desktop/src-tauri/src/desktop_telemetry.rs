@@ -172,6 +172,8 @@ pub enum DesktopTelemetryReason {
   /// The native side refused the command for this window.
   WindowRefused,
   BillingRequestFailed,
+  /// A request ended without an answer from the server.
+  ServerUnreachable,
   TypeError,
   ReferenceError,
   RangeError,
@@ -193,6 +195,7 @@ impl DesktopTelemetryReason {
       Self::FeatureUnavailable => "featureUnavailable",
       Self::WindowRefused => "windowRefused",
       Self::BillingRequestFailed => "billingRequestFailed",
+      Self::ServerUnreachable => "serverUnreachable",
       Self::TypeError => "typeError",
       Self::ReferenceError => "referenceError",
       Self::RangeError => "rangeError",

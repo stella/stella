@@ -56,6 +56,7 @@ export const DESKTOP_TELEMETRY_REASONS = {
   featureUnavailable: "featureUnavailable",
   windowRefused: "windowRefused",
   billingRequestFailed: "billingRequestFailed",
+  serverUnreachable: "serverUnreachable",
   typeError: "typeError",
   referenceError: "referenceError",
   rangeError: "rangeError",
@@ -142,6 +143,11 @@ const NATIVE_REJECTION_REASONS: ReadonlyMap<string, DesktopTelemetryReason> =
       "billing draft request failed",
       DESKTOP_TELEMETRY_REASONS.billingRequestFailed,
     ],
+    [
+      "Registry search is unavailable",
+      DESKTOP_TELEMETRY_REASONS.serverUnreachable,
+    ],
+    ["Registry response failed", DESKTOP_TELEMETRY_REASONS.serverUnreachable],
   ]);
 
 const ERROR_CLASS_REASONS: ReadonlyMap<string, DesktopTelemetryReason> =
