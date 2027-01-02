@@ -117,6 +117,32 @@ const isSpeechScrollable = (
   snapshot.stage !== "tapHint" &&
   snapshot.stage !== "hidden";
 
+const collectFloatingRegions = ({
+  acceptsPointer,
+  capsule,
+  menu,
+  speech,
+  speechScrollable,
+}: {
+  acceptsPointer: boolean;
+  capsule: HTMLElement | null;
+  menu: HTMLDivElement | null;
+  speech: HTMLDivElement | null;
+  speechScrollable: boolean;
+}) => {
+  const regions: ReturnType<typeof roundedRegion>[] = [];
+  if (acceptsPointer && capsule) {
+    regions.push(roundedRegion(capsule));
+  }
+  if (acceptsPointer && menu) {
+    regions.push(roundedRegion(menu));
+  }
+  if (speechScrollable && speech) {
+    regions.push(roundedRegion(speech));
+  }
+  return regions;
+};
+
 export const FloatingDictationBar = ({
   snapshot,
   loudnessRef,
@@ -167,16 +193,13 @@ export const FloatingDictationBar = ({
     if (id === null) {
       return;
     }
-    const regions: ReturnType<typeof roundedRegion>[] = [];
-    if (acceptsPointer && capsule.current) {
-      regions.push(roundedRegion(capsule.current));
-    }
-    if (acceptsPointer && menu.current) {
-      regions.push(roundedRegion(menu.current));
-    }
-    if (speechScrollable && speech.current) {
-      regions.push(roundedRegion(speech.current));
-    }
+    const regions = collectFloatingRegions({
+      acceptsPointer,
+      capsule: capsule.current,
+      menu: menu.current,
+      speech: speech.current,
+      speechScrollable,
+    });
     if (regions.length > 0 || reportedRegions.current) {
       reportedRegions.current = regions.length > 0;
       onRegions({
@@ -190,14 +213,34 @@ export const FloatingDictationBar = ({
   // A warning's text changes the capsule width, overflowing speech opens a
   // scrollable card, and the viewport can move surfaces without resizing them.
   useLayoutSyncEffect(() => {
+    if (id === null) {
+      return undefined;
+    }
+    const send = () => {
+      const regions = collectFloatingRegions({
+        acceptsPointer,
+        capsule: capsule.current,
+        menu: menu.current,
+        speech: speech.current,
+        speechScrollable,
+      });
+      if (regions.length > 0 || reportedRegions.current) {
+        reportedRegions.current = regions.length > 0;
+        onRegions({
+          id,
+          regions,
+          dragging: acceptsPointer && previous.current !== null,
+        });
+      }
+    };
     if (!trackRegions) {
       if (reportedRegions.current) {
-        reportRegions();
+        send();
       }
       return undefined;
     }
-    reportRegions();
-    const observer = new ResizeObserver(reportRegions);
+    send();
+    const observer = new ResizeObserver(send);
     if (acceptsPointer && capsule.current) {
       observer.observe(capsule.current);
     }
@@ -207,12 +250,12 @@ export const FloatingDictationBar = ({
     if (speechScrollable && speech.current) {
       observer.observe(speech.current);
     }
-    window.addEventListener("resize", reportRegions);
+    window.addEventListener("resize", send);
     return () => {
       observer.disconnect();
-      window.removeEventListener("resize", reportRegions);
+      window.removeEventListener("resize", send);
     };
-  }, [acceptsPointer, menuOpen, speechScrollable, trackRegions, reportRegions]);
+  }, [id, acceptsPointer, menuOpen, speechScrollable, trackRegions, onRegions]);
 
   const beginDrag = useLatestCallback((event: PointerEvent<HTMLElement>) => {
     if (

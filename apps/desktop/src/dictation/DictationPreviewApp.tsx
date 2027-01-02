@@ -4,11 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import {
-  useLatestCallback,
-  useLayoutSyncEffect,
-  useMountEffect,
-} from "@stll/ui/effects";
+import { useLayoutSyncEffect, useMountEffect } from "@stll/ui/effects";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
@@ -364,34 +360,33 @@ const DictationPreviewApp = () => {
     shownText !== "" &&
     cardOverflowing;
 
-  const reportCardRegions = useLatestCallback(() => {
-    if (snapshot.floating || snapshot.id === null) {
-      return;
-    }
-    const regions =
-      cardScrollable && cardRef.current ? [roundedRegion(cardRef.current)] : [];
-    if (regions.length > 0 || reportedCardRegions.current) {
-      reportedCardRegions.current = regions.length > 0;
-      reportRegions({ id: snapshot.id, regions, dragging: false });
-    }
-  });
-
   useLayoutSyncEffect(() => {
-    if (!cardScrollable || !cardRef.current) {
-      if (reportedCardRegions.current) {
-        reportCardRegions();
-      }
+    if (snapshot.floating || snapshot.id === null) {
       return undefined;
     }
-    reportCardRegions();
-    const observer = new ResizeObserver(reportCardRegions);
+    const id = snapshot.id;
+    const send = () => {
+      const regions =
+        cardScrollable && cardRef.current
+          ? [roundedRegion(cardRef.current)]
+          : [];
+      if (regions.length > 0 || reportedCardRegions.current) {
+        reportedCardRegions.current = regions.length > 0;
+        reportRegions({ id, regions, dragging: false });
+      }
+    };
+    send();
+    if (!cardScrollable || !cardRef.current) {
+      return undefined;
+    }
+    const observer = new ResizeObserver(send);
     observer.observe(cardRef.current);
-    window.addEventListener("resize", reportCardRegions);
+    window.addEventListener("resize", send);
     return () => {
       observer.disconnect();
-      window.removeEventListener("resize", reportCardRegions);
+      window.removeEventListener("resize", send);
     };
-  }, [cardScrollable, reportCardRegions]);
+  }, [snapshot.floating, snapshot.id, cardScrollable]);
   const showsWaiting =
     snapshot.cloudWaiting && stage !== "hidden" && !asksToCancel;
   const footer = (() => {

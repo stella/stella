@@ -96,6 +96,9 @@ body:has(.dictation-preview-window) {
 
 .dictation-preview-text [data-slot="scroll-area-scrollbar"] {
   margin: 0;
+  /* Base UI floors its internal thumb math at 16 px; reserving 2 px keeps a
+     18 px minimum thumb flush inside the track at maximum scroll. */
+  padding-bottom: 2px;
   border-radius: 3px;
   background: color-mix(in srgb, var(--foreground) 8%, transparent);
   opacity: 1;

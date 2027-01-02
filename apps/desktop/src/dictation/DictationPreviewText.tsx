@@ -1,7 +1,11 @@
 import { useRef, useState } from "react";
 import type { MouseEvent } from "react";
 
-import { useLatestCallback, useLayoutSyncEffect } from "@stll/ui/effects";
+import {
+  useLatestCallback,
+  useLayoutSyncEffect,
+  useMountEffect,
+} from "@stll/ui/effects";
 import { ScrollArea, ScrollAreaContent } from "@stll/ui/scroll-area";
 import { containedEventHandler } from "@stll/ui/use-contained-handler";
 import { cn } from "@stll/ui/utils";
@@ -49,7 +53,7 @@ export const DictationPreviewText = ({
   const paragraphRef = useRef<HTMLParagraphElement>(null);
   const pinnedRef = useRef(true);
   const lastProgrammaticTopRef = useRef<number | null>(null);
-  const overflowingRef = useRef(false);
+  const overflowingRef = useRef<boolean | null>(null);
   const [overflowing, setOverflowing] = useState(false);
 
   const reportOverflow = useLatestCallback((next: boolean) => {
@@ -58,6 +62,15 @@ export const DictationPreviewText = ({
       setOverflowing(next);
       onOverflowChange?.(next);
     }
+  });
+
+  const clearOverflow = useLatestCallback(() => {
+    onOverflowChange?.(false);
+  });
+
+  useMountEffect(() => () => {
+    overflowingRef.current = null;
+    clearOverflow();
   });
 
   const syncDom = useLatestCallback((): boolean | null => {

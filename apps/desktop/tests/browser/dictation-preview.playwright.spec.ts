@@ -2011,6 +2011,15 @@ test("floating preview shows always-visible scrollbar only on overflow, auto-fol
   ).toBe(1);
   const thumb = box.locator('[data-slot="scroll-area-thumb"]');
   await expect(thumb).toBeVisible();
+  await expect
+    .poll(async () => {
+      const next = await measureScrollbarVisuals(
+        page,
+        '[data-slot="dictation-speech"]',
+      );
+      return next.thumbBottom - next.trackBottom;
+    })
+    .toBeLessThanOrEqual(1);
   const visuals = await measureScrollbarVisuals(
     page,
     '[data-slot="dictation-speech"]',
@@ -2021,7 +2030,6 @@ test("floating preview shows always-visible scrollbar only on overflow, auto-fol
   );
   expect(visuals.trackAlpha).toBeGreaterThan(0.05);
   expect(visuals.thumbHeight).toBeGreaterThanOrEqual(18);
-  expect(visuals.thumbBottom).toBeLessThanOrEqual(visuals.trackBottom + 1);
   expect(visuals.contrast).toBeGreaterThanOrEqual(3);
 
   // Auto-followed to bottom and shows whole lines (viewport height = 54 = 3 * 18).
@@ -2349,4 +2357,197 @@ test("status-icon card keeps scrolling and updates region across listening, lock
       .poll(async () => await viewport.evaluate((el) => el.scrollTop))
       .toBeLessThan(before);
   }
+});
+
+test("floating pill clears stale overflow after long -> empty -> short and long -> menu -> short", async ({
+  page,
+}) => {
+  // Case 1: long -> empty -> short in the same dictation (listening).
+  await openPanel(page, "dark", {
+    ...floating,
+    stage: "listening",
+    text: LONG_TRANSCRIPT,
+  });
+  const speech = page.locator('[data-slot="dictation-speech"]');
+  const box = page.locator(".dictation-preview-text");
+  await expect(box).toHaveAttribute("data-overflowing", "true");
+  await expect(speech).toHaveAttribute("data-overflowing", "true");
+  await expect
+    .poll(async () => {
+      const args = await latestRegions(page);
+      return Array.isArray(args?.["regions"]) ? args["regions"].length : -1;
+    })
+    .toBe(1);
+
+  await answer(page, {
+    ...floating,
+    stage: "listening",
+    text: "",
+  });
+  await expect(speech).toHaveCount(0);
+  await expect
+    .poll(async () => {
+      const args = await latestRegions(page);
+      return Array.isArray(args?.["regions"]) ? args["regions"].length : -1;
+    })
+    .toBe(0);
+
+  await answer(page, {
+    ...floating,
+    stage: "listening",
+    text: "Short text.",
+  });
+  await expect(box).toHaveAttribute("data-overflowing", "false");
+  await expect(speech).toHaveAttribute("data-overflowing", "false");
+  await expect
+    .poll(async () => {
+      const args = await latestRegions(page);
+      return Array.isArray(args?.["regions"]) ? args["regions"].length : -1;
+    })
+    .toBe(0);
+
+  // Case 2: long -> menu open -> text becomes short -> menu closed.
+  await answer(page, {
+    ...floating,
+    stage: "locked",
+    noSoundDevice: SHORT_DEVICE,
+    menuOpen: false,
+    text: LONG_TRANSCRIPT,
+  });
+  await expect(box).toHaveAttribute("data-overflowing", "true");
+  await expect(speech).toHaveAttribute("data-overflowing", "true");
+  // Capsule + overflowing speech card = 2 regions.
+  await expect
+    .poll(async () => {
+      const args = await latestRegions(page);
+      return Array.isArray(args?.["regions"]) ? args["regions"].length : -1;
+    })
+    .toBe(2);
+
+  await answer(page, {
+    ...floating,
+    stage: "locked",
+    noSoundDevice: SHORT_DEVICE,
+    menuOpen: true,
+    text: LONG_TRANSCRIPT,
+  });
+  await expect(speech).toHaveCount(0);
+
+  await answer(page, {
+    ...floating,
+    stage: "locked",
+    noSoundDevice: SHORT_DEVICE,
+    menuOpen: true,
+    text: "Short text.",
+  });
+
+  await answer(page, {
+    ...floating,
+    stage: "locked",
+    noSoundDevice: SHORT_DEVICE,
+    menuOpen: false,
+    text: "Short text.",
+  });
+  await expect(box).toHaveAttribute("data-overflowing", "false");
+  await expect(speech).toHaveAttribute("data-overflowing", "false");
+  // Only the capsule region (1), no speech region.
+  await expect
+    .poll(async () => {
+      const args = await latestRegions(page);
+      return Array.isArray(args?.["regions"]) ? args["regions"].length : -1;
+    })
+    .toBe(1);
+});
+
+test("status-icon card clears stale overflow after long -> empty -> short and long -> hidden -> short", async ({
+  page,
+}) => {
+  await openPanel(page, "light", {
+    id: 53,
+    floating: false,
+    stage: "listening",
+    anchor: "top",
+    text: LONG_TRANSCRIPT,
+  });
+  const box = page.locator(".dictation-preview-text");
+  await expect(box).toHaveAttribute("data-overflowing", "true");
+  await expect
+    .poll(async () => {
+      const args = await latestRegions(page);
+      return Array.isArray(args?.["regions"]) ? args["regions"].length : -1;
+    })
+    .toBe(1);
+
+  // long -> empty -> short
+  await answer(page, {
+    id: 53,
+    floating: false,
+    stage: "locked",
+    finishKey: "fn",
+    anchor: "top",
+    text: "",
+  });
+  await expect(box).toHaveAttribute("data-overflowing", "false");
+  await expect
+    .poll(async () => {
+      const args = await latestRegions(page);
+      return Array.isArray(args?.["regions"]) ? args["regions"].length : -1;
+    })
+    .toBe(0);
+
+  await answer(page, {
+    id: 53,
+    floating: false,
+    stage: "locked",
+    finishKey: "fn",
+    anchor: "top",
+    text: "Short text.",
+  });
+  await expect(box).toHaveAttribute("data-overflowing", "false");
+  await expect
+    .poll(async () => {
+      const args = await latestRegions(page);
+      return Array.isArray(args?.["regions"]) ? args["regions"].length : -1;
+    })
+    .toBe(0);
+
+  // long -> hidden (unmounts DictationPreviewText) -> short
+  await answer(page, {
+    id: 53,
+    floating: false,
+    stage: "listening",
+    anchor: "top",
+    text: LONG_TRANSCRIPT,
+  });
+  await expect(box).toHaveAttribute("data-overflowing", "true");
+  await expect
+    .poll(async () => {
+      const args = await latestRegions(page);
+      return Array.isArray(args?.["regions"]) ? args["regions"].length : -1;
+    })
+    .toBe(1);
+
+  await answer(page, {
+    id: 53,
+    floating: false,
+    stage: "hidden",
+    anchor: "top",
+    text: "",
+  });
+  await expect(card(page)).toHaveCount(0);
+
+  await answer(page, {
+    id: 53,
+    floating: false,
+    stage: "listening",
+    anchor: "top",
+    text: "Short text.",
+  });
+  await expect(box).toHaveAttribute("data-overflowing", "false");
+  await expect
+    .poll(async () => {
+      const args = await latestRegions(page);
+      return Array.isArray(args?.["regions"]) ? args["regions"].length : -1;
+    })
+    .toBe(0);
 });
