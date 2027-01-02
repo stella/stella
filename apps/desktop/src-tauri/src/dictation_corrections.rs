@@ -1655,5 +1655,22 @@ mod tests {
         to: "ǆep".to_string(),
       }]
     );
+    let digraph_taught: Vec<(String, String)> = digraph
+      .pairs
+      .iter()
+      .map(|Correction { from, to }| (from.clone(), to.clone()))
+      .collect();
+    let digraph_stored = teach_many_stored(&digraph_taught).unwrap();
+    let digraph_spellings: Vec<LearnedSpelling<'_>> = digraph_stored
+      .iter()
+      .map(|fix| LearnedSpelling {
+        from: &fix.from,
+        to: &fix.to,
+      })
+      .collect();
+    assert_eq!(
+      apply_learned("Ahoj, ǅak a ǆak.", &digraph_spellings),
+      "Ahoj, ǅep a ǆep."
+    );
   }
 }

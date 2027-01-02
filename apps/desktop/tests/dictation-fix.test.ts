@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  dismissalKey,
   hasUnsavedEdits,
   isFixDiff,
   isFixManySaved,
@@ -17,6 +18,40 @@ describe("fix panel", () => {
     );
     expect(pairKey({ from: "čus", to: "čau" })).toBe(
       pairKey({ from: "čus", to: "čau" }),
+    );
+  });
+
+  test("dismissalKey matches initial-capital equivalents and keeps conflicts distinct", () => {
+    expect(dismissalKey({ from: "Čus", to: "Čau" })).toBe(
+      dismissalKey({ from: "čus", to: "čau" }),
+    );
+    expect(dismissalKey({ from: "Pane doktore", to: "Paní doktorko" })).toBe(
+      dismissalKey({ from: "pane doktore", to: "paní doktorko" }),
+    );
+    expect(dismissalKey({ from: "Pane Nováku", to: "Paní Nováková" })).toBe(
+      dismissalKey({ from: "pane Nováku", to: "paní Nováková" }),
+    );
+    expect(dismissalKey({ from: "ǅak", to: "ǅep" })).toBe(
+      dismissalKey({ from: "ǆak", to: "ǆep" }),
+    );
+    // True conflicts, different targets, one-sided capitals, and special letters stay distinct.
+    expect(dismissalKey({ from: "novák", to: "Novák" })).not.toBe(
+      dismissalKey({ from: "novák", to: "NOVÁK" }),
+    );
+    expect(dismissalKey({ from: "Čus", to: "Čau" })).not.toBe(
+      dismissalKey({ from: "čus", to: "nazdar" }),
+    );
+    expect(dismissalKey({ from: "Čus", to: "Čau" })).not.toBe(
+      dismissalKey({ from: "čus", to: "Čau" }),
+    );
+    expect(dismissalKey({ from: "čus", to: "Čau" })).not.toBe(
+      dismissalKey({ from: "čus", to: "čau" }),
+    );
+    expect(dismissalKey({ from: "İstanbul", to: "İzmir" })).not.toBe(
+      dismissalKey({ from: "istanbul", to: "izmir" }),
+    );
+    expect(dismissalKey({ from: "SSa", to: "SSb" })).not.toBe(
+      dismissalKey({ from: "ßa", to: "ßb" }),
     );
   });
 

@@ -113,6 +113,52 @@ export const isFixManySaved = (value: unknown): value is FixManySaved => {
 /** Stable key for one replacement pair so dismissed rows stay dismissed unless edited. */
 export const pairKey = (pair: FixPair) => `${pair.from}\u0000${pair.to}`;
 
+const firstCodePoint = (text: string) => {
+  const code = text.codePointAt(0);
+  return code === undefined ? "" : String.fromCodePoint(code);
+};
+
+const lowercaseInitial = (text: string): string | null => {
+  const head = firstCodePoint(text);
+  if (head === "") {
+    return null;
+  }
+  const lower = head.toLowerCase();
+  if (lower === head || firstCodePoint(lower) !== lower) {
+    return null;
+  }
+  return `${lower}${text.slice(head.length)}`;
+};
+
+/** Whether `upper` is `lower` with only its first letter capitalised; mirrors Rust `is_initial_capital_of`. */
+export const isInitialCapitalOf = (upper: string, lower: string): boolean => {
+  if (upper === lower || upper.length === 0 || lower.length === 0) {
+    return false;
+  }
+  const upperHead = firstCodePoint(upper);
+  const lowerHead = firstCodePoint(lower);
+  return (
+    upper.slice(upperHead.length) === lower.slice(lowerHead.length) &&
+    lowerHead === lowerHead.toLowerCase() &&
+    upperHead !== lowerHead &&
+    upperHead.toLowerCase() === lowerHead
+  );
+};
+
+/**
+ * Dismissal identity matching native `is_initial_capital_variant`: pairs that
+ * differ on both sides only in their initial capital share one lowercase key,
+ * while one-sided case changes and different words keep distinct keys.
+ */
+export const dismissalKey = (pair: FixPair): string => {
+  const lowerFrom = lowercaseInitial(pair.from);
+  const lowerTo = lowercaseInitial(pair.to);
+  if (lowerFrom !== null && lowerTo !== null) {
+    return `${lowerFrom}\u0000${lowerTo}`;
+  }
+  return pairKey(pair);
+};
+
 export type PanelMode = "loading" | "selection" | "lastDictation" | "nothing";
 
 export type PanelEditState = {

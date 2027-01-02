@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
+import { isInitialCapitalOf } from "../../src/dictation/dictation-fix";
 import type { FixDiff, FixRequest } from "../../src/dictation/dictation-fix";
 import {
   emitTauriEvent,
@@ -16,25 +17,6 @@ const SAMPLE =
 const LONG_TEXT = Array.from({ length: 10 }, () => SAMPLE).join(" ");
 
 test.use({ deviceScaleFactor: 2 });
-
-const firstCodePoint = (text: string) => {
-  const code = text.codePointAt(0);
-  return code === undefined ? "" : String.fromCodePoint(code);
-};
-
-const isInitialCapitalOf = (upper: string, lower: string) => {
-  if (upper === lower || upper.length === 0 || lower.length === 0) {
-    return false;
-  }
-  const upperHead = firstCodePoint(upper);
-  const lowerHead = firstCodePoint(lower);
-  return (
-    upper.slice(upperHead.length) === lower.slice(lowerHead.length) &&
-    lowerHead === lowerHead.toLowerCase() &&
-    upperHead !== lowerHead &&
-    upperHead.toLowerCase() === lowerHead
-  );
-};
 
 const pushMockPair = (
   pairs: { from: string; to: string }[],
@@ -163,7 +145,7 @@ const openFixPanel = async (
   options: OpenOptions = {},
 ) => {
   const {
-    closeHandler = () => null,
+    closeHandler = () => true,
     diffHandler = ({ original, edited }) => mockDiff(original, edited),
     getStateHandler = () => request,
     language = "en",
@@ -855,7 +837,9 @@ test("typing after Enter cancels the waiting save until a second Enter sets a ne
 
   gates.get(firstEdit)?.resolve(true);
   gates.get(secondEdit)?.resolve(true);
-  await expect(page.locator('[data-slot="fix-row"]')).toContainText("čauky");
+  await expect(
+    page.getByRole("button", { name: "Do not remember: čus → čauky" }),
+  ).toBeVisible();
   expect(
     (await tauriInvocations(page)).filter(
       ({ command }) => command === "dictation_fix_save_many",
@@ -901,13 +885,17 @@ test("answer arriving between two keystrokes after Enter saves nothing", async (
   await expect.poll(() => gates.length).toBe(2);
   gates[0]?.resolve(true);
   gates[1]?.resolve(true);
-  await expect(page.locator('[data-slot="fix-row"]')).toContainText("čauk");
+  await expect(
+    page.getByRole("button", { name: "Do not remember: čus → čauk" }),
+  ).toBeVisible();
 
   // Second keystroke deletes the letter back to the Enter-time text.
   await textarea.fill(atEnter);
   await expect.poll(() => gates.length).toBe(3);
   gates[2]?.resolve(true);
-  await expect(page.locator('[data-slot="fix-row"]')).toContainText("čau");
+  await expect(
+    page.getByRole("button", { name: "Do not remember: čus → čau" }),
+  ).toBeVisible();
 
   expect(
     (await tauriInvocations(page)).filter(
@@ -1273,4 +1261,131 @@ test("dictation-fix-changed does not overwrite a letter typed while get_state is
 
   await expect(page.locator('[data-slot="fix-row"]')).toHaveCount(1);
   await expect(textarea).toHaveValue(typed);
+});
+
+test("dismissing a capitalised fix keeps its lowercase equivalent excluded on display and save", async ({
+  page,
+}) => {
+  await openFixPanel(page, {
+    selection: null,
+    lastText: "Ahoj, Čus a čus.",
+    lastTextTruncated: false,
+  });
+  const textarea = page.locator("textarea");
+  await textarea.fill("Ahoj, Čau a čus.");
+  await expect(
+    page.getByRole("button", { name: "Do not remember: Čus → Čau" }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Do not remember: Čus → Čau" })
+    .click();
+  await expect(page.locator('[data-slot="fix-row"]')).toHaveCount(0);
+
+  // Now edit the lowercase occurrence too: native diff collapses to čus -> čau,
+  // which must stay dismissed both in the list and on Enter.
+  await textarea.fill("Ahoj, Čau a čau.");
+  await expect(page.locator('[data-slot="fix-row"]')).toHaveCount(0);
+  await textarea.press("Enter");
+  expect(
+    (await tauriInvocations(page)).filter(
+      ({ command }) => command === "dictation_fix_save_many",
+    ),
+  ).toEqual([]);
+
+  // A different change on the same source word is NOT hidden by the earlier dismissal.
+  await textarea.fill("Ahoj, Čau a nazdar.");
+  await expect(
+    page.getByRole("button", { name: "Do not remember: čus → nazdar" }),
+  ).toBeVisible();
+});
+
+test("a failed repeat comparison does not unlock an active save", async ({
+  page,
+}) => {
+  const saveGate = Promise.withResolvers<boolean>();
+  const heldDiffs: PromiseWithResolvers<boolean>[] = [];
+  let holdDiffs = false;
+  await openFixPanel(
+    page,
+    { selection: null, lastText: SAMPLE, lastTextTruncated: false },
+    {
+      diffHandler: async ({ original, edited }) => {
+        if (holdDiffs) {
+          const gate = Promise.withResolvers<boolean>();
+          heldDiffs.push(gate);
+          await gate.promise;
+          throw new Error("late diff failure");
+        }
+        return mockDiff(original, edited);
+      },
+      saveManyHandler: async () => {
+        await saveGate.promise;
+        return { status: "saved" };
+      },
+    },
+  );
+  const textarea = page.locator("textarea");
+  const editA = SAMPLE.replace("čus", "čau");
+  const editB = SAMPLE.replace("čus", "čauk");
+
+  await textarea.fill(editA);
+  await expect(
+    page.getByRole("button", { name: "Do not remember: čus → čau" }),
+  ).toBeVisible();
+
+  // Hold both B and repeat A so diffState stays cached on A while repeat A is in flight.
+  holdDiffs = true;
+  await textarea.fill(editB);
+  await textarea.fill(editA);
+  await expect.poll(() => heldDiffs.length).toBe(2);
+
+  // Press Enter -> starts saving from cached A; then fail the pending comparisons.
+  await textarea.press("Enter");
+  await expect(textarea).toBeDisabled();
+  for (const gate of heldDiffs) {
+    gate.resolve(true);
+  }
+
+  // Textarea stays locked and no diffFailed alert replaces the active save.
+  await expect(textarea).toBeDisabled();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  saveGate.resolve(true);
+  await expect(textarea).toBeEnabled();
+});
+
+test("close answer returning false resets closing state so saving still works", async ({
+  page,
+}) => {
+  await openFixPanel(
+    page,
+    { selection: null, lastText: SAMPLE, lastTextTruncated: false },
+    {
+      closeHandler: () => false,
+    },
+  );
+  const textarea = page.locator("textarea");
+  await textarea.fill(SAMPLE.replace("čus", "čau"));
+  await expect(
+    page.getByRole("button", { name: "Do not remember: čus → čau" }),
+  ).toBeVisible();
+
+  await page.keyboard.press("Escape");
+  await expect
+    .poll(
+      async () =>
+        (await tauriInvocations(page)).filter(
+          ({ command }) => command === "dictation_fix_close",
+        ).length,
+    )
+    .toBe(1);
+
+  await textarea.press("Enter");
+  await expect
+    .poll(async () =>
+      (await tauriInvocations(page))
+        .filter(({ command }) => command === "dictation_fix_save_many")
+        .map(({ args }) => args),
+    )
+    .toEqual([{ pairs: [{ from: "čus", to: "čau" }] }]);
 });

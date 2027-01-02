@@ -1250,13 +1250,34 @@ const fn allowed(letters: usize) -> usize {
 /// `spelling` as the speaker wrote it, with a capital first letter when the
 /// replaced text had one and the custom word starts in lower case, as at the
 /// start of a sentence.
+const fn titlecase_digraph(letter: char) -> Option<char> {
+  match letter {
+    'ǆ' => Some('ǅ'),
+    'ǉ' => Some('ǈ'),
+    'ǌ' => Some('ǋ'),
+    'ǳ' => Some('ǲ'),
+    _ => None,
+  }
+}
+
+const fn is_titlecase_digraph(letter: char) -> bool {
+  matches!(letter, 'ǅ' | 'ǈ' | 'ǋ' | 'ǲ')
+}
+
 pub(crate) fn cased_like(spelling: &str, original: &str) -> String {
-  let starts_upper = |text: &str| text.chars().next().is_some_and(char::is_uppercase);
+  let starts_capital = original
+    .chars()
+    .next()
+    .is_some_and(|c| c.is_uppercase() || is_titlecase_digraph(c));
   let starts_lower = spelling.chars().next().is_some_and(char::is_lowercase);
-  if starts_upper(original) && starts_lower {
+  if starts_capital && starts_lower {
     let mut chars = spelling.chars();
     chars.next().map_or_else(String::new, |first| {
-      first.to_uppercase().chain(chars).collect()
+      if let Some(title) = titlecase_digraph(first) {
+        std::iter::once(title).chain(chars).collect()
+      } else {
+        first.to_uppercase().chain(chars).collect()
+      }
     })
   } else {
     spelling.to_string()

@@ -315,13 +315,15 @@ fn show(app: &AppHandle, generation: u64) {
   });
 }
 
-fn close(app: &AppHandle) {
+fn close(app: &AppHandle) -> bool {
   app.state::<FixPanel>().clear();
   if let Some(window) = app.get_webview_window(FIX_WINDOW_LABEL)
     && window.close().is_err()
   {
     tracing::warn!("dictation fix panel could not be closed");
+    return false;
   }
+  true
 }
 
 /// What saving a fix came to.
@@ -345,7 +347,7 @@ pub fn dictation_fix_get_state(panel: State<'_, FixPanel>) -> FixRequest {
 pub fn dictation_fix_save(app: AppHandle, from: String, to: String) -> FixSaved {
   match dictation_learned::teach(&app, &from, &to) {
     Ok(()) => {
-      close(&app);
+      let _ = close(&app);
       FixSaved::Saved
     }
     Err(TeachFailure::Refused(reason)) => FixSaved::Refused { reason },
@@ -391,7 +393,7 @@ pub fn dictation_fix_save_many(app: AppHandle, pairs: Vec<FixPair>) -> FixManySa
     .collect::<Vec<_>>();
   match dictation_learned::teach_many(&app, &mapped) {
     Ok(()) => {
-      close(&app);
+      let _ = close(&app);
       FixManySaved::Saved
     }
     Err(TeachManyFailure::Refused { index, reason }) => {
@@ -402,8 +404,8 @@ pub fn dictation_fix_save_many(app: AppHandle, pairs: Vec<FixPair>) -> FixManySa
 }
 
 #[tauri::command]
-pub fn dictation_fix_close(app: AppHandle) {
-  close(&app);
+pub fn dictation_fix_close(app: AppHandle) -> bool {
+  close(&app)
 }
 
 #[cfg(test)]

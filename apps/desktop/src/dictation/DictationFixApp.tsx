@@ -31,6 +31,7 @@ import {
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
 import {
+  dismissalKey,
   hasUnsavedEdits,
   isFixDiff,
   isFixManySaved,
@@ -135,7 +136,7 @@ const DictationFixApp = () => {
   const diffPending =
     mode === "lastDictation" && diffState.text !== edited && !diffState.failed;
   const visibleRows = displayedDiff.pairs.filter(
-    (pair) => !dismissed.has(pairKey(pair)),
+    (pair) => !dismissed.has(dismissalKey(pair)),
   );
   const canSaveSingle = !locked && canSubmitSingle(from, to);
   const canSaveMany = canSubmitMany({
@@ -228,6 +229,7 @@ const DictationFixApp = () => {
       nextText,
       original,
       pendingDiffRef,
+      saving,
       seq,
       setOutcome,
     });
@@ -248,7 +250,7 @@ const DictationFixApp = () => {
 
   const dismissRow = (pair: FixPair, index: number) => {
     const next = new Set(dismissedRef.current);
-    next.add(pairKey(pair));
+    next.add(dismissalKey(pair));
     dismissedRef.current = next;
     setDismissed(next);
     setOutcome({ status: "editing" });
@@ -261,6 +263,8 @@ const DictationFixApp = () => {
     }
     await executeSave({
       action: async () => await saveSingleFix(from, to),
+      diffSeq,
+      pendingDiffRef,
       saving,
       setFocusTicket,
       setOutcome,
@@ -298,13 +302,15 @@ const DictationFixApp = () => {
       return;
     }
     const pairsToSave = resolved.pairs.filter(
-      (pair) => !dismissedRef.current.has(pairKey(pair)),
+      (pair) => !dismissedRef.current.has(dismissalKey(pair)),
     );
     if (pairsToSave.length === 0) {
       return;
     }
     await executeSave({
       action: async () => await saveManyFixes(pairsToSave),
+      diffSeq,
+      pendingDiffRef,
       saving,
       setFocusTicket,
       setOutcome,
@@ -434,15 +440,24 @@ const useFixClose = (
 
 const executeSave = async ({
   action,
+  diffSeq,
+  pendingDiffRef,
   saving,
   setFocusTicket,
   setOutcome,
 }: {
   action: () => Promise<Outcome>;
+  diffSeq: RefObject<number>;
+  pendingDiffRef: RefObject<{
+    promise: Promise<FixDiff | null>;
+    text: string;
+  } | null>;
   saving: RefObject<boolean>;
   setFocusTicket: (update: (current: number) => number) => void;
   setOutcome: (next: Outcome) => void;
 }) => {
+  diffSeq.current += 1;
+  pendingDiffRef.current = null;
   saving.current = true;
   setOutcome({ status: "saving" });
   try {
@@ -462,6 +477,7 @@ const runDiffRequest = async ({
   nextText,
   original,
   pendingDiffRef,
+  saving,
   seq,
   setOutcome,
 }: {
@@ -473,11 +489,12 @@ const runDiffRequest = async ({
     promise: Promise<FixDiff | null>;
     text: string;
   } | null>;
+  saving: RefObject<boolean>;
   seq: number;
   setOutcome: (next: Outcome | ((current: Outcome) => Outcome)) => void;
 }): Promise<FixDiff | null> => {
   const result = await invokeDiffWithTimeout(original, nextText);
-  if (seq !== diffSeq.current) {
+  if (seq !== diffSeq.current || readFlag(saving)) {
     return null;
   }
   pendingDiffRef.current = null;
@@ -1248,13 +1265,13 @@ type Outcome =
 
 const close = async (): Promise<boolean> => {
   const result = await Result.tryPromise(async () =>
-    invoke("dictation_fix_close"),
+    invoke<unknown>("dictation_fix_close"),
   );
   if (Result.isError(result)) {
     reportFailure(result.error);
     return false;
   }
-  return true;
+  return result.value === true;
 };
 
 const reportFailure = (rejection?: unknown) => {
