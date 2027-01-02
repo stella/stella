@@ -50,3 +50,15 @@ Each face is coverage-checked against its own titles before a card path is
 handed out; a locale in a script neither face covers falls back to the static
 card rather than shipping boxes, and `og-card-path.test.ts` fails if that ever
 starts happening.
+
+## Community section
+
+Local builds use fictional names and initials. To preview published content,
+set `STELLA_COMMUNITY_FILE` to an absolute path to a roster JSON file outside
+the checkout. Serve its WebP files from `/community/portraits/` (the local
+`public/community/` directory is ignored). The schema and example entries
+are in `src/data/community.ts`. Coordinates use the map's 790 × 335 viewBox.
+
+The deployment build downloads the published roster once. It renders names,
+locations and portrait URLs into static HTML. Only use content approved for
+public distribution. Keep originals and roster data out of Git.

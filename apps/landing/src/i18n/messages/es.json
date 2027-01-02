@@ -54,6 +54,18 @@
     "getCli": "Obtener la CLI",
     "startFree": "Empezar gratis"
   },
+  "community": {
+    "decisions": "Resoluciones judiciales disponibles",
+    "downloads": "Descargas de paquetes de npm",
+    "languages": "Idiomas disponibles",
+    "millions": "Millones",
+    "more": "… y muchos más",
+    "ofDownloads": "de descargas en npm",
+    "pause": "Pausar",
+    "people": "Comunidad",
+    "play": "Reproducir",
+    "title": "Profesionales del derecho y la ingeniería de todo el mundo crean y usan stella."
+  },
   "footer": {
     "agent": "Chat con IA",
     "anonymization": "Anonimización",

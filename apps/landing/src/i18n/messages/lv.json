@@ -54,6 +54,18 @@
     "getCli": "Iegūt CLI",
     "startFree": "Sākt bez maksas"
   },
+  "community": {
+    "decisions": "Pieejamie tiesu nolēmumi",
+    "downloads": "npm pakotņu lejupielādes",
+    "languages": "Atbalstītās valodas",
+    "millions": "Miljoniem",
+    "more": "… un daudzi citi",
+    "ofDownloads": "lejupielāžu no npm",
+    "pause": "Pauzēt",
+    "people": "Kopiena",
+    "play": "Atskaņot",
+    "title": "Lietotni stella izstrādā un izmanto juristi un inženieri visā pasaulē."
+  },
   "footer": {
     "agent": "Tērzēšana ar AI",
     "anonymization": "Anonimizācija",

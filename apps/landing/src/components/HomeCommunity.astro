@@ -1,0 +1,236 @@
+---
+import { panic } from "better-result";
+import { community, otherLocations, useExamples } from "../data/community";
+import countries from "../data/community-countries.json";
+import stats from "../data/community-stats.json";
+import { productHref } from "../data/products/links";
+import { defaultLocale, isLocale, localeCodes } from "../i18n/config";
+import { getTranslations } from "../i18n/utils";
+
+const rawLocale = Astro.currentLocale ?? defaultLocale;
+const locale = isLocale(rawLocale) ? rawLocale : defaultLocale;
+const t = getTranslations(locale);
+const regions = new Intl.DisplayNames(locale, {type:"region",fallback:"none"});
+const personLabel = ({name,country,location}: (typeof community)[number]) => {
+  const region = location?.[locale] ?? regions.of(country) ?? panic(`Unknown region ${country}`);
+  return name + " · " + region;
+};
+const first = community.at(0) ?? panic("Missing community portrait");
+const numbers = new Intl.NumberFormat(locale);
+const compact = new Intl.NumberFormat(locale, {
+  notation: "compact",
+  maximumFractionDigits: 1,
+  roundingMode: "floor",
+});
+const dates = new Intl.DateTimeFormat(locale, {
+  dateStyle: "medium",
+  timeZone: "UTC",
+});
+const period = dates.formatRange(new Date(stats.start), new Date(stats.end));
+const month = new Intl.DateTimeFormat(locale, {month: "long", year: "numeric", timeZone: "UTC"}).format(new Date(stats.start));
+const million = 1_000_000;
+const decisions = Math.floor(stats.decisions / million) * million;
+const millions = stats.downloads >= 2 * million;
+---
+<section id="community" aria-labelledby="community-heading">
+ <h2 id="community-heading">{t("community.title")}</h2>
+ <div class="members" role="group" aria-label={t("community.people")} data-pause={t("community.pause")} data-play={t("community.play")}>
+ {community.map((person,index)=>{
+   const {country,photo,x,y,zoom,origin,brightness}=person;
+   return (
+   <button type="button" aria-pressed={index===0?"true":"false"} aria-label={personLabel(person)} data-country={country} data-x={x} data-y={y} style={`--zoom:${zoom};--origin:${origin};--light:${brightness}`}>
+    <span class:list={["crop",person.mask]}>
+    {useExamples ? person.name[0] : <img src={`/community/portraits/${photo}`} width="144" height="144" alt="" loading="lazy" decoding="async" />}
+    </span>
+   </button>
+ )})}
+ <a class="more" href="https://github.com/stella/stella/graphs/contributors" title={t("community.more")} aria-label={t("community.more")}>
+  <svg aria-hidden="true" viewBox="0 0 30 8" fill="currentColor">{[4,15,26].map(cx=><circle cx={cx} cy="4" r="3" />)}</svg>
+ </a>
+ </div>
+ <div class="world" aria-hidden="true" style={`--x:${first.x/7.9}%;--y:${first.y/3.35}%`}>
+  <div class="map-art">
+  <svg viewBox="0 0 790 335">
+   {Object.entries(countries).map(([code,path])=><path d={path} data-region={code} class:list={{active:code===first.country}} />)}
+   {[...community,...otherLocations].map(({x,y})=><circle cx={x} cy={y} r="3" />)}
+  </svg>
+  <span class="marker"></span>
+  </div>
+  <span class="label">{personLabel(first)}</span>
+ </div>
+ <div class="metrics">
+  <div>
+   <strong>{numbers.format(localeCodes.length)}</strong>
+   {t("community.languages")}
+  </div>
+  <a href="https://www.npmjs.com/org/stll" title={numbers.format(stats.downloads)+" · "+period}>
+   <strong>{millions ? t("community.millions") : compact.format(stats.downloads)}</strong>
+   {millions ? t("community.ofDownloads") : t("community.downloads")}
+   <span>{month}</span>
+  </a>
+  <a href={productHref("public-data", locale)} title={numbers.format(stats.decisions)}>
+   <strong dir="ltr">{decisions ? compact.format(decisions)+"+" : compact.format(stats.decisions)}</strong>
+   {t("community.decisions")}
+  </a>
+ </div>
+</section>
+<style>
+ section{width:min(1200px,100% - 48px);margin:18px auto 4px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;justify-items:center;gap:16px 36px;padding:32px 0;border-block:1px solid var(--border);text-align:center}
+ h2{font-size:clamp(2rem,3.55vw,3rem);font-weight:300;letter-spacing:-.045em;line-height:1.08;max-width:10.4em;text-wrap:balance}
+ .members{grid-area:2/1;display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:12px 10px;width:min(560px,100%)}
+ button,.more{display:grid;place-items:center;position:relative;cursor:pointer;aspect-ratio:1;border-radius:50%;overflow:hidden;background:var(--accent)}
+ .crop{position:absolute;inset:0;display:grid;place-items:center}
+ .graduation{mask:url("../assets/community/graduation.svg") center/contain no-repeat}
+ button:has(.graduation){background:color-mix(in srgb,var(--muted-foreground) 34%,var(--background))}
+ button img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scale(var(--zoom));transform-origin:var(--origin);filter:saturate(.77) brightness(var(--light)) contrast(.94)}
+ button::after,.more{border:1px solid var(--border);border-radius:50%}
+ button::after{content:"";position:absolute;inset:0}
+ .more svg{width:42%;color:var(--muted-foreground)}
+ button[aria-pressed=true],:is(button,a):focus-visible,.more:hover{outline:2px solid var(--option-blue);outline-offset:3px}
+ .world{width:min(100%,530px);color:var(--option-blue)}
+ .map-art{position:relative}
+ .map-art:before{content:"";position:absolute;inset:0;background:var(--muted-foreground);opacity:.36;mask:url("../assets/community/world.svg") center/contain no-repeat}
+ .world svg{width:100%;display:block;position:relative;fill:currentColor}
+ .world path{opacity:0}
+ .world path.active{opacity:.72}
+ .world circle,.marker{stroke:var(--background)}
+ .marker{position:absolute;left:var(--x);top:var(--y);transform:translate(-50%,-50%)}
+ .marker{border-radius:50%;width:12px;height:12px;background:currentColor;border:2px solid var(--background);box-shadow:0 0 0 5px color-mix(in srgb,currentColor 15%,transparent)}
+ .label{display:block;color:var(--foreground);font-size:15px;line-height:1.45;font-weight:500;margin-top:12px;min-height:1.45em;text-wrap:balance}
+ .metrics{container-type:inline-size;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:baseline;width:100%;gap:4px}
+ .metrics > *{text-wrap:balance;overflow-wrap:anywhere;font-size:14px;letter-spacing:-.01em;line-height:1.45;color:var(--muted-foreground);border-radius:5px}
+ .metrics strong{white-space:nowrap;display:block;color:var(--foreground);font-size:min(5.8cqw,42px);line-height:1.2;font-weight:400;letter-spacing:-.04em;margin-bottom:5px}
+ .metrics a:hover strong{color:var(--option-blue)}
+ .metrics span{display:block;font-size:13px}
+ @media(prefers-reduced-motion:no-preference){
+   .marker{transition:top .32s ease,left .32s ease}
+   .marker.arrived::after{
+     content:"";
+     position:absolute;
+     inset:-5px;
+     border:1px solid currentColor;
+     border-radius:50%;
+     opacity:0;
+     animation:arrival .7s ease-out;
+   }
+   @keyframes arrival{
+     from{transform:scale(.85);opacity:.5}
+     to{transform:scale(2.1);opacity:0}
+   }
+ }
+ @media(max-width:850px){
+   section{grid-template-columns:1fr;gap:24px}
+   h2{font-size:clamp(1.875rem,9.23vw,2.4rem)}
+   .members{grid-template-columns:repeat(4,minmax(0,1fr));max-width:278px}
+   .metrics{max-width:460px}
+   .metrics > *,.metrics span{font-size:12px}
+   .metrics strong{font-size:min(5.8cqw,24px)}
+ }
+ @media(max-width:760px){section{width:calc(100% - 32px)}}
+ @media(max-width:550px){
+   .label{font-size:14px;margin-top:10px;min-height:2.9em}
+   .metrics{margin-top:-10px}
+ }
+</style>
+<script>
+import { panic } from "better-result";
+const section = document.querySelector("#community");
+const map = section?.querySelector<HTMLElement>(".world");
+const label = map?.querySelector(".label");
+const marker = map?.querySelector<HTMLElement>(".marker");
+const group = section?.querySelector<HTMLElement>(".members");
+if (!section || !map || !marker || !label || !group) panic("Missing community section");
+else {
+  const portraits = Array.from(group.querySelectorAll("button"));
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  let index = 0;
+  let playing = !reduced.matches;
+  let visible = false;
+  let hovering = false;
+  let timer: number | undefined;
+  // Both axes finish together. Adding the same class twice starts just one ripple.
+  marker.addEventListener("transitionend", () => marker.classList.add("arrived"));
+  const select = (next: number) => {
+    marker.classList.remove("arrived");
+    index = (next + portraits.length) % portraits.length;
+    const current = portraits[index];
+    if (!current) return panic("Missing community portrait");
+    const { country, x, y } = current.dataset;
+    for (const portrait of portraits) {
+      const active = portrait === current;
+      portrait.setAttribute("aria-pressed", String(active));
+      const action = playing ? group.dataset.pause : group.dataset.play;
+      if (active && action) portrait.setAttribute("aria-description", action);
+      else portrait.removeAttribute("aria-description");
+    }
+    map.style.setProperty("--x", Number(x) / 7.9 + "%");
+    map.style.setProperty("--y", Number(y) / 3.35 + "%");
+    map
+      .querySelectorAll<SVGPathElement>("path")
+      .forEach((path) =>
+        path.classList.toggle("active", path.dataset.region === country),
+      );
+    label.textContent = current.getAttribute("aria-label");
+  };
+  const schedule = (delay = 2500) => {
+    clearTimeout(timer);
+    if (!playing || !visible || hovering || document.hidden) return;
+    timer = window.setTimeout(() => {
+      select(index + 1);
+      schedule();
+    }, delay);
+  };
+  portraits.forEach((button, i) => {
+    button.addEventListener("pointerenter", (event) => {
+      if (event.pointerType === "mouse" && playing) select(i);
+    });
+    button.addEventListener("focus", () => {
+      if (!button.matches(":focus-visible")) return;
+      playing = false;
+      select(i);
+      schedule();
+    });
+    button.addEventListener("click", () => {
+      playing = !playing && i === index;
+      select(i);
+      schedule();
+    });
+    button.addEventListener("keydown", (event) => {
+      const stride =
+        getComputedStyle(group).gridTemplateColumns.split(" ").length;
+      const forward = getComputedStyle(group).direction === "rtl" ? -1 : 1;
+      const delta = new Map([
+        ["ArrowLeft", -forward],
+        ["ArrowRight", forward],
+        ["ArrowUp", -stride],
+        ["ArrowDown", stride],
+      ]).get(event.key);
+      if (!delta) return;
+      event.preventDefault();
+      portraits[(index + delta + portraits.length) % portraits.length]?.focus();
+    });
+  });
+  group.addEventListener("pointerenter", (event) => {
+    hovering = event.pointerType === "mouse";
+    schedule();
+  });
+  group.addEventListener("pointerleave", () => {
+    hovering = false;
+    schedule();
+  });
+  document.addEventListener("visibilitychange", () => schedule());
+  reduced.addEventListener("change", () => {
+    playing = false;
+    select(index);
+    schedule();
+  });
+  select(0);
+  new IntersectionObserver(
+    (entries) => {
+      visible = entries.some((entry) => entry.intersectionRatio >= 0.35);
+      schedule(index === 0 ? 3000 : 2500);
+    },
+    { threshold: 0.35 },
+  ).observe(section);
+}
+</script>

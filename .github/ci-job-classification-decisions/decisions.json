@@ -347,6 +347,10 @@
     "kind": "support",
     "qualifier": "Prerequisites follow the workflow's execution conditions."
   },
+  "candidate:.github/workflows/deploy-landing.yml/daily": {
+    "kind": "support",
+    "qualifier": "Requests a main build to refresh static community statistics."
+  },
   "candidate:.github/workflows/deploy-landing.yml/deploy": {
     "kind": "priority",
     "qualifier": "Publication, tag creation, or deployment follows the workflow's execution conditions."

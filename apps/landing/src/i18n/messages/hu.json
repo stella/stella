@@ -54,6 +54,18 @@
     "getCli": "Töltse le a CLI-t",
     "startFree": "Kezdje el ingyen"
   },
+  "community": {
+    "decisions": "Elérhető bírósági határozatok",
+    "downloads": "npm-csomagok letöltései",
+    "languages": "Támogatott nyelvek",
+    "millions": "Több millió",
+    "more": "… és még sokan mások",
+    "ofDownloads": "letöltés az npm-ről",
+    "pause": "Szünet",
+    "people": "Közösség",
+    "play": "Lejátszás",
+    "title": "A stella alkalmazást világszerte jogászok és mérnökök fejlesztik és használják."
+  },
   "footer": {
     "agent": "Csevegés az AI-val",
     "anonymization": "Anonimizálás",

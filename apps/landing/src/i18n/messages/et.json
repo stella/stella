@@ -54,6 +54,18 @@
     "getCli": "Laadi CLI alla",
     "startFree": "Alusta tasuta"
   },
+  "community": {
+    "decisions": "Kättesaadavad kohtulahendid",
+    "downloads": "npm-pakettide allalaadimised",
+    "languages": "Toetatud keeled",
+    "millions": "Miljoneid",
+    "more": "… ja paljud teised",
+    "ofDownloads": "allalaadimisi npm-ist",
+    "pause": "Peata",
+    "people": "Kogukond",
+    "play": "Esita",
+    "title": "Juristid ja insenerid üle maailma arendavad ja kasutavad rakendust stella."
+  },
   "footer": {
     "agent": "Vestlus tehisintellektiga",
     "anonymization": "Anonüümimine",

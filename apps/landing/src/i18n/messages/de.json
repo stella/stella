@@ -54,6 +54,18 @@
     "getCli": "CLI herunterladen",
     "startFree": "Kostenlos loslegen"
   },
+  "community": {
+    "decisions": "Verfügbare Gerichtsentscheidungen",
+    "downloads": "Downloads von npm-Paketen",
+    "languages": "Unterstützte Sprachen",
+    "millions": "Millionen",
+    "more": "… und viele mehr",
+    "ofDownloads": "Downloads über npm",
+    "pause": "Pausieren",
+    "people": "stella-Community",
+    "play": "Abspielen",
+    "title": "Juristen und Entwickler aus aller Welt entwickeln und nutzen stella."
+  },
   "footer": {
     "agent": "KI-Chat",
     "anonymization": "Anonymisierung",
