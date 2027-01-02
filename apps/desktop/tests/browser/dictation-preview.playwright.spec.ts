@@ -1893,3 +1893,272 @@ test("status-icon card shows calm single row without listening text until first 
     .poll(async () => await paintedCanvasBands(page, "section canvas"))
     .toBeGreaterThan(1);
 });
+
+const LONG_TRANSCRIPT = Array.from(
+  { length: 14 },
+  (_, index) =>
+    `Paragraph ${index + 1}: The parties agree to deliver the signed contract before Friday.`,
+).join(" ");
+
+test("floating preview shows always-visible scrollbar only on overflow, auto-follows, and stays put when scrolled up", async ({
+  page,
+}) => {
+  // Short text: no scrollbar, no speech region in listening.
+  await openPanel(page, "dark", {
+    ...floating,
+    stage: "listening",
+    text: "Short dictated line.",
+  });
+  const box = page.locator(".dictation-preview-text");
+  const scrollbar = box.locator('[data-slot="scroll-area-scrollbar"]');
+  const viewport = box.locator('[data-slot="scroll-area-viewport"]');
+  await expect(box).toHaveAttribute("data-overflowing", "false");
+  await expect(scrollbar).toHaveCount(0);
+  expect(await latestRegions(page)).toBeUndefined();
+
+  // Long text: scrollbar is visible without hovering, auto-follows bottom,
+  // shows whole lines, and reports only the speech card region.
+  await answer(page, {
+    ...floating,
+    stage: "listening",
+    text: `${LONG_TRANSCRIPT} Newest words.`,
+  });
+  await expect(box).toHaveAttribute("data-overflowing", "true");
+  await expect(scrollbar).toBeVisible();
+  expect(
+    await scrollbar.evaluate((el) => Number(getComputedStyle(el).opacity)),
+  ).toBe(1);
+  const thumb = box.locator('[data-slot="scroll-area-thumb"]');
+  await expect(thumb).toBeVisible();
+  expect((await thumb.boundingBox())?.height ?? 0).toBeGreaterThan(0);
+
+  // Auto-followed to bottom and shows whole lines (viewport height = 54 = 3 * 18).
+  const initialScroll = await viewport.evaluate((el) => ({
+    clientHeight: el.clientHeight,
+    scrollHeight: el.scrollHeight,
+    scrollTop: el.scrollTop,
+  }));
+  expect(initialScroll.clientHeight).toBe(54);
+  expect(initialScroll.scrollHeight).toBeGreaterThan(
+    initialScroll.clientHeight,
+  );
+  expect(
+    initialScroll.scrollHeight -
+      initialScroll.scrollTop -
+      initialScroll.clientHeight,
+  ).toBeLessThanOrEqual(2);
+
+  // Speech card region is reported even in listening (without capsule).
+  await expect
+    .poll(async () => {
+      const args = await latestRegions(page);
+      return Array.isArray(args?.["regions"]) ? args["regions"].length : 0;
+    })
+    .toBe(1);
+
+  // Scroll up via wheel: stays put even when more dictated text arrives.
+  const boxRect = await box.boundingBox();
+  expect(boxRect).not.toBeNull();
+  await page.mouse.move(
+    (boxRect?.x ?? 0) + (boxRect?.width ?? 0) / 2,
+    (boxRect?.y ?? 0) + (boxRect?.height ?? 0) / 2,
+  );
+  await page.mouse.wheel(0, -160);
+  await expect
+    .poll(async () => await viewport.evaluate((el) => el.scrollTop))
+    .toBeLessThan(initialScroll.scrollTop - 20);
+  const scrolledUpTop = await viewport.evaluate((el) => el.scrollTop);
+
+  await answer(page, {
+    ...floating,
+    stage: "listening",
+    text: `${LONG_TRANSCRIPT} Newest words. Even newer sentence appended at the end.`,
+  });
+  await expect(box).toContainText("Even newer sentence");
+  expect(await viewport.evaluate((el) => el.scrollTop)).toBe(scrolledUpTop);
+
+  // Scroll back to bottom: auto-follow resumes.
+  await viewport.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await expect
+    .poll(
+      async () =>
+        await viewport.evaluate(
+          (el) => el.scrollHeight - el.scrollTop - el.clientHeight,
+        ),
+    )
+    .toBeLessThanOrEqual(2);
+  await answer(page, {
+    ...floating,
+    stage: "listening",
+    text: `${LONG_TRANSCRIPT} Newest words. Even newer sentence appended at the end. Final tail words.`,
+  });
+  await expect(box).toContainText("Final tail words.");
+  await expect
+    .poll(
+      async () =>
+        await viewport.evaluate(
+          (el) => el.scrollHeight - el.scrollTop - el.clientHeight,
+        ),
+    )
+    .toBeLessThanOrEqual(2);
+
+  // Dragging the thumb scrolls without taking focus.
+  const thumbRect = await thumb.boundingBox();
+  expect(thumbRect).not.toBeNull();
+  await page.mouse.move(
+    (thumbRect?.x ?? 0) + (thumbRect?.width ?? 0) / 2,
+    (thumbRect?.y ?? 0) + (thumbRect?.height ?? 0) / 2,
+  );
+  await page.mouse.down();
+  await page.mouse.move(
+    (thumbRect?.x ?? 0) + (thumbRect?.width ?? 0) / 2,
+    (boxRect?.y ?? 0) + 4,
+    { steps: 4 },
+  );
+  await page.mouse.up();
+  await expect
+    .poll(async () => await viewport.evaluate((el) => el.scrollTop))
+    .toBeLessThan(initialScroll.scrollTop - 20);
+  expect(
+    await page.evaluate(() => document.activeElement === document.body),
+  ).toBe(true);
+});
+
+for (const [stage, cloudWaiting] of [
+  ["finishing", false],
+  ["cleaningUp", false],
+  ["cleaningUp", true],
+] as const) {
+  test(`floating card with status line scrolls when overflowing (${stage}, waiting ${String(cloudWaiting)})`, async ({
+    page,
+  }) => {
+    await openPanel(page, "dark", {
+      ...floating,
+      stage,
+      cloudWaiting,
+      skipKey: "taken",
+      text: LONG_TRANSCRIPT,
+    });
+    const box = page.locator(".dictation-preview-text");
+    const scrollbar = box.locator('[data-slot="scroll-area-scrollbar"]');
+    const viewport = box.locator('[data-slot="scroll-area-viewport"]');
+    await expect(box).toHaveAttribute("data-overflowing", "true");
+    await expect(scrollbar).toBeVisible();
+    expect((await box.boundingBox())?.height).toBe(36);
+    const before = await viewport.evaluate((el) => el.scrollTop);
+    expect(before).toBeGreaterThan(0);
+    const rect = await box.boundingBox();
+    await page.mouse.move(
+      (rect?.x ?? 0) + (rect?.width ?? 0) / 2,
+      (rect?.y ?? 0) + (rect?.height ?? 0) / 2,
+    );
+    await page.mouse.wheel(0, -120);
+    await expect
+      .poll(async () => await viewport.evaluate((el) => el.scrollTop))
+      .toBeLessThan(before);
+  });
+}
+
+for (const theme of ["light", "dark"] as const) {
+  test(`status-icon card scrolls when overflowing and hides scrollbar when short (${theme})`, async ({
+    page,
+  }) => {
+    await openPanel(page, theme, {
+      id: 51,
+      floating: false,
+      stage: "listening",
+      anchor: "top",
+      text: "Short card note.",
+    });
+    const box = page.locator(".dictation-preview-text");
+    const scrollbar = box.locator('[data-slot="scroll-area-scrollbar"]');
+    const viewport = box.locator('[data-slot="scroll-area-viewport"]');
+    await expect(box).toHaveAttribute("data-overflowing", "false");
+    await expect(scrollbar).toHaveCount(0);
+
+    await answer(page, {
+      id: 51,
+      floating: false,
+      stage: "listening",
+      anchor: "top",
+      text: LONG_TRANSCRIPT,
+    });
+    await expect(box).toHaveAttribute("data-overflowing", "true");
+    await expect(scrollbar).toBeVisible();
+    expect(
+      await scrollbar.evaluate((el) => Number(getComputedStyle(el).opacity)),
+    ).toBe(1);
+    await expect
+      .poll(
+        async () =>
+          await viewport.evaluate(
+            (el) => el.scrollHeight - el.scrollTop - el.clientHeight,
+          ),
+      )
+      .toBeLessThanOrEqual(2);
+    await expect
+      .poll(async () => {
+        const args = await latestRegions(page);
+        return Array.isArray(args?.["regions"]) ? args["regions"].length : 0;
+      })
+      .toBe(1);
+
+    const rect = await box.boundingBox();
+    await page.mouse.move(
+      (rect?.x ?? 0) + (rect?.width ?? 0) / 2,
+      (rect?.y ?? 0) + (rect?.height ?? 0) / 2,
+    );
+    await page.mouse.wheel(0, -140);
+    await expect
+      .poll(async () => await viewport.evaluate((el) => el.scrollTop))
+      .toBeLessThan(
+        await viewport.evaluate((el) => el.scrollHeight - el.clientHeight - 20),
+      );
+    const stayed = await viewport.evaluate((el) => el.scrollTop);
+    await answer(page, {
+      id: 51,
+      floating: false,
+      stage: "listening",
+      anchor: "top",
+      text: `${LONG_TRANSCRIPT} One more line.`,
+    });
+    await expect(box).toContainText("One more line.");
+    expect(await viewport.evaluate((el) => el.scrollTop)).toBe(stayed);
+  });
+}
+
+test("RTL transcript shows always-visible scrollbar and scrolls", async ({
+  page,
+}) => {
+  const rtlText = Array.from(
+    { length: 14 },
+    (_, index) =>
+      `البند ${index + 1}: يتفق الطرفان على تسليم العقد الموقع قبل يوم الجمعة.`,
+  ).join(" ");
+  await openPanel(page, "dark", {
+    ...floating,
+    stage: "listening",
+    text: rtlText,
+  });
+  await page.evaluate(() => {
+    document.documentElement.dir = "rtl";
+  });
+  const box = page.locator(".dictation-preview-text");
+  const scrollbar = box.locator('[data-slot="scroll-area-scrollbar"]');
+  const viewport = box.locator('[data-slot="scroll-area-viewport"]');
+  await expect(box).toHaveAttribute("data-overflowing", "true");
+  await expect(scrollbar).toBeVisible();
+  const before = await viewport.evaluate((el) => el.scrollTop);
+  expect(before).toBeGreaterThan(0);
+  const rect = await box.boundingBox();
+  await page.mouse.move(
+    (rect?.x ?? 0) + (rect?.width ?? 0) / 2,
+    (rect?.y ?? 0) + (rect?.height ?? 0) / 2,
+  );
+  await page.mouse.wheel(0, -120);
+  await expect
+    .poll(async () => await viewport.evaluate((el) => el.scrollTop))
+    .toBeLessThan(before);
+});

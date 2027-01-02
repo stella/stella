@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { PointerEvent, RefObject } from "react";
+import type { PointerEvent, Ref, RefObject } from "react";
 
 import { useTranslations } from "use-intl";
 
@@ -10,7 +10,6 @@ import {
   useLatestCallback,
   useLayoutSyncEffect,
 } from "@stll/ui/effects";
-import { useLayoutMeasurement } from "@stll/ui/effects-dom";
 import {
   AppWindowIcon,
   CheckIcon,
@@ -31,6 +30,7 @@ import {
   renderKeyPlaceholder,
 } from "./DictationKeycap";
 import type { PreviewSnapshot } from "./DictationPreviewApp";
+import { DictationPreviewText } from "./DictationPreviewText";
 import { DotScope } from "./DotScope";
 import { STAGE_LABELS } from "./preview-stages";
 
@@ -41,7 +41,7 @@ type Action = "pause" | "resume" | "discard" | "finish";
 // Long shortcuts crowd the microphone warning inside the 380 px panel.
 const MAX_KEYCAP_WITH_WARNING = 4;
 
-const roundedRegion = (node: HTMLElement) => {
+export const roundedRegion = (node: HTMLElement) => {
   const { x, y, width, height } = node.getBoundingClientRect();
   const corner = getComputedStyle(node).borderTopLeftRadius;
   // Unknown units must not turn a transparent corner into a click target.
@@ -104,6 +104,19 @@ const isCapsuleMuted = ({
   noSoundDevice !== null ||
   (stage !== "listening" && stage !== "locked");
 
+const isSpeechScrollable = (
+  snapshot: PreviewSnapshot,
+  warning: boolean,
+  speechOverflowing: boolean,
+) =>
+  speechOverflowing &&
+  !snapshot.menuOpen &&
+  snapshot.text !== "" &&
+  snapshot.cancel !== "pressAgain" &&
+  !(warning && snapshot.switchFailure === "lidClosed") &&
+  snapshot.stage !== "tapHint" &&
+  snapshot.stage !== "hidden";
+
 export const FloatingDictationBar = ({
   snapshot,
   loudnessRef,
@@ -140,35 +153,66 @@ export const FloatingDictationBar = ({
 
   const capsule = useRef<HTMLElement>(null);
   const menu = useRef<HTMLDivElement>(null);
+  const speech = useRef<HTMLDivElement>(null);
+  const [speechOverflowing, setSpeechOverflowing] = useState(false);
+  const reportedRegions = useRef(false);
   const acceptsPointer = interactive || warning;
+  const speechScrollable = isSpeechScrollable(
+    snapshot,
+    warning,
+    speechOverflowing,
+  );
+  const trackRegions = acceptsPointer || speechScrollable;
   const reportRegions = useLatestCallback(() => {
-    if (id === null || !capsule.current) {
+    if (id === null) {
       return;
     }
-    const regions = [roundedRegion(capsule.current)];
-    if (menu.current) {
+    const regions: ReturnType<typeof roundedRegion>[] = [];
+    if (acceptsPointer && capsule.current) {
+      regions.push(roundedRegion(capsule.current));
+    }
+    if (acceptsPointer && menu.current) {
       regions.push(roundedRegion(menu.current));
     }
-    onRegions({ id, regions, dragging: previous.current !== null });
+    if (speechScrollable && speech.current) {
+      regions.push(roundedRegion(speech.current));
+    }
+    if (regions.length > 0 || reportedRegions.current) {
+      reportedRegions.current = regions.length > 0;
+      onRegions({
+        id,
+        regions,
+        dragging: acceptsPointer && previous.current !== null,
+      });
+    }
   });
 
-  // A warning's text changes the capsule width, and the viewport can move both
-  // surfaces without changing either one's dimensions.
+  // A warning's text changes the capsule width, overflowing speech opens a
+  // scrollable card, and the viewport can move surfaces without resizing them.
   useLayoutSyncEffect(() => {
-    if (!acceptsPointer || !capsule.current) {
+    if (!trackRegions) {
+      if (reportedRegions.current) {
+        reportRegions();
+      }
       return undefined;
     }
+    reportRegions();
     const observer = new ResizeObserver(reportRegions);
-    observer.observe(capsule.current);
-    if (menuOpen && menu.current) {
+    if (acceptsPointer && capsule.current) {
+      observer.observe(capsule.current);
+    }
+    if (acceptsPointer && menuOpen && menu.current) {
       observer.observe(menu.current);
+    }
+    if (speechScrollable && speech.current) {
+      observer.observe(speech.current);
     }
     window.addEventListener("resize", reportRegions);
     return () => {
       observer.disconnect();
       window.removeEventListener("resize", reportRegions);
     };
-  }, [acceptsPointer, menuOpen, reportRegions]);
+  }, [acceptsPointer, menuOpen, speechScrollable, trackRegions, reportRegions]);
 
   const beginDrag = useLatestCallback((event: PointerEvent<HTMLElement>) => {
     if (
@@ -218,7 +262,13 @@ export const FloatingDictationBar = ({
           microphones={microphones}
         />
       ) : (
-        <PreviewMessage snapshot={snapshot} warning={warning} />
+        <PreviewMessage
+          onOverflowChange={setSpeechOverflowing}
+          snapshot={snapshot}
+          speechOverflowing={speechOverflowing}
+          speechRef={speech}
+          warning={warning}
+        />
       )}
       {stage === "tapHint" ? null : (
         <section
@@ -444,6 +494,7 @@ const GLYPHS = {
 } satisfies Record<Action, React.ReactNode>;
 
 const PreviewMessage = ({
+  onOverflowChange,
   snapshot: {
     stage,
     text,
@@ -453,8 +504,15 @@ const PreviewMessage = ({
     skipKey,
     switchFailure,
   },
+  speechOverflowing,
+  speechRef,
   warning,
-}: Pick<FloatingDictationBarProps, "snapshot"> & { warning: boolean }) => {
+}: Pick<FloatingDictationBarProps, "snapshot"> & {
+  onOverflowChange: (overflowing: boolean) => void;
+  speechOverflowing: boolean;
+  speechRef: Ref<HTMLDivElement>;
+  warning: boolean;
+}) => {
   const t = useTranslations("dictation.preview");
   const translate = useTranslations();
   if (cancel === "pressAgain") {
@@ -505,8 +563,18 @@ const PreviewMessage = ({
     status = translate(STAGE_LABELS[stage]);
   }
   return (
-    <div data-slot="dictation-speech">
-      {text ? <SpeechText key={text} text={text} /> : null}
+    <div
+      data-overflowing={text ? speechOverflowing : undefined}
+      data-slot="dictation-speech"
+      ref={speechRef}
+    >
+      {text ? (
+        <DictationPreviewText
+          fitWidth
+          onOverflowChange={onOverflowChange}
+          text={text}
+        />
+      ) : null}
       {status === null ? null : (
         <div data-slot="dictation-status">
           <p>{status}</p>
@@ -519,33 +587,6 @@ const PreviewMessage = ({
           ) : null}
         </div>
       )}
-    </div>
-  );
-};
-
-// A constrained fit-content box retains the entire available width after
-// wrapping. Use the actual line widths, measuring afresh for each transcript.
-const measureLines = (paragraph: HTMLParagraphElement) => {
-  const range = document.createRange();
-  range.selectNodeContents(paragraph);
-  let width = 0;
-  for (const rect of range.getClientRects()) {
-    width = Math.max(width, rect.width);
-  }
-  return Math.ceil(width);
-};
-
-const SpeechText = ({ text }: { text: string }) => {
-  const [paragraph, setParagraph] = useState<HTMLParagraphElement | null>(null);
-  const width = useLayoutMeasurement(paragraph, measureLines, [text], 0);
-  return (
-    <div
-      className="dictation-preview-text"
-      style={{ width: width || undefined }}
-    >
-      <p dir="auto" ref={setParagraph}>
-        {text}
-      </p>
     </div>
   );
 };

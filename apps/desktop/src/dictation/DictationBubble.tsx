@@ -1,4 +1,4 @@
-import type { ReactNode, RefObject } from "react";
+import type { ReactNode, Ref, RefObject } from "react";
 
 import { cn } from "@stll/ui/utils";
 
@@ -14,6 +14,7 @@ type DictationBubbleProps = {
   label?: string;
   /** The latest loudness in dBFS. */
   loudnessRef: RefObject<number>;
+  ref?: Ref<HTMLElement>;
   /** What the dictation does now; `null` while it has nothing to show. */
   stage: {
     label: string;
@@ -33,10 +34,12 @@ export const DictationBubble = ({
   film,
   label,
   loudnessRef,
+  ref,
   stage,
   statuses,
 }: DictationBubbleProps) => (
   <section
+    ref={ref}
     aria-label={label}
     className={cn(
       "bg-background text-foreground rounded-xl border px-3 py-2 shadow-lg",
