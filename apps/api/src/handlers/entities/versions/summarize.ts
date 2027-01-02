@@ -1,4 +1,5 @@
 import { Result } from "better-result";
+import * as v from "valibot";
 
 import type { OwnedResult } from "@stll/api-contract/ai-execution";
 
@@ -45,6 +46,17 @@ const config = {
     entityId: resourceIdSchema("entity"),
     versionId: resourceIdSchema("entityVersion"),
   }),
+  query: v.object({
+    fieldId: v.optional(
+      v.pipe(
+        resourceIdSchema("field"),
+        v.description(
+          "The version's file to summarize. Required where the version holds " +
+            "more than one DOCX file.",
+        ),
+      ),
+    ),
+  }),
   requiresUsage: { actionType: "chat", modelTask: "short-text" },
   requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
 } satisfies WorkspaceHandlerConfig;
@@ -74,6 +86,7 @@ export const createVersionSummarize = (
       safeDb,
       workspaceId,
       params,
+      query,
       session,
       user,
       getOrgAISettings,
@@ -93,6 +106,7 @@ export const createVersionSummarize = (
         organizationId,
         entityId: params.entityId,
         versionId: params.versionId,
+        fieldId: query.fieldId,
         budget,
       });
 

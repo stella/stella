@@ -294,6 +294,7 @@
     "notesUnread": "As notas são diferentes, mas não foi possível ler o texto delas.",
     "olderVersionShown": "Versão {version, number}. A atual é a versão {currentVersion, number}.",
     "openCurrent": "Abrir a atual",
+    "paragraphNumbers": "Números dos parágrafos",
     "paragraphsChanged": "{count, plural, one {# parágrafo alterado} many {# parágrafos alterados} other {# parágrafos alterados}}",
     "paragraphsListed": "A lista contém os primeiros {count, number} parágrafos alterados. A comparação mostra todos.",
     "peopleInDocument": "{count, plural, one {# pessoa no documento} many {# de pessoas no documento} other {# pessoas no documento}}",

@@ -10,16 +10,25 @@
 import { Result } from "better-result";
 import { and, asc, desc, eq, inArray, isNull, lt } from "drizzle-orm";
 
-import { VERSION_PREDECESSOR_NOT_DOCX_ERROR_CODE } from "@stll/api-contract";
+import {
+  VERSION_FILE_REQUIRED_ERROR_CODE,
+  VERSION_PREDECESSOR_CHANGED_ERROR_CODE,
+  VERSION_PREDECESSOR_NOT_DOCX_ERROR_CODE,
+} from "@stll/api-contract";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { ExtractedParagraph } from "@stll/docx-engine/types";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { entityVersions, fields } from "@/api/db/schema";
 import type { FieldContent } from "@/api/db/schema-validators";
+import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { extractDocxDocument } from "@/api/lib/docx/extract-text";
 import { readVersionNotes } from "@/api/lib/docx/version-notes";
+import type {
+  buildVersionChanges,
+  VersionComparisonOptions,
+} from "@/api/lib/entity-versions/version-changes";
 import { docxParserRefusalHandlerError } from "@/api/lib/errors/handler-error-resolution";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { readStoredFile } from "@/api/lib/file-scan/stored-file";
@@ -29,10 +38,6 @@ import type {
   RequestBudget,
   RequestOutOfTimeError,
 } from "@/api/lib/load/request-budget";
-import type {
-  buildVersionChanges,
-  VersionComparisonOptions,
-} from "@/api/lib/version-changes";
 
 type LoadEntityVersionDiffSourcesOptions = {
   safeDb: SafeDb;
@@ -41,8 +46,10 @@ type LoadEntityVersionDiffSourcesOptions = {
   entityId: SafeId<"entity">;
   versionId: SafeId<"entityVersion">;
   /** The file of this version to compare, with the one the previous version
-   *  holds in the same property. Without it, the first DOCX file. */
+   *  holds in the same property. Without it, the only DOCX file. */
   fieldId?: SafeId<"field"> | undefined;
+  /** The version the client compares with; a deletion can make it another. */
+  previousVersionId?: SafeId<"entityVersion"> | undefined;
   budget?: RequestBudget | undefined;
 };
 
@@ -77,6 +84,99 @@ const readVersionError = (
   return budget ? budget.explain(error) : error;
 };
 
+type VersionFieldsQuery = Pick<
+  LoadEntityVersionDiffSourcesOptions,
+  "workspaceId" | "entityId" | "versionId" | "fieldId"
+> & { expectedPreviousId: SafeId<"entityVersion"> | undefined };
+
+/** The fields of one live version and of the one before it. */
+const readVersionFields = async (
+  tx: Transaction,
+  {
+    workspaceId,
+    entityId,
+    versionId,
+    fieldId,
+    expectedPreviousId,
+  }: VersionFieldsQuery,
+) => {
+  const version = await tx.query.entityVersions.findFirst({
+    where: {
+      id: { eq: versionId },
+      entityId: { eq: entityId },
+      workspaceId: { eq: workspaceId },
+      deletedAt: { isNull: true },
+    },
+    columns: { versionNumber: true },
+  });
+
+  if (!version) {
+    return { status: "not-found" as const };
+  }
+
+  const previousRows = await tx
+    .select({ id: entityVersions.id })
+    .from(entityVersions)
+    .where(
+      and(
+        eq(entityVersions.entityId, entityId),
+        eq(entityVersions.workspaceId, workspaceId),
+        lt(entityVersions.versionNumber, version.versionNumber),
+        isNull(entityVersions.deletedAt),
+      ),
+    )
+    .orderBy(desc(entityVersions.versionNumber))
+    .limit(1);
+  const previousVersionId = previousRows.at(0)?.id ?? null;
+
+  if (
+    expectedPreviousId !== undefined &&
+    expectedPreviousId !== previousVersionId
+  ) {
+    return { status: "predecessor-changed" as const };
+  }
+
+  const versionIds = [
+    versionId,
+    ...(previousVersionId ? [previousVersionId] : []),
+  ];
+  // Join entity_versions and require a live (non-tombstoned) version in
+  // the SAME query as the content read so a concurrent tombstone drops its
+  // fields atomically.
+  // SAFETY: at most two version ids (current + previous); each version's
+  // fields are bounded by LIMITS.propertiesCount via the unique
+  // (propertyId, entityVersionId) index.
+  const fieldRows = await tx
+    .select({
+      id: fields.id,
+      propertyId: fields.propertyId,
+      entityVersionId: fields.entityVersionId,
+      content: fields.content,
+    })
+    .from(fields)
+    .innerJoin(entityVersions, eq(entityVersions.id, fields.entityVersionId))
+    .where(
+      and(
+        inArray(fields.entityVersionId, versionIds),
+        eq(fields.workspaceId, workspaceId),
+        isNull(entityVersions.deletedAt),
+      ),
+    )
+    .orderBy(asc(fields.propertyId))
+    .limit(versionIds.length * LIMITS.propertiesCount);
+
+  if (
+    fieldId !== undefined &&
+    !fieldRows.some(
+      (field) => field.id === fieldId && field.entityVersionId === versionId,
+    )
+  ) {
+    return { status: "not-found" as const };
+  }
+
+  return { status: "ok" as const, previousVersionId, fieldRows };
+};
+
 export const loadEntityVersionDiffSources = async function* ({
   safeDb,
   workspaceId,
@@ -84,83 +184,20 @@ export const loadEntityVersionDiffSources = async function* ({
   entityId,
   versionId,
   fieldId,
+  previousVersionId: expectedPreviousId,
   budget,
 }: LoadEntityVersionDiffSourcesOptions) {
   const loaded = yield* Result.await(
-    safeDb(async (tx) => {
-      const version = await tx.query.entityVersions.findFirst({
-        where: {
-          id: { eq: versionId },
-          entityId: { eq: entityId },
-          workspaceId: { eq: workspaceId },
-          deletedAt: { isNull: true },
-        },
-        columns: { versionNumber: true },
-      });
-
-      if (!version) {
-        return { status: "not-found" as const };
-      }
-
-      const previousRows = await tx
-        .select({ id: entityVersions.id })
-        .from(entityVersions)
-        .where(
-          and(
-            eq(entityVersions.entityId, entityId),
-            eq(entityVersions.workspaceId, workspaceId),
-            lt(entityVersions.versionNumber, version.versionNumber),
-            isNull(entityVersions.deletedAt),
-          ),
-        )
-        .orderBy(desc(entityVersions.versionNumber))
-        .limit(1);
-      const previousVersionId = previousRows.at(0)?.id ?? null;
-
-      const versionIds = [
-        versionId,
-        ...(previousVersionId ? [previousVersionId] : []),
-      ];
-      // Join entity_versions and require a live (non-tombstoned) version in
-      // the SAME query as the content read so a concurrent tombstone drops its
-      // fields atomically.
-      // SAFETY: at most two version ids (current + previous); each version's
-      // fields are bounded by LIMITS.propertiesCount via the unique
-      // (propertyId, entityVersionId) index.
-      const fieldRows = await tx
-        .select({
-          id: fields.id,
-          propertyId: fields.propertyId,
-          entityVersionId: fields.entityVersionId,
-          content: fields.content,
-        })
-        .from(fields)
-        .innerJoin(
-          entityVersions,
-          eq(entityVersions.id, fields.entityVersionId),
-        )
-        .where(
-          and(
-            inArray(fields.entityVersionId, versionIds),
-            eq(fields.workspaceId, workspaceId),
-            isNull(entityVersions.deletedAt),
-          ),
-        )
-        .orderBy(asc(fields.propertyId))
-        .limit(versionIds.length * LIMITS.propertiesCount);
-
-      if (
-        fieldId !== undefined &&
-        !fieldRows.some(
-          (field) =>
-            field.id === fieldId && field.entityVersionId === versionId,
-        )
-      ) {
-        return { status: "not-found" as const };
-      }
-
-      return { status: "ok" as const, previousVersionId, fieldRows };
-    }),
+    safeDb(
+      async (tx) =>
+        await readVersionFields(tx, {
+          workspaceId,
+          entityId,
+          versionId,
+          fieldId,
+          expectedPreviousId,
+        }),
+    ),
   );
 
   if (loaded.status === "not-found") {
@@ -169,14 +206,36 @@ export const loadEntityVersionDiffSources = async function* ({
     );
   }
 
+  if (loaded.status === "predecessor-changed") {
+    return yield* Result.err(
+      new HandlerError({
+        status: 409,
+        code: VERSION_PREDECESSOR_CHANGED_ERROR_CODE,
+        message: "The version before this one is no longer the given one",
+        hint: "Load the versions again and compare with the one before.",
+      }),
+    );
+  }
+
   const { previousVersionId, fieldRows } = loaded;
 
-  const currentField = fieldRows.find(
+  const docxFields = fieldRows.filter(
     (field) =>
       field.entityVersionId === versionId &&
       (fieldId === undefined || field.id === fieldId) &&
       findDocxFile([field]) !== null,
   );
+  if (docxFields.length > 1) {
+    return yield* Result.err(
+      new HandlerError({
+        status: 400,
+        code: VERSION_FILE_REQUIRED_ERROR_CODE,
+        message: "The version holds more than one DOCX file",
+        hint: "Name the file to compare with fieldId.",
+      }),
+    );
+  }
+  const currentField = docxFields.at(0);
   const currentFile = currentField ? findDocxFile([currentField]) : null;
   if (!currentField || !currentFile) {
     return yield* Result.err(
@@ -288,6 +347,7 @@ export const loadEntityVersionDiffSources = async function* ({
 type LoadEntityVersionComparisonOptions =
   LoadEntityVersionDiffSourcesOptions & {
     fieldId: SafeId<"field">;
+    previousVersionId: SafeId<"entityVersion">;
     budget: RequestBudget;
   };
 

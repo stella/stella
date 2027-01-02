@@ -294,6 +294,7 @@
     "notesUnread": "Die Anmerkungen unterscheiden sich, ihr Text konnte aber nicht gelesen werden.",
     "olderVersionShown": "Version {version, number}. Aktuell ist Version {currentVersion, number}.",
     "openCurrent": "Aktuelle öffnen",
+    "paragraphNumbers": "Absatznummern",
     "paragraphsChanged": "{count, plural, one {# Absatz geändert} other {# Absätze geändert}}",
     "paragraphsListed": "Die Liste enthält die ersten {count, number} geänderten Absätze. Der Vergleich zeigt alle.",
     "peopleInDocument": "{count, plural, one {# Person im Dokument} other {# Personen im Dokument}}",

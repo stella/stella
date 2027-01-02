@@ -333,12 +333,18 @@ export const VersionsSidebar = ({
   };
 
   const buildSummarize =
-    (versionId: string) => async (): Promise<string | null> => {
+    (versionId: string, fieldId: string) =>
+    async (): Promise<string | null> => {
       const response = await api
         .entities({ workspaceId: toSafeId<"workspace">(workspaceId) })
         .entity({ entityId: toSafeId<"entity">(entityId) })
         .versions({ versionId: toSafeId<"entityVersion">(versionId) })
-        .summarize.post({});
+        .summarize.post(
+          {},
+          {
+            query: { fieldId: toSafeId<"field">(fieldId) },
+          },
+        );
       return unwrapApiResponse(response).summary;
     };
 
@@ -402,7 +408,7 @@ export const VersionsSidebar = ({
       previousVersionId={previousIds.get(version.id) ?? null}
       summarize={
         version.file?.mimeType === DOCX_MIME_TYPE
-          ? buildSummarize(version.id)
+          ? buildSummarize(version.id, version.file.fieldId)
           : null
       }
       version={version}

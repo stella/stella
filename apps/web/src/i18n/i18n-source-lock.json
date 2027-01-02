@@ -4487,6 +4487,7 @@
   "fileDetail.notesUnread": "The notes differ, but their text could not be read.",
   "fileDetail.olderVersionShown": "Version {version, number}. Version {currentVersion, number} is current.",
   "fileDetail.openCurrent": "Open current",
+  "fileDetail.paragraphNumbers": "Paragraph numbers",
   "fileDetail.paragraphsChanged": "{count, plural, one {# paragraph changed} other {# paragraphs changed}}",
   "fileDetail.paragraphsListed": "The list holds the first {count, number} changed paragraphs. The comparison shows them all.",
   "fileDetail.peopleInDocument": "{count, plural, one {# person in the document} other {# people in the document}}",

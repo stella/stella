@@ -95,10 +95,8 @@ const showPlace = (
   editor: ScrollEditor,
   place: CountedDocumentPlace,
 ): "exact" | "unsure" | "gone" => {
-  const found = blockAtPlace(
-    editor.createAIEditSnapshot()?.blocks ?? [],
-    place,
-  );
+  const snapshot = editor.createAIEditSnapshot();
+  const found = snapshot ? blockAtPlace(snapshot.blocks, place) : null;
   if (found === null) {
     return "gone";
   }

@@ -294,6 +294,7 @@
     "notesUnread": "Märkused erinevad, kuid nende teksti ei õnnestunud lugeda.",
     "olderVersionShown": "Versioon {version, number}. Praegune on versioon {currentVersion, number}.",
     "openCurrent": "Ava praegune",
+    "paragraphNumbers": "Lõigunumbrid",
     "paragraphsChanged": "{count, plural, one {# lõik muudetud} other {# lõiku muudetud}}",
     "paragraphsListed": "Loendis on esimesed {count, number} muudetud lõiku. Võrdlus näitab kõiki.",
     "peopleInDocument": "{count, plural, one {Dokumendis on # inimene} other {Dokumendis on # inimest}}",

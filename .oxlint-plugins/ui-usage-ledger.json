@@ -66,6 +66,8 @@
     "apps/web/src/components/templates/template-ai-conditions.tsx": 1,
     "apps/web/src/components/templates/template-form.tsx": 2,
     "apps/web/src/components/templates/template-prefill-panel.tsx": 2,
+    "apps/web/src/components/versions/version-changes-view.tsx": 3,
+    "apps/web/src/components/versions/version-entry.tsx": 1,
     "apps/web/src/components/versions/version-list.tsx": 1,
     "apps/web/src/components/workspaces/bulk-add-columns.tsx": 2,
     "apps/web/src/components/workspaces/create-property.tsx": 3,

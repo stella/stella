@@ -187,7 +187,7 @@ const surplus = (ours: readonly Written[], theirs: readonly Written[]) => {
   });
 };
 
-test("every paragraph that differs is told", async () => {
+test("version-changes.every-difference-is-told", async () => {
   await assertProperty(
     "version-changes.every-difference-is-told",
     fc.property(
@@ -243,13 +243,107 @@ test("every paragraph that differs is told", async () => {
   );
 });
 
-test("a version is the same as itself, and a mere renumbering is no change", async () => {
+/** A lone number proves no list, so every list gets three items or more. */
+const withWholeLists = (pieces: readonly Piece[]): Piece[] => {
+  const whole: Piece[] = [];
+  let items = 0;
+  const close = () => {
+    for (; items > 0 && items < 3; items += 1) {
+      whole.push({ type: "item", text: `Strana doplněná ${items}.` });
+    }
+    items = 0;
+  };
+  for (const one of pieces) {
+    if (one.type === "heading") {
+      close();
+    }
+    items += one.type === "item" ? 1 : 0;
+    whole.push(one);
+  }
+  close();
+  return whole;
+};
+
+/** Words by what they mean; only forms of one meaning are one word. */
+const MEANINGS = [
+  ["Provider", "Providers"],
+  ["Licensor", "Licensors"],
+  ["Licensee"],
+  ["Employer"],
+  ["Employee"],
+  ["thirty"],
+  ["thirteen"],
+  ["seven"],
+  ["seventy"],
+  ["Odběratel", "Odběratele", "Odběratelem"],
+  ["smlouva", "smlouvy"],
+] as const;
+const meaningOf = (one: string) =>
+  MEANINGS.findIndex((forms) => forms.some((form) => form === one));
+const form = fc.constantFrom(...MEANINGS.flat());
+
+test("version-changes.replacements-keep-their-meaning", async () => {
+  await assertProperty(
+    "version-changes.replacements-keep-their-meaning",
+    fc.property(
+      fc
+        .array(
+          fc.record({
+            pair: fc.tuple(form, form),
+            count: fc.integer({ min: 1, max: 6 }),
+          }),
+          { minLength: 1, maxLength: 6 },
+        )
+        .map((groups) =>
+          groups.flatMap(({ count, pair }) =>
+            Array.from({ length: count }, () => pair),
+          ),
+        ),
+      (swaps) => {
+        const document = (side: 0 | 1) => [
+          ...swaps.flatMap((swap, at) => [
+            { text: `${at + 1}. Oddíl ${at}` },
+            { text: `Zde stojí ${swap[side]} jako slovo.` },
+          ]),
+          // One heading alone would not make clauses.
+          { text: `${swaps.length + 1}. Závěr` },
+          { text: "Beze změny." },
+        ];
+        const { repeated, sections } = buildVersionChanges(
+          document(0),
+          document(1),
+        );
+        const listed = new Set(sections.map(({ heading }) => heading));
+        const untold = swaps.filter(
+          ([from, to], at) =>
+            from !== to && !listed.has(`${at + 1}. Oddíl ${at}`),
+        );
+        for (const [from, to] of untold) {
+          expect(
+            repeated.some(
+              (one) =>
+                meaningOf(one.from) === meaningOf(from) &&
+                meaningOf(one.to) === meaningOf(to),
+            ),
+          ).toBe(true);
+        }
+        expect(repeated.reduce((sum, { count }) => sum + count, 0)).toBe(
+          untold.length,
+        );
+      },
+    ),
+    { numRuns: 500 },
+  );
+});
+
+test("version-changes.renumbering-is-silent", async () => {
   await assertProperty(
     "version-changes.renumbering-is-silent",
     fc.property(
       fc.array(piece, { minLength: 1, maxLength: 14 }),
       fc.nat(),
-      (pieces, pick) => {
+      (generated, pick) => {
+        const pieces = withWholeLists(generated);
         const was = written(pieces);
         expect(buildVersionChanges(was, was).sections).toEqual([]);
         // A new first item shifts the numbers after it, and only itself is told.
@@ -266,7 +360,7 @@ test("a version is the same as itself, and a mere renumbering is no change", asy
   );
 });
 
-test("whatever is found opens, and holds the words", async () => {
+test("version-changes.found-sections-open", async () => {
   await assertProperty(
     "version-changes.found-sections-open",
     fc.property(

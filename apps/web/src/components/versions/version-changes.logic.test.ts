@@ -144,6 +144,16 @@ test("a closed version shows whole clauses, then figures, in document order", ()
       clause("5. Audit", "clause"),
     ]).map(({ heading }) => heading),
   ).toEqual(["2. Lhůta", "4. Mlčenlivost", "5. Audit"]);
+  const notes = { ...clause("Notes", "wording"), area: "notes" as const };
+  expect(
+    clausesAtAGlance([
+      clause("1. Lhůta", "figure"),
+      clause("2. Cena", "figure"),
+      clause("3. Jakost", "figure"),
+      clause("4. Audit", "wording"),
+      notes,
+    ]).map(({ heading }) => heading),
+  ).toEqual(["1. Lhůta", "2. Cena", "3. Jakost", "Notes"]);
 });
 
 test("neighbours removed or added together take one row", () => {

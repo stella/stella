@@ -294,6 +294,7 @@
     "notesUnread": "A jegyzetek eltérnek, de a szövegüket nem sikerült beolvasni.",
     "olderVersionShown": "{version, number}. verzió. Jelenlegi: {currentVersion, number}. verzió.",
     "openCurrent": "Jelenlegi megnyitása",
+    "paragraphNumbers": "Bekezdésszámok",
     "paragraphsChanged": "{count, plural, one {# bekezdés módosult} other {# bekezdés módosult}}",
     "paragraphsListed": "A lista az első {count, number} módosult bekezdést tartalmazza. Az összehasonlítás mindet megjeleníti.",
     "peopleInDocument": "{count, plural, one {# személy a dokumentumban} other {# személy a dokumentumban}}",

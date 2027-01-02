@@ -294,6 +294,7 @@
     "notesUnread": "Les notes diffèrent, mais leur texte n’a pas pu être lu.",
     "olderVersionShown": "Version {version, number}. La version actuelle est la {currentVersion, number}.",
     "openCurrent": "Ouvrir l’actuelle",
+    "paragraphNumbers": "Numéros de paragraphe",
     "paragraphsChanged": "{count, plural, one {# paragraphe modifié} many {# paragraphes modifiés} other {# paragraphes modifiés}}",
     "paragraphsListed": "La liste contient les {count, number} premiers paragraphes modifiés. La comparaison les affiche tous.",
     "peopleInDocument": "{count, plural, one {# personne dans le document} many {# de personnes dans le document} other {# personnes dans le document}}",

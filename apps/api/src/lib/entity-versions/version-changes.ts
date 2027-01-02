@@ -16,21 +16,23 @@ import {
   findSearchMatchRanges,
   foldSearchMatchText,
   hasFoldedSearchMatch,
+  normalizeUnicode,
 } from "@stll/text-normalize";
 import type { SearchMatchRange } from "@stll/text-normalize";
 
-import { buildLineDiffSegments, buildWordDiffRuns } from "@/api/lib/text-diff";
-import type { VersionDiffRun } from "@/api/lib/text-diff";
 import {
-  isNumberedByItself,
+  isMonthName,
   isRenumbered,
+  isTypedList,
   numberingOf,
   paragraphNumber,
-} from "@/api/lib/version-change-numbering";
+} from "@/api/lib/entity-versions/version-change-numbering";
 import type {
   DocumentNumbering,
   ParagraphNumber,
-} from "@/api/lib/version-change-numbering";
+} from "@/api/lib/entity-versions/version-change-numbering";
+import { buildLineDiffSegments, buildWordDiffRuns } from "@/api/lib/text-diff";
+import type { VersionDiffRun } from "@/api/lib/text-diff";
 
 const HEADING_MAX_LENGTH = 90;
 /** "5. Odpovědnost", "§ 12 Smluvní pokuta", "Článek 3 Cena", "Article 4. Term" */
@@ -38,7 +40,9 @@ const NUMBERED_HEADING =
   /^(?:(?:§|\p{L}{2,8}\.?)\s*)?(?:\d+(?:\.\d+)*|[IVXLC]+)[.)]?\s+\p{Lu}/u;
 /** A replacement seen this often is one decision, not many edits. */
 const REPEATED_FROM = 5;
-const STEM_LENGTH = 5;
+/** Two forms of one word share this much, and differ by this much. */
+const SHARED_LETTERS = 5;
+const ENDING_MAX_LENGTH = 3;
 /** Share of words a renamed clause keeps. */
 const RENAMED_FROM = 0.6;
 /** How many clauses back a renamed clause is looked for. */
@@ -58,11 +62,12 @@ const BRACKETED = /^[”“"\s]*\[.*\][.\s]*$/u;
 const EDITORIAL =
   /(?<!\p{L})(?:amend|insert|delet|repeal|substitut|renumber|omitted|gazette|novel|vlož|zruš|změn|doplněn|doplnen|zmenen|geändert|eingefügt|aufgehoben|neu gefasst|modifié|inséré|abrog|derogad|modificad|añadid|inserid|revogad|modificat|inserit|uchylon|zmienion|dodan|módosít|hatályon)/iu;
 const AMOUNT =
-  /\p{Sc}|[%‰]|\d[\d\s.,]*(?:Kč|\p{Lu}{3}(?!\p{L}))|\p{Lu}{3}\s*\d/u;
+  /\p{Sc}|[%‰]|\d[\s.,-]{0,3}(?:Kč|\p{Lu}{3}(?!\p{L}))|\p{Lu}{3}\s?\d/u;
 /** "[Rule 4 amended 2013]": an editor's note about the text, not the text.
  *  Brackets alone say nothing: "[The cap is EUR 1,000,000.]" is a term. */
 const isEditorsNote = (text: string) =>
   BRACKETED.test(text) && EDITORIAL.test(text) && !AMOUNT.test(text);
+const isEditorialWord = (word: string) => EDITORIAL.test(word);
 const PHRASE = /^[\p{L}\d]+(?: [\p{L}\d]+){0,7}$/u;
 
 export type VersionChangeRun = VersionDiffRun;
@@ -74,8 +79,9 @@ type VersionChangeStatus = "edited" | "added" | "removed" | "moved";
 export type VersionChangeKind = "clause" | "figure" | "wording" | "minor";
 
 /** The header and footer repeat on every page and name no clause; neither do
- *  the footnotes and endnotes. */
-type VersionChangeArea = "body" | "margins" | "notes";
+ *  the footnotes and endnotes. `numbers` holds the paragraphs of the body whose
+ *  typed number came or went while their list stayed, told once for all. */
+type VersionChangeArea = "body" | "numbers" | "margins" | "notes";
 
 /** A paragraph of this version. Where `twins` of its paragraphs say the same,
  *  a document open now that holds another number of them was edited since:
@@ -86,7 +92,7 @@ export type VersionChangeSection = {
   /** Names the clause within this comparison. */
   index: number;
   area: VersionChangeArea;
-  /** Null for text above the first heading, in the margins and in notes. */
+  /** Null for text above the first heading, and outside the body. */
   heading: string | null;
   status: VersionChangeStatus;
   kind: VersionChangeKind;
@@ -105,8 +111,8 @@ type RepeatedReplacement = { from: string; to: string; count: number };
 export type VersionChanges = {
   /** What `sections` are: a text without headings is told by paragraph. */
   unit: "clause" | "paragraph";
-  /** At most `MAX_SECTIONS` of the body, in document order, then the margins
-   *  and the notes. */
+  /** At most `MAX_SECTIONS` of the body, in document order, then typed
+   *  numbers, the margins and the notes, one section each. */
   sections: VersionChangeSection[];
   /** Changed sections of the body in all. */
   changedCount: number;
@@ -288,6 +294,19 @@ const isInOtherColumn = (was: Line, is: Line) =>
  *  in a table, on their columns. */
 type LinesAgree = (was: Line, is: Line) => boolean;
 
+type Matching = {
+  agree: LinesAgree;
+  /** New line to old, where a list lost or got its typed numbers. */
+  typed: Map<Line, Line>;
+};
+
+/** One paragraph of both versions, whose clause says nothing of its number. */
+const settle = ({ typed }: Matching, was: Line, is: Line) => {
+  if ((was.number === "") !== (is.number === "")) {
+    typed.set(is, was);
+  }
+};
+
 const linesAgree =
   (before: DocumentNumbering, after: DocumentNumbering): LinesAgree =>
   (was, is) => {
@@ -303,8 +322,8 @@ const linesAgree =
       return isRenumbered(old, now);
     }
     return (
-      (was.number === "" && now !== null && isNumberedByItself(now, before)) ||
-      (is.number === "" && old !== null && isNumberedByItself(old, after))
+      (was.number === "" && now !== null && isTypedList(now, before)) ||
+      (is.number === "" && old !== null && isTypedList(old, after))
     );
   };
 
@@ -336,12 +355,13 @@ const plainClause = (
     .map((reading) => ({ reading, body: reading.text, number: "", at })),
 });
 
-const bodyTexts = ({ tableRow, text }: SourceParagraph): string[] =>
-  tableRow === undefined
-    ? [text]
-    : (tableRow.cells ?? []).flatMap((cell) =>
-        cell.paragraphs.map((inCell) => inCell.text),
-      );
+const bodyTexts = ({ tableRow, text }: SourceParagraph): string[] => {
+  if (tableRow === undefined) {
+    return [text];
+  }
+  const { cells = [] } = tableRow;
+  return cells.flatMap((cell) => cell.paragraphs.map((inCell) => inCell.text));
+};
 
 /** The place of every line `clausesOf` reads, in its order. An open document
  *  holds each cell of a table row as a paragraph of its own. A line that
@@ -547,8 +567,9 @@ const linesWithHeading = ({ heading, lines }: Clause) =>
  */
 const withCarriedLines = (
   pairs: readonly ClausePair[],
-  agree: LinesAgree,
+  matching: Matching,
 ): ClausePair[] => {
+  const { agree } = matching;
   const settled: ClausePair[] = [];
   let at = 0;
   while (at < pairs.length) {
@@ -592,6 +613,9 @@ const withCarriedLines = (
       withoutLines(anchor.is, stayedNow).lines,
       agree,
     );
+    for (const [was, is] of [...handedOn, ...takenIn]) {
+      settle(matching, was, is);
+    }
     const wasOf = new Map([...handedOn].map(([was, is]) => [is, was]));
     settled.push({
       status: anchor.status,
@@ -602,7 +626,9 @@ const withCarriedLines = (
       if (pair.status === "added") {
         const heading =
           pair.is.heading === null ? undefined : wasOf.get(pair.is.heading);
-        const old = pair.is.lines.flatMap((line) => wasOf.get(line) ?? []);
+        const old = pair.is.lines
+          .map((line) => wasOf.get(line))
+          .filter((line) => line !== undefined);
         settled.push(
           // The heading was there, only not as one.
           heading === undefined
@@ -626,7 +652,7 @@ type ChangedParagraphsOptions = {
   pair: ClausePair;
   /** The line a dropped clause stood after. */
   gapAt: number;
-  agree: LinesAgree;
+  matching: Matching;
   isOver: () => boolean;
 };
 
@@ -634,9 +660,10 @@ type ChangedParagraphsOptions = {
 const changedLine = (
   was: Line,
   is: Line,
-  agree: LinesAgree,
+  matching: Matching,
 ): ChangedParagraph => {
-  if (agree(was, is)) {
+  if (matching.agree(was, is)) {
+    settle(matching, was, is);
     return {
       runs: withWholePhrases(buildWordDiffRuns(was.body, is.body)),
       line: is.at,
@@ -668,11 +695,12 @@ const changedLine = (
 
 /** One entry per changed paragraph, in document order. */
 const changedParagraphs = ({
-  agree,
   gapAt,
   isOver,
+  matching,
   pair,
 }: ChangedParagraphsOptions): ChangedParagraph[] => {
+  const { agree } = matching;
   switch (pair.status) {
     case "added":
       return pair.is.lines.map(({ at, body, number }) => ({
@@ -690,13 +718,15 @@ const changedParagraphs = ({
     case "moved": {
       const old = pair.was.heading;
       const now = pair.is.heading;
-      const changed: ChangedParagraph[] =
-        old === null ||
-        now === null ||
-        (old.body === now.body && agree(old, now))
-          ? []
-          : // The heading above shows its number.
-            [{ ...changedLine(old, now, agree), number: "" }];
+      const changed: ChangedParagraph[] = [];
+      if (old !== null && now !== null) {
+        if (old.body === now.body && agree(old, now)) {
+          settle(matching, old, now);
+        } else {
+          // The heading above shows its number.
+          changed.push({ ...changedLine(old, now, matching), number: "" });
+        }
+      }
       const wasLines = pair.was.lines;
       const isLines = pair.is.lines;
       let wasAt = 0;
@@ -706,8 +736,12 @@ const changedParagraphs = ({
         for (let index = 0; index < count; index += 1) {
           const was = wasLines[wasAt];
           const is = isLines[isAt];
-          if (was !== undefined && is !== undefined && !agree(was, is)) {
-            changed.push(changedLine(was, is, agree));
+          if (was !== undefined && is !== undefined) {
+            if (agree(was, is)) {
+              settle(matching, was, is);
+            } else {
+              changed.push(changedLine(was, is, matching));
+            }
           }
           wasAt += 1;
           isAt += 1;
@@ -728,15 +762,7 @@ const changedParagraphs = ({
             const was = wasLines[wasAt];
             const is = isLines[isAt];
             if (was !== undefined && is !== undefined) {
-              changed.push(
-                agree(was, is)
-                  ? {
-                      runs: withWholePhrases(segment.runs),
-                      line: is.at,
-                      number: is.number,
-                    }
-                  : changedLine(was, is, agree),
-              );
+              changed.push(changedLine(was, is, matching));
             }
             wasAt += 1;
             isAt += 1;
@@ -861,27 +887,73 @@ const replacementAt = (
     : null;
 };
 
-const stems = (text: string) =>
-  text
-    .toLowerCase()
-    .split(/\s+/u)
-    .map((word) => (/\d/u.test(word) ? word : word.slice(0, STEM_LENGTH)))
+/** A replacement exactly as written, but for capitals. */
+const replacementKey = ({ from, to }: Replacement) =>
+  `${from}>${to}`.toLowerCase();
+
+/** The replacements told once for the whole text, by `replacementKey`. */
+type ToldOnce = ReadonlySet<string>;
+
+const FINAL_VOWEL = /^[aeiouyаеёиоуыэюяіїєαεηιουω]$/u;
+const isFinalVowel = (letter: string) =>
+  FINAL_VOWEL.test(normalizeUnicode(letter, "NFD").slice(0, 1));
+
+/** "seven" and "seventy" differ as an ending does, yet by ten times. */
+const NUMERALS: ReadonlySet<string> = new Set([
+  ...["seven", "eight"],
+  ...["jeden", "devět", "deväť", "sedem", "siedem", "osiem"],
+]);
+
+/** "Provider" and "Providers", "smlouva" and "smlouvy", but never "Licensor"
+ *  and "Licensee": in doubt they are two words, and each is told. */
+const isSameWord = (one: string, other: string): boolean => {
+  if (one === other) {
+    return true;
+  }
+  const [short, long] =
+    one.length <= other.length ? [one, other] : [other, one];
+  if (!/^\p{L}+$/u.test(long) || NUMERALS.has(short)) {
+    return false;
+  }
+  if (long.startsWith(short)) {
+    return (
+      short.length >= SHARED_LETTERS &&
+      long.length - short.length <= ENDING_MAX_LENGTH
+    );
+  }
+  return (
+    short.length === long.length &&
+    short.length > SHARED_LETTERS &&
+    short.slice(0, -1) === long.slice(0, -1) &&
+    isFinalVowel(short.slice(-1)) &&
+    isFinalVowel(long.slice(-1))
+  );
+};
+
+const wordsIn = (text: string) => text.toLowerCase().split(/\s+/u);
+
+const isSamePhrase = (one: string, other: string) => {
+  const words = wordsIn(one);
+  const others = wordsIn(other);
+  return (
+    words.length === others.length &&
+    words.every((word, at) => isSameWord(word, others[at] ?? ""))
+  );
+};
+
+/** What all forms of one word share, to look for them only among these. */
+const openingOf = (text: string) =>
+  wordsIn(text)
+    .map((word) => word.slice(0, SHARED_LETTERS))
     .join(" ");
 
-/** Case endings and capitals do not make it another replacement. */
-const replacementKey = ({ from, to }: Replacement) =>
-  `${stems(from)}>${stems(to)}`;
-
-const countEdits = (
-  runs: readonly VersionChangeRun[],
-  repeated: ReadonlyMap<string, unknown>,
-) => {
+const countEdits = (runs: readonly VersionChangeRun[], toldOnce: ToldOnce) => {
   let edits = 0;
   let isInside = false;
   let isRepeated = false;
   for (let index = 0; index < runs.length; index += 1) {
     const replacement = replacementAt(runs, index);
-    if (replacement !== null && repeated.has(replacementKey(replacement))) {
+    if (replacement !== null && toldOnce.has(replacementKey(replacement))) {
       index += replacement.from !== "" && replacement.to !== "" ? 1 : 0;
       isInside = false;
       isRepeated = true;
@@ -907,7 +979,7 @@ const FIGURE =
   /(?:(?<![\p{L}\d])[-‐‑–—−+]\s?(?=[.,]?\d))?(?:(?<![\p{L}\d.,])[.,](?=\d))?\d+/gu;
 const figuresIn = (text: string) =>
   text.length <= FIGURE_MAX_LENGTH
-    ? (text.match(FIGURE) ?? [])
+    ? Array.from(text.matchAll(FIGURE), ([figure]) => figure)
         .map((figure) => figure.replace(/\s/gu, "").replace(/^[‐‑–—−]/u, "-"))
         .join(" ")
     : "";
@@ -940,6 +1012,24 @@ const isSignOrPoint = (
   following?.kind === "same" &&
   /^\s*[.,]?\d/u.test(following.text);
 
+/** "30 dnů" in brackets is a term; "Rule 4 amended 2013" counts nothing, nor
+ *  does "Sch. 3 cl. 39". */
+const isQuantity = (
+  changed: readonly VersionChangeRun[],
+  following: VersionChangeRun | undefined,
+) =>
+  changed.some(({ text }) =>
+    Array.from(
+      `${text}${following?.kind === "same" ? following.text : ""}`.matchAll(
+        /\d\s?(?!\p{Ll}+\.\s?\d)(\p{Ll}+)/gu,
+      ),
+      ({ index, 1: word = "" }) => ({ index, word }),
+    ).some(
+      ({ index, word }) =>
+        index < text.length && !isEditorialWord(word) && !isMonthName(word),
+    ),
+  );
+
 const EDIT_RANK = { minor: 0, note: 1, wording: 2, figure: 3 } as const;
 type EditRank = keyof typeof EDIT_RANK;
 
@@ -967,7 +1057,7 @@ const isMoreTelling = (edit: FoundEdit, than: FoundEdit) =>
  * defined term is told by them.
  */
 const SPACING_AND_PUNCTUATION =
-  /(?<=\p{Ll})[.,:](?=\d)|[.,:](?!\d)|(?<!\d)\s|\s(?!\d)|[;!?"'“”„‘’‚«»\u00ad]|(?<!\d\s*)[-‐‑–—](?!\s*[.,]?\d)/gu;
+  /(?<=\p{Ll})[.,:](?=\d)|[.,:](?!\d)|(?<!\d)\s|\s(?!\d)|[;!?"'“”„‘’‚«»\u00ad]|(?<!\d\s?)[-‐‑–—](?!\s?[.,]?\d)/gu;
 
 const wordsAndFigures = (
   runs: readonly VersionChangeRun[],
@@ -986,7 +1076,7 @@ const wordsAndFigures = (
  */
 const excerptOf = (
   paragraphs: readonly ChangedParagraph[],
-  repeated: ReadonlyMap<string, unknown>,
+  toldOnce: ToldOnce,
 ): { runs: VersionChangeRun[]; rank: EditRank | null } => {
   let shown: FoundEdit | null = null;
   for (const { runs } of paragraphs) {
@@ -1007,20 +1097,22 @@ const excerptOf = (
       if (
         run.kind === "same" ||
         isSecondHalf ||
-        (replacement !== null && repeated.has(replacementKey(replacement)))
+        (replacement !== null && toldOnce.has(replacementKey(replacement)))
       ) {
         continue;
       }
       const next = runs[at + 1];
       const inserted = run.kind === "del" && next?.kind === "ins" ? next : null;
+      const edited = inserted === null ? [run] : [run, inserted];
+      const following = runs[at + edited.length];
       const isFigure =
         (inserted !== null && isFigureReplaced(run.text, inserted.text)) ||
-        isSignOrPoint(
-          inserted === null ? [run] : [run, inserted],
-          runs[at + (inserted === null ? 1 : 2)],
-        );
+        isSignOrPoint(edited, following);
       const textRank = isFigure ? "figure" : "wording";
-      const wordedRank = isNote ? "note" : textRank;
+      const wordedRank =
+        isNote && !(isFigure && isQuantity(edited, following))
+          ? "note"
+          : textRank;
       const edit: FoundEdit = {
         runs,
         at,
@@ -1067,8 +1159,35 @@ export type VersionComparisonOptions = {
   isOver?: () => boolean;
 };
 
+/** Whether its paragraphs stand in the running text, where a place leads. */
+const isInText = ({ area }: ComparedClause) =>
+  area === "body" || area === "numbers";
+
 const isInComparedBody = (paragraph: SourceParagraph) =>
   areaOf(paragraph) === "body" && isInDocument(paragraph);
+
+const NO_LINES: Clause = { heading: null, lines: [] };
+
+const typedNumbers = ({ typed }: Matching): ComparedClause => {
+  const paragraphs = [...typed]
+    .toSorted(([a], [b]) => a.at - b.at)
+    .map(([is, was]): ChangedParagraph => ({
+      runs: [
+        was.number === ""
+          ? { kind: "ins", text: is.number }
+          : { kind: "del", text: was.number },
+        { kind: "same", text: is.body },
+      ],
+      line: is.at,
+      number: "",
+    }));
+  return {
+    area: "numbers",
+    pair: { status: "edited", was: NO_LINES, is: NO_LINES },
+    paragraphs,
+    line: paragraphs.at(0)?.line ?? 0,
+  };
+};
 
 const comparedClauses = (
   previous: readonly SourceParagraph[],
@@ -1088,10 +1207,13 @@ const comparedClauses = (
     before = clausesOf(wasBody, "paragraphs");
     after = clausesOf(isBody, "paragraphs");
   }
-  const agree = linesAgree(before.numbering, after.numbering);
+  const matching: Matching = {
+    agree: linesAgree(before.numbering, after.numbering),
+    typed: new Map(),
+  };
   const pairs = withCarriedLines(
     pairClauses(before.clauses, after.clauses),
-    agree,
+    matching,
   );
   const inBody: ComparedClause[] = [];
   let gapAt = 0;
@@ -1099,7 +1221,7 @@ const comparedClauses = (
     if (isOver()) {
       break;
     }
-    const paragraphs = changedParagraphs({ agree, gapAt, isOver, pair });
+    const paragraphs = changedParagraphs({ gapAt, isOver, matching, pair });
     if (!("is" in pair)) {
       inBody.push({ area: "body", pair, paragraphs, line: gapAt });
       continue;
@@ -1122,7 +1244,7 @@ const comparedClauses = (
     return {
       area,
       pair,
-      paragraphs: changedParagraphs({ agree, gapAt, isOver, pair }),
+      paragraphs: changedParagraphs({ gapAt, isOver, matching, pair }),
       line: gapAt,
     };
   });
@@ -1141,7 +1263,7 @@ const comparedClauses = (
         );
   return {
     unit,
-    clauses: [...clauses, ...apart],
+    clauses: [...clauses, typedNumbers(matching), ...apart],
     places: placesOf(isBody),
     /** Paragraphs or clauses of this version, and those it dropped. */
     sectionCount:
@@ -1187,57 +1309,98 @@ export const readVersionChangeSection = (
       .slice(0, MAX_SECTION_PARAGRAPHS)
       .map((paragraph) => ({
         runs: numberedRuns(paragraph),
-        place: clause.area === "body" ? (places[paragraph.line] ?? null) : null,
+        place: isInText(clause) ? (places[paragraph.line] ?? null) : null,
       })),
     paragraphCount: clause.paragraphs.length,
   };
 };
 
 /** A replacement and every form of it the text holds: cases and capitals. */
-type FoundReplacement = RepeatedReplacement & { forms: Set<string> };
+type FoundReplacement = RepeatedReplacement & { forms: readonly Replacement[] };
+
+/** Groups only forms that are one word in every pair, on both sides. */
+const replacementsOf = (
+  written: readonly RepeatedReplacement[],
+  isOver: () => boolean,
+): FoundReplacement[] => {
+  const groups: RepeatedReplacement[][] = [];
+  // The shortest form is the closest to the word itself.
+  for (const form of written.toSorted(
+    (a, b) => a.from.length + a.to.length - b.from.length - b.to.length,
+  )) {
+    if (isOver()) {
+      break;
+    }
+    const group = groups.find((forms) =>
+      forms.every(
+        (other) =>
+          isSamePhrase(form.from, other.from) &&
+          isSamePhrase(form.to, other.to),
+      ),
+    );
+    if (group === undefined) {
+      groups.push([form]);
+    } else {
+      group.push(form);
+    }
+  }
+  return groups.flatMap((forms) => {
+    const first = forms.at(0);
+    return first === undefined
+      ? []
+      : [
+          {
+            from: first.from,
+            to: first.to,
+            count: forms.reduce((sum, { count }) => sum + count, 0),
+            forms,
+          },
+        ];
+  });
+};
 
 const repeatedReplacements = (
   clauses: readonly ComparedClause[],
-): Map<string, FoundReplacement> => {
-  const replacements = new Map<string, FoundReplacement>();
+  isOver: () => boolean,
+): FoundReplacement[] => {
+  const written = new Map<string, RepeatedReplacement>();
   for (const { area, paragraphs } of clauses) {
-    // One header stored for several sections is one edit, not many.
+    // One header stored for several sections is one edit, not many; it and
+    // the notes tell their own.
     for (const { runs } of area === "body" ? paragraphs : []) {
       for (const index of runs.keys()) {
         const replacement = replacementAt(runs, index);
         if (replacement === null) {
           continue;
         }
-        const { from, to } = replacement;
         const key = replacementKey(replacement);
-        const known = replacements.get(key);
+        const known = written.get(key);
         if (known === undefined) {
-          replacements.set(key, {
-            from,
-            to,
-            count: 1,
-            forms: new Set([from, to]),
-          });
-          continue;
-        }
-        known.count += 1;
-        known.forms.add(from).add(to);
-        // The shortest form is the closest to the word itself.
-        if (from.length + to.length < known.from.length + known.to.length) {
-          known.from = from;
-          known.to = to;
+          written.set(key, { ...replacement, count: 1 });
+        } else {
+          known.count += 1;
         }
       }
     }
   }
   // One beyond those listed is told by its clauses, as any other edit.
-  return new Map(
-    [...replacements]
-      .filter(([, { count }]) => count >= REPEATED_FROM)
-      .toSorted(([, a], [, b]) => b.count - a.count)
-      .slice(0, MAX_REPEATED),
-  );
+  return [
+    ...Map.groupBy(
+      written.values(),
+      ({ from, to }) => `${openingOf(from)}>${openingOf(to)}`,
+    ).values(),
+  ]
+    .filter(
+      (forms) =>
+        forms.reduce((sum, { count }) => sum + count, 0) >= REPEATED_FROM,
+    )
+    .flatMap((forms) => replacementsOf(forms, isOver))
+    .filter(({ count }) => count >= REPEATED_FROM)
+    .toSorted((a, b) => b.count - a.count)
+    .slice(0, MAX_REPEATED);
 };
+
+const NOT_TOLD: ToldOnce = new Set();
 
 type ToldVersion = Pick<VersionChanges, "unit" | "sectionCount"> & {
   sections: { section: VersionChangeSection; paragraphs: ChangedParagraph[] }[];
@@ -1255,22 +1418,29 @@ const tellVersion = (
     next,
     isOver,
   );
-  const repeated = repeatedReplacements(clauses);
+  const repeated = repeatedReplacements(clauses, isOver);
+  const toldInBody: ToldOnce = new Set(
+    repeated.flatMap(({ forms }) => forms.map(replacementKey)),
+  );
   const sections = clauses.flatMap((clause, index): ToldVersion["sections"] => {
     const { area, line, pair, paragraphs } = clause;
+    // The count leaves out the margins and the notes, so they tell their own.
+    const toldOnce = area === "body" ? toldInBody : NOT_TOLD;
     let edits = 0;
     for (const { runs } of paragraphs) {
-      edits += countEdits(runs, repeated);
+      edits += countEdits(runs, toldOnce);
     }
     const { status } = pair;
     const isUnread = area === "notes" && notes === "unread";
     if (status === "edited" && edits === 0 && !isUnread) {
       return [];
     }
-    const { runs: excerpt, rank } = excerptOf(paragraphs, repeated);
+    const { runs: excerpt, rank } = excerptOf(paragraphs, toldOnce);
     const wordedAs = rank === "figure" ? "figure" : "wording";
     const editKind =
-      area === "margins" || rank === "minor" ? "minor" : wordedAs;
+      area === "margins" || area === "numbers" || rank === "minor"
+        ? "minor"
+        : wordedAs;
     const { heading } = "is" in pair ? pair.is : pair.was;
     return [
       {
@@ -1287,15 +1457,14 @@ const tellVersion = (
             status === "moved" && (rank === "note" || rank === "minor")
               ? []
               : excerpt,
-          place:
-            area === "body"
-              ? (places[paragraphs.at(0)?.line ?? line] ?? null)
-              : null,
+          place: isInText(clause)
+            ? (places[paragraphs.at(0)?.line ?? line] ?? null)
+            : null,
         },
       },
     ];
   });
-  return { unit, sectionCount, sections, repeated: [...repeated.values()] };
+  return { unit, sectionCount, sections, repeated };
 };
 
 const withoutForms = ({
@@ -1470,8 +1639,10 @@ export const searchVersionChanges = (
     sectionCount,
     repeated: told.repeated
       .filter(({ forms }) =>
-        [...forms].some((form) =>
-          hasFoldedSearchMatch(foldSearchMatchText(form), query),
+        forms.some((form) =>
+          [form.from, form.to].some((text) =>
+            hasFoldedSearchMatch(foldSearchMatchText(text), query),
+          ),
         ),
       )
       .map(withoutForms),

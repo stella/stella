@@ -294,6 +294,7 @@
     "notesUnread": "تختلف الحواشي، لكن تعذّرت قراءة نصها.",
     "olderVersionShown": "الإصدار {version, number}. الإصدار الحالي هو {currentVersion, number}.",
     "openCurrent": "فتح الحالي",
+    "paragraphNumbers": "أرقام الفقرات",
     "paragraphsChanged": "{count, plural, zero {لم تتغير أي فقرة} one {تغيّرت فقرة واحدة} two {تغيّرت فقرتان} few {تغيّرت # فقرات} many {تغيّرت # فقرة} other {تغيّرت # فقرة}}",
     "paragraphsListed": "تضم القائمة أول {count, number} من الفقرات المتغيّرة. المقارنة تعرضها كلها.",
     "peopleInDocument": "{count, plural, zero {لا أحد في المستند} one {شخص واحد في المستند} two {شخصان في المستند} few {# أشخاص في المستند} many {# شخصًا في المستند} other {# شخص في المستند}}",

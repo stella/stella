@@ -51,6 +51,7 @@ import type { VersionChangesKey } from "@/lib/workspaces/queries/entity-versions
 const EXCERPT_LINES = 2;
 const PARAGRAPH_LINES = 6;
 const REPEATS_AT_A_GLANCE = 2;
+const REPEATS_WHEN_OPEN = 6;
 /** A clause that only moved says least. */
 const STATUS_ORDER = {
   added: 0,
@@ -128,7 +129,7 @@ export const VersionChangesView = ({
       }
       return (
         <div className="border-t pt-2.5 pb-2">
-          <Repeated isOpen={isOpen} repeated={repeated} />
+          <Repeated isOpen={isOpen} onOpen={onOpen} repeated={repeated} />
           {changedCount > 0 && (
             <p className="px-4 pb-1 text-sm">
               <ChangedCount changes={changes} />
@@ -170,15 +171,18 @@ const ChangedCount = ({ changes }: { changes: VersionChanges }) => {
 
 type RepeatedProps = {
   isOpen: boolean;
+  /** Opens the card of a closed version; null where nothing opens it. */
+  onOpen: (() => void) | null;
   repeated: VersionChanges["repeated"];
 };
 
 /** Words replaced throughout: said once, not under every clause. */
-const Repeated = ({ isOpen, repeated }: RepeatedProps) => {
+const Repeated = ({ isOpen, onOpen, repeated }: RepeatedProps) => {
   const t = useTranslations();
   const [isAll, setIsAll] = useState(false);
-  const shown =
-    isOpen && isAll ? repeated : repeated.slice(0, REPEATS_AT_A_GLANCE);
+  const atFirst = isOpen ? REPEATS_WHEN_OPEN : REPEATS_AT_A_GLANCE;
+  const shown = isOpen && isAll ? repeated : repeated.slice(0, atFirst);
+  const showMore = isOpen ? () => setIsAll(true) : onOpen;
   const hidden = repeated.length - shown.length;
   if (repeated.length === 0) {
     return null;
@@ -202,9 +206,9 @@ const Repeated = ({ isOpen, repeated }: RepeatedProps) => {
           </li>
         ))}
       </ul>
-      {isOpen && hidden > 0 && (
+      {showMore !== null && hidden > 0 && (
         <div className="px-2">
-          <Button onClick={() => setIsAll(true)} size="sm" variant="muted">
+          <Button onClick={showMore} size="sm" variant="muted">
             {t("fileDetail.moreRepeated", { count: hidden })}
           </Button>
         </div>
@@ -358,6 +362,11 @@ const OpenClauses = ({ changes, inDocument, source }: OpenClausesProps) => {
           unit={unit}
         />
       )}
+      {typed.trim() !== "" && sections.some(isUnreadNotes) && (
+        <p className="text-muted-foreground px-4 py-2 text-sm text-pretty">
+          {t("fileDetail.notesUnread")}
+        </p>
+      )}
       {typed.trim() === "" && changedCount > listed && (
         <p className="text-muted-foreground px-4 py-2 text-sm text-pretty">
           {unit === "clause"
@@ -430,7 +439,12 @@ const FoundChanges = ({
   }
   return (
     <>
-      <Repeated isOpen key={`repeated ${words}`} repeated={repeated} />
+      <Repeated
+        isOpen
+        key={`repeated ${words}`}
+        onOpen={null}
+        repeated={repeated}
+      />
       <ClauseRows
         inDocument={inDocument}
         key={words}
@@ -744,6 +758,7 @@ const ClauseHead = ({ hasExcerpt, section, unit }: ClauseHeadProps) => {
       : null;
   const heading = {
     body: headingInBody,
+    numbers: t("fileDetail.paragraphNumbers"),
     margins: t("fileDetail.headerAndFooter"),
     notes: t("fileDetail.footnotesAndEndnotes"),
   }[section.area];
@@ -776,6 +791,11 @@ const ClauseHead = ({ hasExcerpt, section, unit }: ClauseHeadProps) => {
           <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
             {size}
           </span>
+        </span>
+      )}
+      {heading === null && !hasExcerpt && (
+        <span className="text-muted-foreground text-sm tabular-nums">
+          {size}
         </span>
       )}
       {isUnread && (
@@ -828,11 +848,13 @@ const ClauseText = ({ inDocument, section, source }: ClauseTextProps) => {
       </div>
     );
   }
-  const shown = data.paragraphs.slice(0, count);
+  const shown = data.paragraphs
+    .slice(0, count)
+    .map((paragraph, position) => ({ ...paragraph, position }));
   const hidden = data.paragraphCount - shown.length;
   return (
     <div className="flex flex-col items-start gap-2 ps-9.5 pe-4 pb-3 text-sm leading-6">
-      {shown.map(({ place, runs }, index) => {
+      {shown.map(({ place, position, runs }) => {
         const isLink = place !== null && inDocument.document === "beside";
         const text = (
           <TruncatedText
@@ -847,8 +869,7 @@ const ClauseText = ({ inDocument, section, source }: ClauseTextProps) => {
         return isLink ? (
           <Button
             className="flex w-full"
-            // oxlint-disable-next-line react/no-array-index-key -- a fixed list
-            key={index}
+            key={position}
             layout="wrap"
             onClick={() => inDocument.show(place)}
             variant="plain"
@@ -856,8 +877,7 @@ const ClauseText = ({ inDocument, section, source }: ClauseTextProps) => {
             {text}
           </Button>
         ) : (
-          // oxlint-disable-next-line react/no-array-index-key -- a fixed list
-          <Fragment key={index}>{text}</Fragment>
+          <Fragment key={position}>{text}</Fragment>
         );
       })}
       {data.paragraphs.length > shown.length && (

@@ -2,10 +2,11 @@
  * The number a paragraph starts with, and whether it only moved. Numbers
  * shift by themselves when a clause comes or goes, and telling each one would
  * bury the edits. Yet "1.5 % of the price" starts with digits too: a number
- * counts as moved only where the lines around it, in both versions, count on
- * from the same start. Anything else is text, and is told.
+ * counts as moved only where, in both versions, it stands in a series that
+ * counts on around it. Anything else is text, and is told.
  */
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { UI_LOCALES } from "@stll/locales/languages";
 import { Temporal } from "@stll/time";
 
@@ -57,10 +58,12 @@ const MONTHS: ReadonlySet<string> = new Set(
   ),
 );
 
+export const isMonthName = (word: string) => MONTHS.has(word.toLowerCase());
+
 /** What follows the number of an amount, a rate or a date. */
 const startsWithUnit = (rest: string) =>
   /^[\p{Sc}%‰‱°\d]/u.test(rest) ||
-  MONTHS.has((/^\p{L}+/u.exec(rest)?.[0] ?? "").toLowerCase());
+  isMonthName(/^\p{L}+/u.exec(rest)?.[0] ?? "");
 
 /** "1.1.2025", "01.02", "1.500": a date or an amount, never a level. */
 const isLevels = (parts: readonly string[]) =>
@@ -73,12 +76,16 @@ type Role = "heading" | "body";
 /** Lines that count on from one another: 3., 4., 5. */
 type Run = { start: string; length: number };
 
+/** "Section 1.1" may be a reference; "§ 5." and "5." are not. */
+type Opening = "word" | "sign";
+
 export type ParagraphNumber = {
   /** As the paragraph shows it, with the space after it. */
   text: string;
   /** How it is written; numbers written differently do not count on. */
   shape: string;
   kind: "digits" | "letters" | "fixed";
+  opening: Opening;
   /** "5.2" is 5 and 2; "(b)" is b. */
   parts: readonly string[];
 };
@@ -92,6 +99,7 @@ export const paragraphNumber = (text: string): ParagraphNumber | null => {
   }
   const [shown] = match;
   const word = groups["word"] ?? "";
+  const opening: Opening = /^\p{L}/u.test(word) ? "word" : "sign";
   const rest = text.slice(shown.length);
   const { inner, letter, letters, levels, mark, open, single, suffix } = groups;
   if (levels !== undefined) {
@@ -101,6 +109,7 @@ export const paragraphNumber = (text: string): ParagraphNumber | null => {
           text: shown,
           shape: `${word}|levels|${parts.length}`,
           kind: "digits",
+          opening,
           parts,
         }
       : null;
@@ -113,6 +122,7 @@ export const paragraphNumber = (text: string): ParagraphNumber | null => {
           text: shown,
           shape: `${word}|${roman === null ? "digits" : "roman"}|${mark ?? ""}`,
           kind: "digits",
+          opening,
           parts: [roman === null ? single : String(roman)],
         };
   }
@@ -123,6 +133,7 @@ export const paragraphNumber = (text: string): ParagraphNumber | null => {
           text: shown,
           shape: `${word}|inner|${suffix ?? ""}`,
           kind: suffix === "" ? "digits" : "fixed",
+          opening,
           parts: [inner],
         };
   }
@@ -130,6 +141,7 @@ export const paragraphNumber = (text: string): ParagraphNumber | null => {
     text: shown,
     shape: `${word}|letters|${open !== undefined || letters !== undefined ? "()" : ")"}`,
     kind: "letters",
+    opening,
     parts: [letter ?? letters ?? ""],
   };
 };
@@ -154,6 +166,14 @@ const isNextLetter = (before: string, after: string): boolean => {
   return step === 1 || (step === 2 && !/[a-z]/u.test(before));
 };
 
+const valueOf = (part: string | undefined): number | null =>
+  parseIntegerToken(part, { sign: "unsigned" }).unwrapOr(null);
+
+const isNextValue = (before: string | undefined, after: string | undefined) => {
+  const value = valueOf(before);
+  return value !== null && valueOf(after) === value + 1;
+};
+
 const isNext = (before: ParagraphNumber, after: ParagraphNumber): boolean => {
   const last = after.parts.length - 1;
   return (
@@ -162,17 +182,18 @@ const isNext = (before: ParagraphNumber, after: ParagraphNumber): boolean => {
     (after.kind === "letters"
       ? isNextLetter(before.parts[last] ?? "", after.parts[last] ?? "")
       : after.kind === "digits" &&
-        Number(after.parts[last]) === Number(before.parts[last]) + 1)
+        isNextValue(before.parts[last], after.parts[last]))
   );
 };
 
 /** What one version's order of numbers says about one of them. */
 type NumberPlace = {
   number: ParagraphNumber;
+  role: Role;
   /** Counted among lines of its role, and among all lines. */
-  runs: readonly Run[];
-  /** "5.2" stands under "5.", or under 5.1 after the last 4.x. */
-  parent: "above" | "counted" | "none";
+  runs: readonly [Run, Run];
+  /** "5.2" stands under "5.": its clause is one more of its series. */
+  isUnderParent: boolean;
 };
 
 export type NumberedLine = { number: ParagraphNumber | null; role: Role };
@@ -182,8 +203,6 @@ export type DocumentNumbering = {
   hasShape: (shape: string) => boolean;
 };
 
-const parentOf = ({ parts }: ParagraphNumber) => parts.slice(0, -1).join(".");
-
 export const numberingOf = (
   lines: readonly NumberedLine[],
 ): DocumentNumbering => {
@@ -191,8 +210,6 @@ export const numberingOf = (
   const shapes = new Set<string>();
   /** The last digits seen at each depth, whatever marks them. */
   const above = new Map<number, string>();
-  /** Per shape: the parent counted last, and whether all so far counted on. */
-  const parents = new Map<string, { parent: string; isCounted: boolean }>();
 
   const countIn = (key: string, number: ParagraphNumber): Run => {
     const last = latest.get(key);
@@ -205,43 +222,22 @@ export const numberingOf = (
     return run;
   };
 
-  const parentPlace = (number: ParagraphNumber): NumberPlace["parent"] => {
-    const depth = number.parts.length;
-    if (depth === 1) {
-      return "none";
-    }
-    const parent = parentOf(number);
-    const known = parents.get(number.shape);
-    const grand = number.parts.slice(0, -2).join(".");
-    const own = Number(number.parts.at(-2));
-    const isCounted =
-      known === undefined
-        ? own <= 1
-        : known.isCounted &&
-          (known.parent === parent ||
-            known.parent === [grand, own - 1].filter(String).join("."));
-    parents.set(number.shape, { parent, isCounted });
-    if (above.get(depth - 1) === parent) {
-      return "above";
-    }
-    return isCounted ? "counted" : "none";
-  };
-
   const places = lines.map(({ number, role }): NumberPlace | null => {
     if (number === null) {
       return null;
     }
-    shapes.add(number.shape);
-    const place = {
+    const { kind, parts, shape } = number;
+    shapes.add(shape);
+    const place: NumberPlace = {
       number,
-      runs: [
-        countIn(`${role}:${number.shape}`, number),
-        countIn(`:${number.shape}`, number),
-      ],
-      parent: parentPlace(number),
+      role,
+      runs: [countIn(`${role}:${shape}`, number), countIn(`:${shape}`, number)],
+      isUnderParent:
+        parts.length > 1 &&
+        above.get(parts.length - 1) === parts.slice(0, -1).join("."),
     };
-    if (number.kind === "digits") {
-      above.set(number.parts.length, number.parts.join("."));
+    if (kind === "digits") {
+      above.set(parts.length, parts.join("."));
     }
     return place;
   });
@@ -251,23 +247,41 @@ export const numberingOf = (
   };
 };
 
-const isFirst = ({ start }: Run) => /^[01]$/u.test(start);
+/** A number with two neighbours that count on around it is no accident. */
+const SERIES_FROM = 3;
+const HEADING_SERIES_FROM = 2;
 
-/** Enough of a list that its start is no accident. */
-const LONG_RUN = 3;
+const runLength = ({ runs: [inRole, inAll] }: NumberPlace) =>
+  Math.max(inRole.length, inAll.length);
 
-const hasRunMoved = (was: Run, is: Run, place: NumberPlace): boolean => {
-  if (place.number.kind === "letters") {
-    // "(b)" is never a figure; one alone has no list to contradict it.
-    return was.start === is.start || (was.length === 1 && is.length === 1);
-  }
-  return (
-    (isFirst(was) && isFirst(is)) ||
-    (place.number.parts.length === 1 &&
-      was.start === is.start &&
-      Math.min(was.length, is.length) >= LONG_RUN)
-  );
-};
+/** "1. Price": the one clause left is still the first of its series. */
+const isFirstClause = ({ number, runs }: NumberPlace) =>
+  number.parts.length === 1 && runs[0].start === "1";
+
+const isInSeries = (place: NumberPlace): boolean =>
+  place.role === "heading"
+    ? place.runs[0].length >= HEADING_SERIES_FROM || isFirstClause(place)
+    : place.number.opening === "sign" &&
+      runLength(place) + (place.isUnderParent ? 1 : 0) >= SERIES_FROM;
+
+/** "2.1" under "2." became "3.1" under "3.": the clause moved, not the
+ *  paragraph. */
+const hasMovedWithClause = (was: NumberPlace, is: NumberPlace): boolean =>
+  was.isUnderParent &&
+  is.isUnderParent &&
+  was.number.opening === "sign" &&
+  was.number.parts.at(-1) === is.number.parts.at(-1);
+
+/** "(b)" is never a figure, so less proof will do: both lists start alike, or
+ *  one alone has no list to contradict it. */
+const hasLetterMoved = (was: NumberPlace, is: NumberPlace): boolean =>
+  was.runs.some((run, at) => {
+    const other = is.runs[at];
+    return (
+      other !== undefined &&
+      (run.start === other.start || (run.length === 1 && other.length === 1))
+    );
+  });
 
 /** Whether the two numbers of one unchanged paragraph differ only because
  *  the paragraphs around it came, went or moved. */
@@ -275,24 +289,23 @@ export const isRenumbered = (was: NumberPlace, is: NumberPlace): boolean => {
   if (was.number.shape !== is.number.shape || was.number.kind === "fixed") {
     return false;
   }
-  const hasSameParent = parentOf(was.number) === parentOf(is.number);
   return (
-    (hasSameParent || (was.parent !== "none" && is.parent !== "none")) &&
-    was.runs.some((run, at) => {
-      const other = is.runs[at];
-      return other !== undefined && hasRunMoved(run, other, is);
-    })
+    (isInSeries(was) && isInSeries(is)) ||
+    (was.number.kind === "letters"
+      ? hasLetterMoved(was, is)
+      : hasMovedWithClause(was, is))
   );
 };
 
 /**
- * A typed number the other version lacks is no edit where that version types
- * none of its kind: Word numbers the same list there by itself.
+ * Whether a typed list lost its numbers as one, or got them: the other
+ * version types none of its kind, as where Word numbers the list by itself.
  */
-export const isNumberedByItself = (
+export const isTypedList = (
   typed: NumberPlace,
   other: DocumentNumbering,
 ): boolean =>
   !other.hasShape(typed.number.shape) &&
-  (typed.parent !== "none" || typed.number.parts.length === 1) &&
-  typed.runs.some((run) => run.length > 1 && /^(?:[01ai]|а)$/u.test(run.start));
+  (typed.isUnderParent || typed.number.parts.length === 1) &&
+  (typed.role === "heading" || typed.number.opening === "sign") &&
+  typed.runs.some((run) => run.length > 1 && /^(?:[1ai]|а)$/u.test(run.start));

@@ -295,7 +295,7 @@ test("a version says what its file was called on upload", () => {
 const DOCX = { mimeType: DOCX_MIME_TYPE, fileName: "lease.docx" };
 
 test("comparing an older version with the current one asks for those two", () => {
-  const chosen = mock();
+  const chosen = mock(() => undefined);
   const older = { ...version, file: { ...version.file, ...DOCX } };
   const newer = (versionNumber: number) => ({
     ...older,

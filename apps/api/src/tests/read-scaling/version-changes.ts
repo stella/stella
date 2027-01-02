@@ -129,6 +129,7 @@ type VersionChangesFixture = Matter & {
   database: TestDatabase;
   entityId: SafeId<"entity">;
   fieldId: SafeId<"field">;
+  previousVersionId: SafeId<"entityVersion">;
   userId: SafeId<"user">;
   versionId: SafeId<"entityVersion">;
 };
@@ -172,8 +173,11 @@ export const seedVersionChangesScaling = async (
   }
   const current =
     target.versions.at(-1) ?? panic("A seeded document has a version");
+  const previous =
+    target.versions.at(-2) ?? panic("A seeded document has two versions");
   return {
     ...matter,
+    previousVersionId: previous.versionId,
     database: withQueryLogger(database, queryCountLogger),
     entityId: target.entityId,
     fieldId: current.fieldIds.at(0) ?? panic("A seeded version has a file"),
@@ -205,6 +209,11 @@ const contextOf = ({
   params: { workspaceId, entityId, versionId },
 });
 
+const queryOf = ({ fieldId, previousVersionId }: VersionChangesFixture) => ({
+  fieldId,
+  previousVersionId,
+});
+
 const measured = async (
   read: () => Promise<{ rows: number; answer: unknown }>,
 ) =>
@@ -226,7 +235,7 @@ const versionDiffScalingScenario = {
       const answer = await versionDiff.handler(
         createTestHandlerContext<Parameters<typeof versionDiff.handler>[0]>({
           ...contextOf(fixture),
-          query: { fieldId: fixture.fieldId },
+          query: queryOf(fixture),
         }),
       );
       return "changes" in answer
@@ -247,7 +256,7 @@ const versionChangeSectionScalingScenario = {
         >({
           ...context,
           params: { ...context.params, section: 1 },
-          query: { fieldId: fixture.fieldId },
+          query: queryOf(fixture),
         }),
       );
       return "paragraphs" in answer
@@ -266,7 +275,7 @@ const versionChangeSearchScalingScenario = {
           Parameters<typeof versionChangeSearch.handler>[0]
         >({
           ...contextOf(fixture),
-          query: { fieldId: fixture.fieldId, query: "cena" },
+          query: { ...queryOf(fixture), query: "cena" },
         }),
       );
       return "sections" in answer

@@ -294,6 +294,7 @@
     "notesUnread": "Przypisy się różnią, ale nie udało się odczytać ich treści.",
     "olderVersionShown": "Wersja {version, number}. Bieżąca jest wersja {currentVersion, number}.",
     "openCurrent": "Otwórz bieżącą",
+    "paragraphNumbers": "Numery akapitów",
     "paragraphsChanged": "{count, plural, one {Zmieniono # akapit} few {Zmieniono # akapity} many {Zmieniono # akapitów} other {Zmieniono # akapitu}}",
     "paragraphsListed": "Lista zawiera pierwszych {count, number} zmienionych akapitów. Porównanie pokazuje wszystkie.",
     "peopleInDocument": "{count, plural, one {# osoba w dokumencie} few {# osoby w dokumencie} many {# osób w dokumencie} other {# osoby w dokumencie}}",

@@ -85,6 +85,7 @@ testRlsWriteWorkflow(
             createTestHandlerContext<Parameters<typeof summarize.handler>[0]>({
               ...context,
               params: { entityId: ids.entityA1, versionId: third },
+              query: {},
             });
           const versions = new Set(
             [ids.entityVersionA1, second, third].map((id, index) => ({

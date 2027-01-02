@@ -223,9 +223,12 @@ test("a change whose paragraph is gone from the open document says so", () => {
       });
     });
     expect(h.calls).toEqual([]);
-    expect(toasts.mock.calls.map(([toast]) => toast.title)).toEqual([
-      messages.fileDetail.changeNotInDocument,
-    ]);
+    expect(toasts).toHaveBeenCalledTimes(1);
+    expect(toasts).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: messages.fileDetail.changeNotInDocument,
+      }),
+    );
     expect(useInspectorCommandStore.getState().pendingDocxPlace).toBeNull();
   } finally {
     toasts.mockRestore();
@@ -250,9 +253,10 @@ test("a repeated sentence in a document edited since is shown with a word of dou
       });
     });
     expect(h.calls).toHaveLength(1);
-    expect(toasts.mock.calls.map(([toast]) => toast.title)).toEqual([
-      messages.fileDetail.changePlaceUnsure,
-    ]);
+    expect(toasts).toHaveBeenCalledTimes(1);
+    expect(toasts).toHaveBeenCalledWith(
+      expect.objectContaining({ title: messages.fileDetail.changePlaceUnsure }),
+    );
   } finally {
     toasts.mockRestore();
   }

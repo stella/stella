@@ -1,10 +1,17 @@
 import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
+import { VERSION_PREDECESSOR_CHANGED_ERROR_CODE } from "@stll/api-contract/error";
 
 import { api } from "@/lib/api";
 import type { WebApiRoutes } from "@/lib/api-contract";
-import { shouldRetryAPIRequest, unwrapApiResponse } from "@/lib/errors/api";
+import { detached } from "@/lib/detached";
+import {
+  shouldRetryAPIRequest,
+  toAPIError,
+  unwrapApiResponse,
+} from "@/lib/errors/api";
 import { stringCursorSeed } from "@/lib/infinite-query";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceQueryOptions } from "@/lib/workspaces/resource-query-options";
@@ -191,6 +198,40 @@ export type VersionChangesKey = {
   previousVersionId: string;
 };
 
+/** The two files a comparison names, so the server never answers another. */
+const comparedFiles = ({
+  fieldId,
+  previousVersionId,
+}: Pick<VersionChangesKey, "fieldId" | "previousVersionId">) => ({
+  fieldId: toSafeId<"field">(fieldId),
+  previousVersionId: toSafeId<"entityVersion">(previousVersionId),
+});
+
+type RefreshMovedPredecessorOptions = {
+  client: QueryClient;
+  entityId: string;
+  error: Parameters<typeof toAPIError>[0];
+  workspaceId: string;
+};
+
+/** Another version stands before this one now: a colleague deleted the one the
+ *  list still names. The fresh list names the right one. */
+const refreshMovedPredecessor = ({
+  client,
+  entityId,
+  error,
+  workspaceId,
+}: RefreshMovedPredecessorOptions) => {
+  if (toAPIError(error).code === VERSION_PREDECESSOR_CHANGED_ERROR_CODE) {
+    detached(
+      client.invalidateQueries({
+        queryKey: entityVersionsKeys.all({ workspaceId, entityId }),
+      }),
+      "entity-versions.refresh-moved-predecessor",
+    );
+  }
+};
+
 /** What one version changed. Saved versions never change, so neither does this. */
 export const versionChangesOptions = ({
   workspaceId,
@@ -211,15 +252,23 @@ export const versionChangesOptions = ({
       ],
       staleTime: Number.POSITIVE_INFINITY,
       retry: shouldRetryAPIRequest,
-      queryFn: async ({ signal }) => {
+      queryFn: async ({ client, signal }) => {
         const response = await api
           .entities({ workspaceId })
           .entity({ entityId })
           .versions({ versionId: toSafeId<"entityVersion">(versionId) })
           .diff.get({
-            query: { fieldId: toSafeId<"field">(fieldId) },
+            query: comparedFiles({ fieldId, previousVersionId }),
             fetch: { signal },
           });
+        if (response.error) {
+          refreshMovedPredecessor({
+            client,
+            entityId,
+            error: response.error,
+            workspaceId,
+          });
+        }
         const { changes } = unwrapApiResponse(response);
         return { changes };
       },
@@ -252,16 +301,24 @@ export const versionChangeSectionOptions = ({
       ],
       staleTime: Number.POSITIVE_INFINITY,
       retry: shouldRetryAPIRequest,
-      queryFn: async ({ signal }) => {
+      queryFn: async ({ client, signal }) => {
         const response = await api
           .entities({ workspaceId })
           .entity({ entityId })
           .versions({ versionId: toSafeId<"entityVersion">(versionId) })
           .changes({ section })
           .get({
-            query: { fieldId: toSafeId<"field">(fieldId) },
+            query: comparedFiles({ fieldId, previousVersionId }),
             fetch: { signal },
           });
+        if (response.error) {
+          refreshMovedPredecessor({
+            client,
+            entityId,
+            error: response.error,
+            workspaceId,
+          });
+        }
         return unwrapApiResponse(response);
       },
     }),
@@ -357,15 +414,23 @@ export const versionChangeSearchOptions = ({
       ],
       staleTime: Number.POSITIVE_INFINITY,
       retry: shouldRetryAPIRequest,
-      queryFn: async ({ signal }) => {
+      queryFn: async ({ client, signal }) => {
         const response = await api
           .entities({ workspaceId })
           .entity({ entityId })
           .versions({ versionId: toSafeId<"entityVersion">(versionId) })
           .changes.get({
-            query: { fieldId: toSafeId<"field">(fieldId), query },
+            query: { ...comparedFiles({ fieldId, previousVersionId }), query },
             fetch: { signal },
           });
+        if (response.error) {
+          refreshMovedPredecessor({
+            client,
+            entityId,
+            error: response.error,
+            workspaceId,
+          });
+        }
         return unwrapApiResponse(response);
       },
     }),

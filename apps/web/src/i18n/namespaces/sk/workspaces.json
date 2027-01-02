@@ -294,6 +294,7 @@
     "notesUnread": "Poznámky sa líšia, ale ich text sa nepodarilo načítať.",
     "olderVersionShown": "Verzia {version, number}. Aktuálna je verzia {currentVersion, number}.",
     "openCurrent": "Otvoriť aktuálnu",
+    "paragraphNumbers": "Čísla odsekov",
     "paragraphsChanged": "{count, plural, one {Zmenený # odsek} few {Zmenené # odseky} many {Zmeneného # odseku} other {Zmenených # odsekov}}",
     "paragraphsListed": "Zoznam obsahuje prvých {count, number} zmenených odsekov. Všetky ukáže porovnanie.",
     "peopleInDocument": "{count, plural, one {V dokumente je # človek} few {V dokumente sú # ľudia} many {V dokumente je # človeka} other {V dokumente je # ľudí}}",

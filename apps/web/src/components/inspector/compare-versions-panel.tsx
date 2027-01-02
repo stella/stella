@@ -154,6 +154,16 @@ export const CompareVersionsPanel = ({
   const [requestState, setRequestState] = useState<CompareRequestState>({
     status: "idle",
   });
+  // A kept comparison of other versions does not answer what the reader asked.
+  const [otherOutcome] = useState(() => {
+    const kept = queryClient.getQueryData(outcomeOptions.queryKey);
+    return initialSelection !== null &&
+      kept &&
+      (kept.result.baseVersionId !== initialSelection.baseVersionId ||
+        kept.result.targetVersionId !== initialSelection.targetVersionId)
+      ? kept
+      : null;
+  });
   const setOutcome = (outcome: CompareOutcome) => {
     queryClient.setQueryData(outcomeOptions.queryKey, outcome);
   };
@@ -166,7 +176,7 @@ export const CompareVersionsPanel = ({
     requested: requestedSelection,
     versions: comparableVersions,
   });
-  const outcome = outcomeQuery.data;
+  const outcome = outcomeQuery.data === otherOutcome ? null : outcomeQuery.data;
   const isRequestPending =
     requestState.status === "previewing" || requestState.status === "saving";
 

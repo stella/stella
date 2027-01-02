@@ -4,13 +4,13 @@ import { loadEntityVersionComparison } from "@/api/handlers/entities/version-dif
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
+import { buildVersionChanges } from "@/api/lib/entity-versions/version-changes";
 import { createRequestBudget } from "@/api/lib/load/request-budget";
 import {
   REQUEST_WORK_LIMIT_MS,
   requestTimeoutFor,
 } from "@/api/lib/load/request-time-limits";
 import { buildLineDiffSegments } from "@/api/lib/text-diff";
-import { buildVersionChanges } from "@/api/lib/version-changes";
 
 const config = {
   effect: "unverified",
@@ -35,7 +35,10 @@ const config = {
     entityId: resourceIdSchema("entity"),
     versionId: resourceIdSchema("entityVersion"),
   }),
-  query: v.object({ fieldId: resourceIdSchema("field") }),
+  query: v.object({
+    fieldId: resourceIdSchema("field"),
+    previousVersionId: resourceIdSchema("entityVersion"),
+  }),
   requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
 } satisfies WorkspaceHandlerConfig;
 
@@ -59,6 +62,7 @@ const versionDiff = createSafeHandler(
       entityId: params.entityId,
       versionId: params.versionId,
       fieldId: query.fieldId,
+      previousVersionId: query.previousVersionId,
       budget,
     });
 

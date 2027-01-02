@@ -294,6 +294,7 @@
     "notesUnread": "Poznámky se liší, ale jejich text se nepodařilo načíst.",
     "olderVersionShown": "Verze {version, number}. Aktuální je verze {currentVersion, number}.",
     "openCurrent": "Otevřít aktuální",
+    "paragraphNumbers": "Čísla odstavců",
     "paragraphsChanged": "{count, plural, one {Změněn # odstavec} few {Změněny # odstavce} many {Změněno # odstavce} other {Změněno # odstavců}}",
     "paragraphsListed": "Seznam obsahuje prvních {count, number} změněných odstavců. Všechny ukáže porovnání.",
     "peopleInDocument": "{count, plural, one {V dokumentu je # člověk} few {V dokumentu jsou # lidé} many {V dokumentu je # člověka} other {V dokumentu je # lidí}}",

@@ -47,7 +47,7 @@
     "apps/web/src/components/member-combobox.tsx": 1,
     "apps/web/src/components/pdf/page-organizer.tsx": 4,
     "apps/web/src/components/pdf/peek/peek-pdf-viewer.tsx": 3,
-    "apps/web/src/components/pdf/versions-sidebar.tsx": 22,
+    "apps/web/src/components/pdf/versions-sidebar.tsx": 19,
     "apps/web/src/components/person-mention-label.tsx": 1,
     "apps/web/src/components/public-law-search.tsx": 1,
     "apps/web/src/components/public-law-table/public-law-filter-popover.tsx": 1,

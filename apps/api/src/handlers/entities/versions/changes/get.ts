@@ -8,13 +8,13 @@ import { loadEntityVersionComparison } from "@/api/handlers/entities/version-dif
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
+import { readVersionChangeSection } from "@/api/lib/entity-versions/version-changes";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { createRequestBudget } from "@/api/lib/load/request-budget";
 import {
   REQUEST_WORK_LIMIT_MS,
   requestTimeoutFor,
 } from "@/api/lib/load/request-time-limits";
-import { readVersionChangeSection } from "@/api/lib/version-changes";
 
 const config = {
   effect: "unverified",
@@ -36,7 +36,10 @@ const config = {
     versionId: resourceIdSchema("entityVersion"),
     section: numberFromString(v.pipe(v.number(), v.integer(), v.minValue(0))),
   }),
-  query: v.object({ fieldId: resourceIdSchema("field") }),
+  query: v.object({
+    fieldId: resourceIdSchema("field"),
+    previousVersionId: resourceIdSchema("entityVersion"),
+  }),
   requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
 } satisfies WorkspaceHandlerConfig;
 
@@ -54,6 +57,7 @@ const versionChangeSection = createSafeHandler(
       entityId: params.entityId,
       versionId: params.versionId,
       fieldId: query.fieldId,
+      previousVersionId: query.previousVersionId,
       budget,
     });
 

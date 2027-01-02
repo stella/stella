@@ -16,7 +16,7 @@ const placeOf = (texts: readonly string[], index: number) => {
 };
 
 describe("a place in a document", () => {
-  test("leads back to the paragraph it was taken from", async () => {
+  test("document-place.round-trip", async () => {
     await assertProperty(
       "document-place.round-trip",
       fc.property(

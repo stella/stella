@@ -120,13 +120,178 @@ test("numbers that only moved are no change, at any depth", () => {
   ]);
 });
 
-test("a list Word now numbers itself lost no text", () => {
-  expect(
+test("typed numbers that came or went are told once, as minor", () => {
+  const typed = lines(
+    "1. Cena",
+    "(1) Cena je pevná.",
+    "(2) Platí se předem.",
+    "2. Doba",
+    "Smlouva trvá rok.",
+  );
+  const automatic = typed.map(({ text }) => ({
+    text: text.replace(/^(?:\d\.|\(\d\)) /u, ""),
+    ...(/^\d\./u.test(text) ? { bold: true } : {}),
+  }));
+  for (const [was, is, sign] of [
+    [typed, automatic, "-"],
+    [automatic, typed, "+"],
+  ] as const) {
+    const { changedCount, sections } = buildVersionChanges(was, is);
+    expect(changedCount).toBe(0);
+    expect(sections).toMatchObject([
+      { area: "numbers", heading: null, kind: "minor", edits: 4 },
+    ]);
+    expect(sections.at(0)?.place).not.toBeNull();
+    expect(shownChanges(was, is)).toEqual([
+      `[${sign}1. ${sign}]Cena`,
+      `[${sign}(1) ${sign}]Cena je pevná.`,
+      `[${sign}(2) ${sign}]Platí se předem.`,
+      `[${sign}2. ${sign}]Doba`,
+    ]);
+  }
+});
+
+test.each([
+  ["1.1 times the fee is due.", "2.1 times the fee is due."],
+  ["Section 1.1 applies to delays.", "Section 2.1 applies to delays."],
+  [
+    "1.0 times the annual fee is the cap.",
+    "1.1 times the annual fee is the cap.",
+  ],
+  ["2.1 times the fee is due.", "2.2 times the fee is due."],
+  ["1. patro je pronajato.", "2. patro je pronajato."],
+  ["(1) measure is due.", "(2) measure is due."],
+])("one line is no series: %s", (was, is) => {
+  for (const clause of ["1. Price", "2. Price"]) {
+    const document = (text: string) =>
+      lines(
+        ...(clause === "1. Price" ? [] : ["1. Scope", "All goods."]),
+        clause,
+        text,
+        clause === "1. Price" ? "2. Term" : "3. Term",
+        "One year.",
+      );
+    expect(
+      buildVersionChanges(document(was), document(is)).sections,
+    ).toMatchObject([{ heading: clause, kind: "figure" }]);
+  }
+});
+
+test("references that start neighbouring lines are told", () => {
+  const document = (first: number) =>
+    inClauses(
+      ...lines(
+        ...[0, 1, 2].map((at) => `Section ${first}.${at + 1} applies here.`),
+      ),
+    );
+  expect(shownChanges(document(1), document(2))).toHaveLength(3);
+});
+
+test("a gap in the numbers of clauses does not tell each clause after it", () => {
+  const document =
+    (...numbers: number[]) =>
+    (added: boolean) =>
+      lines(
+        ...numbers.flatMap((number, at) => [
+          `${number}. Oddíl ${added && at === 1 ? "nový" : LETTERS.charAt(at - (added && at > 1 ? 1 : 0))}`,
+          "Text oddílu.",
+        ]),
+      );
+  const sections = buildVersionChanges(
+    document(1, 2, 3, 5, 6, 7)(false),
+    document(1, 2, 3, 4, 6, 7, 8)(true),
+  ).sections;
+  expect(sections).toMatchObject([
+    { heading: "2. Oddíl nový", status: "added" },
+  ]);
+});
+
+const contractOf = (pairs: readonly (readonly [string, number])[]) =>
+  pairs
+    .flatMap(([word, count]) => Array.from({ length: count }, () => word))
+    .flatMap((word, at) =>
+      lines(`${at + 1}. Oddíl ${at}`, `Zde je ${word} uveden.`),
+    );
+
+test.each([
+  ["Licensor", "Licensee", "Licensee", "Licensor"],
+  ["Employer", "Buyer", "Employee", "Buyer"],
+  ["thirty", "forty", "thirteen", "forty"],
+  ["Provider", "Supplier", "provision", "supply"],
+  ["seven", "eight", "seventy", "eighty"],
+  ["Assignor", "Seller", "Assignee", "Seller"],
+])("%s to %s is not %s to %s", (from, to, otherFrom, otherTo) => {
+  const { changedCount, repeated } = buildVersionChanges(
+    contractOf([
+      [from, 3],
+      [otherFrom, 2],
+    ]),
+    contractOf([
+      [to, 3],
+      [otherTo, 2],
+    ]),
+  );
+  expect(repeated).toEqual([]);
+  expect(changedCount).toBe(5);
+});
+
+test.each([
+  ["Provider", "Supplier", "Providers", "Suppliers"],
+  ["Odběratel", "Zákazník", "Odběratelem", "Zákazníkem"],
+  ["smlouva", "dohoda", "smlouvy", "dohody"],
+])("%s to %s is also %s to %s", (from, to, otherFrom, otherTo) => {
+  const { changedCount, repeated } = buildVersionChanges(
+    contractOf([
+      [from, 3],
+      [otherFrom, 2],
+    ]),
+    contractOf([
+      [to, 3],
+      [otherTo, 2],
+    ]),
+  );
+  expect(repeated).toEqual([{ from, to, count: 5 }]);
+  expect(changedCount).toBe(0);
+});
+
+test("a replacement made throughout is still told in a note and a header", () => {
+  const document = (party: string): Source[] => [
+    ...contractOf([[party, 6]]),
+    { text: `${party} pays.`, source: NOTE_SOURCE },
+    { text: `${party} draft`, source: "header" },
+  ];
+  const { repeated, sections } = buildVersionChanges(
+    document("Seller"),
+    document("Purchaser"),
+  );
+  expect(repeated).toEqual([{ from: "Seller", to: "Purchaser", count: 6 }]);
+  expect(sections).toMatchObject([
+    { area: "margins", edits: 1 },
+    { area: "notes", edits: 1 },
+  ]);
+});
+
+test("a figure of a bracketed term is no part of a note", () => {
+  const kindOf = (was: string, is: string) =>
     buildVersionChanges(
-      lines("1. Cena je pevná.", "2. Lhůta běží."),
-      lines("Cena je pevná.", "Lhůta běží."),
-    ).sections,
-  ).toEqual([]);
+      inClauses(...lines(was)),
+      inClauses(...lines(is)),
+    ).sections.at(0)?.kind;
+  expect(
+    kindOf(
+      "[Smlouvu lze změnit do 30 dnů.]",
+      "[Smlouvu lze změnit do 60 dnů.]",
+    ),
+  ).toBe("figure");
+  expect(
+    kindOf("[Rule 4 amended 1 mars 2013.]", "[Rule 5 amended 2 mars 2014.]"),
+  ).toBe("wording");
+  expect(
+    kindOf(
+      "[Amended by No. 2 s. 16; No. 35 of 2010.]",
+      "[Amended by No. 2 Sch. 3 cl. 39; No. 35 of 2010.]",
+    ),
+  ).toBe("wording");
 });
 
 test("a clause under a number no order explains is told", () => {

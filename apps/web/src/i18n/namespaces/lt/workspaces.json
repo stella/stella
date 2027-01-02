@@ -294,6 +294,7 @@
     "notesUnread": "Išnašos skiriasi, bet jų teksto nepavyko nuskaityti.",
     "olderVersionShown": "{version, number} versija. Dabartinė yra {currentVersion, number} versija.",
     "openCurrent": "Atidaryti dabartinę",
+    "paragraphNumbers": "Pastraipų numeriai",
     "paragraphsChanged": "{count, plural, one {Pakeista # pastraipa} few {Pakeistos # pastraipos} many {Pakeista # pastraipos} other {Pakeista # pastraipų}}",
     "paragraphsListed": "Sąraše rodomos pirmosios pakeistos pastraipos ({count, number}). Visos matomos palyginime.",
     "peopleInDocument": "{count, plural, one {Dokumente # žmogus} few {Dokumente # žmonės} many {Dokumente # žmogaus} other {Dokumente # žmonių}}",

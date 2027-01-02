@@ -186,7 +186,7 @@ export const paragraphSegments = (
 
 /** The telling edit of a clause, in a few words. */
 export const excerptSegments = (runs: readonly Run[]): ReviewDiffSegment[] =>
-  changesInParagraph(runs).at(0) ?? [];
+  changesInParagraph(runs).slice(0, 1).flat();
 
 const CLAUSES_AT_A_GLANCE = 3;
 /** What a reader looks for first. */
@@ -197,16 +197,20 @@ const WEIGHT = {
   minor: 0,
 } as const satisfies Record<VersionChangeSection["kind"], number>;
 
-/** The few clauses a closed version shows, still in document order. */
+/** The few clauses a closed version shows, still in document order. Headers and
+ *  notes always stand beside them: the count of clauses leaves them out. */
 export const clausesAtAGlance = (
   sections: readonly VersionChangeSection[],
 ): VersionChangeSection[] => {
   const first = new Set(
     sections
+      .filter(({ area }) => area === "body")
       .toSorted((a, b) => WEIGHT[b.kind] - WEIGHT[a.kind] || b.edits - a.edits)
       .slice(0, CLAUSES_AT_A_GLANCE),
   );
-  return sections.filter((section) => first.has(section));
+  return sections.filter(
+    (section) => section.area !== "body" || first.has(section),
+  );
 };
 
 const RUN_FROM = 3;

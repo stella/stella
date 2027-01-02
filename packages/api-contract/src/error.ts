@@ -375,5 +375,13 @@ export const VERSION_CHANGE_SECTION_NOT_FOUND_ERROR_CODE =
 export const VERSION_PREDECESSOR_NOT_DOCX_ERROR_CODE =
   "version_predecessor_not_docx" as const;
 
+/** The version before this one is another than the client counted from. */
+export const VERSION_PREDECESSOR_CHANGED_ERROR_CODE =
+  "version_predecessor_changed" as const;
+
+/** The version holds several DOCX files, and the request names none. */
+export const VERSION_FILE_REQUIRED_ERROR_CODE =
+  "version_file_required" as const;
+
 export const SAVED_SEARCH_NOT_FOUND_ERROR_CODE =
   "saved_search_not_found" as const;
