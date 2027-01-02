@@ -13,7 +13,11 @@ import { PLAIN_TEXT_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { copyRichToClipboard, copyToClipboard } from "@stll/clipboard";
 import { ActionRowButton } from "@stll/ui/action-row";
 import { Button } from "@stll/ui/button";
-import { CopyFeedback, useCopiedFeedback } from "@stll/ui/copy-button";
+import {
+  CopyFeedback,
+  RepeatedCopyButton,
+  useCopiedFeedback,
+} from "@stll/ui/copy-button";
 import type { CopyFeedbackLabelWidth } from "@stll/ui/copy-button";
 import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
 import type { CopyToClipboardIcon } from "@stll/ui/icons";
@@ -518,5 +522,34 @@ export const ActionRowCopyControl = ({ text }: { text: string }) => {
           its own width. */}
       <CopyControlFeedback control={control} labelWidth="shown" />
     </ActionRowButton>
+  );
+};
+
+type RepeatedCopyControlProps = {
+  className?: string | undefined;
+  /** Reads what to copy from the page once the button is pressed. */
+  contentOf: (button: HTMLElement) => CopyContent | null;
+  label: string;
+};
+
+/** A Copy that a long document repeats beside each of its tables. */
+export const RepeatedCopyControl = ({
+  className,
+  contentOf,
+  label,
+}: RepeatedCopyControlProps) => {
+  const control = useCopyControl({ confirmation: "in-place" });
+  return (
+    <RepeatedCopyButton
+      className={className}
+      copied={control.copied}
+      label={useCopyControlLabel(control, label)}
+      onPress={(button) => {
+        const content = contentOf(button);
+        if (content !== null) {
+          detached(control.copy(content), "copy-control.repeated");
+        }
+      }}
+    />
   );
 };

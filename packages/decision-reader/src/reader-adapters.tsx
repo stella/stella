@@ -14,6 +14,7 @@ import type {
   CitedStatuteTarget,
   ProvisionViewPayload,
 } from "./reader-types";
+import type { TableCopyContent } from "./table-copy";
 
 export type { ReaderMessageKey } from "./reader-message-types";
 
@@ -91,6 +92,17 @@ export type ReaderPresentationAdapters = {
     | ((props: {
         anchorId: string;
         render: (state: PermalinkCopyState) => ReactElement;
+      }) => ReactElement)
+    | undefined;
+  /**
+   * Renders a table's copy button with the host's rich-text Copy; `contentOf`
+   * reads what it copies from the button pressed. Omit when the host cannot
+   * write rich text to the clipboard; no button is drawn.
+   */
+  renderTableCopy?:
+    | ((props: {
+        className: string;
+        contentOf: (button: HTMLElement) => TableCopyContent | null;
       }) => ReactElement)
     | undefined;
 };

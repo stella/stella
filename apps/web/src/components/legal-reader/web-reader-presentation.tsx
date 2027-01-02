@@ -1,12 +1,14 @@
 import type { ReactElement, ReactNode } from "react";
 
+import { useTranslations } from "use-intl";
+
 import { ReaderPresentationProvider } from "@stll/decision-reader/reader-adapters";
 import type {
   PermalinkCopyState,
   ReaderPresentationAdapters,
 } from "@stll/decision-reader/reader-adapters";
 
-import { useCopyControl } from "@/components/copy-control";
+import { RepeatedCopyControl, useCopyControl } from "@/components/copy-control";
 import { useWebReaderMessages } from "@/components/legal-reader/web-reader-messages";
 import { detached } from "@/lib/detached";
 
@@ -34,10 +36,23 @@ const PermalinkCopy = ({
   });
 };
 
+type TableCopyProps = Parameters<
+  NonNullable<ReaderPresentationAdapters["renderTableCopy"]>
+>[0];
+
+const TableCopy = ({ className, contentOf }: TableCopyProps) => (
+  <RepeatedCopyControl
+    className={className}
+    contentOf={contentOf}
+    label={useTranslations()("chat.answerTable.copy")}
+  />
+);
+
 export const useWebReaderPresentationAdapters =
   (): ReaderPresentationAdapters => ({
     messages: useWebReaderMessages(),
     renderPermalinkCopy: (props) => <PermalinkCopy {...props} />,
+    renderTableCopy: (props) => <TableCopy {...props} />,
   });
 
 export const WebReaderPresentationProvider = ({

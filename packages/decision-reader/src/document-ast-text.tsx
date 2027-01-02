@@ -61,6 +61,7 @@ import { readerHref, useSourceLinkPolicy } from "./source-link-policy";
 import type { SourceLinkPolicy } from "./source-link-policy";
 import { isAmount } from "./table-amount.logic";
 import { heldColumnCount, tableAmountColumns } from "./table-columns.logic";
+import { TableCopyButton } from "./table-copy-button";
 import { tableLayout } from "./table-full-row-spans.logic";
 import { TableScroller, tableScrollerLabel } from "./table-scroller";
 import { TextGapSentence } from "./text-gap-sentence";
@@ -2271,10 +2272,12 @@ const renderTableBlock = ({
   return (
     <div
       className={cn(
-        "group relative max-w-full",
+        // Its own layers: the copy button stands over the table alone.
+        "group relative isolate max-w-full",
         block.note?.type === "footnote" && "text-muted-foreground text-sm",
       )}
       data-note={block.note?.type}
+      data-reader-table-block=""
     >
       {permalink}
       {showTableNoteLabel && !isAddressable && (
@@ -2294,6 +2297,7 @@ const renderTableBlock = ({
           </Button>
         </span>
       )}
+      <TableCopyButton className={READER_BLOCK_CHROME_REVEAL_CLASS} />
       <TableScroller label={tableScrollerLabel(block.rows)}>
         <table
           className={cn(

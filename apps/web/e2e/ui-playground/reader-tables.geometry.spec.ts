@@ -617,3 +617,65 @@ test.describe("with a column that stays, on a phone", () => {
     });
   }
 });
+
+test("a copied table reaches the clipboard with its spans, as text and as HTML", async ({
+  browserName,
+  context,
+  page,
+}) => {
+  test.skip(browserName !== "chromium", "only Chromium lets a test read it");
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const { amounts } = await openTables(page);
+  await amounts.evaluate((table) => {
+    const [broken, formula] = table.querySelectorAll("tr").item(1).children;
+    broken?.append(document.createElement("br"), "a zisku");
+    formula?.replaceChildren("=1+1");
+  });
+  await amounts.hover();
+  const button = amounts
+    .locator("xpath=ancestor::*[@data-reader-table-block][1]")
+    .getByRole("button")
+    .first();
+  const label = (await button.getAttribute("aria-label")) ?? "";
+  await button.click();
+  // The button says so once the clipboard is written.
+  await expect(button).not.toHaveAttribute("aria-label", label);
+  const { cells, plain, styleOfFormula } = await page.evaluate(async () => {
+    const [item] = await navigator.clipboard.read();
+    const textOf = async (type: string) =>
+      item?.types.includes(type) ? await (await item.getType(type)).text() : "";
+    const html = new DOMParser().parseFromString(
+      await textOf("text/html"),
+      "text/html",
+    );
+    return {
+      cells: [...html.querySelectorAll("tr")].map((row) =>
+        [...row.children].map((cell) => ({
+          span: cell.getAttribute("colspan"),
+          text: cell.innerHTML,
+        })),
+      ),
+      plain: await textOf("text/plain"),
+      styleOfFormula:
+        html
+          .querySelector("tr:nth-of-type(2) > :nth-child(2)")
+          ?.getAttribute("style") ?? "",
+    };
+  });
+  expect(plain.split(/\r?\n/u)).toEqual([
+    "Položka\tZáklad\tSazba\tČástka v Kč",
+    "Náhrada škody a zisku\t=1+1\t14,25 %\t17 100",
+    "Náklady řízení\t3 000\t30 %\t900",
+    "Soudní poplatek\t1 000",
+    "Celkem\t\t\t19 000",
+  ]);
+  expect(cells.at(1)?.slice(0, 2)).toEqual([
+    { span: null, text: "Náhrada škody<br>a zisku" },
+    { span: null, text: "=1+1" },
+  ]);
+  expect(cells.at(-1)).toEqual([
+    { span: "3", text: "Celkem" },
+    { span: null, text: "19 000" },
+  ]);
+  expect(styleOfFormula).toContain("mso-number-format");
+});

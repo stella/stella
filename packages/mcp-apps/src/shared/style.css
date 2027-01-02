@@ -35,6 +35,8 @@
 @source "../../../decision-reader/src/source-link-policy.tsx";
 @source "../../../decision-reader/src/table-amount.logic.ts";
 @source "../../../decision-reader/src/table-columns.logic.ts";
+@source "../../../decision-reader/src/table-copy-button.tsx";
+@source "../../../decision-reader/src/table-copy.ts";
 @source "../../../decision-reader/src/table-full-row-spans.logic.ts";
 @source "../../../decision-reader/src/table-scroller.tsx";
 @source "../../../decision-reader/src/table-sideways.ts";
