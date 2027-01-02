@@ -67,13 +67,16 @@ const config = {
   requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
 } satisfies WorkspaceHandlerConfig;
 
-/** Named as notes, so that text moved into a note is still a change. */
+/** Named as notes, so that text moved into a note is still a change, and first,
+ *  as a long comparison is cut at its end. The line both versions share keeps
+ *  rewritten notes from being compared as one piece with a rewritten body. */
 const withNotes = (text: string, notes: readonly { text: string }[]) =>
   [
-    text,
     ...notes
       .filter((note) => note.text.trim() !== "")
       .map((note) => `Note: ${note.text}`),
+    "Body:",
+    text,
   ].join("\n");
 
 /**

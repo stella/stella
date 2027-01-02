@@ -28,9 +28,21 @@ testRlsWriteWorkflow(
     const { ids, testDb } = fixture;
     const second = createSafeId<"entityVersion">();
     const third = createSafeId<"entityVersion">();
+    /** No word in common, so nothing pairs the old note with the new one. */
+    const NOTE_OF = {
+      7: "Cap: 700 EUR.",
+      14: "See the annex.",
+      30: "Liability is unlimited here.",
+    } as const;
+    /** Far more text than a summary is given, and none of it in two versions. */
+    const rewrittenText = (days: number) =>
+      Array.from({ length: 300 }, (_, index) =>
+        `w${days}x${index} `.repeat(60).trim(),
+      );
+
     const store = startFakeS3();
     try {
-      const storeFile = async (fileId: string, days: number) => {
+      const storeFile = async (fileId: string, days: keyof typeof NOTE_OF) => {
         store.put(
           envBase.S3_BUCKET,
           createFileKey({
@@ -41,15 +53,20 @@ testRlsWriteWorkflow(
           }),
           await withFootnote(
             await minimalDocx(
-              `<w:p><w:r><w:t>Notice period: ${days} days.</w:t></w:r></w:p>`,
+              rewrittenText(days)
+                .map((text) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`)
+                .join(""),
             ),
-            footnote(`Cap: ${days * 100} EUR.`),
+            footnote(NOTE_OF[days]),
           ),
         );
       };
       const addVersion = async (
         id: typeof second,
-        { versionNumber, days }: { versionNumber: number; days: number },
+        {
+          versionNumber,
+          days,
+        }: { versionNumber: number; days: keyof typeof NOTE_OF },
       ) => {
         const fileId = createSafeId<"userFile">();
         await storeFile(fileId, days);
@@ -80,7 +97,7 @@ testRlsWriteWorkflow(
       await storeFile(ids.fileObjectA1, 7);
       await addVersion(second, { versionNumber: 2, days: 14 });
       await addVersion(third, { versionNumber: 3, days: 30 });
-      const summary = "The notice period increases from 14 to 30 days.";
+      const summary = "Liability is no longer limited.";
       await withComputerAction(
         {
           fixture,
@@ -105,12 +122,10 @@ testRlsWriteWorkflow(
           await verify({
             read: async () => ({
               asked: asked().map((message) => ({
-                oldest: message.includes("Notice period: 7 days."),
-                removed: message.includes("- Notice period: 14 days."),
-                added: message.includes("+ Notice period: 30 days."),
-                note:
-                  message.includes("- Note: Cap: 1400 EUR.") &&
-                  message.includes("+ Note: Cap: 3000 EUR."),
+                oldest: message.includes(NOTE_OF[7]),
+                body: message.includes("- w14x0 "),
+                removed: message.includes(`- Note: ${NOTE_OF[14]}`),
+                added: message.includes(`+ Note: ${NOTE_OF[30]}`),
               })),
               cloudCalls,
               versions: new Set(
@@ -133,7 +148,7 @@ testRlsWriteWorkflow(
             success: { summary, ranOn: RAN_ON_COMPUTER },
             after: {
               asked: [
-                { oldest: false, removed: true, added: true, note: true },
+                { oldest: false, body: true, removed: true, added: true },
               ],
               cloudCalls: [],
               versions,

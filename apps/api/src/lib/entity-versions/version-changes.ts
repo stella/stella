@@ -666,10 +666,52 @@ type ChangedParagraphsOptions = {
   isOver: () => boolean;
 };
 
-/** "2.", "2)", "(2)", "(b)"; "2.1" and "Section 2." can be more than that. */
-const LIST_LABEL = /^(?:\d+\.|\(?(?:\d+\p{Ll}{0,2}|\p{Ll}+)\))$/u;
-const isLabelOrNone = ({ number }: Line) =>
-  number === "" || LIST_LABEL.test(number.trim());
+/** "(b)", never a figure, or no label at all. */
+const LETTER_LABEL_OR_NONE = /^(?:\(?\p{Ll}+\))?$/u;
+/** "2.", "2)", "(2)"; "2.1" and "Section 2." can be more than that. */
+const DIGIT_LABEL = /^(?:\d+\.|\(?\d+\p{Ll}{0,2}\))$/u;
+
+/** A paragraph with the one before and the one after it in its clause. */
+type PlacedLine = { line: Line; beside: readonly Line[] };
+
+const placedLine = (lines: readonly Line[], index: number, line: Line) => ({
+  line,
+  beside: [lines[index - 1], lines[index + 1]]
+    .filter((near) => near !== undefined)
+    // What moved to another clause is missing between two lines.
+    .filter((near) => Math.abs(near.at - line.at) === 1),
+});
+
+const labelOf = ({ number }: Line) => number.trim();
+const labelShape = (line: Line) => labelOf(line).replace(/\d+\p{Ll}*/u, "0");
+
+const isListed = ({ beside, line }: PlacedLine) =>
+  beside.some((near) => labelShape(near) === labelShape(line));
+
+/** "(2)" became "(1)" as the "(1)" beside it went, with no list left to see. */
+const hasTakenLabel = (from: PlacedLine, to: PlacedLine) =>
+  from.beside.some((near) => labelOf(near) === labelOf(to.line)) &&
+  labelShape(from.line) === labelShape(to.line);
+
+/** Whether only the list label differs. A digit alone can be a figure ("15.
+ *  den"), so it takes a list around it to call it a label. */
+const differsInLabel = (was: PlacedLine, is: PlacedLine): boolean => {
+  const labels = [labelOf(was.line), labelOf(is.line)];
+  if (was.line.body !== is.line.body || labels[0] === labels[1]) {
+    return false;
+  }
+  if (labels.every((label) => LETTER_LABEL_OR_NONE.test(label))) {
+    return true;
+  }
+  return (
+    labels.every(
+      (label) => DIGIT_LABEL.test(label) || LETTER_LABEL_OR_NONE.test(label),
+    ) &&
+    ((isListed(was) && isListed(is)) ||
+      hasTakenLabel(was, is) ||
+      hasTakenLabel(is, was))
+  );
+};
 
 /** What changed in one paragraph: with its number, unless that only moved. */
 const changedLine = (
@@ -703,8 +745,6 @@ const changedLine = (
       ...numbers.filter(({ text }) => text !== ""),
       ...buildWordDiffRuns(was.body, is.body),
     ]),
-    isRelabelled:
-      was.body === is.body && isLabelOrNone(was) && isLabelOrNone(is),
     line: is.at,
     number: "",
   };
@@ -757,7 +797,13 @@ const changedParagraphs = ({
             if (agree(was, is)) {
               settle(matching, was, is);
             } else {
-              changed.push(changedLine(was, is, matching));
+              changed.push({
+                ...changedLine(was, is, matching),
+                isRelabelled: differsInLabel(
+                  placedLine(wasLines, wasAt, was),
+                  placedLine(isLines, isAt, is),
+                ),
+              });
             }
           }
           wasAt += 1;

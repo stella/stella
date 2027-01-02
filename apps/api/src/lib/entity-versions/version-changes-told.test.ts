@@ -164,6 +164,12 @@ test.each([
     "1.1 times the annual fee is the cap.",
   ],
   ["2.1 times the fee is due.", "2.2 times the fee is due."],
+  ["1. patro je pronajato.", "2. patro je pronajato."],
+  ["(1) measure is due.", "(2) measure is due."],
+  [
+    "15. den každého měsíce je dnem splatnosti.",
+    "25. den každého měsíce je dnem splatnosti.",
+  ],
 ])("one line is no series: %s", (was, is) => {
   for (const clause of ["1. Price", "2. Price"]) {
     const document = (text: string) =>
@@ -178,6 +184,27 @@ test.each([
       buildVersionChanges(document(was), document(is)).sections,
     ).toMatchObject([{ heading: clause, kind: "figure" }]);
   }
+});
+
+test("a moved payment day is not hidden by a comma beside it", () => {
+  const document = (day: number, comma: string) =>
+    inClauses(
+      ...lines(
+        `Cena je splatná měsíčně${comma} a to převodem.`,
+        `${day}. den každého měsíce je dnem splatnosti.`,
+      ),
+    );
+  const { sections } = buildVersionChanges(document(15, ""), document(25, ","));
+  expect(sections).toMatchObject([
+    {
+      kind: "figure",
+      excerpt: [
+        { kind: "del", text: "15. " },
+        { kind: "ins", text: "25. " },
+        { kind: "same" },
+      ],
+    },
+  ]);
 });
 
 test("references that start neighbouring lines are told", () => {
