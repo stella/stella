@@ -453,5 +453,247 @@
     ],
     "plausible": false,
     "translateTo": "en"
+  },
+  {
+    "name": "a Czech contrast keeps both sides",
+    "transcript": "Platí kupující, ehm, ne prodávající, do 15. března.",
+    "segments": [
+      {
+        "type": "text",
+        "text": "Platí kupující, ne prodávající, do 15. března.",
+        "bold": false
+      }
+    ],
+    "plausible": true
+  },
+  {
+    "name": "a Czech contrast is not a self-correction",
+    "transcript": "Platí kupující, ehm, ne prodávající, do 15. března.",
+    "segments": [
+      {
+        "type": "text",
+        "text": "Platí prodávající, do 15. března.",
+        "bold": false
+      }
+    ],
+    "plausible": false
+  },
+  {
+    "name": "a Czech contrast with its sides swapped is refused",
+    "transcript": "Platí kupující, ehm, ne prodávající, do 15. března.",
+    "segments": [
+      {
+        "type": "text",
+        "text": "Platí prodávající, ne kupující, do 15. března.",
+        "bold": false
+      }
+    ],
+    "plausible": false
+  },
+  {
+    "name": "a Slovak contrast keeps both sides",
+    "transcript": "Lehota je do piatku, nie do pondelka.",
+    "segments": [
+      {
+        "type": "text",
+        "text": "Lehota je do piatku, nie do pondelka.",
+        "bold": false
+      }
+    ],
+    "plausible": true
+  },
+  {
+    "name": "a Slovak contrast is not a self-correction",
+    "transcript": "Lehota je do piatku, nie do pondelka.",
+    "segments": [
+      { "type": "text", "text": "Lehota je do pondelka.", "bold": false }
+    ],
+    "plausible": false
+  },
+  {
+    "name": "a Slovak contrast with its sides swapped is refused",
+    "transcript": "Lehota je do piatku, nie do pondelka.",
+    "segments": [
+      {
+        "type": "text",
+        "text": "Lehota je do pondelka, nie do piatku.",
+        "bold": false
+      }
+    ],
+    "plausible": false
+  },
+  {
+    "name": "a German contrast keeps both sides",
+    "transcript": "Zahlen muss der Mieter, nicht der Vermieter.",
+    "segments": [
+      {
+        "type": "text",
+        "text": "Zahlen muss der Mieter, nicht der Vermieter.",
+        "bold": false
+      }
+    ],
+    "plausible": true
+  },
+  {
+    "name": "a German contrast is not a self-correction",
+    "transcript": "Zahlen muss der Mieter, nicht der Vermieter.",
+    "segments": [
+      { "type": "text", "text": "Zahlen muss der Vermieter.", "bold": false }
+    ],
+    "plausible": false
+  },
+  {
+    "name": "a German contrast with its sides swapped is refused",
+    "transcript": "Zahlen muss der Mieter, nicht der Vermieter.",
+    "segments": [
+      {
+        "type": "text",
+        "text": "Zahlen muss der Vermieter, nicht der Mieter.",
+        "bold": false
+      }
+    ],
+    "plausible": false
+  },
+  {
+    "name": "a English contrast keeps both sides",
+    "transcript": "The buyer is Smith, not Jones.",
+    "segments": [
+      {
+        "type": "text",
+        "text": "The buyer is Smith, not Jones.",
+        "bold": false
+      }
+    ],
+    "plausible": true
+  },
+  {
+    "name": "a English contrast is not a self-correction",
+    "transcript": "The buyer is Smith, not Jones.",
+    "segments": [
+      { "type": "text", "text": "The buyer is Jones.", "bold": false }
+    ],
+    "plausible": false
+  },
+  {
+    "name": "a English contrast with its sides swapped is refused",
+    "transcript": "The buyer is Smith, not Jones.",
+    "segments": [
+      {
+        "type": "text",
+        "text": "The buyer is Jones, not Smith.",
+        "bold": false
+      }
+    ],
+    "plausible": false
+  },
+  {
+    "name": "a Polish contrast keeps both sides",
+    "transcript": "Płaci kupujący, nie sprzedający.",
+    "segments": [
+      {
+        "type": "text",
+        "text": "Płaci kupujący, nie sprzedający.",
+        "bold": false
+      }
+    ],
+    "plausible": true
+  },
+  {
+    "name": "a Polish contrast is not a self-correction",
+    "transcript": "Płaci kupujący, nie sprzedający.",
+    "segments": [
+      { "type": "text", "text": "Płaci sprzedający.", "bold": false }
+    ],
+    "plausible": false
+  },
+  {
+    "name": "a Polish contrast with its sides swapped is refused",
+    "transcript": "Płaci kupujący, nie sprzedający.",
+    "segments": [
+      {
+        "type": "text",
+        "text": "Płaci sprzedający, nie kupujący.",
+        "bold": false
+      }
+    ],
+    "plausible": false
+  },
+  {
+    "name": "a contrast that lost the side before the negation is refused",
+    "transcript": "Platí kupující, ne prodávající.",
+    "segments": [
+      { "type": "text", "text": "Platí, ne prodávající.", "bold": false }
+    ],
+    "plausible": false
+  },
+  {
+    "name": "a contrast that lost the side after the negation is refused",
+    "transcript": "Platí kupující, ne prodávající.",
+    "segments": [
+      { "type": "text", "text": "Platí kupující, ne.", "bold": false }
+    ],
+    "plausible": false
+  },
+  {
+    "name": "a contrast of names keeps both names",
+    "transcript": "Je to Nováková, ne Novák.",
+    "segments": [{ "type": "text", "text": "Je to Novák.", "bold": false }],
+    "plausible": false
+  },
+  {
+    "name": "a contrast of numbers keeps both numbers",
+    "transcript": "Je to 42, ne 24 dní.",
+    "segments": [{ "type": "text", "text": "Je to 24 dní.", "bold": false }],
+    "plausible": false
+  },
+  {
+    "name": "a contrast of spoken numbers may be written in digits",
+    "transcript": "It is due on the tenth, not the twentieth.",
+    "segments": [
+      {
+        "type": "text",
+        "text": "It is due on the 10th, not the 20th.",
+        "bold": false
+      }
+    ],
+    "plausible": true
+  },
+  {
+    "name": "a filler before a negation may be left out",
+    "transcript": "Well, not every buyer agreed.",
+    "segments": [
+      { "type": "text", "text": "Not every buyer agreed.", "bold": false }
+    ],
+    "plausible": true
+  },
+  {
+    "name": "a contrast may be put the other way round",
+    "transcript": "Platí kupující, ne prodávající.",
+    "segments": [
+      {
+        "type": "text",
+        "text": "Ne prodávající, ale kupující platí.",
+        "bold": false
+      }
+    ],
+    "plausible": true
+  },
+  {
+    "name": "a contrast with a dictated comma keeps its sides",
+    "transcript": "platí kupující čárka ne prodávající tečka",
+    "segments": [
+      {
+        "type": "text",
+        "text": "Platí prodávající, ne kupující.",
+        "bold": false
+      }
+    ],
+    "plausible": false
+  },
+  {
+    "name": "a negation set off on both sides still corrects",
+    "transcript": "Platí prodávající, ne, kupující.",
+    "segments": [{ "type": "text", "text": "Platí kupující.", "bold": false }],
+    "plausible": true
   }
 ]
