@@ -1797,6 +1797,21 @@ const attachmentChange = (
 };
 
 /**
+ * The host a stored attachment still belongs to when a raw rewrite meets other
+ * bytes at its target, or null when no attached raw pointer exists to retain.
+ */
+const retainedHostOnTargetMismatch = (
+  stored: StoredAttachment | undefined,
+): SafeId<"caseLawDecision"> | null => {
+  if (stored === undefined) {
+    return null;
+  }
+  return stored.hostDecisionId !== null && stored.sourceRawS3Key !== null
+    ? stored.hostDecisionId
+    : null;
+};
+
+/**
  * The write-time step of a source that declares `HeldDecisionAttachment`:
  * attach the record to the one held decision it names, park it when several
  * or a withdrawn one match, or hand it back to be written as a decision of
@@ -1913,11 +1928,15 @@ export const attachToHeldDecision = async (
         key: targetMismatchKey,
         storedKey: stored?.sourceRawS3Key ?? null,
       });
-      if (stored !== undefined) {
+      const retainedHostId = retainedHostOnTargetMismatch(stored);
+      if (retainedHostId !== null) {
         return Result.ok(
           writeRoute === "own-row"
             ? { type: "own-row" }
-            : settled({ type: "unchanged", hostDecisionId: host.id }),
+            : settled({
+                type: "unchanged",
+                hostDecisionId: retainedHostId,
+              }),
         );
       }
     }

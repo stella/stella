@@ -1781,24 +1781,36 @@ describe("the older layout's dry run", () => {
     // A payload in its own prefix naming the older layout: the pointer alone
     // would call this source clean.
     const own = (await rowOf(current))?.sourceRawS3Key ?? "";
-    const ownEnvelope = new TextDecoder().decode(
-      fake.objects.get(bucketId(own))?.bytes,
+    const legacyFileBytes =
+      fake.objects.get(bucketId(a.fileKey))?.bytes ??
+      panic("The fixture stores the older-layout file");
+    const namingLegacyEnvelope = encodeSourceRawEnvelope(
+      { listing: "{}" },
+      {
+        "document-file": {
+          location: a.fileKey,
+          sha256: sha256(legacyFileBytes),
+          contentType: "application/pdf",
+          byteLength: legacyFileBytes.byteLength,
+        },
+      },
     );
+    const namingLegacyKey = `${prefixOf(sourceId, current)}payloads/${sha256(namingLegacyEnvelope)}`;
     fake.put(
       envBase.S3_BUCKET,
-      own,
-      ownEnvelope.replace(
-        keysUnder(prefixOf(sourceId, current)).find(
-          (key) => !key.includes("/payloads/"),
-        ) ?? "",
-        () => a.fileKey,
-      ),
+      namingLegacyKey,
+      namingLegacyEnvelope,
       SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
     );
+    await db
+      .update(caseLawDecisions)
+      .set({ sourceRawS3Key: namingLegacyKey })
+      .where(eq(caseLawDecisions.id, current));
     const requestsBeforePayload = fake.requests.length;
     expect(await sweepLegacy(sourceId)).toMatchObject({
       type: "refused",
       reason: "payload",
+      census: { migrated: 1, unmovable: 0 },
     });
     expect(
       fake.requests
@@ -1806,12 +1818,11 @@ describe("the older layout's dry run", () => {
         .filter(({ method }) => ["PUT", "DELETE", "COPY"].includes(method)),
     ).toEqual([]);
     expect(stored(a.fileKey)).toBe(true);
-    fake.put(
-      envBase.S3_BUCKET,
-      own,
-      ownEnvelope,
-      SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
-    );
+    await db
+      .update(caseLawDecisions)
+      .set({ sourceRawS3Key: own })
+      .where(eq(caseLawDecisions.id, current));
+    fake.objects.delete(bucketId(namingLegacyKey));
 
     const rowsBefore = await db
       .select()

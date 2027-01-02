@@ -103,6 +103,12 @@ export const watchStoredCopyFailures = () => {
             event === "case_law.ingestion.canary_stored_copy_unreadable",
         )
         .map(([, attributes]) => attributes),
+    mismatches: () =>
+      warn.mock.calls
+        .filter(
+          ([event]) => event === "case_law.document_canary.payload_mismatched",
+        )
+        .map(([, attributes]) => attributes),
     restore: () => {
       warn.mockRestore();
       error.mockRestore();

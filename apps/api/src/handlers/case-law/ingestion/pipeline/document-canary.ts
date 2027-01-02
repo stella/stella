@@ -579,6 +579,7 @@ type CandidateListing = (
 ) & { presence?: SourceRawPartPresence };
 
 const prepareCandidateListing = async ({
+  sourceId,
   candidate,
   adapterKey,
   requiredPart,
@@ -588,6 +589,7 @@ const prepareCandidateListing = async ({
   readStoredRaw,
 }: Pick<
   ReadCanaryOptions,
+  | "sourceId"
   | "adapterKey"
   | "requiredPart"
   | "signal"
@@ -633,6 +635,15 @@ const prepareCandidateListing = async ({
         ),
     );
     if (read.status === "error") {
+      if (isStoredPayloadMismatch(read.error)) {
+        logger.warn("case_law.document_canary.payload_mismatched", {
+          sourceId,
+          decisionId: candidate.id,
+          documentId: candidate.documentId,
+          phase: "listing",
+          key: storedRawKey,
+        });
+      }
       return { type: "stored-listing-error", error: read.error };
     }
     const bytes = read.value;
@@ -921,6 +932,7 @@ const readCanaryOutcome = async ({
       }
       if (candidate.partPresence === null) {
         const listing = await prepareCandidateListing({
+          sourceId,
           candidate,
           identityOfStoredListing,
           ...readOptions,
@@ -973,6 +985,7 @@ const readCanaryOutcome = async ({
       storedText ??
       historical.get(candidate.id) ??
       (await prepareCandidateListing({
+        sourceId,
         candidate,
         identityOfStoredListing,
         ...readOptions,

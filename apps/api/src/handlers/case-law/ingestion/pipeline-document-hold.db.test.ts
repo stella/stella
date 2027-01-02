@@ -1882,6 +1882,15 @@ describe("the stored canary of a held document", () => {
         expect(failures.records()).toEqual([
           expect.objectContaining({ decisionId: canaryId, phase: "listing" }),
         ]);
+        expect(failures.mismatches()).toEqual([
+          expect.objectContaining({
+            sourceId,
+            decisionId: canaryId,
+            documentId: id,
+            phase: "listing",
+            key,
+          }),
+        ]);
       } finally {
         failures.restore();
       }
