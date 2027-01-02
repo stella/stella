@@ -144,6 +144,8 @@ const SECRET_KEY_LINES: readonly ((key: string) => string)[] = [
   (key) => `{ secretAccessKey: '${key}' }`,
   (key) => `<SecretAccessKey>${key}</SecretAccessKey>`,
   (key) => `Secret access key: ${key}.`,
+  (key) => JSON.stringify(`ok\nAWS_SECRET_ACCESS_KEY=${key}`),
+  (key) => `\u001B[31mAWS_SECRET_ACCESS_KEY=${key}`,
 ];
 
 describe("credentials in ordinary output", () => {
@@ -241,6 +243,8 @@ describe("credentials in ordinary output", () => {
       `secret_access_key = ${COMMIT}`,
       "const secretAccessKey = process.env.AWS_SECRET_ACCESS_KEY;",
       `secret_access_key = ${AWS_SECRET_KEY}${AWS_SECRET_KEY}`,
+      `secret_access_key = ${AWS_SECRET_KEY}_ef`,
+      `secret_access_key = ${AWS_SECRET_KEY}.ts`,
     ]) {
       expect(sanitizeOutputCredentials(benign)).toBe(benign);
     }
@@ -257,6 +261,41 @@ describe("credentials in ordinary output", () => {
       AWS_SECRET_KEY,
     );
     expect(sanitizeFieldCredentials("line", CREDENTIALS.github)).toBe(REDACTED);
+  });
+
+  test("a field loses what the JSON it is streamed as loses", () => {
+    const names = [
+      "SecretAccessKey",
+      "prod-aws-secret-access-key",
+      "aws.secret_access_key",
+      "notasecretaccesskey",
+      "title",
+    ];
+    const values = [
+      AWS_SECRET_KEY,
+      `${AWS_SECRET_KEY}\n`,
+      `${AWS_SECRET_KEY}.ts`,
+      ` ${AWS_SECRET_KEY}`,
+      `SecretAccessKey: ${AWS_SECRET_KEY}`,
+      COMMIT,
+    ];
+    for (const name of names) {
+      for (const value of values) {
+        expect({ [name]: sanitizeFieldCredentials(name, value) }).toEqual(
+          JSON.parse(
+            sanitizeOutputCredentials(JSON.stringify({ [name]: value })),
+          ),
+        );
+      }
+    }
+    expect(
+      sanitizeFieldCredentials("aws.secret_access_key", `${AWS_SECRET_KEY}\n`),
+    ).toBe(`${REDACTED}\n`);
+  });
+
+  test("text that can no longer be a secret access key is not held back", () => {
+    const text = `secret_access_key = ${"Aa".repeat(40)}`;
+    expect(openCredentialStart(text)).toBe(text.length);
   });
 
   test("redacting redacted text changes nothing", async () => {

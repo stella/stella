@@ -139,29 +139,28 @@ const SECRET_KEY_NAME = "(?:aws[_ -]?)?secret[_ -]?access[_ -]?key";
 const SECRET_KEY_SEPARATOR = String.raw`\\?["']?(?:\s{0,8}(?:[:=]>?|>)\s{0,8}|\s{1,8})\\?["']?`;
 const SECRET_KEY_CHARACTERS = "[A-Za-z0-9/+]";
 const SECRET_KEY_REGEX = new RegExp(
-  `(${SECRET_KEY_NAME_START}${SECRET_KEY_NAME}${SECRET_KEY_SEPARATOR})(${SECRET_KEY_CHARACTERS}{40})(?![A-Za-z0-9/+=])`,
+  `(${SECRET_KEY_NAME_START}${SECRET_KEY_NAME}${SECRET_KEY_SEPARATOR})(${SECRET_KEY_CHARACTERS}{40})(?![A-Za-z0-9/+=_-]|\\.[A-Za-z0-9])`,
   "giu",
 );
-const SECRET_KEY_FIELD_REGEX = new RegExp(`(?:^|_)${SECRET_KEY_NAME}$`, "iu");
-const SECRET_KEY_VALUE_REGEX = /^[A-Za-z0-9/+]{40}$/u;
 /** A commit or another hash in hex has letters of one case only. */
 const isSecretKeyValue = (value: string) =>
-  SECRET_KEY_VALUE_REGEX.test(value) &&
-  /[a-z]/u.test(value) &&
-  /[A-Z]/u.test(value);
+  /[a-z]/u.test(value) && /[A-Z]/u.test(value);
 
 type Redact = (kept: string) => string;
+const markRedacted: Redact = (kept) => `${kept}${REDACTED_SECRET}`;
+
+const redactSecretKeys = (input: string, redact: Redact): string =>
+  input.replace(SECRET_KEY_REGEX, (match, name: string, value: string) =>
+    isSecretKeyValue(value) ? redact(name) : match,
+  );
 
 /** The credentials recognized in any text, whatever it is about. */
 const redactCertainCredentials = (input: string, redact: Redact): string =>
-  input
+  redactSecretKeys(input, redact)
     .replace(PRIVATE_KEY_REGEX, (match, _header: string, body: string) =>
       PRIVATE_KEY_LINE.test(body) ? redact("") : match,
     )
     .replace(ISSUED_TOKEN_REGEX, () => redact(""))
-    .replace(SECRET_KEY_REGEX, (match, name: string, value: string) =>
-      isSecretKeyValue(value) ? redact(name) : match,
-    )
     .replace(AUTHORIZATION_REGEX, (match, scheme: string, value: string) =>
       OPAQUE_VALUE.test(value) ? redact(scheme) : match,
     )
@@ -182,19 +181,23 @@ const redactCertainCredentials = (input: string, redact: Redact): string =>
  * Redacting redacted text changes nothing.
  */
 export const sanitizeOutputCredentials = (input: string): string =>
-  redactCertainCredentials(input, (kept) => `${kept}${REDACTED_SECRET}`);
+  redactCertainCredentials(input, markRedacted);
 
 /**
  * `value` without the credentials it holds, where `name` is the field that
- * holds it: some are marked only by that name.
+ * holds it: some are marked only by that name. The pair is read as JSON spells
+ * it, so a field and the text it was streamed as lose the same credentials.
  */
 export const sanitizeFieldCredentials = (
   name: string,
   value: string,
-): string =>
-  SECRET_KEY_FIELD_REGEX.test(name) && isSecretKeyValue(value)
-    ? REDACTED_SECRET
-    : sanitizeOutputCredentials(value);
+): string => {
+  const start = `"${name}":"`;
+  const pair = redactSecretKeys(`${start}${value}"`, markRedacted);
+  return sanitizeOutputCredentials(
+    pair.startsWith(start) ? pair.slice(start.length, -1) : value,
+  );
+};
 
 /** The longest unfinished credential a text's end is searched for. */
 const OPEN_CREDENTIAL_MAX_CHARS = 16 * 1024;
@@ -245,13 +248,16 @@ const OPEN_CREDENTIAL_REGEXES = [
     "iu",
   ),
   new RegExp(
-    `${SECRET_KEY_NAME_START}${SECRET_KEY_NAME}(?:\\\\?["']?|${SECRET_KEY_SEPARATOR}${SECRET_KEY_CHARACTERS}*|\\\\?["']?\\s{0,8}[:=]?>?)$`,
+    `${SECRET_KEY_NAME_START}${SECRET_KEY_NAME}(?:\\\\?["']?|${SECRET_KEY_SEPARATOR}${SECRET_KEY_CHARACTERS}{0,40}\\.?|\\\\?["']?\\s{0,8}[:=]?>?)$`,
     "iu",
   ),
   new RegExp(
     `${SECRET_KEY_NAME_START}(?:${SECRET_KEY_NAME_PREFIXES.join("|")})$`,
     "iu",
   ),
+  // An escape or a color code, after which a name may start.
+  /\\$/u,
+  /\[[0-9;]{0,16}$/u,
   /:\/{0,2}$/u,
   /:\/\/[^\s/?#@"`<>\\[\]{}|^]+$/u,
   /-{1,5}$/u,
