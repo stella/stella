@@ -5,6 +5,7 @@ import { eq, sql } from "drizzle-orm";
 
 import { compareCodeUnit } from "@stll/collation";
 import { defaultConfig, initialBatchState } from "@stll/db-load-gate/health";
+import { waitForExternalState } from "@stll/property-testing/external-state";
 
 import {
   caseLawDecisions,
@@ -57,6 +58,8 @@ const SEEDED =
 /** The shard lastmod every seeded decision carries but one per month. */
 const SEEDED_UPDATE = new Date("2024-07-01T00:00:00Z");
 const NEWEST_UPDATE = new Date("2024-07-02T09:30:00Z");
+/** How long another database's transaction may stay open beside the drain. */
+const SETTLED_CHANGES_WAIT_MS = 120_000;
 
 const dayOf = (date: Date) => date.toISOString().slice(0, 10);
 
@@ -263,6 +266,32 @@ if (!databaseUrl || !enabled) {
             changeRowBudget: 10_000,
             discoveryTargetBudget: 64,
           };
+          // A tick retires a logged change once every transaction of the
+          // cluster that was open beside it has ended, other databases'
+          // included. Each tick starts at that event, so the tick count
+          // measures the drain's own work.
+          const loggedChangesSettled = async () =>
+            await waitForExternalState({
+              description:
+                "every logged sitemap change is older than the cluster's oldest open transaction",
+              read: async () => {
+                const settled = executedRows(
+                  await isolated.execute(sql`
+                    SELECT 1 AS settled
+                    WHERE NOT EXISTS (
+                      SELECT 1 FROM case_law_sitemap_changes
+                      WHERE xact >= pg_snapshot_xmin(pg_current_snapshot())
+                    ) AND NOT EXISTS (
+                      SELECT 1 FROM case_law_sitemap_drain_progress
+                      WHERE covered_before >= pg_snapshot_xmin(pg_current_snapshot())
+                    )
+                  `),
+                );
+                return settled.length === 1;
+              },
+              timeoutMs: SETTLED_CHANGES_WAIT_MS,
+            });
+          await loggedChangesSettled();
           let drained = await refreshCaseLawSitemapShards(
             isolatedRefresh,
             tickOptions,
@@ -273,6 +302,7 @@ if (!databaseUrl || !enabled) {
             tick += 1
           ) {
             // db-await-in-loop: consecutive scheduler runs drain the enrolled countries
+            await loggedChangesSettled();
             drained = await refreshCaseLawSitemapShards(
               isolatedRefresh,
               tickOptions,
