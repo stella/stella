@@ -195,6 +195,7 @@ async fn synchronize(
   )
   .await?;
   state.lock().map_err(|_error| ())?.acknowledge(&groups)?;
+  drop(account);
   Ok(status)
 }
 
