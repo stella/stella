@@ -1,5 +1,11 @@
 # @stll/ui
 
+## 0.149.0
+
+### Minor Changes
+
+- [#14141](https://github.com/stella/stella/pull/14141) [`b8b5355`](https://github.com/stella/stella/commit/b8b535596ac7cba793dc7963c33a00ec0211b6d8) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `LinkedInLogoIcon` to the brand icons and use the original artwork proportions for `XLogoIcon`.
+
 ## 0.148.0
 
 ### Minor Changes
