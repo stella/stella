@@ -1,0 +1,22 @@
+{
+  "id": "no-rm-retry-options",
+  "rules": ["no-rm-retry-options/no-rm-retry-options"],
+  "type": "changed-lines",
+  "expiresAt": "2027-01-08T00:00:00.000Z",
+  "check": [
+    "bun",
+    "lint",
+    "--no-script",
+    "--flavor=oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-rm-retry-options/no-rm-retry-options",
+    "apps",
+    "packages",
+    "scripts",
+    ".oxlint-plugins"
+  ]
+}

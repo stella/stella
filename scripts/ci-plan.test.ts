@@ -2978,6 +2978,7 @@ test("every file the Windows script job runs selects it", () => {
     .split(/\s+/u)
     .filter((argument) => argument.endsWith(".ts"));
   expect(files.length).toBeGreaterThan(0);
+  expect(files.filter((file) => !existsSync(file))).toEqual([]);
   for (const file of [
     ...files,
     ...files.map((name) => name.replace(".test.ts", ".ts")),

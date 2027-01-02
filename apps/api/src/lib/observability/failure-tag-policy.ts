@@ -335,6 +335,7 @@ export const TAGGED_FAILURE_REASON = {
   FileScanRejectedError: "tagged_failure",
   FindokResponseError: "tagged_failure",
   FlowStepError: "tagged_failure",
+  FolderNotRemovedError: "tagged_failure",
   FolioCollabSnapshotStoreError: "tagged_failure",
   FolioRoomSnapshotError: "tagged_failure",
   FreeTierPolicyMissingError: "tagged_failure",

@@ -318,6 +318,7 @@ export const FAILURE_TAGS = [
   "FileScanRejectedError",
   "FindokResponseError",
   "FlowStepError",
+  "FolderNotRemovedError",
   "FolioCollabSnapshotStoreError",
   "FolioRoomSnapshotError",
   "FreeTierPolicyMissingError",

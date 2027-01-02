@@ -21,7 +21,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
+import {
+  FolderNotRemovedError,
+  removeFolder,
+} from "@stll/concurrency/remove-folder";
 import type { Fetcher } from "@stll/fetch";
+import { waitForExternalState } from "@stll/property-testing/external-state";
 
 import {
   AGY_CLI_VERSION,
@@ -46,7 +51,10 @@ import {
   harnessSessionId,
 } from "../events";
 import { HARNESS_TOOL_NAMES } from "../tool-parts";
-import { createAcpHarnessAdapter } from "./adapter";
+import {
+  type AcpHarnessAdapterOptions,
+  createAcpHarnessAdapter,
+} from "./adapter";
 import { ANTIGRAVITY_CLI } from "./antigravity";
 import { CHAT_ANSWERS_MAX, ChatAnswers } from "./chat-answers";
 import type { AcpAgentDefinition } from "./definition";
@@ -90,7 +98,7 @@ const STORED_SIGN_IN = {
     existsSync(path.join(configDir, "signed-in")),
 };
 
-const cleanups: (() => void)[] = [];
+const cleanups: (() => Promise<void> | void)[] = [];
 const backgroundErrors: unknown[] = [];
 const startedTurns = createStartedTurns();
 // timeout: the first start of a program on a computer can take seconds.
@@ -101,7 +109,7 @@ afterEach(async () => {
   await startedTurns.end();
   expect(backgroundErrors.splice(0)).toEqual([]);
   for (const cleanup of cleanups.splice(0)) {
-    cleanup();
+    await cleanup();
   }
 });
 
@@ -121,23 +129,24 @@ const harnessFor = (
     chatAnswers = new ChatAnswers(),
     sourceLinkFetch,
     stdioMcpBridge = null,
+    adapterOptions = {},
   }: {
     chatAnswers?: ChatAnswers;
     sourceLinkFetch?: Fetcher;
     stdioMcpBridge?: readonly string[] | null;
+    adapterOptions?: Partial<
+      Pick<
+        AcpHarnessAdapterOptions,
+        "onBackgroundError" | "onProcess" | "removeFolder"
+      >
+    >;
   } = {},
 ) => {
   const root = realpathSync.native(
     mkdtempSync(path.join(tmpdir(), "stella-acp-")),
   );
-  cleanups.push(() => {
-    // Windows lets go of an ended program's files a moment later.
-    rmSync(root, {
-      recursive: true,
-      force: true,
-      maxRetries: 10,
-      retryDelay: 200,
-    });
+  cleanups.push(async () => {
+    (await removeFolder(root)).unwrap();
   });
   const configDir = path.join(root, "agent-home");
   const workspaceDir = path.join(root, "workspace");
@@ -172,6 +181,7 @@ const harnessFor = (
     platform: process.platform,
     stdioMcpBridge,
     ...(sourceLinkFetch === undefined ? {} : { sourceLinkFetch }),
+    ...adapterOptions,
   });
   const adapter = startedTurns.track(plain);
   const lines = () =>
@@ -331,8 +341,77 @@ describe("ACP adapter over a stdio agent", () => {
         clientInfo: { name: "stella", version: "0.9.90" },
       },
     });
-    // The probe's session folder is gone with it.
-    expect(readdirSync(configDir)).toEqual([]);
+    await waitForExternalState({
+      description: "the probe's session folder is removed",
+      read: () => readdirSync(configDir).length === 0,
+    });
+  });
+
+  test.each([
+    ["an agent that answers", true],
+    ["an agent the desktop refuses", false],
+  ] as const)(
+    "a probe does not wait for a folder that is held: %s",
+    async (_name, authorized) => {
+      const held = Promise.withResolvers<Result<void, FolderNotRemovedError>>();
+      const reported = Promise.withResolvers<unknown>();
+      const asked: string[] = [];
+      const { adapter, configDir } = harnessFor(
+        "probe",
+        {},
+        {
+          adapterOptions: {
+            onProcess: async () => authorized,
+            removeFolder: async (folder) => {
+              asked.push(folder);
+              return await held.promise;
+            },
+            onBackgroundError: (error, context) => {
+              reported.resolve({ error, context });
+            },
+          },
+        },
+      );
+      const probed = await adapter.probe();
+      expect(Result.isOk(probed)).toBe(authorized);
+      expect(asked).toEqual(
+        readdirSync(configDir).map((name) => path.join(configDir, name)),
+      );
+      expect(asked).toHaveLength(1);
+
+      const error = new FolderNotRemovedError({
+        message: "held",
+        code: "EBUSY",
+        cause: null,
+      });
+      held.resolve(Result.err(error));
+      expect(await reported.promise).toEqual({
+        error,
+        context: "acp-agent.probe",
+      });
+    },
+  );
+
+  test("a probe's session is discarded before its folder is removed", async () => {
+    const steps: string[] = [];
+    const { adapter } = harnessFor(
+      "probe",
+      {
+        discardSession: ({ cwd }) => {
+          steps.push(`discard, folder there: ${String(existsSync(cwd))}`);
+        },
+      },
+      {
+        adapterOptions: {
+          removeFolder: async (folder) => {
+            steps.push("remove");
+            return await removeFolder(folder);
+          },
+        },
+      },
+    );
+    expect(Result.isOk(await adapter.probe())).toBe(true);
+    expect(steps).toEqual(["discard, folder there: true", "remove"]);
   });
 
   test("a limited network is not offered and never starts the agent", async () => {
@@ -1416,7 +1495,10 @@ describe("ACP adapter over a stdio agent", () => {
     const name = process.platform === "win32" ? "TEMP" : "TMPDIR";
     const tempDir = startup().env[name] ?? "";
     expect(path.dirname(tempDir)).toBe(path.join(configDir, "stella-tmp"));
-    expect(existsSync(tempDir)).toBe(false);
+    await waitForExternalState({
+      description: "the agent's temporary directory is removed",
+      read: () => !existsSync(tempDir),
+    });
   });
 
   test("a steering agent takes a message into the running turn", async () => {
