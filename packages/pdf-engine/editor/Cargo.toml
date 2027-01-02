@@ -15,7 +15,7 @@ reader-ops = { path = "upstream/crates/ops", default-features = false }
 flate2 = { version = "1", optional = true }
 skrifa = { version = "0.49", optional = true }
 serde_json = { version = "1", optional = true }
-wasm-bindgen = "=0.2.130"
+wasm-bindgen = "=0.2.131"
 [profile.release]
 panic = "abort"
 strip = true

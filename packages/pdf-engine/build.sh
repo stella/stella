@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run with Rust 1.100.1, wasm32-unknown-unknown, and wasm-bindgen-cli 0.2.130.
+# Run with Rust 1.100.1, wasm32-unknown-unknown, and wasm-bindgen-cli 0.2.131.
 set -euo pipefail
 # File lists sort the same way on macOS and Linux.
 export LC_ALL=C
