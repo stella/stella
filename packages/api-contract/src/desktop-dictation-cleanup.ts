@@ -179,7 +179,8 @@ const cleanupModelSchema = v.pipe(
  *  marker and the words before it back to the previous punctuation. A
  *  marker that is itself a negation word ("ne", "no") is a correction only
  *  when punctuation sets it off ("42, ne, 24"); "42 ne 24" and "no later
- *  than" are dictated. */
+ *  than" are dictated. The server and the desktop's agent engine also keep
+ *  the mark that sets a short answer off ("No, payment is due"). */
 export const DESKTOP_DICTATION_CLEANUP_PLAUSIBILITY = {
   minAnswerTextPercent: contract.minAnswerTextPercent,
   condensedMinAnswerTextPercent: contract.condensedMinAnswerTextPercent,
