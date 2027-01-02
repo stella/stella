@@ -30,6 +30,10 @@ same name stays separate. The selection and merge base live in the encrypted
 clipboard store. Only sealed packets cross the device-authenticated transport.
 A conditional write rejects stale changes so the next pass can merge them.
 If two desktops edit the same text independently, both versions are kept.
+A fingerprint of the outgoing packet lets a desktop recognize an accepted
+write after a lost response. Paused accounts retain their own group links.
+When the local group list is full or the selected text exceeds the packet
+limit, the dialog reports the limit and removals can still be sent.
 
 Turning sync off pauses this desktop. Unchecking or deleting a synced group
 removes it from the cloud on the next successful sync. Other desktops keep

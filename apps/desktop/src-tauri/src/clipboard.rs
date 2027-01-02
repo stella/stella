@@ -5851,7 +5851,7 @@ mod tests {
       manager
         .configure_cloud(owner.clone(), true, &[], &selected)
         .unwrap();
-      let (groups, _) = manager.reconcile(&[], now).unwrap();
+      let (groups, _, _) = manager.reconcile(&[], now).unwrap();
       let values = serde_json::to_value(groups).unwrap();
       let mut actual = Vec::new();
       for group in values.as_array().unwrap() {

@@ -12,6 +12,9 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use uuid::Uuid;
 
+pub(crate) const MAX_PACKET: usize = 65_536 - 32;
+const MAX_PLAINTEXT: usize = MAX_PACKET - 12 - 16;
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Owner {
   pub server: String,
@@ -19,12 +22,14 @@ pub(crate) struct Owner {
   pub organization: String,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum Status {
   Pending,
   Synced,
   Failed,
+  GroupLimit,
+  TooLarge,
 }
 
 #[derive(Serialize)]
@@ -37,6 +42,13 @@ pub struct Selection {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Settings {
+  active: Profile,
+  paused: Vec<Profile>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Profile {
+  pending_packet: Option<String>,
   owner: Owner,
   enabled: bool,
   // Local group id -> independent cloud id. Keep a removed link until the
@@ -59,10 +71,10 @@ struct Base {
   counts: BTreeMap<String, usize>,
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Group {
-  #[serde(default)]
+  #[serde(default, skip_serializing_if = "Option::is_none")]
   sync_id: Option<String>,
   name: String,
   pins: Vec<String>,
@@ -127,11 +139,21 @@ fn pin(item: &ClipboardItem) -> Option<(&str, &str)> {
 
 impl ClipboardManager {
   pub(crate) fn cloud_owner(&self) -> Option<&Owner> {
-    self.cloud.as_ref().filter(|s| s.enabled).map(|s| &s.owner)
+    self
+      .cloud
+      .as_ref()
+      .map(|settings| &settings.active)
+      .filter(|s| s.enabled)
+      .map(|s| &s.owner)
   }
 
   pub(super) fn wake_for_pin_changes(&mut self, before: &ClipboardManagerCheckpoint) {
-    let Some(settings) = self.cloud.as_ref().filter(|s| s.enabled) else {
+    let Some(settings) = self
+      .cloud
+      .as_ref()
+      .map(|settings| &settings.active)
+      .filter(|s| s.enabled)
+    else {
       return;
     };
     // Import and acknowledgement commits already belong to this pass.
@@ -166,7 +188,11 @@ impl ClipboardManager {
   }
 
   pub(crate) fn selection(&self, owner: &Owner) -> Selection {
-    let settings = self.cloud.as_ref().filter(|s| &s.owner == owner);
+    let settings = self.cloud.as_ref().and_then(|settings| {
+      std::iter::once(&settings.active)
+        .chain(&settings.paused)
+        .find(|s| &s.owner == owner)
+    });
     let enabled = settings.is_some_and(|s| s.enabled);
     Selection {
       enabled,
@@ -200,20 +226,28 @@ impl ClipboardManager {
       || ids.iter().collect::<HashSet<_>>().len() != ids.len()
       || ids
         .iter()
-        .any(|id| !self.groups.iter().any(|g| &g.id == id))
+        .any(|id| !previous.contains(id) && !self.groups.iter().any(|g| &g.id == id))
     {
       return Err(());
     }
     let before = self.checkpoint();
-    let mut settings = self
-      .cloud
-      .take()
-      .filter(|s| s.owner == owner)
-      .unwrap_or_else(|| Settings {
+    let mut paused = Vec::new();
+    if let Some(mut settings) = self.cloud.take() {
+      settings.active.enabled = false;
+      paused = settings.paused;
+      paused.push(settings.active);
+    }
+    let mut settings = if let Some(index) = paused.iter().position(|s| s.owner == owner)
+    {
+      paused.swap_remove(index)
+    } else {
+      Profile {
         owner,
         enabled,
         links: BTreeMap::new(),
-      });
+        pending_packet: None,
+      }
+    };
     settings.enabled = enabled;
     if enabled {
       for (local, link) in &mut settings.links {
@@ -233,7 +267,10 @@ impl ClipboardManager {
           });
       }
     }
-    self.cloud = Some(settings);
+    self.cloud = Some(Settings {
+      active: settings,
+      paused,
+    });
     self.persist_or_restore(before).map_err(|_error| ())?;
     self.queue_cloud_sync();
     Ok(())
@@ -322,12 +359,12 @@ impl ClipboardManager {
     &mut self,
     remote: &[Group],
     now: DateTime<Utc>,
-  ) -> Result<(Vec<Group>, bool), ()> {
+  ) -> Result<(Vec<Group>, bool, Status), ()> {
     let before = self.checkpoint();
     let mut settings = self.cloud.take().ok_or(())?;
-    let result = self.merge_cloud(&mut settings, remote, now);
+    let result = self.merge_cloud(&mut settings.active, remote, now);
     self.cloud = Some(settings);
-    let Ok(next) = result else {
+    let Ok((next, status)) = result else {
       self.restore(before);
       return Err(());
     };
@@ -336,19 +373,22 @@ impl ClipboardManager {
     if changed || selection_changed {
       self.persist_or_restore(before).map_err(|_error| ())?;
     }
-    Ok((next, changed || selection_changed))
+    Ok((next, changed || selection_changed, status))
   }
 
   fn merge_cloud(
     &mut self,
-    settings: &mut Settings,
+    settings: &mut Profile,
     remote: &[Group],
     now: DateTime<Utc>,
-  ) -> Result<Vec<Group>, ()> {
+  ) -> Result<(Vec<Group>, Status), ()> {
     if !settings.enabled || remote.len() > MAX_GROUPS {
       return Err(());
     }
     let mut present = HashSet::new();
+    let mut status = Status::Synced;
+    let mut next = Vec::new();
+    let mut retained = Vec::new();
     for group in remote {
       let id = group.id()?;
       if !present.insert(id.clone()) {
@@ -359,7 +399,12 @@ impl ClipboardManager {
           key.clone()
         } else {
           if self.groups.len() >= MAX_GROUPS {
-            return Err(());
+            // Carry forward groups that cannot be imported. A full desktop
+            // can still remove other groups or update their membership.
+            status = Status::GroupLimit;
+            next.push(group.clone());
+            retained.push(group.clone());
+            continue;
           }
           let key = Uuid::new_v4().to_string();
           self.groups.push(ClipboardGroup {
@@ -385,6 +430,7 @@ impl ClipboardManager {
       if !link.selected {
         continue;
       }
+      retained.push(group.clone());
       let mut local_name = self.groups[index].name.clone();
       if let Some(base) = &link.base {
         if local_name == base.local_name && group.name != base.cloud_name {
@@ -404,7 +450,6 @@ impl ClipboardManager {
           && link.selected
           && self.groups.iter().any(|g| &g.id == local))
     });
-    let mut next = Vec::new();
     let mut remaining = MAX_ITEM_TEXT_BYTES;
     for (local, link) in &settings.links {
       if !link.selected {
@@ -423,7 +468,10 @@ impl ClipboardManager {
         .filter_map(pin)
         .filter(|(id, _)| id == local)
       {
-        remaining = remaining.checked_sub(text.len()).ok_or(())?;
+        let Some(left) = remaining.checked_sub(text.len()) else {
+          return Ok((retained, Status::TooLarge));
+        };
+        remaining = left;
         pins.push(text.to_owned());
       }
       next.push(Group {
@@ -431,6 +479,9 @@ impl ClipboardManager {
         name,
         pins,
       });
+    }
+    if next.len() > MAX_GROUPS {
+      return Ok((retained, Status::GroupLimit));
     }
     // Local history order differs by device. Keep the existing wire order
     // whenever membership agrees to avoid a permanent re-upload loop.
@@ -447,16 +498,53 @@ impl ClipboardManager {
         group.pins.clone_from(&old.pins);
       }
     }
-    Ok(next)
+    // Check the actual encoded size, including JSON escaping, before
+    // choosing a removal-only update for an oversized selection.
+    let bytes =
+      zeroize::Zeroizing::new(serde_json::to_vec(&next).map_err(|_error| ())?);
+    if bytes.len() > MAX_PLAINTEXT {
+      return Ok((retained, Status::TooLarge));
+    }
+    Ok((next, status))
+  }
+
+  pub(crate) fn record_submission(&mut self, ciphertext: &str) -> Result<(), ()> {
+    let before = self.checkpoint();
+    let profile = &mut self.cloud.as_mut().ok_or(())?.active;
+    profile.pending_packet = Some(digest(ciphertext));
+    self.persist_or_restore(before).map_err(|_error| ())
+  }
+
+  // A matching encrypted packet proves the server applied this desktop's
+  // write even if the response was lost. Otherwise retain the old merge base.
+  pub(crate) fn recover_submission(
+    &mut self,
+    ciphertext: Option<&str>,
+    remote: &[Group],
+  ) -> Result<(), ()> {
+    let profile = &self.cloud.as_ref().ok_or(())?.active;
+    let Some(pending) = &profile.pending_packet else {
+      return Ok(());
+    };
+    if ciphertext.is_some_and(|value| &digest(value) == pending) {
+      return self.acknowledge(remote);
+    }
+    let before = self.checkpoint();
+    self.cloud.as_mut().ok_or(())?.active.pending_packet = None;
+    self.persist_or_restore(before).map_err(|_error| ())
   }
 
   pub(crate) fn acknowledge(&mut self, sent: &[Group]) -> Result<(), ()> {
+    let by_id = sent
+      .iter()
+      .map(|group| Ok((group.id()?, group)))
+      .collect::<Result<HashMap<_, _>, ()>>()?;
     let before = self.checkpoint();
-    let settings = self.cloud.as_mut().ok_or(())?;
+    let settings = &mut self.cloud.as_mut().ok_or(())?.active;
+    settings.pending_packet = None;
     settings.links.retain(|local, link| {
-      let Some(group) = sent.iter().find(|g| g.sync_id.as_ref() == Some(&link.id))
-      else {
-        return false;
+      let Some(group) = by_id.get(&link.id) else {
+        return link.selected && link.base.is_none();
       };
       let local_name = link
         .base
@@ -464,7 +552,7 @@ impl ClipboardManager {
         .filter(|b| b.cloud_name == group.name)
         .map_or_else(|| group.name.clone(), |b| b.local_name.clone());
       link.base = Some(group.base(local_name));
-      link.selected = self.groups.iter().any(|g| &g.id == local);
+      link.selected &= self.groups.iter().any(|g| &g.id == local);
       true
     });
     self.persist_or_restore(before).map_err(|_error| ())
@@ -513,7 +601,7 @@ mod tests {
   }
 
   fn exchange(manager: &mut ClipboardManager, cloud: &mut Vec<Group>) {
-    let (next, _) = manager.reconcile(cloud, Utc::now()).unwrap();
+    let (next, _, _) = manager.reconcile(cloud, Utc::now()).unwrap();
     if next != *cloud {
       manager.acknowledge(&next).unwrap();
       *cloud = next;
@@ -619,11 +707,109 @@ mod tests {
   }
 
   #[test]
+  fn pending_packet_only_advances_the_base_when_the_server_applied_it() {
+    for committed in [false, true] {
+      let mut a = desktop();
+      let mut cloud = Vec::new();
+      let id = join(&mut a, "Templates", "original");
+      a.configure_cloud(owner(), true, &[], std::slice::from_ref(&id))
+        .unwrap();
+      exchange(&mut a, &mut cloud);
+      let item = a.items[0].id().to_owned();
+      a.update_item(&item, "edited", None, Some(id)).unwrap();
+      let (sent, _, _) = a.reconcile(&cloud, Utc::now()).unwrap();
+      a.record_submission("new packet").unwrap();
+      a.delete_item(&item).unwrap();
+      let packet = if committed {
+        cloud = sent;
+        "new packet"
+      } else {
+        "previous packet"
+      };
+      a.recover_submission(Some(packet), &cloud).unwrap();
+      exchange(&mut a, &mut cloud);
+      assert!(a.items.is_empty());
+      assert!(cloud[0].pins.is_empty());
+    }
+  }
+
+  #[test]
+  fn changing_accounts_and_pausing_keep_links_until_their_removal() {
+    let mut a = desktop();
+    let mut cloud = Vec::new();
+    let ids = [join(&mut a, "Templates", "one")];
+    a.configure_cloud(owner(), true, &[], &ids).unwrap();
+    exchange(&mut a, &mut cloud);
+    let other = Owner {
+      user: "other".into(),
+      ..owner()
+    };
+    a.configure_cloud(other.clone(), true, &[], &[]).unwrap();
+    assert!(a.selection(&other).group_ids.is_empty());
+    assert!(!a.selection(&owner()).enabled);
+    a.configure_cloud(owner(), true, &ids, &ids).unwrap();
+    exchange(&mut a, &mut cloud);
+    assert_eq!(a.groups.len(), 1);
+    a.configure_cloud(owner(), false, &ids, &ids).unwrap();
+    a.delete_group(
+      &ids[0],
+      crate::clipboard::ClipboardGroupDeletionMode::KeepClips,
+    )
+    .unwrap();
+    a.configure_cloud(owner(), true, &ids, &ids).unwrap();
+    exchange(&mut a, &mut cloud);
+    assert!(cloud.is_empty());
+    assert!(a.groups.is_empty());
+  }
+
+  #[test]
+  fn capacity_limits_do_not_prevent_removal_or_drop_unimported_groups() {
+    let mut a = desktop();
+    let mut cloud = Vec::new();
+    let ids = [join(&mut a, "Templates", "one")];
+    a.configure_cloud(owner(), true, &[], &ids).unwrap();
+    exchange(&mut a, &mut cloud);
+    for index in 1..MAX_GROUPS {
+      join(&mut a, &index.to_string(), "private");
+    }
+    let incoming = Group {
+      sync_id: Some(Uuid::new_v4().to_string()),
+      name: "Other".into(),
+      pins: vec!["two".into()],
+    };
+    cloud.push(incoming.clone());
+    a.configure_cloud(owner(), true, &ids, &[]).unwrap();
+    let (next, _, status) = a.reconcile(&cloud, Utc::now()).unwrap();
+    assert_eq!(status, Status::GroupLimit);
+    assert_eq!(next, [incoming]);
+  }
+
+  #[test]
+  fn oversized_text_and_json_escaping_preserve_remote_data_and_report_the_limit() {
+    for text in [
+      "a".repeat(MAX_ITEM_TEXT_BYTES),
+      r#"""#.repeat(MAX_ITEM_TEXT_BYTES / 2),
+    ] {
+      let mut a = desktop();
+      let mut cloud = Vec::new();
+      let ids = [join(&mut a, "Small", "one")];
+      a.configure_cloud(owner(), true, &[], &ids).unwrap();
+      exchange(&mut a, &mut cloud);
+      let big = join(&mut a, "Large", &text);
+      a.configure_cloud(owner(), true, &ids, &[ids[0].clone(), big])
+        .unwrap();
+      let (next, _, status) = a.reconcile(&cloud, Utc::now()).unwrap();
+      assert_eq!(status, Status::TooLarge);
+      assert_eq!(next, cloud);
+    }
+  }
+
+  #[test]
   fn rejected_inputs_and_lost_acknowledgements_leave_the_selection_intact() {
     let mut manager = desktop();
     let id = join(&mut manager, "Čísla", "§ 12");
     manager.configure_cloud(owner(), true, &[], &[id]).unwrap();
-    let (sent, _) = manager.reconcile(&[], Utc::now()).unwrap();
+    let (sent, _, _) = manager.reconcile(&[], Utc::now()).unwrap();
     assert_eq!(manager.reconcile(&sent, Utc::now()).unwrap().0, sent);
     let before = manager.persisted_state();
     let invalid = Group {

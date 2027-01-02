@@ -2,7 +2,7 @@ use crate::{
   account::{AccountRequest, AccountState, request_account},
   clipboard::{
     ClipboardAppState, HISTORY_EVENT,
-    cloud::{Group, Owner, Selection, Status},
+    cloud::{Group, MAX_PACKET, Owner, Selection, Status},
   },
   local_window::ClipboardCaller,
   logging::best_effort,
@@ -19,7 +19,6 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use zeroize::Zeroizing;
 
 const FAILED: &str = "pin sync unavailable";
-const MAX_PACKET: usize = 65_536 - 32;
 const CHANGED: &str = "clipboard-pin-sync-changed";
 const REFRESH: Duration = Duration::from_secs(60);
 const COALESCE: Duration = Duration::from_millis(750);
@@ -120,12 +119,9 @@ pub(crate) fn start(app: AppHandle) {
       }) else {
         continue;
       };
-      let result = synchronize(&app, &state, &owner).await;
-      let status = if result.is_ok() {
-        Status::Synced
-      } else {
-        Status::Failed
-      };
+      let status = synchronize(&app, &state, &owner)
+        .await
+        .unwrap_or(Status::Failed);
       if let Ok(mut manager) = state.lock()
         && manager.cloud_owner() == Some(&owner)
         && manager.cloud_generation == generation
@@ -143,7 +139,7 @@ async fn synchronize(
   app: &AppHandle,
   state: &ClipboardAppState,
   owner: &Owner,
-) -> Result<(), ()> {
+) -> Result<Status, ()> {
   // The account lease serializes configuration, sign-out and this exchange.
   // Never hold the history lock across a network request.
   let account = request_account(&app.state::<AccountState>())
@@ -163,10 +159,11 @@ async fn synchronize(
     }
     None => (None, Vec::new()),
   };
-  let (groups, changed) = state
-    .lock()
-    .map_err(|_error| ())?
-    .reconcile(&remote, chrono::Utc::now())?;
+  let (groups, changed, status) = {
+    let mut manager = state.lock().map_err(|_error| ())?;
+    manager.recover_submission(expected_ciphertext.as_deref(), &remote)?;
+    manager.reconcile(&remote, chrono::Utc::now())?
+  };
   if changed {
     best_effort(
       app.emit(HISTORY_EVENT, ()),
@@ -175,17 +172,19 @@ async fn synchronize(
     best_effort(app.emit(CHANGED, ()), "cloud selection was not announced");
   }
   if groups == remote {
-    return Ok(());
+    return Ok(status);
   }
   let next = if groups.is_empty() {
     None
   } else {
     let bytes = Zeroizing::new(serde_json::to_vec(&groups).map_err(|_error| ())?);
-    if bytes.len() + 28 > MAX_PACKET {
-      return Err(());
-    }
     let publication = pin_transport::prepare(&account).await?;
-    Some(seal(&bytes, &account.identity, publication)?)
+    let packet = seal(&bytes, &account.identity, publication)?;
+    state
+      .lock()
+      .map_err(|_error| ())?
+      .record_submission(&packet.ciphertext)?;
+    Some(packet)
   };
   pin_transport::submit(
     &account,
@@ -195,7 +194,8 @@ async fn synchronize(
     },
   )
   .await?;
-  state.lock().map_err(|_error| ())?.acknowledge(&groups)
+  state.lock().map_err(|_error| ())?.acknowledge(&groups)?;
+  Ok(status)
 }
 
 fn cipher(encoded: String) -> Result<Aes256Gcm, ()> {
