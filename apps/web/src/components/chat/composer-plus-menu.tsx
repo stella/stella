@@ -531,11 +531,21 @@ const itemKey = (item: SlashItem): string => {
   return `command-${item.command.id}`;
 };
 
-const itemSecondary = (item: SlashItem): string => {
+// A command's second line says what it does, in the reader's language, as it
+// does in the `/` picker; its name is already on the first line.
+type SlashCommandDescriptionKey = Extract<
+  SlashItem,
+  { kind: "command" }
+>["command"]["descriptionKey"];
+
+const itemSecondary = (
+  item: SlashItem,
+  describe: (key: SlashCommandDescriptionKey) => string,
+): string => {
   if (item.kind === "skill") {
     return item.skill.description;
   }
-  return item.command.command;
+  return describe(item.command.descriptionKey);
 };
 
 const ComposerSkillItemBody = ({
@@ -550,7 +560,15 @@ const ComposerSkillItemBody = ({
 }) => (
   <>
     {item.kind === "command" ? (
-      <CommandIcon aria-hidden="true" className="mt-0.5 self-start" />
+      // The same 20px box as a skill's tile, so the glyph sits in the middle
+      // of the icon column and the text lines up with the skill rows.
+      <span
+        aria-hidden="true"
+        className="mt-0.5 inline-grid size-5 shrink-0 place-items-center self-start"
+        data-slot="command-mark"
+      >
+        <CommandIcon aria-hidden="true" className="size-4.5 sm:size-4" />
+      </span>
     ) : (
       <SkillMark
         className="mt-0.5 self-start"
@@ -639,7 +657,7 @@ const ComposerSkillMenuItem = ({
         <ComposerSkillItemBody
           blocked={false}
           item={item}
-          secondary={itemSecondary(item)}
+          secondary={itemSecondary(item, (key) => t(key))}
         />
       </MenuItem>
     );

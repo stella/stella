@@ -174,6 +174,63 @@ test("the skills menu reports its catalog read failure instead of no skills", as
   client.clear();
 });
 
+test("the /new row says what it does and keeps its icon in the skill icon column", async () => {
+  const client = createClient();
+  const transport = spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(new Request(input, init).url);
+        if (url.pathname.endsWith("/chat/skill-availability")) {
+          return Response.json({
+            catalogIds: [],
+            unavailable: [],
+            unavailableHere: [],
+          });
+        }
+        return Response.json({
+          builtIn: [],
+          installed: [],
+          canManageTeam: false,
+          limit: 100,
+          nextCursor: null,
+        });
+      },
+      { preconnect: () => undefined },
+    ),
+  );
+  try {
+    const ui = mount(
+      client,
+      <ComposerSkillsMenu
+        enabled
+        host={host}
+        skills={{
+          activeOrganizationId: organizationId,
+          editor: null,
+          reservedCommands: {
+            hasSentMessages: false,
+            hasSentOrQueuedMessages: false,
+          },
+        }}
+      />,
+    );
+    const description = await ui.findByText(messages.chat.newChat);
+    const row = description.closest("[role='menuitem']");
+    expect(row).not.toBeNull();
+    // The second line explains the command instead of repeating it.
+    expect(row?.textContent).not.toContain("/new");
+    // The icon sits in a 20px box, as wide as a skill's tile.
+    const mark = row?.querySelector("[data-slot='command-mark']");
+    expect(mark?.className).toContain("size-5");
+    expect(mark?.className).toContain("place-items-center");
+    // The glyph fits inside that box (the menu's default svg size would spill past it).
+    expect(mark?.querySelector("svg")?.getAttribute("class")).toContain("size-4");
+  } finally {
+    transport.mockRestore();
+    client.clear();
+  }
+});
+
 for (const eligiblePage of [1, 2]) {
   test(`an empty skill search loads only through eligible page ${eligiblePage}`, async () => {
     const client = createClient();
