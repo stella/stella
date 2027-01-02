@@ -194,7 +194,9 @@ const MenuCheckboxItem = ({
   >
     {variant === "switch" ? (
       <>
-        <span className="col-start-1">{children}</span>
+        <span className="col-start-1 flex min-w-0 items-center gap-2 [&>svg]:-mx-0.5 [&>svg:not([class*='opacity-'])]:opacity-80">
+          {children}
+        </span>
         <MenuPrimitive.CheckboxItemIndicator
           className="focus-visible:ring-ring focus-visible:ring-offset-background data-checked:bg-primary data-unchecked:bg-input inline-flex h-[calc(var(--thumb-size)+2px)] w-[calc(var(--thumb-size)*2-2px)] shrink-0 items-center rounded-full p-px inset-shadow-[0_1px_--theme(--color-black/4%)] outline-none [--thumb-size:--spacing(4)] focus-visible:ring-2 focus-visible:ring-offset-1 data-checked:[--switch-thumb-offset:calc(var(--thumb-size)-4px)] data-disabled:opacity-64 data-unchecked:[--switch-thumb-offset:0px] sm:[--thumb-size:--spacing(3)]"
           keepMounted
@@ -370,7 +372,7 @@ const MenuSubTrigger = ({
 }) => (
   <MenuPrimitive.SubmenuTrigger
     className={cn(
-      "text-foreground data-highlighted:bg-accent data-highlighted:text-accent-foreground data-popup-open:bg-accent data-popup-open:text-accent-foreground flex min-h-8 cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-base outline-none data-disabled:pointer-events-none data-disabled:opacity-64 data-inset:ps-8 sm:min-h-7 sm:text-sm pointer-coarse:min-h-11 [&_svg]:pointer-events-none [&_svg]:-mx-0.5 [&_svg]:shrink-0 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4",
+      "text-foreground data-highlighted:bg-accent data-highlighted:text-accent-foreground data-popup-open:bg-accent data-popup-open:text-accent-foreground flex min-h-8 cursor-pointer items-center gap-2 rounded-sm px-2 py-1 text-base outline-none data-disabled:pointer-events-none data-disabled:opacity-64 data-inset:ps-8 sm:min-h-7 sm:text-sm pointer-coarse:min-h-11 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='ms-auto'])]:-mx-0.5 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4",
       className,
     )}
     data-inset={inset}

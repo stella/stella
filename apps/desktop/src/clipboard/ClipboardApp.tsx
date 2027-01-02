@@ -3872,10 +3872,8 @@ const ClipboardApp = () => {
                       }}
                       variant="switch"
                     >
-                      <span className="flex items-center gap-2">
-                        <VideoIcon />
-                        {t("showInRecordings")}
-                      </span>
+                      <VideoIcon />
+                      {t("showInRecordings")}
                     </MenuCheckboxItem>
                     <MenuItem
                       className="min-h-11 rounded-xl"

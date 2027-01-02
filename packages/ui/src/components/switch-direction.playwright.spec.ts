@@ -119,6 +119,45 @@ for (const direction of DIRECTIONS) {
       );
     });
 
+    test("labels after an icon start at one line in every kind of menu row", async ({
+      page,
+    }) => {
+      const labels = page.getByTestId("icon-row-label");
+      await expect(labels).toHaveCount(3);
+      await expect
+        .poll(async () => {
+          const starts = await labels.evaluateAll(
+            (elements, dir) =>
+              elements.map((element) => {
+                const rect = element.getBoundingClientRect();
+                return dir === "ltr" ? rect.left : rect.right;
+              }),
+            direction,
+          );
+          return Math.max(...starts) - Math.min(...starts);
+        })
+        .toBeLessThan(0.5);
+    });
+
+    test("a submenu row's arrow sits at the inline end", async ({ page }) => {
+      await expect
+        .poll(
+          async () =>
+            await page.getByTestId("submenu-row").evaluate((row, dir) => {
+              const arrow = row.querySelector(":scope > svg:last-child");
+              if (arrow === null) {
+                throw new Error("The submenu row has no arrow.");
+              }
+              const rowRect = row.getBoundingClientRect();
+              const arrowRect = arrow.getBoundingClientRect();
+              return dir === "ltr"
+                ? rowRect.right - arrowRect.right
+                : arrowRect.left - rowRect.left;
+            }, direction),
+        )
+        .toBeLessThanOrEqual(8);
+    });
+
     test("a press stretches the menu switch thumb into the track", async ({
       page,
     }) => {
