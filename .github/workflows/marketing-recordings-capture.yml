@@ -1,0 +1,110 @@
+name: Capture product recordings
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  workflow_call:
+    outputs:
+      artifact-id:
+        description: Validated recordings, posters and both manifests at repository-relative paths
+        value: ${{ jobs.capture.outputs.artifact-id }}
+
+permissions: {}
+
+jobs:
+  codecs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/actions/marketing-capture
+            scripts
+
+      - name: Prepare video tools
+        timeout-minutes: 6
+        run: |
+          if [[ ! -x /usr/bin/ffmpeg || ! -x /usr/bin/ffprobe ]]; then
+            bash scripts/retry.sh sudo apt-get update
+            bash scripts/retry.sh sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          bash .github/actions/marketing-capture/stage-codecs.sh
+          tar -cf "$RUNNER_TEMP/codecs.tar" .playwright/codecs
+
+      - name: Upload video tools
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: recording-tools
+          path: ${{ runner.temp }}/codecs.tar
+          if-no-files-found: error
+          retention-days: 1
+
+  capture:
+    needs: codecs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          submodules: true
+
+      - name: Setup Bun
+        uses: stella/.github/actions/setup-bun-cached@6bc4fa5aed484467e7fbfcb3921b6a80bdd6846e
+        with:
+          install-cache: none
+
+      - name: Download video tools
+        timeout-minutes: 8
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/download-run-artifact.sh --name recording-tools --path "$RUNNER_TEMP/recording-tools"
+
+      - name: Restore executable video tools
+        run: |
+          tar -xf "$RUNNER_TEMP/recording-tools/codecs.tar" -C "$GITHUB_WORKSPACE"
+          echo "$GITHUB_WORKSPACE/.playwright/codecs/bin" >> "$GITHUB_PATH"
+
+      - name: Capture product recordings
+        timeout-minutes: 48
+        uses: ./.github/actions/marketing-capture
+        with:
+          mode: record
+
+      - name: Verify the full capture matrix and stage only its files
+        id: compare
+        run: |
+          bun run marketing:media:manifest
+          bun run marketing:media:check
+          bun run marketing:provenance --strict
+          bun scripts/marketing-recording-proposal.ts
+          if [[ -s "$RUNNER_TEMP/recordings/review.md" ]]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No visible recording changes." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload product recordings
+        if: steps.compare.outputs.changed == 'true'
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: marketing-recordings
+          path: ${{ runner.temp }}/recordings/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7

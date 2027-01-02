@@ -1534,7 +1534,7 @@ describe("detect-e2e-changes", () => {
       workflowStepRun(jobOf(marketingWorkflow, "check"), "Require check mode"),
     ).toContain('if [[ "$MODE" != check ]]');
     expect(actionStep(marketingCapture, "Validate mode")).toContain(
-      "Unknown marketing screenshot mode",
+      "Unknown marketing capture mode",
     );
   });
 

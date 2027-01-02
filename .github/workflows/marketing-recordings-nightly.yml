@@ -1,0 +1,143 @@
+name: Nightly product recordings
+
+on:
+  schedule:
+    - cron: "43 2 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: nightly-product-recordings
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  BRANCH: bot/product-recordings
+  MEDIA: apps/landing/product-media-manifest.json
+  SOURCES: apps/landing/public/media/products/recordings-manifest.json
+
+jobs:
+  capture:
+    if: github.repository == 'stella/stella' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/marketing-recordings-capture.yml
+    permissions:
+      actions: read
+      contents: read
+
+  compare:
+    name: Select recording updates
+    needs: capture
+    if: needs.capture.outputs.artifact-id != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      refresh: ${{ steps.plan.outputs.refresh }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch recording proposal
+        timeout-minutes: 8
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/download-run-artifact.sh --name marketing-recordings --path "$RUNNER_TEMP/candidate"
+      - name: Check existing review
+        id: decision
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp "$RUNNER_TEMP/candidate/$MEDIA" "$MEDIA"
+          cp "$RUNNER_TEMP/candidate/$SOURCES" "$SOURCES"
+          bash scripts/refresh-pr-decision.sh "$BRANCH" "$MEDIA" "$SOURCES"
+      - name: Preserve a review of the same inputs
+        id: plan
+        if: steps.decision.outputs.outcome == 'write'
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ steps.decision.outputs.pull-request-number }}
+        run: |
+          if [[ -n "$PR" ]]; then
+            body="$(bash scripts/gh-retry.sh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .body)"
+            marker="$(tail -1 "$RUNNER_TEMP/candidate/review.md")"
+            if [[ -n "$marker" && "$body" == *"$marker"* ]]; then
+              echo "Recording inputs already under review." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
+          echo "refresh=true" >> "$GITHUB_OUTPUT"
+
+  stage:
+    needs: compare
+    if: needs.compare.outputs.refresh == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/publish-product-media.yml
+    with:
+      source_run_id: ${{ format('{0}', github.run_id) }}
+
+  propose:
+    needs: stage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Fetch recording proposal
+        timeout-minutes: 8
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/download-run-artifact.sh --name marketing-recordings --path "$RUNNER_TEMP/candidate"
+      - name: Recheck the queue and prepare the review
+        timeout-minutes: 3
+        id: proposal
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp "$RUNNER_TEMP/candidate/$MEDIA" "$MEDIA"
+          cp "$RUNNER_TEMP/candidate/$SOURCES" "$SOURCES"
+          bash scripts/refresh-pr-decision.sh "$BRANCH" "$MEDIA" "$SOURCES"
+          {
+            echo 'body<<END_REVIEW'
+            cat "$RUNNER_TEMP/candidate/review.md"
+            echo 'END_REVIEW'
+          } >> "$GITHUB_OUTPUT"
+      - name: Mint proposal token
+        if: steps.proposal.outputs.outcome == 'write'
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          app-id: ${{ secrets.PROVENANCE_APP_ID }}
+          private-key: ${{ secrets.PROVENANCE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Open or refresh the recording review
+        if: steps.proposal.outputs.outcome == 'write'
+        uses: stella/.github/.github/actions/signed-commit@6bc4fa5aed484467e7fbfcb3921b6a80bdd6846e
+        with:
+          token: ${{ steps.app.outputs.token }}
+          mode: refresh-pr
+          branch: ${{ env.BRANCH }}
+          base: main
+          paths: |
+            ${{ env.MEDIA }}
+            ${{ env.SOURCES }}
+          commit-message: "chore(landing): refresh product recordings"
+          pr-title: "chore(landing): refresh product recordings"
+          pr-body: ${{ steps.proposal.outputs.body }}
