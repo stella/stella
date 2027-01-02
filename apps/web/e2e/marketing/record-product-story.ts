@@ -1182,7 +1182,17 @@ const recordCaptureInContext = async ({
     );
   }
 
+  // The recorder holds the finished form for a full cut after the reference
+  // screenshot. Subtract that tail on the video's clock, keeping its extra
+  // buffer for paint and frame rounding. Speed up only a late prefill.
+  const motionSeconds =
+    lastFrameSeconds - cutStartSeconds - capture.durationSeconds;
+  const motionBudget = capture.durationSeconds - PAYOFF_HOLD_SECONDS;
+  const playbackRate = payoffReference
+    ? Math.max(1, motionSeconds / motionBudget)
+    : 1;
   await transcodeVideo({
+    playbackRate,
     cutStartSeconds,
     durationSeconds: capture.durationSeconds,
     outputPath,
@@ -2193,6 +2203,7 @@ const animateRowHoverLoop = async (
 };
 
 type TranscodeVideoOptions = {
+  playbackRate: number;
   cutStartSeconds: number;
   durationSeconds: number;
   outputPath: string;
@@ -2200,6 +2211,7 @@ type TranscodeVideoOptions = {
 };
 
 const transcodeVideo = async ({
+  playbackRate,
   cutStartSeconds,
   durationSeconds,
   outputPath,
@@ -2220,7 +2232,9 @@ const transcodeVideo = async ({
       durationSeconds.toFixed(3),
       "-an",
       "-vf",
-      "fps=18,format=yuv420p",
+      playbackRate === 1
+        ? "fps=18,format=yuv420p"
+        : `setpts=(PTS-STARTPTS)/${playbackRate},fps=18,format=yuv420p`,
       "-c:v",
       "libx264",
       "-preset",
