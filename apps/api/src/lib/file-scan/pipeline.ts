@@ -1,5 +1,6 @@
 import { createArchiveContentScanner } from "@/api/lib/file-scan/archive";
 import { attachedTemplateScanner } from "@/api/lib/file-scan/attached-template";
+import { createPdfObjectScanner } from "@/api/lib/file-scan/pdf-objects";
 import {
   composeScanners,
   createZipBombGuard,
@@ -36,10 +37,17 @@ const archiveContentScanner = createArchiveContentScanner({
   guard: zipBombGuard,
 });
 
+const pdfObjectScanner = createPdfObjectScanner({
+  maxTotalInflatedBytes: MAX_INFLATED_BYTES,
+  maxStreamInflatedBytes: MAX_INSPECTION_BUFFER_BYTES,
+  timeBudgetMs: 30_000,
+});
+
 export const scanner = composeScanners(
   zipBombGuard,
   attachedTemplateScanner,
   signatureScanner,
+  pdfObjectScanner,
   archiveContentScanner,
 );
 

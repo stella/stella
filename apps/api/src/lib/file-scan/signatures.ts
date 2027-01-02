@@ -63,6 +63,10 @@ function* spans(text: string, pattern: Pattern, start = 0) {
   }
 }
 
+/** Whether `text` holds the whole PDF name, not a longer one it begins. */
+export const hasPdfName = (text: string, pdfName: string): boolean =>
+  !spans(text, { pdfName }).next().done;
+
 function signature<K extends string>({
   name,
   description,
@@ -507,6 +511,17 @@ const evaluate = (rule: Signature, text: string): Match | null =>
         meta: { description: rule.description, verdict: rule.verdict },
       }
     : null;
+
+/** The named rules' matches in `text`. */
+export const evaluateSignatures = (
+  names: readonly string[],
+  text: string,
+): Match[] =>
+  names.flatMap((name) => {
+    const rule = byName.get(name) ?? panic(`Unknown signature ${name}`);
+    const match = evaluate(rule, text);
+    return match === null ? [] : [match];
+  });
 
 export const signatureScanner: Scanner = {
   async scan(bytes) {
