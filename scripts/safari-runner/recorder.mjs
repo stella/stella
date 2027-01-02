@@ -124,10 +124,60 @@ export const HELP = `(() => {
       ? [...document.querySelectorAll('button[aria-label="Document actions"]')].find(visible)
       : next === "print" && [...document.querySelectorAll('[role="menuitem"]')].find((item) => item.innerText.trim() === "Print");
     if (!node) return;
-    const what = next;
-    next = what === "actions" ? "print" : "done";
-    press(what, node);
+    if (next === "actions") {
+      next = "print";
+      press("actions", node);
+      return;
+    }
+    next = "done";
+    tell({ waits: "for a key" });
+    // The system's next key becomes the press, so a person's press is behind it.
+    for (const type of ["keydown", "keypress", "keyup"]) {
+      addEventListener(type, (event) => {
+        if (!event.isTrusted) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (type === "keydown" && next === "done") {
+          next = "pressed";
+          press("print", node);
+        }
+      }, true);
+    }
   }, 2000);
+  const tell = (what) => navigator.sendBeacon("/safari-runner/note", JSON.stringify({ at: Math.round(performance.now()), ...what }));
+  const fetchNow = window.fetch;
+  window.fetch = async (...args) => {
+    const path = String(args[0]?.url ?? args[0]);
+    const answer = await fetchNow.apply(window, args);
+    if (path.includes("/print-pdf/")) tell({ printPdf: answer.status, type: answer.headers.get("content-type") });
+    return answer;
+  };
+  const windowOf = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, "contentWindow");
+  Object.defineProperty(HTMLIFrameElement.prototype, "contentWindow", { ...windowOf, get() {
+    const own = windowOf.get.call(this);
+    if (own && this.src.startsWith("blob:") && !own.safariRunnerPrint) {
+      const print = own.print;
+      own.safariRunnerPrint = true;
+      own.print = () => {
+        tell({ print: "called", ready: own.document?.readyState, kind: own.document?.contentType, active: navigator.userActivation?.isActive });
+        try { print.call(own); tell({ print: "returned" }); } catch (error) { tell({ print: String(error) }); throw error; }
+      };
+      for (const type of ["beforeprint", "afterprint"]) own.addEventListener(type, () => tell({ print: type }));
+    }
+    return own;
+  } });
+  new MutationObserver((changes) => {
+    for (const { addedNodes } of changes) for (const node of addedNodes) if (node instanceof HTMLIFrameElement) {
+      tell({ frame: "added", hidden: node.style.display });
+      for (const type of ["load", "error"]) node.addEventListener(type, () => tell({ frame: type }));
+    }
+  }).observe(document, { childList: true, subtree: true });
+  let said = "";
+  setInterval(() => {
+    const words = [...document.querySelectorAll('[role="alert"], [role="alertdialog"], [role="status"], [role="dialog"], [data-slot^="toast"]')].map((node) => node.innerText.trim()).filter(Boolean).join(" | ").slice(0, 400);
+    if (words !== said) tell({ says: words });
+    said = words;
+  }, 500);
 })();`;
 
 /** Puts scripts first in the page's head, under the page's own nonce. */

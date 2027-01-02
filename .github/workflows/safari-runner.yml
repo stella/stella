@@ -180,14 +180,31 @@ jobs:
           BUILDS: candidate
         run: bun scripts/safari-runner/rows.mjs
 
+      - name: Edit and read a PDF in Safari
+        if: env.PART == 'print'
+        timeout-minutes: 8
+        env:
+          OUT_DIR: ${{ runner.temp }}/out
+          ROWS: "P,R"
+          BUILDS: second
+        run: bun scripts/safari-runner/rows.mjs
+
       - name: Print the long document with our own Print
-        if: always() && env.PART == 'colour'
+        if: always() && env.PART == 'print'
         timeout-minutes: 5
         env:
           OUT_DIR: ${{ runner.temp }}/out
           OPEN_PAGE: ${{ runner.temp }}/open.html
           BUILDS: candidate
         run: bun scripts/safari-runner/print-row.mjs
+
+      - name: Print the same PDF three ways without the app
+        if: always() && env.PART == 'print'
+        timeout-minutes: 4
+        env:
+          OUT_DIR: ${{ runner.temp }}/out
+          OPEN_PAGE: ${{ runner.temp }}/open.html
+        run: bun scripts/safari-runner/print-pages.mjs
 
       - name: Sign in
         if: env.PART == 'sign-in'

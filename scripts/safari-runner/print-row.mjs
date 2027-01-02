@@ -16,6 +16,7 @@ import { openApi } from "./api.mjs";
 import {
   openPlainSafari,
   pressEscape,
+  pressKey,
   quitPlainSafari,
   resizeWindow,
   say,
@@ -119,6 +120,10 @@ const printOn = async (build) => {
   let pressed = false;
   for (let attempt = 0; attempt < 10 && !pressed; attempt += 1) {
     await wait(2000);
+    if ((await control("seen")).includes("for a key")) {
+      tell("key", await pressKey(" "));
+      await wait(1000);
+    }
     pressed = (await control("seen")).includes('pressed\\":\\"print');
   }
   await wait(15_000);
@@ -131,7 +136,13 @@ const printOn = async (build) => {
       : `${build}, row 5 not started: Print was not reached`,
   );
   tell("Escape", await pressEscape());
-  await wait(2000);
+  await wait(3000);
+  const told = JSON.parse(await control("seen")).filter(
+    (note) => !note.includes('"counts"'),
+  );
+  for (const note of told) {
+    say(`note ${note.slice(0, 500)}`);
+  }
 };
 for (const build of (process.env.BUILDS ?? "candidate,second").split(",")) {
   await printOn(build);
