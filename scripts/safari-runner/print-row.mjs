@@ -14,13 +14,13 @@ import { apiUploadDocx } from "../../apps/web/e2e/helpers/api";
 import { createTestWorkspace } from "../../apps/web/e2e/helpers/workspace";
 import { openApi } from "./api.mjs";
 import {
-  clickAt,
   openPlainSafari,
   pressEscape,
   quitPlainSafari,
   resizeWindow,
   say,
   screen,
+  textsOfPrintWindow,
   wait,
   windowsOfSafari,
 } from "./driver.mjs";
@@ -99,27 +99,6 @@ const control = async (what) => {
   return await answer.text();
 };
 const tell = (what, answer) => say(`${what} ${JSON.stringify(answer)}`);
-/** The last place the page named for a button, or nothing. */
-const placeOf = async (name) =>
-  JSON.parse(await control("seen"))
-    .map((note) => JSON.parse(note))
-    .findLast(({ place }) => place === name);
-const pressButton = async (name) => {
-  let place;
-  for (let attempt = 0; attempt < 10 && !place; attempt += 1) {
-    await wait(1000);
-    place = await placeOf(name);
-  }
-  if (!place) {
-    say(`${name} is not on the page`);
-    return false;
-  }
-  tell(
-    `click ${name} at ${place.x}, ${place.y}`,
-    await clickAt(place.x, place.y),
-  );
-  return true;
-};
 const printOn = async (build) => {
   await control(build);
   await control("help");
@@ -137,12 +116,15 @@ const printOn = async (build) => {
     await screen(`row-5-${build}-no-document`);
     return;
   }
-  await wait(3000);
-  const pressed =
-    (await pressButton("actions")) && (await pressButton("print"));
+  let pressed = false;
+  for (let attempt = 0; attempt < 10 && !pressed; attempt += 1) {
+    await wait(2000);
+    pressed = (await control("seen")).includes('pressed\\":\\"print');
+  }
   await wait(15_000);
   await screen(`row-5-${build}-print`);
   tell("windows", await windowsOfSafari());
+  tell("print window", await textsOfPrintWindow());
   say(
     pressed
       ? `${build}, row 5: read the page count in the picture`
@@ -151,7 +133,7 @@ const printOn = async (build) => {
   tell("Escape", await pressEscape());
   await wait(2000);
 };
-for (const build of ["candidate", "second"]) {
+for (const build of (process.env.BUILDS ?? "candidate,second").split(",")) {
   await printOn(build);
   tell("quit", await quitPlainSafari());
   await wait(2000);

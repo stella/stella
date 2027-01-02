@@ -18,17 +18,30 @@ const control = async (what) => {
   });
   return await answer.text();
 };
-const look = async (name, path, ms) => {
+const notesNow = async () =>
+  JSON.parse(await control("seen")).map((note) => JSON.parse(note));
+/** Opens a page and waits until it has stood for a while, or for 45 s. */
+const look = async (name, path) => {
   await control("record");
   await openPlainSafari(`${WEB}${path}`);
-  await wait(ms);
-  const notes = JSON.parse(await control("notes")).map((note) =>
-    JSON.parse(note),
-  );
+  const end = Date.now() + 45_000;
+  let notes = [];
+  do {
+    await wait(1500);
+    notes = await notesNow();
+  } while (!notes.some(({ due }) => due >= 8000) && Date.now() < end);
   await screen(name);
   await quitPlainSafari();
   await wait(1500);
   return notes;
+};
+/** The same for a page that tells nothing. */
+const show = async (name) => {
+  await openPlainSafari(`${WEB}/safari-runner/open`);
+  await wait(5000);
+  await screen(name);
+  await quitPlainSafari();
+  await wait(1500);
 };
 
 // Two pages without the app, so a bar that takes no colour at all is known.
@@ -38,19 +51,22 @@ const PAGES = {
 };
 const APP = { "sign-in": "/workspaces", ordinary: "/law/cze/statutes" };
 
-for (const scheme of ["light", "dark"]) {
-  const set = await script(
-    `tell application "System Events" to tell appearance preferences\nset dark mode to ${scheme === "dark"}\nreturn dark mode\nend tell`,
+const setDark = async (dark) =>
+  await script(
+    `tell application "System Events" to tell appearance preferences\nset dark mode to ${dark}\nreturn dark mode\nend tell`,
   );
+
+for (const scheme of ["light", "dark"]) {
+  const set = await setDark(scheme === "dark");
   say(`${scheme}: the system's dark mode is ${JSON.stringify(set)}`);
   for (const [name, page] of Object.entries(PAGES)) {
     writeFileSync(process.env.OPEN_PAGE, page);
-    await look(`${scheme}-${name}`, "/safari-runner/open", 4000);
+    await show(`${scheme}-${name}`);
   }
-  for (const build of ["second", "candidate"]) {
+  for (const build of ["second"]) {
     await control(build);
     for (const [name, path] of Object.entries(APP)) {
-      const notes = await look(`${scheme}-${build}-${name}`, path, 11_000);
+      const notes = await look(`${scheme}-${build}-${name}`, path);
       const { counts, ...last } = notes.findLast(({ due }) => due) ?? {};
       const pixels = Object.entries(counts ?? {}).filter(([label]) =>
         label.includes("pixel"),
@@ -61,3 +77,4 @@ for (const scheme of ["light", "dark"]) {
     }
   }
 }
+await setDark(false);

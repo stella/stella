@@ -461,10 +461,20 @@ const rows = {
     const { overviewId, ...matter } = await newLease("view");
     await page.openOverview({ id: matter.id, viewId: overviewId });
     const start = Date.now();
-    await page.click(
-      '[data-slot="workspace-view-switcher"]:has([data-slot="workspace-view-measure"][data-measured]) [role="tab"]',
-      "Table",
+    const tab = '[data-slot="workspace-view-switcher"] [role="tab"]';
+    const folded = '[data-slot="workspace-view-overflow-trigger"]';
+    await until(
+      "the views",
+      async () => (await page.see(tab, "Table")) ?? (await page.see(folded)),
     );
+    // A narrow window folds the views it has no room for into a menu.
+    if (await page.see(tab, "Table")) {
+      await page.click(tab, "Table");
+    } else {
+      say("the views are folded");
+      await page.click(folded);
+      await page.click('[role="menuitem"]', "Table");
+    }
     await until(
       "the file",
       async () => await page.see('[role="grid"] button', matter.fileName),

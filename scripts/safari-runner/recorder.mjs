@@ -84,7 +84,7 @@ export const RECORDER = `(() => {
 /**
  * Answers the page's read of a single pixel in white where this Mac gives
  * none. Every larger read keeps the answer of the machine. Also tells once the
- * made-up long document is on the page, and where its Print stands.
+ * made-up long document is on the page, and presses its Print.
  */
 export const HELP = `(() => {
   const read = CanvasRenderingContext2D.prototype.getImageData;
@@ -109,22 +109,25 @@ export const HELP = `(() => {
       navigator.sendBeacon("/safari-runner/note", JSON.stringify({ documentOpen: true }));
     }
   }, 2000);
-  // Where the two buttons of Print stand on the screen, for a click of the system.
-  const told = new Set();
-  const place = (name, node) => {
-    const box = node?.getBoundingClientRect();
-    if (!box || box.width === 0) return;
-    const x = Math.round(screenX + box.left + box.width / 2);
-    const y = Math.round(screenY + outerHeight - innerHeight + box.top + box.height / 2);
-    const note = JSON.stringify({ place: name, x, y });
-    if (told.has(note)) return;
-    told.add(note);
-    navigator.sendBeacon("/safari-runner/note", note);
+  // Presses the document's own Print once, as a mouse would.
+  const visible = (node) => node.getBoundingClientRect().width > 0;
+  const press = (what, node) => {
+    navigator.sendBeacon("/safari-runner/note", JSON.stringify({ pressed: what }));
+    for (const [Kind, type] of [[PointerEvent, "pointerdown"], [MouseEvent, "mousedown"], [PointerEvent, "pointerup"], [MouseEvent, "mouseup"], [MouseEvent, "click"]]) {
+      node.dispatchEvent(new Kind(type, { bubbles: true, cancelable: true, button: 0, detail: 1, pointerType: "mouse" }));
+    }
   };
+  let next = "actions";
   setInterval(() => {
-    place("actions", document.querySelector('button[aria-label="Document actions"]'));
-    place("print", [...document.querySelectorAll('[role="menuitem"]')].find((node) => node.innerText.trim() === "Print"));
-  }, 1000);
+    if (!(document.body?.innerText ?? "").includes("Article 1 (test document")) return;
+    const node = next === "actions"
+      ? [...document.querySelectorAll('button[aria-label="Document actions"]')].find(visible)
+      : next === "print" && [...document.querySelectorAll('[role="menuitem"]')].find((item) => item.innerText.trim() === "Print");
+    if (!node) return;
+    const what = next;
+    next = what === "actions" ? "print" : "done";
+    press(what, node);
+  }, 2000);
 })();`;
 
 /** Puts scripts first in the page's head, under the page's own nonce. */

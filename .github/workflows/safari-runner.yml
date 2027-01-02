@@ -171,6 +171,24 @@ jobs:
           OPEN_PAGE: ${{ runner.temp }}/open.html
         run: bun scripts/safari-runner/colour.mjs
 
+      - name: Change from the overview to the table
+        if: always() && env.PART == 'colour'
+        timeout-minutes: 5
+        env:
+          OUT_DIR: ${{ runner.temp }}/out
+          ROWS: "V"
+          BUILDS: candidate
+        run: bun scripts/safari-runner/rows.mjs
+
+      - name: Print the long document with our own Print
+        if: always() && env.PART == 'colour'
+        timeout-minutes: 5
+        env:
+          OUT_DIR: ${{ runner.temp }}/out
+          OPEN_PAGE: ${{ runner.temp }}/open.html
+          BUILDS: candidate
+        run: bun scripts/safari-runner/print-row.mjs
+
       - name: Sign in
         if: env.PART == 'sign-in'
         timeout-minutes: 5
