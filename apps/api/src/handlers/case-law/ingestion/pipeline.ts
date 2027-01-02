@@ -2198,3 +2198,5 @@ export const runIngestionPipeline = async (
       (await runScopedIngestionPipeline(input)),
   );
 };
+
+export { verifyCaseLawLoadDatabaseLoginPosture } from "@/api/handlers/case-law/ingestion/pipeline/load-safety";
