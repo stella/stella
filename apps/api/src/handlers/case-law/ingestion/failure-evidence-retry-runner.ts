@@ -23,6 +23,7 @@ import {
   type EvidenceRetryHoldReason,
 } from "@/api/lib/case-law/failure-evidence-retry-values";
 import { fenceTransactions } from "@/api/lib/db/fenced-transaction";
+import { errorTag } from "@/api/lib/errors/error-tag";
 import { heldDecisionAttachmentForAdapter } from "@/api/lib/legal-search/held-decision-attachment";
 import { LIMITS } from "@/api/lib/limits";
 
@@ -326,6 +327,12 @@ export const runRetainedFailureEvidence = async (
     if (written.error instanceof RawSourceRecordError) {
       // Spend the reserved attempt on this record. A systemic failure
       // would end the tick before the next record could run.
+      log({
+        event: "case_law.replay.failure_evidence_failed",
+        sourceId: claim.sourceId,
+        claimId: claim.claimId,
+        "error.type": errorTag(written.error),
+      });
       return await finish({ type: "retry" });
     }
     return await retry(classifyReplayFailure(written.error));

@@ -132,6 +132,7 @@ import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { DAMAGED_PAYLOADS } from "@/api/tests/helpers/damaged-payload";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   interruptedScopedDb,
@@ -1705,6 +1706,7 @@ test.each([
         scopedDb,
         maxPages: 1,
       });
+    const logs = installRecordingLogger();
     try {
       adapter.fetchPage = async () =>
         Result.ok({
@@ -1744,6 +1746,22 @@ test.each([
         {
           id: middle.sourceDocumentId ?? panic("Missing publisher id"),
           tag: "RawSourceRecordError",
+        },
+      ]);
+      expect(
+        logs.records
+          .filter(
+            ({ attributes }) =>
+              attributes?.["error.type"] === "RawSourceRecordError",
+          )
+          .map(({ message, severityText }) => ({ message, severityText })),
+      ).toEqual([
+        {
+          message:
+            kind === "supplement"
+              ? "case_law.ingestion.supplement_failed"
+              : "case_law.ingestion.decision_failed",
+          severityText: "ERROR",
         },
       ]);
       const evidence = await scopedDb(
@@ -1789,6 +1807,7 @@ test.each([
         ),
       ).toBe(true);
     } finally {
+      logs.restore();
       adapter.fetchPage = originalFetchPage;
       await sourceLease.release();
       if (kind === "ledger outage") {

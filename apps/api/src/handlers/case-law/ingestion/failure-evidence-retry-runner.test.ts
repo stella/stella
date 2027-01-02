@@ -125,6 +125,7 @@ test("retained evidence reaches canonical apply once under the original observat
 });
 
 test("a permanent raw refusal spends the claim without stopping other replay work", async () => {
+  const logged: unknown[] = [];
   const result = await runRetainedFailureEvidence(
     { source, claim },
     {
@@ -141,10 +142,20 @@ test("a permanent raw refusal spends the claim without stopping other replay wor
         expect(settlement).toEqual({ type: "retry" });
         return "retryable";
       },
-      log: () => {},
+      log: (line) => {
+        logged.push(line);
+      },
     },
   );
   expect(result).toEqual({ outcome: "retryable" });
+  expect(logged).toEqual([
+    {
+      event: "case_law.replay.failure_evidence_failed",
+      sourceId: source.id,
+      claimId: claim.claimId,
+      "error.type": "RawSourceRecordError",
+    },
+  ]);
 });
 
 test("an absent exact claim leaves the newer observation alone", async () => {
