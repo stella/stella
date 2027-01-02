@@ -4,7 +4,7 @@ import * as v from "valibot";
 import { VERSION_CHANGE_SECTION_NOT_FOUND_ERROR_CODE } from "@stll/api-contract";
 import { numberFromString } from "@stll/api-contract/http-input";
 
-import { loadEntityVersionDiffSources } from "@/api/handlers/entities/version-diff-sources";
+import { loadEntityVersionComparison } from "@/api/handlers/entities/version-diff-sources";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
@@ -36,29 +36,29 @@ const config = {
     versionId: resourceIdSchema("entityVersion"),
     section: numberFromString(v.pipe(v.number(), v.integer(), v.minValue(0))),
   }),
+  query: v.object({ fieldId: resourceIdSchema("field") }),
   requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
 } satisfies WorkspaceHandlerConfig;
 
 const versionChangeSection = createSafeHandler(
   config,
-  async function* ({ request, safeDb, workspaceId, params, session }) {
+  async function* ({ request, safeDb, workspaceId, params, query, session }) {
     const budget = createRequestBudget({
       workMs: REQUEST_WORK_LIMIT_MS,
       signal: request.signal,
     });
-    const sources = yield* loadEntityVersionDiffSources({
+    const { compare } = yield* loadEntityVersionComparison({
       safeDb,
       workspaceId,
       organizationId: session.activeOrganizationId,
       entityId: params.entityId,
       versionId: params.versionId,
+      fieldId: query.fieldId,
       budget,
     });
 
-    const section = readVersionChangeSection(
-      sources.prevParagraphs,
-      sources.currentParagraphs,
-      params.section,
+    const section = yield* compare((previous, next, options) =>
+      readVersionChangeSection(previous, next, params.section, options),
     );
     return section === null
       ? Result.err(

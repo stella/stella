@@ -198,7 +198,11 @@ test("a change is shown in its own paragraph, also where another says the same",
   act(() => {
     useInspectorCommandStore.getState().requestDocxPlace({
       tabId: "doc",
-      place: { key: documentPlaceKey("Cena činí 24 000 Kč."), nth: 1 },
+      place: {
+        key: documentPlaceKey("Cena činí 24 000 Kč."),
+        nth: 1,
+        twins: 2,
+      },
     });
   });
   expect(h.calls).toEqual(["second/5.2 Cena činí\u00a024 000 Kč."]);
@@ -215,7 +219,7 @@ test("a change whose paragraph is gone from the open document says so", () => {
     act(() => {
       useInspectorCommandStore.getState().requestDocxPlace({
         tabId: "doc",
-        place: { key: documentPlaceKey("Smluvní pokuta"), nth: 0 },
+        place: { key: documentPlaceKey("Smluvní pokuta"), nth: 0, twins: 1 },
       });
     });
     expect(h.calls).toEqual([]);
@@ -223,6 +227,32 @@ test("a change whose paragraph is gone from the open document says so", () => {
       messages.fileDetail.changeNotInDocument,
     ]);
     expect(useInspectorCommandStore.getState().pendingDocxPlace).toBeNull();
+  } finally {
+    toasts.mockRestore();
+  }
+});
+
+test("a repeated sentence in a document edited since is shown with a word of doubt", () => {
+  const toasts = spyOn(stellaToast, "add");
+  try {
+    const h = harness();
+    h.mount();
+    h.live();
+    h.paint();
+    act(() => {
+      useInspectorCommandStore.getState().requestDocxPlace({
+        tabId: "doc",
+        place: {
+          key: documentPlaceKey("Cena činí 24 000 Kč."),
+          nth: 0,
+          twins: 3,
+        },
+      });
+    });
+    expect(h.calls).toHaveLength(1);
+    expect(toasts.mock.calls.map(([toast]) => toast.title)).toEqual([
+      messages.fileDetail.changePlaceUnsure,
+    ]);
   } finally {
     toasts.mockRestore();
   }

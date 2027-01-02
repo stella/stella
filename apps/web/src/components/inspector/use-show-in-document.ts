@@ -1,6 +1,6 @@
 import { useRouterState } from "@tanstack/react-router";
 
-import type { DocumentPlace } from "@stll/api-contract/document-place";
+import type { CountedDocumentPlace } from "@stll/api-contract/document-place";
 import { useIsMobile } from "@stll/ui/use-mobile";
 
 import { DOCUMENT_PANE } from "@/components/inspector/document-pane";
@@ -11,7 +11,7 @@ export type ShowInDocument = {
   /** "beside": the document is in view next to the panel. "covered": the panel
    *  has to give way to it first. */
   document: "beside" | "covered";
-  show: (place: DocumentPlace) => void;
+  show: (place: CountedDocumentPlace) => void;
 };
 
 /** Takes the reader of a side panel to a place in the file it is about. */

@@ -1,5 +1,7 @@
-/** "3.", "3.2", "(3)", "(8a)", "(iv)", "§ 5": numbering moves by itself and is no edit. */
-export const PARAGRAPH_NUMBERING =
+/** "3.", "3.2", "(3)", "(8a)", "(iv)", "§ 5": an open document may number the
+ *  same paragraph by itself. Only to find a paragraph again: a comparison of
+ *  two versions reads its numbers with more care. */
+const PARAGRAPH_NUMBERING =
   /^(?:(?:§|Čl\.|Článek|Article|Art\.|Section)\s*)?(?:\d+(?:\.\d+)+\.?|(?:\d+|[IVXLC]+)[.)]|\(?\p{Ll}\)|\((?:\d+\p{Ll}{0,2}|\p{Ll}{2}|[ivxlc]+)\))\s+/u;
 
 const KEY_LENGTH = 200;
@@ -25,23 +27,25 @@ export const documentPlaceKey = (text: string): string =>
     .replaceAll(/[^\p{L}\p{N}]+/gu, "")
     .slice(0, KEY_LENGTH);
 
-/** The block that stands at `place`. In a document edited since, where fewer
- *  blocks say the same, the last one that does. */
+/** A place, and how many paragraphs of its document say the same. */
+export type CountedDocumentPlace = DocumentPlace & { twins: number };
+
+type FoundBlock<Block> = {
+  block: Block;
+  /** "unsure" where the document was edited since and holds more or fewer
+   *  blocks that say the same: this may be another of them. */
+  match: "exact" | "unsure";
+};
+
+/** The block that stands at `place`; where fewer blocks say the same, the last
+ *  one that does. */
 export const blockAtPlace = <Block extends { text: string }>(
   blocks: readonly Block[],
-  { key, nth }: DocumentPlace,
-): Block | null => {
-  let found: Block | null = null;
-  let before = 0;
-  for (const block of blocks) {
-    if (documentPlaceKey(block.text) !== key) {
-      continue;
-    }
-    found = block;
-    if (before === nth) {
-      break;
-    }
-    before += 1;
-  }
-  return found;
+  { key, nth, twins }: CountedDocumentPlace,
+): FoundBlock<Block> | null => {
+  const same = blocks.filter(({ text }) => documentPlaceKey(text) === key);
+  const block = same[nth] ?? same.at(-1);
+  return block === undefined
+    ? null
+    : { block, match: same.length === twins ? "exact" : "unsure" };
 };

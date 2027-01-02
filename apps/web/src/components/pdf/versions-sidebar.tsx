@@ -5,6 +5,7 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { VERSION_PREDECESSOR_NOT_DOCX_ERROR_CODE } from "@stll/api-contract/error";
 import { DOCUMENT_VERSION_ANNOTATION_LIMITS } from "@stll/api-contract/limits";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
@@ -43,6 +44,7 @@ import { ScrollArea } from "@stll/ui/scroll-area";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import type { CompareVersionSelection } from "@/components/inspector/compare-facet.logic";
 import { downloadTabFile } from "@/components/inspector/file-download-service";
 import { RecoveryDrafts } from "@/components/inspector/recovery-drafts";
 import { useShowInDocument } from "@/components/inspector/use-show-in-document";
@@ -67,7 +69,7 @@ import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { detached } from "@/lib/detached";
-import { unwrapApiResponse } from "@/lib/errors/api";
+import { APIError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { filesKeys } from "@/lib/files/queries";
 import { useEntityVersionUpload } from "@/lib/files/use-entity-version-upload";
@@ -81,7 +83,6 @@ import { isUnsavedTextRefusal } from "@/lib/workspaces/mutations/entities.logic"
 import {
   type EntityVersion as Version,
   entityVersionsKeys,
-  versionChangeSectionOptions,
   versionChangesOptions,
 } from "@/lib/workspaces/queries/entity-versions";
 
@@ -128,7 +129,9 @@ type VersionsSidebarProps = {
   /** Fetch + prepend the page immediately older than the current top. */
   onLoadOlder?: (() => void | PromiseLike<void>) | undefined;
   /** Open document comparison within the version-history facet. */
-  onCompareVersions?: (() => void) | undefined;
+  /** Opens the comparison, of the given two versions where the reader chose them. */
+  onCompareVersions?:
+    ((selection: CompareVersionSelection | null) => void) | undefined;
   /** Two or more versions exist, but not two DOCX files to compare. */
   compareNeedsDocx?: boolean | undefined;
 };
@@ -360,6 +363,18 @@ export const VersionsSidebar = ({
       version.versionNumber === 1 ||
       countUnresolvedTrackedChanges(version.unresolvedTrackedChanges) > 0,
   });
+  const current = versions.find(({ id }) => id === currentVersionId);
+  const compareWithCurrent = (version: Version) =>
+    onCompareVersions !== undefined &&
+    version.id !== currentVersionId &&
+    version.file?.mimeType === DOCX_MIME_TYPE &&
+    current?.file?.mimeType === DOCX_MIME_TYPE
+      ? () =>
+          onCompareVersions({
+            baseVersionId: version.id,
+            targetVersionId: current.id,
+          })
+      : undefined;
   const renderVersion = (version: Version) => (
     <VersionItem
       canDelete={versions.length > 1}
@@ -367,7 +382,7 @@ export const VersionsSidebar = ({
       currentVersionId={currentVersionId}
       entityId={entityId}
       key={version.id}
-      onCompare={onCompareVersions}
+      onCompare={compareWithCurrent(version)}
       onDelete={handleDeleteVersion}
       onDownload={(fid) => {
         const file = version.file;
@@ -434,7 +449,7 @@ export const VersionsSidebar = ({
             className="text-muted-foreground hover:text-foreground hover:bg-accent flex h-full min-w-0 flex-1 justify-start gap-2 rounded-none border-0 border-e px-3 font-normal before:rounded-none"
             disabled={onCompareVersions === undefined}
             disabledReason={t("fileDetail.compareDocxOnly")}
-            onClick={onCompareVersions}
+            onClick={() => onCompareVersions?.(null)}
             type="button"
             variant="ghost"
           >
@@ -527,6 +542,10 @@ const LoadOlderVersions = ({
 
 // -- Version item with context menu --
 
+/** When the version was written: an imported one keeps its own date. */
+const savedAtOf = ({ createdAt, importOrigin }: Version) =>
+  importOrigin?.modifiedAt ?? importOrigin?.createdAt ?? createdAt;
+
 type VersionItemProps = {
   version: Version;
   currentFieldId: string;
@@ -592,6 +611,7 @@ const VersionItem = ({
     workspaceId,
     entityId,
     versionId: version.id,
+    fieldId: version.file?.fieldId ?? "",
     previousVersionId: previousVersionId ?? "",
   };
   const changes = useQuery({
@@ -599,7 +619,7 @@ const VersionItem = ({
     enabled: isNear && hasText && previousVersionId !== null,
   });
   const origin = version.importOrigin;
-  const savedAt = origin?.modifiedAt ?? origin?.createdAt ?? version.createdAt;
+  const savedAt = savedAtOf(version);
   const savedBy = origin?.authorName ?? version.author?.name ?? null;
 
   const saveLabel = async (label: string) =>
@@ -636,13 +656,12 @@ const VersionItem = ({
             .join(" · ")}
           changes={changesView(changes, hasText && previousVersionId !== null, {
             inDocument,
-            sectionOptions: (section) =>
-              versionChangeSectionOptions({ ...changesKey, section }),
+            source: changesKey,
           })}
           details={
             <VersionDetails
               isCurrent={isCurrent}
-              onCompare={hasText ? onCompare : undefined}
+              onCompare={onCompare}
               onDownload={onDownload}
               onRestore={() => setIsRestoring(true)}
               summarize={previousVersionId === null ? null : summarize}
@@ -739,7 +758,7 @@ const VersionItem = ({
           {!isCurrent && (
             <MenuItem onClick={() => setIsRestoring(true)}>
               <HistoryIcon />
-              {t("fileDetail.restoreVersion")}
+              {t("clauses.restoreVersion")}
             </MenuItem>
           )}
 
@@ -784,7 +803,7 @@ const VersionItem = ({
                   onClick={() => onRestore(version.id)}
                   render={<Button />}
                 >
-                  {t("fileDetail.restoreVersion")}
+                  {t("clauses.restoreVersion")}
                 </AlertDialogClose>
               }
             />
@@ -823,7 +842,7 @@ type ReadyChanges = Extract<VersionChangesState, { status: "ready" }>;
 const changesView = (
   query: UseQueryResult<{ changes: VersionChanges }, unknown>,
   canCompare: boolean,
-  reading: Pick<ReadyChanges, "inDocument" | "sectionOptions">,
+  reading: Pick<ReadyChanges, "inDocument" | "source">,
 ): VersionChangesState => {
   if (!canCompare) {
     return { status: "none" };
@@ -831,7 +850,13 @@ const changesView = (
   if (query.data !== undefined) {
     return { status: "ready", changes: query.data.changes, ...reading };
   }
-  return query.isError ? { status: "failed" } : { status: "loading" };
+  if (!query.isError) {
+    return { status: "loading" };
+  }
+  return APIError.is(query.error) &&
+    query.error.code === VERSION_PREDECESSOR_NOT_DOCX_ERROR_CODE
+    ? { status: "incomparable" }
+    : { status: "failed" };
 };
 
 type VersionDetailsProps = {
@@ -904,14 +929,14 @@ const VersionDetails = ({
       </div>
       <VersionSummaryBlock state={summary} />
       <div className="flex flex-wrap items-center gap-1.5">
-        {!isCurrent && onCompare !== undefined && (
+        {onCompare !== undefined && (
           <Button onClick={onCompare} size="sm" variant="outline">
             {t("fileDetail.compareWithCurrent")}
           </Button>
         )}
         {!isCurrent && (
           <Button onClick={onRestore} size="sm" variant="outline">
-            {t("fileDetail.restoreVersion")}
+            {t("clauses.restoreVersion")}
           </Button>
         )}
         {isCurrent && file !== null && (
@@ -957,8 +982,8 @@ const VersionsBetween = ({ versions, children }: VersionsBetweenProps) => {
   const dates =
     newest !== undefined && oldest !== undefined
       ? getFormatter().dateTimeRange(
-          new Date(oldest.createdAt),
-          new Date(newest.createdAt),
+          new Date(savedAtOf(oldest)),
+          new Date(savedAtOf(newest)),
           DAY_AND_MONTH_FORMAT,
         )
       : "";

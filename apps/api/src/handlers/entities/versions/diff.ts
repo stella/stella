@@ -1,6 +1,6 @@
-import { Result } from "better-result";
+import * as v from "valibot";
 
-import { loadEntityVersionDiffSources } from "@/api/handlers/entities/version-diff-sources";
+import { loadEntityVersionComparison } from "@/api/handlers/entities/version-diff-sources";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
@@ -35,6 +35,7 @@ const config = {
     entityId: resourceIdSchema("entity"),
     versionId: resourceIdSchema("entityVersion"),
   }),
+  query: v.object({ fieldId: resourceIdSchema("field") }),
   requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
 } satisfies WorkspaceHandlerConfig;
 
@@ -46,27 +47,30 @@ const config = {
  */
 const versionDiff = createSafeHandler(
   config,
-  async function* ({ request, safeDb, workspaceId, params, session }) {
+  async function* ({ request, safeDb, workspaceId, params, query, session }) {
     const budget = createRequestBudget({
       workMs: REQUEST_WORK_LIMIT_MS,
       signal: request.signal,
     });
-    const sources = yield* loadEntityVersionDiffSources({
+    const { compare, sources } = yield* loadEntityVersionComparison({
       safeDb,
       workspaceId,
       organizationId: session.activeOrganizationId,
       entityId: params.entityId,
       versionId: params.versionId,
+      fieldId: query.fieldId,
       budget,
     });
 
-    return Result.ok({
-      segments: buildLineDiffSegments(sources.prevText, sources.currentText),
-      changes: buildVersionChanges(
-        sources.prevParagraphs,
-        sources.currentParagraphs,
+    return compare((previous, next, options) => ({
+      segments: buildLineDiffSegments(
+        sources.prevText,
+        sources.currentText,
+        "excerpt",
+        options.isOver,
       ),
-    });
+      changes: buildVersionChanges(previous, next, options),
+    }));
   },
 );
 

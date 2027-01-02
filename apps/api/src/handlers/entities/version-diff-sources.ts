@@ -8,8 +8,9 @@
  */
 
 import { Result } from "better-result";
-import { and, desc, eq, inArray, isNull, lt } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lt } from "drizzle-orm";
 
+import { VERSION_PREDECESSOR_NOT_DOCX_ERROR_CODE } from "@stll/api-contract";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import type { ExtractedParagraph } from "@stll/docx-engine/types";
 
@@ -18,12 +19,20 @@ import { entityVersions, fields } from "@/api/db/schema";
 import type { FieldContent } from "@/api/db/schema-validators";
 import type { SafeId } from "@/api/lib/branded-types";
 import { extractDocxDocument } from "@/api/lib/docx/extract-text";
+import { readVersionNotes } from "@/api/lib/docx/version-notes";
 import { docxParserRefusalHandlerError } from "@/api/lib/errors/handler-error-resolution";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { readStoredFile } from "@/api/lib/file-scan/stored-file";
 import { createFileKey } from "@/api/lib/files/utils";
 import { LIMITS } from "@/api/lib/limits";
-import type { RequestBudget } from "@/api/lib/load/request-budget";
+import type {
+  RequestBudget,
+  RequestOutOfTimeError,
+} from "@/api/lib/load/request-budget";
+import type {
+  buildVersionChanges,
+  VersionComparisonOptions,
+} from "@/api/lib/version-changes";
 
 type LoadEntityVersionDiffSourcesOptions = {
   safeDb: SafeDb;
@@ -31,6 +40,9 @@ type LoadEntityVersionDiffSourcesOptions = {
   organizationId: SafeId<"organization">;
   entityId: SafeId<"entity">;
   versionId: SafeId<"entityVersion">;
+  /** The file of this version to compare, with the one the previous version
+   *  holds in the same property. Without it, the first DOCX file. */
+  fieldId?: SafeId<"field"> | undefined;
   budget?: RequestBudget | undefined;
 };
 
@@ -49,12 +61,29 @@ const findDocxFile = (
   return null;
 };
 
+const readVersionError = (
+  cause: unknown,
+  budget: RequestBudget | undefined,
+): HandlerError => {
+  const refusal = docxParserRefusalHandlerError(cause);
+  if (refusal !== null) {
+    return refusal;
+  }
+  const error = new HandlerError({
+    status: 500,
+    message: "Failed to read version content",
+    cause,
+  });
+  return budget ? budget.explain(error) : error;
+};
+
 export const loadEntityVersionDiffSources = async function* ({
   safeDb,
   workspaceId,
   organizationId,
   entityId,
   versionId,
+  fieldId,
   budget,
 }: LoadEntityVersionDiffSourcesOptions) {
   const loaded = yield* Result.await(
@@ -100,6 +129,8 @@ export const loadEntityVersionDiffSources = async function* ({
       // (propertyId, entityVersionId) index.
       const fieldRows = await tx
         .select({
+          id: fields.id,
+          propertyId: fields.propertyId,
           entityVersionId: fields.entityVersionId,
           content: fields.content,
         })
@@ -114,7 +145,19 @@ export const loadEntityVersionDiffSources = async function* ({
             eq(fields.workspaceId, workspaceId),
             isNull(entityVersions.deletedAt),
           ),
-        );
+        )
+        .orderBy(asc(fields.propertyId))
+        .limit(versionIds.length * LIMITS.propertiesCount);
+
+      if (
+        fieldId !== undefined &&
+        !fieldRows.some(
+          (field) =>
+            field.id === fieldId && field.entityVersionId === versionId,
+        )
+      ) {
+        return { status: "not-found" as const };
+      }
 
       return { status: "ok" as const, previousVersionId, fieldRows };
     }),
@@ -128,10 +171,14 @@ export const loadEntityVersionDiffSources = async function* ({
 
   const { previousVersionId, fieldRows } = loaded;
 
-  const currentFile = findDocxFile(
-    fieldRows.filter((f) => f.entityVersionId === versionId),
+  const currentField = fieldRows.find(
+    (field) =>
+      field.entityVersionId === versionId &&
+      (fieldId === undefined || field.id === fieldId) &&
+      findDocxFile([field]) !== null,
   );
-  if (!currentFile) {
+  const currentFile = currentField ? findDocxFile([currentField]) : null;
+  if (!currentField || !currentFile) {
     return yield* Result.err(
       new HandlerError({
         status: 400,
@@ -140,26 +187,25 @@ export const loadEntityVersionDiffSources = async function* ({
     );
   }
 
-  // The previous version may predate DOCX uploads (or hold another
-  // format); diff against the empty document in that case.
-  const previousFile = previousVersionId
-    ? findDocxFile(
-        fieldRows.filter((f) => f.entityVersionId === previousVersionId),
-      )
-    : null;
-
-  const readVersionError = (cause: unknown): HandlerError => {
-    const refusal = docxParserRefusalHandlerError(cause);
-    if (refusal !== null) {
-      return refusal;
-    }
-    const error = new HandlerError({
-      status: 500,
-      message: "Failed to read version content",
-      cause,
-    });
-    return budget ? budget.explain(error) : error;
-  };
+  const previousFile = findDocxFile(
+    fieldRows.filter(
+      (field) =>
+        field.entityVersionId === previousVersionId &&
+        field.propertyId === currentField.propertyId,
+    ),
+  );
+  // Only the first version is compared with an empty document: read against a
+  // PDF, every clause would look new.
+  if (previousVersionId !== null && !previousFile) {
+    return yield* Result.err(
+      new HandlerError({
+        status: 400,
+        code: VERSION_PREDECESSOR_NOT_DOCX_ERROR_CODE,
+        message: "The previous version does not contain a DOCX file",
+        hint: "Compare the two versions as documents instead.",
+      }),
+    );
+  }
 
   const loadedFiles = yield* Result.await(
     Result.tryPromise({
@@ -183,7 +229,7 @@ export const loadEntityVersionDiffSources = async function* ({
         ]);
         return { currentStored, prevStored };
       },
-      catch: readVersionError,
+      catch: (cause) => readVersionError(cause, budget),
     }),
   );
 
@@ -224,15 +270,75 @@ export const loadEntityVersionDiffSources = async function* ({
         return {
           currentText,
           currentParagraphs: currentExtracted.paragraphs,
+          currentStored: loadedFiles.currentStored,
           prevText,
           prevParagraphs,
+          /** Null for the first version, and where both hold one file. */
+          prevStored: loadedFiles.prevStored,
+          isSameFile: previousFile?.id === currentFile.id,
         };
       },
-      catch: readVersionError,
+      catch: (cause) => readVersionError(cause, budget),
     }),
   );
 
   return texts;
+};
+
+type LoadEntityVersionComparisonOptions =
+  LoadEntityVersionDiffSourcesOptions & {
+    fieldId: SafeId<"field">;
+    budget: RequestBudget;
+  };
+
+/** A comparison of two versions: `isOver` says when to stop working. */
+type VersionComparison<T> = (
+  previous: Parameters<typeof buildVersionChanges>[0],
+  next: Parameters<typeof buildVersionChanges>[1],
+  options: VersionComparisonOptions,
+) => T;
+
+/**
+ * Both versions of one file with their notes, and a way to compare them that
+ * ends with the request: work cut short is refused, never answered.
+ */
+export const loadEntityVersionComparison = async function* (
+  options: LoadEntityVersionComparisonOptions,
+) {
+  const { budget } = options;
+  const sources = yield* loadEntityVersionDiffSources(options);
+  const { currentParagraphs, currentStored, prevParagraphs, prevStored } =
+    sources;
+  const notes = sources.isSameFile
+    ? ({ status: "read", previous: [], next: [] } as const)
+    : yield* Result.await(
+        readVersionNotes({
+          previous: prevStored,
+          next: currentStored,
+          signal: budget.signal,
+        }).then((read) =>
+          read.mapError((cause) => readVersionError(cause, budget)),
+        ),
+      );
+  const isRead = notes.status === "read";
+  const previous = isRead
+    ? [...prevParagraphs, ...notes.previous]
+    : prevParagraphs;
+  const next = isRead
+    ? [...currentParagraphs, ...notes.next]
+    : currentParagraphs;
+  return {
+    sources,
+    compare: <T>(
+      comparison: VersionComparison<T>,
+    ): Result<T, RequestOutOfTimeError> => {
+      const answer = comparison(previous, next, {
+        notes: notes.status,
+        isOver: () => Result.isError(budget.remaining()),
+      });
+      return budget.remaining().map(() => answer);
+    },
+  };
 };
 
 type LoadEntityVersionDocxTextOptions = {

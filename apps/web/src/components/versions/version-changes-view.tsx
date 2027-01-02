@@ -6,17 +6,15 @@
  */
 
 import { Fragment, useRef, useState } from "react";
+import type { RefObject } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import {
-  foldSearchMatchText,
-  hasFoldedSearchMatch,
-} from "@stll/text-normalize";
 import { Button } from "@stll/ui/button";
 import { DisclosureChevron } from "@stll/ui/disclosure-chevron";
+import { useDebouncedCallback } from "@stll/ui/effects";
 import { Heading, HEADING_VARIANT_CLASS_NAMES } from "@stll/ui/heading";
 import {
   ReviewDiffDeletion,
@@ -43,7 +41,12 @@ import type {
   VersionChangeSection,
 } from "@/components/versions/version-changes.logic";
 import { useFormatter } from "@/i18n/formatting-context";
-import type { versionChangeSectionOptions } from "@/lib/workspaces/queries/entity-versions";
+import {
+  VERSION_CHANGE_QUERY_MAX_LENGTH,
+  versionChangeSearchOptions,
+  versionChangeSectionOptions,
+} from "@/lib/workspaces/queries/entity-versions";
+import type { VersionChangesKey } from "@/lib/workspaces/queries/entity-versions";
 
 const EXCERPT_LINES = 2;
 const PARAGRAPH_LINES = 6;
@@ -63,10 +66,7 @@ const GROUPED_FROM = 9;
 const FIRST_IN_GROUP = 5;
 const MORE_AT_ONCE = 20;
 const FIRST_PARAGRAPHS = 6;
-
-export type SectionOptions = (
-  section: number,
-) => ReturnType<typeof versionChangeSectionOptions>;
+const SEARCH_DELAY_MS = 250;
 
 export type VersionChangesState =
   /** A PDF, the first version, or a version nobody has scrolled to yet. */
@@ -75,9 +75,11 @@ export type VersionChangesState =
   | {
       status: "ready";
       changes: VersionChanges;
-      sectionOptions: SectionOptions;
+      source: VersionChangesKey;
       inDocument: ShowInDocument;
     }
+  /** The version before it is a PDF or another file without readable text. */
+  | { status: "incomparable" }
   | { status: "failed" };
 
 type VersionChangesViewProps = {
@@ -102,6 +104,12 @@ export const VersionChangesView = ({
           <Skeleton className="h-4 w-4/5" />
         </div>
       );
+    case "incomparable":
+      return (
+        <p className="text-muted-foreground border-t px-4 py-3 text-sm text-pretty">
+          {t("fileDetail.previousNotComparable")}
+        </p>
+      );
     case "failed":
       return (
         <p className="text-muted-foreground border-t px-4 py-3 text-sm">
@@ -109,7 +117,7 @@ export const VersionChangesView = ({
         </p>
       );
     case "ready": {
-      const { changes, inDocument, sectionOptions } = view;
+      const { changes, inDocument, source } = view;
       const { changedCount, repeated } = changes;
       if (changes.sections.length === 0 && repeated.length === 0) {
         return (
@@ -130,7 +138,7 @@ export const VersionChangesView = ({
             <OpenClauses
               changes={changes}
               inDocument={inDocument}
-              sectionOptions={sectionOptions}
+              source={source}
             />
           ) : (
             <ClausesAtAGlance changes={changes} onOpen={onOpen} />
@@ -240,25 +248,27 @@ const ClausesAtAGlance = ({ changes, onOpen }: ClausesAtAGlanceProps) => {
 type OpenClausesProps = {
   changes: VersionChanges;
   inDocument: ShowInDocument;
-  sectionOptions: SectionOptions;
+  source: VersionChangesKey;
 };
 
-const OpenClauses = ({
-  changes,
-  inDocument,
-  sectionOptions,
-}: OpenClausesProps) => {
+const OpenClauses = ({ changes, inDocument, source }: OpenClausesProps) => {
   const t = useTranslations();
   const format = useFormatter();
   const searchRef = useRef<HTMLInputElement>(null);
+  const [typed, setTyped] = useState("");
   const [query, setQuery] = useState("");
+  const search = useDebouncedCallback(setQuery, SEARCH_DELAY_MS);
+  const clearSearch = () => {
+    setTyped("");
+    search("");
+  };
   const { changedCount, sections, unit } = changes;
   const listed = sections.filter(({ area }) => area === "body").length;
   const minor = sections.filter(({ kind }) => kind === "minor");
   const minorChanges = minor.length > 0 && (
     <MinorChanges
       inDocument={inDocument}
-      sectionOptions={sectionOptions}
+      source={source}
       sections={minor}
       unit={unit}
     />
@@ -269,24 +279,13 @@ const OpenClauses = ({
         <ClauseRows
           inDocument={inDocument}
           rows={clauseRows(sections.filter(({ kind }) => kind !== "minor"))}
-          sectionOptions={sectionOptions}
+          source={source}
           unit={unit}
         />
         {minorChanges}
       </>
     );
   }
-  const found =
-    query.trim() === ""
-      ? null
-      : sections.filter(({ excerpt, heading }) =>
-          hasFoldedSearchMatch(
-            foldSearchMatchText(
-              `${heading ?? ""} ${excerpt.map(({ text }) => text).join("")}`,
-            ),
-            foldSearchMatchText(query.trim()),
-          ),
-        );
   const groups = [
     {
       kind: "clause",
@@ -307,14 +306,18 @@ const OpenClauses = ({
         <SearchField
           aria-label={t("fileDetail.searchChanges")}
           clearLabel={t("common.clearSearch")}
-          onValueChange={setQuery}
+          maxLength={VERSION_CHANGE_QUERY_MAX_LENGTH}
+          onValueChange={(text) => {
+            setTyped(text);
+            search(text);
+          }}
           placeholder={t("fileDetail.searchChanges")}
           ref={searchRef}
           size="sm"
-          value={query}
+          value={typed}
         />
       </div>
-      {found === null && (
+      {typed.trim() === "" && (
         <>
           {groups.map(({ kind, title }) => {
             const own = sections
@@ -335,7 +338,7 @@ const OpenClauses = ({
                 <ClauseRows
                   inDocument={inDocument}
                   rows={clauseRows(own)}
-                  sectionOptions={sectionOptions}
+                  source={source}
                   unit={unit}
                 />
               </section>
@@ -344,31 +347,18 @@ const OpenClauses = ({
           {minorChanges}
         </>
       )}
-      {found?.length === 0 && (
-        <div className="px-4 py-1.5">
-          <CollectionEmpty
-            elsewhere={null}
-            filters={null}
-            layout="inline"
-            noRecords={t("common.noResults")}
-            search={{
-              field: searchRef,
-              onClear: () => setQuery(""),
-              query: toSearchQuery(query),
-            }}
-          />
-        </div>
-      )}
-      {found !== null && found.length > 0 && (
-        <ClauseRows
-          key={query}
+      {typed.trim() !== "" && (
+        <FoundChanges
           inDocument={inDocument}
-          rows={found.map((section) => ({ type: "clause", section }))}
-          sectionOptions={sectionOptions}
+          isTyping={typed !== query}
+          onClear={clearSearch}
+          query={query}
+          searchField={searchRef}
+          source={source}
           unit={unit}
         />
       )}
-      {changedCount > listed && (
+      {typed.trim() === "" && changedCount > listed && (
         <p className="text-muted-foreground px-4 py-2 text-sm text-pretty">
           {unit === "clause"
             ? t("fileDetail.clausesListed", { count: listed })
@@ -379,9 +369,89 @@ const OpenClauses = ({
   );
 };
 
+type FoundChangesProps = {
+  inDocument: ShowInDocument;
+  /** The words in the field are not asked for yet. */
+  isTyping: boolean;
+  onClear: () => void;
+  query: string;
+  searchField: RefObject<HTMLInputElement | null>;
+  source: VersionChangesKey;
+  unit: VersionChanges["unit"];
+};
+
+const FoundChanges = ({
+  inDocument,
+  isTyping,
+  onClear,
+  query,
+  searchField,
+  source,
+  unit,
+}: FoundChangesProps) => {
+  const t = useTranslations();
+  const words = query.trim();
+  const { data, isError } = useQuery({
+    ...versionChangeSearchOptions({ ...source, query: words }),
+    enabled: words !== "",
+  });
+  if (isError && !isTyping) {
+    return (
+      <p className="text-muted-foreground px-4 py-1.5 text-sm" role="status">
+        {t("fileDetail.changesSearchFailed")}
+      </p>
+    );
+  }
+  if (isTyping || data === undefined) {
+    return (
+      <div className="flex flex-col gap-2 px-4 py-2">
+        <Skeleton className="h-4 w-1/2" />
+        <Skeleton className="h-4 w-4/5" />
+      </div>
+    );
+  }
+  const { repeated, sectionCount, sections } = data;
+  if (sections.length === 0 && repeated.length === 0) {
+    return (
+      <div className="px-4 py-1.5">
+        <CollectionEmpty
+          elsewhere={null}
+          filters={null}
+          layout="inline"
+          noRecords={t("common.noResults")}
+          search={{
+            field: searchField,
+            onClear,
+            query: toSearchQuery(query),
+          }}
+        />
+      </div>
+    );
+  }
+  return (
+    <>
+      <Repeated isOpen key={`repeated ${words}`} repeated={repeated} />
+      <ClauseRows
+        inDocument={inDocument}
+        key={words}
+        rows={sections.map((section) => ({ type: "clause", section }))}
+        source={source}
+        unit={unit}
+      />
+      {sectionCount > sections.length && (
+        <p className="text-muted-foreground px-4 py-2 text-sm text-pretty">
+          {unit === "clause"
+            ? t("fileDetail.clausesListed", { count: sections.length })
+            : t("fileDetail.paragraphsListed", { count: sections.length })}
+        </p>
+      )}
+    </>
+  );
+};
+
 type MinorChangesProps = {
   inDocument: ShowInDocument;
-  sectionOptions: SectionOptions;
+  source: VersionChangesKey;
   sections: readonly VersionChangeSection[];
   unit: VersionChanges["unit"];
 };
@@ -389,7 +459,7 @@ type MinorChangesProps = {
 /** What moves no word stays out of the way, but is never left unsaid. */
 const MinorChanges = ({
   inDocument,
-  sectionOptions,
+  source,
   sections,
   unit,
 }: MinorChangesProps) => {
@@ -410,7 +480,7 @@ const MinorChanges = ({
           <ClauseRows
             inDocument={inDocument}
             rows={sections.map((section) => ({ type: "clause", section }))}
-            sectionOptions={sectionOptions}
+            source={source}
             unit={unit}
           />
         </div>
@@ -475,7 +545,7 @@ const FoldButton = ({
 type ClauseRunProps = {
   inDocument: ShowInDocument;
   run: Extract<ClauseRowModel, { type: "run" }>;
-  sectionOptions: SectionOptions;
+  source: VersionChangesKey;
   unit: VersionChanges["unit"];
 };
 
@@ -483,7 +553,7 @@ type ClauseRunProps = {
 const ClauseRun = ({
   inDocument,
   run: { sections, status },
-  sectionOptions,
+  source,
   unit,
 }: ClauseRunProps) => {
   const t = useTranslations();
@@ -508,7 +578,7 @@ const ClauseRun = ({
           <ClauseRows
             inDocument={inDocument}
             rows={sections.map((section) => ({ type: "clause", section }))}
-            sectionOptions={sectionOptions}
+            source={source}
             unit={unit}
           />
         </div>
@@ -520,17 +590,12 @@ const ClauseRun = ({
 type ClauseRowsProps = {
   inDocument: ShowInDocument;
   rows: readonly ClauseRowModel[];
-  sectionOptions: SectionOptions;
+  source: VersionChangesKey;
   unit: VersionChanges["unit"];
 };
 
 /** The first few rows, then twenty more with each press. */
-const ClauseRows = ({
-  inDocument,
-  rows,
-  sectionOptions,
-  unit,
-}: ClauseRowsProps) => {
+const ClauseRows = ({ inDocument, rows, source, unit }: ClauseRowsProps) => {
   const t = useTranslations();
   const [count, setCount] = useState(FIRST_IN_GROUP);
   // A button that would hide one or two rows takes more room than they do.
@@ -552,14 +617,14 @@ const ClauseRows = ({
               key={row.sections[0].index}
               inDocument={inDocument}
               run={row}
-              sectionOptions={sectionOptions}
+              source={source}
               unit={unit}
             />
           ) : (
             <ClauseRow
               key={row.section.index}
               inDocument={inDocument}
-              options={sectionOptions(row.section.index)}
+              source={source}
               section={row.section}
               unit={unit}
             />
@@ -585,15 +650,22 @@ const ClauseRows = ({
 
 type ClauseRowProps = {
   inDocument: ShowInDocument;
-  options: ReturnType<SectionOptions>;
   section: VersionChangeSection;
+  source: VersionChangesKey;
   unit: VersionChanges["unit"];
 };
 
-const ClauseRow = ({ inDocument, options, section, unit }: ClauseRowProps) => {
+const ClauseRow = ({ inDocument, section, source, unit }: ClauseRowProps) => {
   const t = useTranslations();
   const { place } = section;
   const [isUnfolded, setIsUnfolded] = useState(false);
+  if (isUnreadNotes(section)) {
+    return (
+      <li className="py-1.5 ps-9.5 pe-4">
+        <ClauseHead hasExcerpt={false} section={section} unit={unit} />
+      </li>
+    );
+  }
   return (
     <li>
       <Button
@@ -630,7 +702,11 @@ const ClauseRow = ({ inDocument, options, section, unit }: ClauseRowProps) => {
               {t("fileDetail.clauseRemovedPlace")}
             </p>
           )}
-          <ClauseText inDocument={inDocument} options={options} />
+          <ClauseText
+            inDocument={inDocument}
+            section={section.index}
+            source={source}
+          />
           {place !== null && inDocument.document === "covered" && (
             <div className="ps-7.5 pb-2">
               <Button
@@ -648,6 +724,10 @@ const ClauseRow = ({ inDocument, options, section, unit }: ClauseRowProps) => {
   );
 };
 
+/** Notes that differ, in a file whose notes could not be read. */
+const isUnreadNotes = ({ area, edits, excerpt }: VersionChangeSection) =>
+  area === "notes" && edits === 0 && excerpt.length === 0;
+
 type ClauseHeadProps = {
   hasExcerpt: boolean;
   section: VersionChangeSection;
@@ -662,10 +742,14 @@ const ClauseHead = ({ hasExcerpt, section, unit }: ClauseHeadProps) => {
     unit === "clause"
       ? (section.heading ?? t("fileDetail.beforeFirstClause"))
       : null;
-  const heading =
-    section.area === "margins"
-      ? t("fileDetail.headerAndFooter")
-      : headingInBody;
+  const heading = {
+    body: headingInBody,
+    margins: t("fileDetail.headerAndFooter"),
+    notes: t("fileDetail.footnotesAndEndnotes"),
+  }[section.area];
+  const isUnread = isUnreadNotes(section);
+  // A removed clause is told by its name; without one, by its words.
+  const isNamedRemoval = status === "removed" && heading !== null;
   const count = t("fileDetail.changesDetected", { count: edits });
   const size = {
     added: t("fileDetail.clauseAdded"),
@@ -674,7 +758,7 @@ const ClauseHead = ({ hasExcerpt, section, unit }: ClauseHeadProps) => {
       edits === 0
         ? t("fileDetail.clauseMoved")
         : `${t("fileDetail.clauseMoved")} · ${count}`,
-    edited: count,
+    edited: isUnread ? null : count,
   }[status];
   return (
     <span className="flex min-w-0 flex-col gap-0.5">
@@ -694,7 +778,12 @@ const ClauseHead = ({ hasExcerpt, section, unit }: ClauseHeadProps) => {
           </span>
         </span>
       )}
-      {hasExcerpt && excerpt.length > 0 && status !== "removed" && (
+      {isUnread && (
+        <span className="text-muted-foreground text-sm text-pretty">
+          {t("fileDetail.notesUnread")}
+        </span>
+      )}
+      {hasExcerpt && excerpt.length > 0 && !isNamedRemoval && (
         <TruncatedText
           className="text-foreground-strong-muted self-start text-sm leading-6 wrap-anywhere"
           dir="auto"
@@ -712,12 +801,17 @@ const ClauseHead = ({ hasExcerpt, section, unit }: ClauseHeadProps) => {
   );
 };
 
-const ClauseText = ({
-  inDocument,
-  options,
-}: Pick<ClauseRowProps, "inDocument" | "options">) => {
+type ClauseTextProps = {
+  inDocument: ShowInDocument;
+  section: number;
+  source: VersionChangesKey;
+};
+
+const ClauseText = ({ inDocument, section, source }: ClauseTextProps) => {
   const t = useTranslations();
-  const { data, isError } = useQuery(options);
+  const { data, isError } = useQuery(
+    versionChangeSectionOptions({ ...source, section }),
+  );
   const [count, setCount] = useState(FIRST_PARAGRAPHS);
   if (isError) {
     return (
@@ -775,6 +869,11 @@ const ClauseText = ({
         >
           {t("fileDetail.moreParagraphs", { count: hidden })}
         </Button>
+      )}
+      {hidden > 0 && data.paragraphs.length === shown.length && (
+        <p className="text-muted-foreground text-pretty">
+          {t("fileDetail.paragraphsListed", { count: shown.length })}
+        </p>
       )}
     </div>
   );

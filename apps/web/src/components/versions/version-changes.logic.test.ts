@@ -167,7 +167,8 @@ test("neighbours removed or added together take one row", () => {
     );
   expect(told(sections)).toEqual(["0", "removed 3", "4", "5", "6", "7", "8"]);
   // An unchanged clause between them parts the run.
-  expect(told(sections.filter(({ index }) => index !== 2))).not.toContain(
-    "removed 2",
+  const apart = sections.map((section) =>
+    section.index > 2 ? { ...section, index: section.index + 1 } : section,
   );
+  expect(told(apart).slice(0, 4)).toEqual(["0", "1", "2", "3"]);
 });

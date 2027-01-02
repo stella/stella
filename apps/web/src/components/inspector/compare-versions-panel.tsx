@@ -95,6 +95,8 @@ type CompareVersionsPanelProps = {
   currentFieldId: string;
   entityId: string;
   filePropertyId: string;
+  /** The versions the reader came to compare; null picks the open one. */
+  initialSelection: CompareVersionSelection | null;
   versions: readonly EntityVersion[];
   workspaceId: string;
 };
@@ -125,6 +127,7 @@ export const CompareVersionsPanel = ({
   currentFieldId,
   entityId,
   filePropertyId,
+  initialSelection,
   versions,
   workspaceId,
 }: CompareVersionsPanelProps) => {
@@ -143,7 +146,7 @@ export const CompareVersionsPanel = ({
   const outcomeQueryView = queryView(outcomeQuery);
   useQueryViewError(outcomeQueryView, "CompareVersionsPanel:query");
   const [requestedSelection, setRequestedSelection] =
-    useState<CompareVersionSelection | null>(null);
+    useState<CompareVersionSelection | null>(initialSelection);
   const [baseTrackedChanges, setBaseTrackedChanges] =
     useState<TrackedChangeDisposition>("accept");
   const [targetTrackedChanges, setTargetTrackedChanges] =

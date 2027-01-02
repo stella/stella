@@ -181,10 +181,12 @@ export const entityVersionsOptions = ({
     },
   );
 
-type VersionChangesKey = {
+export type VersionChangesKey = {
   workspaceId: string;
   entityId: string;
   versionId: string;
+  /** The version's own file. */
+  fieldId: string;
   /** The version the changes are counted from; a deletion can move it. */
   previousVersionId: string;
 };
@@ -194,6 +196,7 @@ export const versionChangesOptions = ({
   workspaceId,
   entityId,
   versionId,
+  fieldId,
   previousVersionId,
 }: VersionChangesKey) =>
   resourceQueryOptions(
@@ -203,6 +206,7 @@ export const versionChangesOptions = ({
         workspaceId,
         entityId,
         versionId,
+        fieldId,
         previousVersionId,
       ],
       staleTime: Number.POSITIVE_INFINITY,
@@ -212,7 +216,10 @@ export const versionChangesOptions = ({
           .entities({ workspaceId })
           .entity({ entityId })
           .versions({ versionId: toSafeId<"entityVersion">(versionId) })
-          .diff.get({ fetch: { signal } });
+          .diff.get({
+            query: { fieldId: toSafeId<"field">(fieldId) },
+            fetch: { signal },
+          });
         const { changes } = unwrapApiResponse(response);
         return { changes };
       },
@@ -228,6 +235,7 @@ export const versionChangeSectionOptions = ({
   workspaceId,
   entityId,
   versionId,
+  fieldId,
   previousVersionId,
   section,
 }: VersionChangesKey & { section: number }) =>
@@ -238,6 +246,7 @@ export const versionChangeSectionOptions = ({
         workspaceId,
         entityId,
         versionId,
+        fieldId,
         previousVersionId,
         section,
       ],
@@ -249,7 +258,10 @@ export const versionChangeSectionOptions = ({
           .entity({ entityId })
           .versions({ versionId: toSafeId<"entityVersion">(versionId) })
           .changes({ section })
-          .get({ fetch: { signal } });
+          .get({
+            query: { fieldId: toSafeId<"field">(fieldId) },
+            fetch: { signal },
+          });
         return unwrapApiResponse(response);
       },
     }),
@@ -316,6 +328,49 @@ export const fieldFileOptions = ({
     {
       // A deleted version takes its file with it.
       resources: [RESOURCE_TYPE.ENTITY_VERSION, RESOURCE_TYPE.FIELD],
+      scope: { type: "workspace", workspaceId },
+    },
+  );
+
+export const VERSION_CHANGE_QUERY_MAX_LENGTH = 200;
+
+/** The changes that hold the words, in all the text the version changed. */
+export const versionChangeSearchOptions = ({
+  workspaceId,
+  entityId,
+  versionId,
+  fieldId,
+  previousVersionId,
+  query,
+}: VersionChangesKey & { query: string }) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: [
+        "entity-version-changes",
+        workspaceId,
+        entityId,
+        versionId,
+        fieldId,
+        previousVersionId,
+        "search",
+        query,
+      ],
+      staleTime: Number.POSITIVE_INFINITY,
+      retry: shouldRetryAPIRequest,
+      queryFn: async ({ signal }) => {
+        const response = await api
+          .entities({ workspaceId })
+          .entity({ entityId })
+          .versions({ versionId: toSafeId<"entityVersion">(versionId) })
+          .changes.get({
+            query: { fieldId: toSafeId<"field">(fieldId), query },
+            fetch: { signal },
+          });
+        return unwrapApiResponse(response);
+      },
+    }),
+    {
+      resources: [RESOURCE_TYPE.ENTITY_VERSION],
       scope: { type: "workspace", workspaceId },
     },
   );

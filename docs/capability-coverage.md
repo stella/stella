@@ -223,6 +223,8 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `entities.summaries.count` | read | stella:read | — | covered by `list_documents` | `GET /v1/entities/:workspaceId/summaries/count` |
 | `entities.summaries.list` | read | stella:read | — | covered by `list_documents` | `GET /v1/entities/:workspaceId/summaries` |
 | `entities.upload` | write | stella:documents_write | — | not runnable over the generic transport: requires a file in `file`, which JSON cannot carry. Use uploads.create then uploads.update instead: presign with purpose entity_create, PUT the bytes to the returned URL, then finalize | `POST /v1/entities/:workspaceId/upload` |
+| `entities.versions.changes.get` | read | stella:read | — | covered by `read_document` | `GET /v1/entities/:workspaceId/entity/:entityId/versions/:versionId/changes/:section` |
+| `entities.versions.changes.search` | read | stella:read | — | covered by `read_document` | `GET /v1/entities/:workspaceId/entity/:entityId/versions/:versionId/changes` |
 | `entities.versions.delete` | write, destructive | stella:documents_write | — | covered by `delete_document` | `DELETE /v1/entities/:workspaceId/entity/:entityId/versions/:versionId` |
 | `entities.versions.description.update` | write | stella:documents_write | — | covered by `save_document` | `PATCH /v1/entities/:workspaceId/entity/:entityId/versions/:versionId/description` |
 | `entities.versions.diff` | read | stella:read | — | covered by `read_document` | `GET /v1/entities/:workspaceId/entity/:entityId/versions/:versionId/diff` |

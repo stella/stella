@@ -371,5 +371,9 @@ export const IDEMPOTENCY_KEY_REUSED_CODE = "idempotency_key_reused" as const;
 export const VERSION_CHANGE_SECTION_NOT_FOUND_ERROR_CODE =
   "version_change_section_not_found" as const;
 
+/** The version before this one holds no DOCX file to compare it with. */
+export const VERSION_PREDECESSOR_NOT_DOCX_ERROR_CODE =
+  "version_predecessor_not_docx" as const;
+
 export const SAVED_SEARCH_NOT_FOUND_ERROR_CODE =
   "saved_search_not_found" as const;

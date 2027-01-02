@@ -119,6 +119,7 @@ const totalLineChars = (lines: readonly string[]): number => {
 const alignSimilarLines = (
   oldLines: readonly string[],
   newLines: readonly string[],
+  isOver: () => boolean,
 ): AlignedPair[] => {
   const rows = oldLines.length;
   const cols = newLines.length;
@@ -136,6 +137,9 @@ const alignSimilarLines = (
   );
 
   for (let i = rows - 1; i >= 0; i -= 1) {
+    if (isOver()) {
+      return [];
+    }
     const oldTokenBag = tokenizeForSimilarity(
       oldLines[i] ?? panic("Missing old line during diff alignment"),
     );
@@ -205,11 +209,15 @@ const NEARBY_LINES = 24;
 const alignNearbyLines = (
   oldLines: readonly string[],
   newLines: readonly string[],
+  isOver: () => boolean,
 ): AlignedPair[] => {
   const newTokens = newLines.map(tokenizeForSimilarity);
   const pairs: AlignedPair[] = [];
   let from = 0;
   for (const [oldIndex, line] of oldLines.entries()) {
+    if (isOver()) {
+      return pairs;
+    }
     const tokens = tokenizeForSimilarity(line);
     let best = { similarity: MIN_PAIR_SIMILARITY, newIndex: -1 };
     const to = Math.min(newLines.length, from + NEARBY_LINES);
@@ -252,6 +260,9 @@ export const buildLineDiffSegments = (
   nextText: string,
   /** `whole` keeps every unchanged line and cuts nothing off. */
   scope: "excerpt" | "whole" = "excerpt",
+  /** Once true, the comparison stops where it is; its answer is then
+   *  incomplete, and the caller must refuse it. */
+  isOver: () => boolean = () => false,
 ): VersionDiffSegment[] => {
   const maxTotalChars =
     scope === "whole" ? Number.POSITIVE_INFINITY : MAX_TOTAL_CHARS;
@@ -335,10 +346,14 @@ export const buildLineDiffSegments = (
     const pairs = (isLong ? alignNearbyLines : alignSimilarLines)(
       oldLines,
       newLines,
+      isOver,
     );
     let oldCursor = 0;
     let newCursor = 0;
     for (const { oldIndex, newIndex } of pairs) {
+      if (isOver()) {
+        return;
+      }
       if (oldIndex > oldCursor) {
         pushLineSlice("removed", oldLines.slice(oldCursor, oldIndex));
       }
@@ -358,7 +373,7 @@ export const buildLineDiffSegments = (
   };
 
   let index = 0;
-  while (index < changes.length) {
+  while (index < changes.length && !isOver()) {
     const change = changes.at(index);
     if (!change) {
       break;

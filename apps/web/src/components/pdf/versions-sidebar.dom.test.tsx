@@ -1,7 +1,10 @@
+import type { ComponentProps } from "react";
+
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { Version } from "@/components/pdf/versions-sidebar";
@@ -14,6 +17,12 @@ const { cleanup, fireEvent, render, waitFor } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
+const {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterContextProvider,
+} = await import("@tanstack/react-router");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
@@ -58,11 +67,23 @@ afterEach(() => {
 });
 afterAll(unregisterDomEnvironment);
 
+type Shown = {
+  currentVersionId?: string;
+  onCompareVersions?: ComponentProps<
+    typeof VersionsSidebar
+  >["onCompareVersions"];
+};
+
 const mount = (
   reply: (request: Request) => Response | Promise<Response>,
   shown: Version = version,
   older: Version[] = [],
+  { currentVersionId = version.id, onCompareVersions }: Shown = {},
 ) => {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routeTree: createRootRoute(),
+  });
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -93,14 +114,17 @@ const mount = (
           }}
         >
           <QueryClientProvider client={client}>
-            <VersionsSidebar
-              currentFieldId={fieldId}
-              currentVersionId={version.id}
-              entityId={entityId}
-              onSwitchVersion={() => undefined}
-              versions={[shown, ...older]}
-              workspaceId={workspaceId}
-            />
+            <RouterContextProvider router={router}>
+              <VersionsSidebar
+                currentFieldId={fieldId}
+                currentVersionId={currentVersionId}
+                entityId={entityId}
+                onCompareVersions={onCompareVersions}
+                onSwitchVersion={() => undefined}
+                versions={[shown, ...older]}
+                workspaceId={workspaceId}
+              />
+            </RouterContextProvider>
           </QueryClientProvider>
         </AuthenticatedUserProvider>
       </FormattingProvider>
@@ -266,4 +290,27 @@ test("deleting a version names the text it would end, and asks again when the se
 test("a version says what its file was called on upload", () => {
   const { getByText } = mount(refusal);
   expect(getByText("Uploaded as scan-0042.pdf")).toBeTruthy();
+});
+
+const DOCX = { mimeType: DOCX_MIME_TYPE, fileName: "lease.docx" };
+
+test("comparing an older version with the current one asks for those two", () => {
+  const chosen = mock();
+  const older = { ...version, file: { ...version.file, ...DOCX } };
+  const newer = (versionNumber: number) => ({
+    ...older,
+    id: `019a0000-0000-7000-8000-00000000030${String(versionNumber)}`,
+    versionNumber,
+    file: { ...older.file, fieldId: `field-${String(versionNumber)}` },
+  });
+  const current = newer(3);
+  const view = mount(refusal, older, [newer(2), current], {
+    currentVersionId: current.id,
+    onCompareVersions: chosen,
+  });
+  fireEvent.click(view.getByText(messages.fileDetail.compareWithCurrent));
+  expect(chosen).toHaveBeenCalledWith({
+    baseVersionId: older.id,
+    targetVersionId: current.id,
+  });
 });

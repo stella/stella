@@ -7,10 +7,11 @@ import { blockAtPlace, documentPlaceKey } from "./document-place";
 
 const placeOf = (texts: readonly string[], index: number) => {
   const key = documentPlaceKey(texts[index] ?? "");
+  const same = (text: string) => documentPlaceKey(text) === key;
   return {
     key,
-    nth: texts.slice(0, index).filter((text) => documentPlaceKey(text) === key)
-      .length,
+    twins: texts.filter(same).length,
+    nth: texts.slice(0, index).filter(same).length,
   };
 };
 
@@ -27,7 +28,10 @@ describe("a place in a document", () => {
         (texts, pick) => {
           const index = pick % texts.length;
           const blocks = texts.map((text, id) => ({ id, text }));
-          expect(blockAtPlace(blocks, placeOf(texts, index))?.id).toBe(index);
+          expect(blockAtPlace(blocks, placeOf(texts, index))).toMatchObject({
+            block: { id: index },
+            match: "exact",
+          });
         },
       ),
     );
@@ -51,7 +55,21 @@ describe("a place in a document", () => {
   test("falls back to the last one alike, and to none", () => {
     const blocks = [{ text: "Cena" }, { text: "Lhůta" }, { text: "Cena" }];
     const key = documentPlaceKey("Cena");
-    expect(blockAtPlace(blocks, { key, nth: 5 })).toBe(blocks.at(2) ?? null);
-    expect(blockAtPlace(blocks, { key: "Pokuta", nth: 0 })).toBeNull();
+    expect(blockAtPlace(blocks, { key, nth: 5, twins: 6 })?.block).toBe(
+      blocks.at(2),
+    );
+    expect(
+      blockAtPlace(blocks, { key: "Pokuta", nth: 0, twins: 1 }),
+    ).toBeNull();
+  });
+
+  test("says when the document holds more or fewer that are alike", () => {
+    const key = documentPlaceKey("Cena");
+    const matchIn = (count: number) =>
+      blockAtPlace(
+        Array.from({ length: count }, () => ({ text: "Cena" })),
+        { key, nth: 0, twins: 2 },
+      )?.match;
+    expect([1, 2, 3].map(matchIn)).toEqual(["unsure", "exact", "unsure"]);
   });
 });

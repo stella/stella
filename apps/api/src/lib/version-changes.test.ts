@@ -381,7 +381,9 @@ test("each change names its own paragraph of this version", () => {
     heading,
     place === null
       ? null
-      : after.indexOf(blockAtPlace(after, place) ?? panic("No such paragraph")),
+      : after.indexOf(
+          blockAtPlace(after, place)?.block ?? panic("No such paragraph"),
+        ),
   ]);
   expect(shown).toEqual([
     ["edited", "2. Cena", 3],
@@ -394,7 +396,10 @@ test("each change names its own paragraph of this version", () => {
 
 /** The first clause the overview lists, opened. */
 const openedClause = (
-  ...versions: Parameters<typeof buildVersionChanges>
+  ...versions: [
+    was: Parameters<typeof buildVersionChanges>[0],
+    is: Parameters<typeof buildVersionChanges>[1],
+  ]
 ): ReturnType<typeof readVersionChangeSection> => {
   const { sections, unit } = buildVersionChanges(...versions);
   expect(unit).toBe("clause");
@@ -427,7 +432,7 @@ test("each paragraph of an opened change names its own place", () => {
       place === null
         ? null
         : after.indexOf(
-            blockAtPlace(after, place) ?? panic("No such paragraph"),
+            blockAtPlace(after, place)?.block ?? panic("No such paragraph"),
           ),
     ]),
   ).toEqual([
@@ -521,7 +526,7 @@ test("the page header and footer stand apart from the clauses", () => {
       area,
       heading,
       kind,
-      place === null ? null : blockAtPlace(after, place)?.text,
+      place === null ? null : blockAtPlace(after, place)?.block.text,
     ]),
   ).toEqual([
     ["body", "1. Cena", "figure", "Platí od 2. ledna."],

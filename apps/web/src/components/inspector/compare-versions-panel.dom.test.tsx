@@ -103,6 +103,7 @@ const mount = (counts: Counts | undefined) => {
               currentFieldId={target.file?.fieldId ?? ""}
               entityId={entityId}
               filePropertyId={propertyId}
+              initialSelection={null}
               versions={[target, base]}
               workspaceId={workspaceId}
             />

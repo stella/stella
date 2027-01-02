@@ -5,7 +5,7 @@ import { useTranslations } from "use-intl";
 
 import { placeOfComment } from "@stll/api-contract/document-comment";
 import { blockAtPlace } from "@stll/api-contract/document-place";
-import type { DocumentPlace } from "@stll/api-contract/document-place";
+import type { CountedDocumentPlace } from "@stll/api-contract/document-place";
 import type { DocxEditorRef } from "@stll/folio-react";
 import {
   useExternalSyncEffect,
@@ -47,7 +47,7 @@ type BlockTarget = {
 type Target =
   | BlockTarget
   | { type: "comment"; commentKey: string; seq: number }
-  | { type: "place"; place: DocumentPlace; seq: number };
+  | { type: "place"; place: CountedDocumentPlace; seq: number };
 
 /** Whether a request made through the store is still the one it asks for. */
 const isCurrent = ({ seq, type }: Target): boolean => {
@@ -90,22 +90,33 @@ const showComment = (editor: ScrollEditor, commentKey: string): boolean => {
   return true;
 };
 
-/** Shows the whole paragraph. False when the document no longer has it. */
-const showPlace = (editor: ScrollEditor, place: DocumentPlace): boolean => {
-  const block = blockAtPlace(
+/** Shows the whole paragraph: "gone" when the document no longer has it. */
+const showPlace = (
+  editor: ScrollEditor,
+  place: CountedDocumentPlace,
+): "exact" | "unsure" | "gone" => {
+  const found = blockAtPlace(
     editor.createAIEditSnapshot()?.blocks ?? [],
     place,
   );
-  return (
-    block !== null &&
-    editor.highlightPassage({ blockId: block.id, text: block.text }) !== "none"
-  );
+  if (found === null) {
+    return "gone";
+  }
+  const { block, match } = found;
+  return editor.highlightPassage({ blockId: block.id, text: block.text }) ===
+    "none"
+    ? "gone"
+    : match;
 };
 
-type Gone = { comment: () => void; place: () => void };
+type Tell = {
+  commentGone: () => void;
+  placeGone: () => void;
+  placeUnsure: () => void;
+};
 
 const createBlockScroll = (
-  onGone: Gone,
+  tell: Tell,
   navigated: ((reveal?: () => void) => void) | undefined,
 ) => {
   let editor: ScrollEditor | null = null;
@@ -168,22 +179,27 @@ const createBlockScroll = (
         if (showComment(editor, target.commentKey)) {
           navigated?.();
         } else {
-          onGone.comment();
+          tell.commentGone();
         }
         useInspectorCommandStore.getState().clearPendingDocxComment(target.seq);
         return;
-      case "place":
-        if (showPlace(editor, target.place)) {
+      case "place": {
+        const shown = showPlace(editor, target.place);
+        if (shown === "unsure") {
+          tell.placeUnsure();
+        }
+        if (shown !== "gone") {
           navigated?.(() => {
             if (editor) {
               showPlace(editor, target.place);
             }
           });
         } else {
-          onGone.place();
+          tell.placeGone();
         }
         useInspectorCommandStore.getState().clearPendingDocxPlace(target.seq);
         return;
+      }
       default:
         target satisfies never;
         panic("Unhandled scroll target");
@@ -213,9 +229,16 @@ export const useDocxBlockScroll = (fieldId: string) => {
   const onPlaceGone = useLatestCallback(() =>
     notifyUserProblem("expected", t("fileDetail.changeNotInDocument")),
   );
+  const onPlaceUnsure = useLatestCallback(() =>
+    notifyUserProblem("expected", t("fileDetail.changePlaceUnsure")),
+  );
   const [scroll] = useKeyedState(fieldId, () =>
     createBlockScroll(
-      { comment: onCommentGone, place: onPlaceGone },
+      {
+        commentGone: onCommentGone,
+        placeGone: onPlaceGone,
+        placeUnsure: onPlaceUnsure,
+      },
       place?.navigated,
     ),
   );
