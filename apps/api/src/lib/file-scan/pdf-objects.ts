@@ -25,6 +25,7 @@ import {
   isInflateError,
   sliced,
 } from "@/api/lib/file-scan/archive";
+import { pdfNamesInPlace } from "@/api/lib/file-scan/pdf-names";
 import {
   nextPdfToken,
   pdfObjectTokens,
@@ -32,7 +33,7 @@ import {
 } from "@/api/lib/file-scan/pdf-tokens";
 import type { PdfDictionary, PdfToken } from "@/api/lib/file-scan/pdf-tokens";
 import type { Match, Scanner } from "@/api/lib/file-scan/scanner";
-import { evaluateSignatures, hasPdfName } from "@/api/lib/file-scan/signatures";
+import { evaluateSignatures } from "@/api/lib/file-scan/signatures";
 
 type PdfObjectBudget = {
   /** Bytes all object streams of one PDF may inflate to. */
@@ -115,14 +116,13 @@ const isPlainFlate = (value: readonly PdfToken[]) => {
 };
 
 /** Parameters that leave the inflated bytes as they are. */
-const keepsBytes = (value: readonly PdfToken[]) => {
-  const at = value.findIndex(
-    ({ type, value: name }) => type === "name" && name === "Predictor",
-  );
-  return at === -1
-    ? value.every(({ type, value: word }) => type !== "word" || word !== "R")
-    : value[at + 1]?.value === "1";
-};
+const keepsBytes = (parameters: readonly PdfToken[]) =>
+  parameters.every(({ type, value }, at) => {
+    if (type === "name" && value === "Predictor") {
+      return parameters[at + 1]?.value === "1";
+    }
+    return type !== "word" || value !== "R";
+  });
 
 const wholeNumber = ({ type, value }: PdfToken) =>
   type === "word"
@@ -376,7 +376,10 @@ export const createPdfObjectScanner = (
 
     const evidence = `%PDF-\n${[...found].map((name) => `/${name}\n`).join("")}`;
     const hasScript = SCRIPT_NAMES.some((name) => found.has(name));
-    const hasForm = found.has(FORM_NAME) || hasPdfName(text, `/${FORM_NAME}`);
+    const hasForm =
+      hasScript &&
+      (found.has(FORM_NAME) ||
+        (await pdfNamesInPlace(text, [`/${FORM_NAME}`])).size > 0);
     return [
       ...evaluateSignatures(ACTION_RULES, evidence),
       ...(hasScript && hasForm ? [PDF_FORM_SCRIPT] : []),

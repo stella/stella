@@ -110,6 +110,12 @@ describe("actions in PDF object streams", () => {
     expect(await scan(joined(pdf([SCRIPT]), FORM))).toEqual(FORM_WARNED);
   });
 
+  test("a form named only in a title does not excuse a script", async () => {
+    const title = "1 0 obj << /Title (an /AcroForm here) >> endobj\n";
+    const { verdict } = await scan(joined("%PDF-1.5\n", title, pdf([SCRIPT])));
+    expect(verdict).toBe("reject");
+  });
+
   test("a packed form does not excuse a script in plain sight", async () => {
     const form = pdf(["<< /AcroForm << /XFA 3 0 R >> >>"]);
     expect((await scan(joined(form, SCRIPT))).verdict).toBe("reject");
@@ -215,6 +221,8 @@ describe("finding PDF object streams", () => {
     "/Filter /FlateDecode /Filter /LZWDecode",
     "/Filter /FlateDecode /N 9",
     "/Filter /FlateDecode /DecodeParms << /Predictor 12 >>",
+    "/Filter /FlateDecode /DecodeParms << /Ignored << /Predictor 1 >> /Predictor 12 >>",
+    "/Filter /FlateDecode /DecodeParms [<< /Predictor 1 0 R >>]",
     "/Filter /FlateDecode /DecodeParms 9 0 R",
   ])("says that it could not read one with %s", async (entries) => {
     const { verdict, findings } = Result.unwrap(

@@ -11,11 +11,30 @@ export type PdfToken = {
   type: "name" | "word" | "open" | "close" | "string";
   /** A name without its slash and with `#xx` decoded, or the word. */
   value: string;
+  start: number;
   end: number;
 };
 
 const WHITE_SPACE = "\0\t\n\f\r ";
 const DELIMITERS = "()<>[]{}/%";
+const NAME_ENDS = `${WHITE_SPACE}\v${DELIMITERS}`;
+
+/**
+ * Where the bytes of a whole name stand, be it a name there or only text; a
+ * longer name that it begins does not count.
+ */
+export function* pdfNameOffsets(text: string, pdfName: string, from = 0) {
+  for (
+    let offset = text.indexOf(pdfName, from);
+    offset !== -1;
+    offset = text.indexOf(pdfName, offset + 1)
+  ) {
+    const delimiter = text.charAt(offset + pdfName.length);
+    if (delimiter !== "" && NAME_ENDS.includes(delimiter)) {
+      yield offset;
+    }
+  }
+}
 
 const isRegular = (text: string, at: number) => {
   const character = text.charAt(at);
@@ -88,22 +107,23 @@ export const nextPdfToken = (text: string, from: number): PdfToken | null => {
       return {
         type: "name",
         value: decodedName(text.slice(start + 1, end)),
+        start,
         end,
       };
     }
     case "(":
-      return { type: "string", value: "", end: stringEnd(text, start) };
+      return { type: "string", value: "", start, end: stringEnd(text, start) };
     // `<<` opens twice and `>>` closes twice, so a hexadecimal string
     // balances like a dictionary does.
     case "<":
     case "[":
-      return { type: "open", value: character, end: start + 1 };
+      return { type: "open", value: character, start, end: start + 1 };
     case ">":
     case "]":
-      return { type: "close", value: character, end: start + 1 };
+      return { type: "close", value: character, start, end: start + 1 };
     default: {
       const end = Math.max(start + 1, regularEnd(text, start));
-      return { type: "word", value: text.slice(start, end), end };
+      return { type: "word", value: text.slice(start, end), start, end };
     }
   }
 };
