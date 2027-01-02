@@ -258,6 +258,38 @@ export const refuseConsentUnlessOrganizationAdmits = async (
 };
 
 /**
+ * Which decision of the organization refuses the grant's token now, or null.
+ * Asked alone it records nothing: `refuseGrantUnlessOrganizationAdmits`
+ * refuses, records and explains.
+ */
+export const organizationGrantRefusal = async (
+  lookup: OrganizationGrantLookup,
+  rules: OrganizationGrantRules,
+): Promise<OrganizationGrantRefusal | null> => {
+  if (
+    rules.kind === "enforced" &&
+    twoFactorRefuses(await readGrantTwoFactorAccess(lookup))
+  ) {
+    return TWO_FACTOR_SETUP_REQUIRED_CODE;
+  }
+  return (await aiClientGrantRefused(lookup))
+    ? AI_CLIENT_ACCESS_NOT_ALLOWED_CODE
+    : null;
+};
+
+/** How a refused token is recorded, for each decision. */
+const TOKEN_REFUSAL_RECORDS = {
+  [TWO_FACTOR_SETUP_REQUIRED_CODE]: {
+    record: recordTwoFactorRefusal,
+    credential: "session",
+  },
+  [AI_CLIENT_ACCESS_NOT_ALLOWED_CODE]: {
+    record: recordAiClientRefusal,
+    credential: "app_token",
+  },
+} as const satisfies Record<OrganizationGrantRefusal, unknown>;
+
+/**
  * A token, stored or signed, carries the two-factor standing of the
  * session that granted it: refused when that session would be refused, or
  * when its row is gone and the account has not set up two-factor. It is
@@ -272,29 +304,15 @@ export const refuseGrantUnlessOrganizationAdmits = async (
   request: Request | null,
   rules: OrganizationGrantRules,
 ): Promise<void> => {
-  if (
-    rules.kind === "enforced" &&
-    twoFactorRefuses(await readGrantTwoFactorAccess(lookup))
-  ) {
-    await recordGrantRefusal(recordTwoFactorRefusal, lookup, {
-      request,
-      credential: "session",
-    });
-    throw new APIError("BAD_REQUEST", {
-      error: "invalid_grant",
-      error_description: TWO_FACTOR_SETUP_REQUIRED_MESSAGE,
-      refusal: TWO_FACTOR_SETUP_REQUIRED_CODE,
-    });
+  const refusal = await organizationGrantRefusal(lookup, rules);
+  if (refusal === null) {
+    return;
   }
-  if (await aiClientGrantRefused(lookup)) {
-    await recordGrantRefusal(recordAiClientRefusal, lookup, {
-      request,
-      credential: "app_token",
-    });
-    throw new APIError("BAD_REQUEST", {
-      error: "invalid_grant",
-      error_description: AI_CLIENT_ACCESS_NOT_ALLOWED_MESSAGE,
-      refusal: AI_CLIENT_ACCESS_NOT_ALLOWED_CODE,
-    });
-  }
+  const { record, credential } = TOKEN_REFUSAL_RECORDS[refusal];
+  await recordGrantRefusal(record, lookup, { request, credential });
+  throw new APIError("BAD_REQUEST", {
+    error: "invalid_grant",
+    error_description: ORGANIZATION_GRANT_REFUSALS[refusal],
+    refusal,
+  });
 };

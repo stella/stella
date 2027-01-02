@@ -216,6 +216,8 @@ import {
 import type { HandoffAccessMetadata } from "@/api/lib/auth/handoff-step-up-policy";
 import { appSignInMethod } from "@/api/lib/auth/installation-sign-in";
 import { AUTH_JWT_KEY_PAIR } from "@/api/lib/auth/jwt-signing-key";
+import { lapsedGrantStillAdmitted } from "@/api/lib/auth/lapsed-grant-admission";
+import { createLapsedSignInAnswerPlugin } from "@/api/lib/auth/lapsed-sign-in-answer";
 import {
   type createWebHandoffService,
   webHandoffFailure,
@@ -3876,6 +3878,10 @@ export const createAuth = (
       oauthUiFragmentBridgePlugin,
       createSocialLinkHintPlugin(getOAuthState),
       createSessionTokenRedactionPlugin(createAuthMiddleware),
+      createLapsedSignInAnswerPlugin(
+        createAuthMiddleware,
+        lapsedGrantStillAdmitted,
+      ),
       // Last, so it records the answer every other hook has settled on.
       createAuthRefusalLogPlugin(createAuthMiddleware),
     ],

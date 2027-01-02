@@ -22,6 +22,7 @@ import { createDatabase, createSqlClient } from "@/api/db/sql-client";
 import type { RootDatabase } from "@/api/db/types";
 import { envBase } from "@/api/env-base";
 import { AUTH_DATABASE_ADAPTER_OPTIONS } from "@/api/lib/auth-adapter-options";
+import type { refuseTokenUnlessSsoAdmits } from "@/api/lib/auth/sso-organization-guard";
 import type { SafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
@@ -77,6 +78,7 @@ import type { OrganizationEvaluation } from "@/api/lib/db/organization-creation"
 import {
   countOrganizationOwners,
   findOrganizationMembership,
+  isStandingMember,
 } from "@/api/lib/db/organization-membership";
 import { recordOrganizationRefusalAudit } from "@/api/lib/db/organization-refusal-audit";
 import { runWithOrganizationSlugUpdate } from "@/api/lib/db/organization-slug-update-scope";
@@ -593,6 +595,22 @@ export const recordOrgAccessRefusal = async (
 export const readOrgMembership = async (
   params: Parameters<typeof findOrganizationMembership>[1],
 ) => await findOrganizationMembership(rootDb, params);
+
+export const readStandingMember = async (
+  lookup: Parameters<typeof isStandingMember>[1],
+) => await isStandingMember(rootDb, lookup);
+
+type AskStoredTokenSsoOptions = {
+  token: Parameters<typeof refuseTokenUnlessSsoAdmits>[1];
+  /** The token's SSO decision, which this module cannot import at runtime. */
+  refuseUnlessAdmits: typeof refuseTokenUnlessSsoAdmits;
+};
+
+/** The SSO decision of a stored token, asked without writing one. */
+export const askStoredTokenSso = async ({
+  token,
+  refuseUnlessAdmits,
+}: AskStoredTokenSsoOptions) => await refuseUnlessAdmits(rootDb, token);
 
 export const countOrgOwners = async (
   organizationId: Parameters<typeof countOrganizationOwners>[1],

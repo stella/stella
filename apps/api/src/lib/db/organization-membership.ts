@@ -1,6 +1,6 @@
-import { and, count, eq } from "drizzle-orm";
+import { and, count, eq, isNull } from "drizzle-orm";
 
-import { member } from "@/api/db/auth-schema";
+import { member, user } from "@/api/db/auth-schema";
 import type { RootDatabase } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 
@@ -25,6 +25,27 @@ export const findOrganizationMembership = async (
       )
       .limit(1)
   ).at(0);
+
+/** Whether the account is neither deleted nor paused, and belongs to the organization now. */
+export const isStandingMember = async (
+  db: Pick<RootDatabase, "select">,
+  { organizationId, userId }: OrganizationMembershipLookup,
+): Promise<boolean> =>
+  (
+    await db
+      .select({ id: member.id })
+      .from(member)
+      .innerJoin(user, eq(user.id, member.userId))
+      .where(
+        and(
+          eq(member.organizationId, organizationId),
+          eq(member.userId, userId),
+          isNull(user.deletedAt),
+          isNull(user.accessPauseId),
+        ),
+      )
+      .limit(1)
+  ).length > 0;
 
 export const countOrganizationOwners = async (
   db: Pick<RootDatabase, "select">,
