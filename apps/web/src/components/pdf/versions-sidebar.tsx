@@ -5,7 +5,10 @@ import type { UseQueryResult } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { VERSION_PREDECESSOR_NOT_DOCX_ERROR_CODE } from "@stll/api-contract/error";
+import {
+  VERSION_NOTES_UNREAD_ERROR_CODE,
+  VERSION_PREDECESSOR_NOT_DOCX_ERROR_CODE,
+} from "@stll/api-contract/error";
 import { DOCUMENT_VERSION_ANNOTATION_LIMITS } from "@stll/api-contract/limits";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
@@ -894,9 +897,14 @@ const VersionDetails = ({
     }
     setSummary({ status: "loading" });
     const written = await Result.tryPromise(summarize);
+    if (Result.isOk(written)) {
+      setSummary({ status: "ready", value: written.value });
+      return;
+    }
+    const { cause } = written.error;
     setSummary(
-      Result.isOk(written)
-        ? { status: "ready", value: written.value }
+      APIError.is(cause) && cause.code === VERSION_NOTES_UNREAD_ERROR_CODE
+        ? { status: "error", message: t("fileDetail.notesUnread") }
         : { status: "error" },
     );
   };

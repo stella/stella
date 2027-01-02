@@ -139,7 +139,7 @@ const readNotes = async (
     );
 };
 
-type VersionNotes =
+export type VersionNotes =
   | { status: "read"; previous: NoteParagraph[]; next: NoteParagraph[] }
   /** They differ, but one version's could not be read. */
   | { status: "unread" };

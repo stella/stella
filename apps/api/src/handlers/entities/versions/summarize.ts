@@ -1,9 +1,13 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { VERSION_NOTES_UNREAD_ERROR_CODE } from "@stll/api-contract";
 import type { OwnedResult } from "@stll/api-contract/ai-execution";
 
-import { loadEntityVersionDiffSources } from "@/api/handlers/entities/version-diff-sources";
+import {
+  loadEntityVersionDiffSources,
+  loadEntityVersionNotes,
+} from "@/api/handlers/entities/version-diff-sources";
 import type { VersionSummaryCompletionDeps } from "@/api/lib/ai-change-summary";
 import { customerCompletionDeps } from "@/api/lib/ai-execution/customer-completion";
 import { aiWorkSettings } from "@/api/lib/ai-execution/member-ai-access";
@@ -15,6 +19,7 @@ import {
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { summarizeVersionChange } from "@/api/lib/entity-versions/version-change-summary";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { createRequestBudget } from "@/api/lib/load/request-budget";
 import {
   REQUEST_WORK_LIMIT_MS,
@@ -31,9 +36,10 @@ const config = {
   },
   description:
     "Summarize in prose what changed between one document version and its " +
-    "predecessor, over the same server-resolved text diff " +
-    "entities.versions.diff returns. Returns summary null for identical " +
-    "versions, skipping the model call entirely. Consumes AI usage.",
+    "predecessor, footnotes and endnotes included, over the same " +
+    "server-resolved text diff entities.versions.diff returns. Returns " +
+    "summary null for identical versions, skipping the model call entirely. " +
+    "Consumes AI usage.",
   permissions: { workspace: ["read"], chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: {
@@ -61,11 +67,21 @@ const config = {
   requestTimeoutMs: requestTimeoutFor(REQUEST_WORK_LIMIT_MS),
 } satisfies WorkspaceHandlerConfig;
 
+/** Named as notes, so that text moved into a note is still a change. */
+const withNotes = (text: string, notes: readonly { text: string }[]) =>
+  [
+    text,
+    ...notes
+      .filter((note) => note.text.trim() !== "")
+      .map((note) => `Note: ${note.text}`),
+  ].join("\n");
+
 /**
  * AI summary of what changed in an entity version's DOCX compared
  * to its predecessor. Both versions are resolved server-side from
  * the IDs after the workspace check; the client never supplies diff
- * text. Returns `summary: null` when the versions are identical.
+ * text. Returns `summary: null` when the versions are identical, and
+ * refuses where their notes differ but cannot be read.
  */
 // A written summary says where it ran; identical versions ran nowhere.
 type VersionSummaryResult =
@@ -110,12 +126,24 @@ export const createVersionSummarize = (
         budget,
       });
 
+      const notes = yield* loadEntityVersionNotes(sources, budget);
+      if (notes.status === "unread") {
+        return yield* Result.err(
+          new HandlerError({
+            status: 422,
+            code: VERSION_NOTES_UNREAD_ERROR_CODE,
+            message: "The footnotes or endnotes differ but cannot be read",
+            hint: "Compare the notes of the two versions in the documents.",
+          }),
+        );
+      }
+
       const summarized = yield* Result.await(
         summarizeVersionChange({
           completion: completionDeps(safeDb),
           admission: configuredModelAdmission({ modelAdmission }),
-          prevText: sources.prevText,
-          currentText: sources.currentText,
+          prevText: withNotes(sources.prevText, notes.previous),
+          currentText: withNotes(sources.currentText, notes.next),
           feature: "entities.version_summary",
           orgAIConfig,
           orgAIConfigStatus,

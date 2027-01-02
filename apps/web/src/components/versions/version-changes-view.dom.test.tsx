@@ -164,7 +164,7 @@ test("an opened row without a heading keeps a name", async () => {
 test("a closed version says how many repeated changes it leaves out", () => {
   const onOpen = mock(() => undefined);
   const repeated = ["Seller", "Goods", "Price", "Works", "Notice"].map(
-    (from) => ({ from, to: `New ${from}`, count: 6 }),
+    (from) => ({ from, to: `New ${from}`, count: 6, others: [] }),
   );
   const view = show(ready(changesOf([], { repeated })), undefined, onOpen);
   fireEvent.click(
@@ -233,7 +233,14 @@ test("the search asks for all changed text, not only what the list shows", async
         }),
       ],
       sectionCount: 1,
-      repeated: [{ from: "court", to: "tribunal", count: 6 }],
+      repeated: [
+        {
+          from: "court",
+          to: "tribunal",
+          count: 6,
+          others: [{ from: "courts", to: "tribunals" }],
+        },
+      ],
     });
   });
   searchFor(view, "arbitration");
@@ -245,7 +252,9 @@ test("the search asks for all changed text, not only what the list shows", async
       previousVersionId: "019a0000-0000-7000-8000-000000000205",
     },
   ]);
-  expect(view.getByText("tribunal")).toBeTruthy();
+  for (const word of ["court", "tribunal", "courts", "tribunals"]) {
+    expect(view.getByText(word)).toBeTruthy();
+  }
   expect(view.queryByText("1. Delivery")).toBeNull();
   searchFor(view, "");
   await waitFor(() => expect(view.getByText("1. Delivery")).toBeTruthy());
@@ -278,5 +287,5 @@ test("the list is read again once another version stands before this one", async
   client?.setQueryData(list, []);
   fireEvent.click(view.getByRole("button", { expanded: false }));
   await view.findByText(words.changesUnavailable);
-  expect(client?.getQueryState(list)?.isInvalidated).toBe(true);
+  expect(client?.getQueryState(list)?.data).toBeUndefined();
 });

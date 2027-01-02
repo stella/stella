@@ -82,7 +82,14 @@ test("finds a repeated replacement by any of its forms", () => {
     expect(searchVersionChanges(was, is, query)).toEqual({
       sections: [],
       sectionCount: 0,
-      repeated: [{ from: "Dodavatel", to: "Prodávající", count: 12 }],
+      repeated: [
+        {
+          from: "Dodavatel",
+          to: "Prodávající",
+          count: 12,
+          others: [{ from: "Dodavateli", to: "Prodávajícímu" }],
+        },
+      ],
     });
   }
 });

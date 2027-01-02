@@ -25,12 +25,14 @@ import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { extractDocxDocument } from "@/api/lib/docx/extract-text";
 import { readVersionNotes } from "@/api/lib/docx/version-notes";
+import type { VersionNotes } from "@/api/lib/docx/version-notes";
 import type {
   buildVersionChanges,
   VersionComparisonOptions,
 } from "@/api/lib/entity-versions/version-changes";
 import { docxParserRefusalHandlerError } from "@/api/lib/errors/handler-error-resolution";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
 import { readStoredFile } from "@/api/lib/file-scan/stored-file";
 import { createFileKey } from "@/api/lib/files/utils";
 import { LIMITS } from "@/api/lib/limits";
@@ -344,6 +346,28 @@ export const loadEntityVersionDiffSources = async function* ({
   return texts;
 };
 
+type VersionSources = {
+  currentStored: ScannedFile;
+  prevStored: ScannedFile | null;
+  isSameFile: boolean;
+};
+
+/** The notes of both versions, or that they differ and cannot be read. */
+export const loadEntityVersionNotes = async function* (
+  { currentStored, isSameFile, prevStored }: VersionSources,
+  budget: RequestBudget,
+) {
+  if (isSameFile) {
+    return { status: "read", previous: [], next: [] } satisfies VersionNotes;
+  }
+  const read = await readVersionNotes({
+    previous: prevStored,
+    next: currentStored,
+    signal: budget.signal,
+  });
+  return yield* read.mapError((cause) => readVersionError(cause, budget));
+};
+
 type LoadEntityVersionComparisonOptions =
   LoadEntityVersionDiffSourcesOptions & {
     fieldId: SafeId<"field">;
@@ -367,19 +391,8 @@ export const loadEntityVersionComparison = async function* (
 ) {
   const { budget } = options;
   const sources = yield* loadEntityVersionDiffSources(options);
-  const { currentParagraphs, currentStored, prevParagraphs, prevStored } =
-    sources;
-  const notes = sources.isSameFile
-    ? ({ status: "read", previous: [], next: [] } as const)
-    : yield* Result.await(
-        readVersionNotes({
-          previous: prevStored,
-          next: currentStored,
-          signal: budget.signal,
-        }).then((read) =>
-          read.mapError((cause) => readVersionError(cause, budget)),
-        ),
-      );
+  const { currentParagraphs, prevParagraphs } = sources;
+  const notes = yield* loadEntityVersionNotes(sources, budget);
   const isRead = notes.status === "read";
   const previous = isRead
     ? [...prevParagraphs, ...notes.previous]

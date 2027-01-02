@@ -67,6 +67,18 @@ export const minimalDocx = async (
   return await zip.generate({ compression: "store" });
 };
 
+/** The notes part of a document with the one footnote `text`. */
+export const footnote = (text: string) =>
+  `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:footnotes ${WORD_NAMESPACE}>` +
+  '<w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote>' +
+  `<w:footnote w:id="1"><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:footnote></w:footnotes>`;
+
+export const withFootnote = async (docx: Uint8Array, notesXml: string) => {
+  const zip = await ZipArchive.read(docx);
+  zip.set("word/footnotes.xml", notesXml);
+  return await zip.generate({ compression: "store" });
+};
+
 export const GROUPED_PICTURE = `<w:p><w:r><w:pict xmlns:v="urn:schemas-microsoft-com:vml">
 <v:group><v:shape style="width:2in;height:1in"><v:textbox><w:txbxContent>
 <w:p><w:r><w:t>Rent</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape><v:line from="0,0" to="1,1"/></v:group>

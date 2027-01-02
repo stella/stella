@@ -77,7 +77,14 @@ test("one word replaced throughout is one line, whatever its ending", () => {
       clause("Prodávající", "Prodávajícímu", 30).join("\n"),
     ),
   ).toEqual({
-    repeated: [{ from: "Dodavatel", to: "Prodávající", count: 12 }],
+    repeated: [
+      {
+        from: "Dodavatel",
+        to: "Prodávající",
+        count: 12,
+        others: [{ from: "Dodavateli", to: "Prodávajícímu" }],
+      },
+    ],
     sectionCount: 6,
     sections: [["4. Závazek", "edited", 1]],
   });
@@ -159,8 +166,13 @@ test("the same words added throughout are one line, whole phrases included", () 
     ),
   ).toEqual({
     repeated: [
-      { from: "", to: "také elektronicky", count: 5 },
-      { from: "bez zbytečného odkladu", to: "do 5 pracovních dnů", count: 5 },
+      { from: "", to: "také elektronicky", count: 5, others: [] },
+      {
+        from: "bez zbytečného odkladu",
+        to: "do 5 pracovních dnů",
+        count: 5,
+        others: [],
+      },
     ],
     sectionCount: 5,
     sections: [],

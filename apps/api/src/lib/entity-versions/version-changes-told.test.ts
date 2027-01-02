@@ -51,6 +51,11 @@ test.each([
     "1. ledna 2025 nabývá účinnosti.",
     "31. ledna 2025 nabývá účinnosti.",
   ],
+  [
+    "a spaced date",
+    "5. 5. 2025 nabývá účinnosti.",
+    "6. 5. 2025 nabývá účinnosti.",
+  ],
   ["a rate", "1.5 % of the price is due.", "2.5 % of the price is due."],
   ["a factor", "1.5 times the fee is due.", "2.5 times the fee is due."],
   ["a sum", "1.500 Kč se platí předem.", "2.500 Kč se platí předem."],
@@ -159,8 +164,6 @@ test.each([
     "1.1 times the annual fee is the cap.",
   ],
   ["2.1 times the fee is due.", "2.2 times the fee is due."],
-  ["1. patro je pronajato.", "2. patro je pronajato."],
-  ["(1) measure is due.", "(2) measure is due."],
 ])("one line is no series: %s", (was, is) => {
   for (const clause of ["1. Price", "2. Price"]) {
     const document = (text: string) =>
@@ -250,9 +253,81 @@ test.each([
       [otherTo, 2],
     ]),
   );
-  expect(repeated).toEqual([{ from, to, count: 5 }]);
+  expect(repeated).toEqual([
+    { from, to, count: 5, others: [{ from: otherFrom, to: otherTo }] },
+  ]);
   expect(changedCount).toBe(0);
 });
+
+test("a replacement and its opposite are told apart", () => {
+  const { changedCount, repeated } = buildVersionChanges(
+    contractOf([
+      ["services", 5],
+      ["Services", 1],
+    ]),
+    contractOf([
+      ["Services", 5],
+      ["services", 1],
+    ]),
+  );
+  expect(repeated).toEqual([
+    { from: "services", to: "Services", count: 5, others: [] },
+  ]);
+  expect(changedCount).toBe(1);
+});
+
+test("a word told with another is named, the most frequent first", () => {
+  const { repeated } = buildVersionChanges(
+    contractOf([
+      ["nájem", 2],
+      ["nájmem", 1],
+      ["nájemce", 2],
+      ["Nájem", 3],
+    ]),
+    contractOf([
+      ["pacht", 2],
+      ["pachtem", 1],
+      ["pachtýř", 2],
+      ["Pacht", 3],
+    ]),
+  );
+  expect(repeated).toEqual([
+    {
+      from: "nájem",
+      to: "pacht",
+      count: 7,
+      others: [
+        { from: "Nájem", to: "Pacht" },
+        { from: "nájemce", to: "pachtýř" },
+      ],
+    },
+  ]);
+});
+
+test.each([
+  ["(1) ", "(2) ", "(5) "],
+  ["1. ", "2. ", "5. "],
+  ["1) ", "2) ", "5) "],
+  ["(a) ", "(b) ", "(e) "],
+])(
+  "the label %s of a paragraph that moved up is minor",
+  (first, second, far) => {
+    const before = inClauses(
+      ...lines(`${first}The cap is EUR 100.`, `${second}Buyer pays all costs.`),
+    );
+    const after = inClauses(...lines(`${first}Buyer pays all costs.`));
+    const [section] = buildVersionChanges(before, after).sections;
+    expect(section).toMatchObject({
+      kind: "wording",
+      excerpt: [{ kind: "del", text: "The cap is EUR 100." }],
+    });
+    const relabelled = buildVersionChanges(
+      inClauses(...lines(`${first}Seller pays.`, `${second}Buyer pays.`)),
+      inClauses(...lines(`${first}Seller pays.`, `${far}Buyer pays.`)),
+    ).sections;
+    expect(relabelled).toMatchObject([{ kind: "minor", edits: 1 }]);
+  },
+);
 
 test("a replacement made throughout is still told in a note and a header", () => {
   const document = (party: string): Source[] => [
@@ -264,7 +339,9 @@ test("a replacement made throughout is still told in a note and a header", () =>
     document("Seller"),
     document("Purchaser"),
   );
-  expect(repeated).toEqual([{ from: "Seller", to: "Purchaser", count: 6 }]);
+  expect(repeated).toEqual([
+    { from: "Seller", to: "Purchaser", count: 6, others: [] },
+  ]);
   expect(sections).toMatchObject([
     { area: "margins", edits: 1 },
     { area: "notes", edits: 1 },

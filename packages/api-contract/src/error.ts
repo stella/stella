@@ -379,6 +379,9 @@ export const VERSION_PREDECESSOR_NOT_DOCX_ERROR_CODE =
 export const VERSION_PREDECESSOR_CHANGED_ERROR_CODE =
   "version_predecessor_changed" as const;
 
+/** The notes of two versions differ, and one version's cannot be read. */
+export const VERSION_NOTES_UNREAD_ERROR_CODE = "version_notes_unread" as const;
+
 /** The version holds several DOCX files, and the request names none. */
 export const VERSION_FILE_REQUIRED_ERROR_CODE =
   "version_file_required" as const;

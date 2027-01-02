@@ -20,6 +20,7 @@ import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
 import { createMatterWithMember } from "@/api/tests/helpers/matter-with-member";
+import { footnote, withFootnote } from "@/api/tests/helpers/minimal-docx";
 import {
   initAgentAuthTestDb,
   releaseAgentAuthTestDb,
@@ -70,18 +71,6 @@ const contract = async (price: string) =>
     "2. Doba",
     "Smlouva trvá rok.",
   );
-
-const WORD =
-  'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
-const withFootnote = async (docx: Uint8Array, notesXml: string) => {
-  const zip = await ZipArchive.read(docx);
-  zip.set("word/footnotes.xml", notesXml);
-  return await zip.generate({ compression: "store" });
-};
-const footnote = (text: string) =>
-  `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:footnotes ${WORD}>` +
-  '<w:footnote w:type="separator" w:id="-1"><w:p><w:r><w:separator/></w:r></w:p></w:footnote>' +
-  `<w:footnote w:id="1"><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:footnote></w:footnotes>`;
 
 const seed = async (
   matter: Matter,
@@ -337,6 +326,16 @@ test("a changed footnote is told, and one that cannot be read is too", async () 
       },
     },
   });
+  // Nor does the summary say that nothing changed.
+  const { entityId, fieldId, versionId } = target(3);
+  const api = serveRoutesForTest([...entitiesRoute]);
+  const summary = await api.fetch(
+    `http://localhost/entities/${matter.workspaceId}/entity/${entityId}/versions/${versionId}/summarize?fieldId=${fieldId}`,
+    { method: "POST", headers: matter.member.headers() },
+  );
+  const refusal: unknown = await summary.json();
+  expect(summary.status).toBe(422);
+  expect(refusal).toMatchObject({ code: "version_notes_unread" });
 });
 
 const RELATIONSHIPS =

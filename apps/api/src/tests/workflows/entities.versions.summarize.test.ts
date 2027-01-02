@@ -14,7 +14,11 @@ import {
 } from "@/api/tests/helpers/ai-action-workflow";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
-import { minimalDocx } from "@/api/tests/helpers/minimal-docx";
+import {
+  footnote,
+  minimalDocx,
+  withFootnote,
+} from "@/api/tests/helpers/minimal-docx";
 import { testRlsWriteWorkflow } from "@/api/tests/helpers/rls-write-workflow";
 
 testRlsWriteWorkflow(
@@ -35,8 +39,11 @@ testRlsWriteWorkflow(
             fileId,
             mimeType: DOCX_MIME_TYPE,
           }),
-          await minimalDocx(
-            `<w:p><w:r><w:t>Notice period: ${days} days.</w:t></w:r></w:p>`,
+          await withFootnote(
+            await minimalDocx(
+              `<w:p><w:r><w:t>Notice period: ${days} days.</w:t></w:r></w:p>`,
+            ),
+            footnote(`Cap: ${days * 100} EUR.`),
           ),
         );
       };
@@ -101,6 +108,9 @@ testRlsWriteWorkflow(
                 oldest: message.includes("Notice period: 7 days."),
                 removed: message.includes("- Notice period: 14 days."),
                 added: message.includes("+ Notice period: 30 days."),
+                note:
+                  message.includes("- Note: Cap: 1400 EUR.") &&
+                  message.includes("+ Note: Cap: 3000 EUR."),
               })),
               cloudCalls,
               versions: new Set(
@@ -122,7 +132,9 @@ testRlsWriteWorkflow(
             retry: request(),
             success: { summary, ranOn: RAN_ON_COMPUTER },
             after: {
-              asked: [{ oldest: false, removed: true, added: true }],
+              asked: [
+                { oldest: false, removed: true, added: true, note: true },
+              ],
               cloudCalls: [],
               versions,
             },

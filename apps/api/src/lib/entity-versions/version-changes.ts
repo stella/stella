@@ -106,7 +106,15 @@ export type VersionChangeSection = {
   place: VersionChangePlace | null;
 };
 
-type RepeatedReplacement = { from: string; to: string; count: number };
+type RepeatedReplacement = {
+  from: string;
+  to: string;
+  /** How often it was made, in all its forms. */
+  count: number;
+  /** Every other pair counted here, as written and the most frequent first.
+   *  Spelling alone cannot tell a form of a word from another word. */
+  others: { from: string; to: string }[];
+};
 
 export type VersionChanges = {
   /** What `sections` are: a text without headings is told by paragraph. */
@@ -399,6 +407,8 @@ const placesOf = (
  *  one, the line before the gap. */
 type ChangedParagraph = {
   runs: VersionChangeRun[];
+  /** Only its list label differs: told, but it says little. */
+  isRelabelled?: boolean;
   line: number;
   /** As its paragraph shows it; a number that only moved is no change. */
   number: string;
@@ -656,6 +666,11 @@ type ChangedParagraphsOptions = {
   isOver: () => boolean;
 };
 
+/** "2.", "2)", "(2)", "(b)"; "2.1" and "Section 2." can be more than that. */
+const LIST_LABEL = /^(?:\d+\.|\(?(?:\d+\p{Ll}{0,2}|\p{Ll}+)\))$/u;
+const isLabelOrNone = ({ number }: Line) =>
+  number === "" || LIST_LABEL.test(number.trim());
+
 /** What changed in one paragraph: with its number, unless that only moved. */
 const changedLine = (
   was: Line,
@@ -688,6 +703,8 @@ const changedLine = (
       ...numbers.filter(({ text }) => text !== ""),
       ...buildWordDiffRuns(was.body, is.body),
     ]),
+    isRelabelled:
+      was.body === is.body && isLabelOrNone(was) && isLabelOrNone(is),
     line: is.at,
     number: "",
   };
@@ -887,9 +904,10 @@ const replacementAt = (
     : null;
 };
 
-/** A replacement exactly as written, but for capitals. */
+/** A replacement exactly as written: "services" to "Services" is one, and its
+ *  opposite another. */
 const replacementKey = ({ from, to }: Replacement) =>
-  `${from}>${to}`.toLowerCase();
+  JSON.stringify([from, to]);
 
 /** The replacements told once for the whole text, by `replacementKey`. */
 type ToldOnce = ReadonlySet<string>;
@@ -1030,7 +1048,13 @@ const isQuantity = (
     ),
   );
 
-const EDIT_RANK = { minor: 0, note: 1, wording: 2, figure: 3 } as const;
+const EDIT_RANK = {
+  label: 0,
+  minor: 1,
+  note: 2,
+  wording: 3,
+  figure: 4,
+} as const;
 type EditRank = keyof typeof EDIT_RANK;
 
 const clipped = ({ kind, text }: VersionChangeRun, end: "start" | "end") => ({
@@ -1077,9 +1101,9 @@ const wordsAndFigures = (
 const excerptOf = (
   paragraphs: readonly ChangedParagraph[],
   toldOnce: ToldOnce,
-): { runs: VersionChangeRun[]; rank: EditRank | null } => {
+): { runs: VersionChangeRun[]; rank: Exclude<EditRank, "label"> | null } => {
   let shown: FoundEdit | null = null;
-  for (const { runs } of paragraphs) {
+  for (const { isRelabelled, runs } of paragraphs) {
     const isNote = ["ins", "del"].some((other) =>
       isEditorsNote(
         runs
@@ -1113,10 +1137,11 @@ const excerptOf = (
         isNote && !(isFigure && isQuantity(edited, following))
           ? "note"
           : textRank;
+      const textualRank = isMinor ? "minor" : wordedRank;
       const edit: FoundEdit = {
         runs,
         at,
-        rank: isMinor ? "minor" : wordedRank,
+        rank: isRelabelled === true ? "label" : textualRank,
         length: run.text.length + (inserted?.text.length ?? 0),
       };
       if (shown === null || isMoreTelling(edit, shown)) {
@@ -1130,7 +1155,7 @@ const excerptOf = (
   const { runs, at, rank } = shown;
   const before = runs[at - 1];
   return {
-    rank,
+    rank: rank === "label" ? "minor" : rank,
     runs: [
       ...(before?.kind === "same" ? [clipped(before, "end")] : []),
       ...runs.slice(at, at + 3).map((run) => clipped(run, "start")),
@@ -1315,15 +1340,21 @@ export const readVersionChangeSection = (
   };
 };
 
-/** A replacement and every form of it the text holds: cases and capitals. */
-type FoundReplacement = RepeatedReplacement & { forms: readonly Replacement[] };
+type WrittenReplacement = Replacement & { count: number };
 
-/** Groups only forms that are one word in every pair, on both sides. */
+/** Whether two replacements read as one in other forms, and not as one and
+ *  its opposite: "service" to "services" may be undone elsewhere. */
+const isSameReplacement = (one: Replacement, other: Replacement) =>
+  isSamePhrase(one.from, other.from) &&
+  isSamePhrase(one.to, other.to) &&
+  !(isSamePhrase(one.from, other.to) && isSamePhrase(one.to, other.from));
+
+/** Groups only forms that read as one in every pair. */
 const replacementsOf = (
-  written: readonly RepeatedReplacement[],
+  written: readonly WrittenReplacement[],
   isOver: () => boolean,
-): FoundReplacement[] => {
-  const groups: RepeatedReplacement[][] = [];
+): RepeatedReplacement[] => {
+  const groups: WrittenReplacement[][] = [];
   // The shortest form is the closest to the word itself.
   for (const form of written.toSorted(
     (a, b) => a.from.length + a.to.length - b.from.length - b.to.length,
@@ -1332,11 +1363,7 @@ const replacementsOf = (
       break;
     }
     const group = groups.find((forms) =>
-      forms.every(
-        (other) =>
-          isSamePhrase(form.from, other.from) &&
-          isSamePhrase(form.to, other.to),
-      ),
+      forms.every((other) => isSameReplacement(form, other)),
     );
     if (group === undefined) {
       groups.push([form]);
@@ -1345,7 +1372,7 @@ const replacementsOf = (
     }
   }
   return groups.flatMap((forms) => {
-    const first = forms.at(0);
+    const [first, ...others] = forms;
     return first === undefined
       ? []
       : [
@@ -1353,7 +1380,9 @@ const replacementsOf = (
             from: first.from,
             to: first.to,
             count: forms.reduce((sum, { count }) => sum + count, 0),
-            forms,
+            others: others
+              .toSorted((a, b) => b.count - a.count)
+              .map(({ from, to }) => ({ from, to })),
           },
         ];
   });
@@ -1362,8 +1391,8 @@ const replacementsOf = (
 const repeatedReplacements = (
   clauses: readonly ComparedClause[],
   isOver: () => boolean,
-): FoundReplacement[] => {
-  const written = new Map<string, RepeatedReplacement>();
+): RepeatedReplacement[] => {
+  const written = new Map<string, WrittenReplacement>();
   for (const { area, paragraphs } of clauses) {
     // One header stored for several sections is one edit, not many; it and
     // the notes tell their own.
@@ -1404,7 +1433,7 @@ const NOT_TOLD: ToldOnce = new Set();
 
 type ToldVersion = Pick<VersionChanges, "unit" | "sectionCount"> & {
   sections: { section: VersionChangeSection; paragraphs: ChangedParagraph[] }[];
-  repeated: FoundReplacement[];
+  repeated: RepeatedReplacement[];
 };
 
 /** Every section that changed, however many. */
@@ -1420,7 +1449,7 @@ const tellVersion = (
   );
   const repeated = repeatedReplacements(clauses, isOver);
   const toldInBody: ToldOnce = new Set(
-    repeated.flatMap(({ forms }) => forms.map(replacementKey)),
+    repeated.flatMap((one) => [one, ...one.others].map(replacementKey)),
   );
   const sections = clauses.flatMap((clause, index): ToldVersion["sections"] => {
     const { area, line, pair, paragraphs } = clause;
@@ -1467,16 +1496,6 @@ const tellVersion = (
   return { unit, sectionCount, sections, repeated };
 };
 
-const withoutForms = ({
-  count,
-  from,
-  to,
-}: FoundReplacement): RepeatedReplacement => ({
-  from,
-  to,
-  count,
-});
-
 export const buildVersionChanges = (
   previous: readonly SourceParagraph[],
   next: readonly SourceParagraph[],
@@ -1493,7 +1512,7 @@ export const buildVersionChanges = (
     ],
     changedCount: inBody.length,
     sectionCount: told.sectionCount,
-    repeated: told.repeated.map(withoutForms),
+    repeated: told.repeated,
   };
 };
 
@@ -1637,14 +1656,12 @@ export const searchVersionChanges = (
   return {
     sections,
     sectionCount,
-    repeated: told.repeated
-      .filter(({ forms }) =>
-        forms.some((form) =>
-          [form.from, form.to].some((text) =>
-            hasFoldedSearchMatch(foldSearchMatchText(text), query),
-          ),
+    repeated: told.repeated.filter((one) =>
+      [one, ...one.others].some(({ from, to }) =>
+        [from, to].some((text) =>
+          hasFoldedSearchMatch(foldSearchMatchText(text), query),
         ),
-      )
-      .map(withoutForms),
+      ),
+    ),
   };
 };

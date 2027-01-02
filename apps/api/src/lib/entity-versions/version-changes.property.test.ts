@@ -264,27 +264,17 @@ const withWholeLists = (pieces: readonly Piece[]): Piece[] => {
   return whole;
 };
 
-/** Words by what they mean; only forms of one meaning are one word. */
-const MEANINGS = [
-  ["Provider", "Providers"],
-  ["Licensor", "Licensors"],
-  ["Licensee"],
-  ["Employer"],
-  ["Employee"],
-  ["thirty"],
-  ["thirteen"],
-  ["seven"],
-  ["seventy"],
-  ["Odběratel", "Odběratele", "Odběratelem"],
-  ["smlouva", "smlouvy"],
-] as const;
-const meaningOf = (one: string) =>
-  MEANINGS.findIndex((forms) => forms.some((form) => form === one));
-const form = fc.constantFrom(...MEANINGS.flat());
+/** Forms of one word, and other words spelled almost like it. */
+const form = fc.constantFrom(
+  ...["Provider", "Providers", "provider", "Licensor", "Licensee"],
+  ...["Employer", "Employee", "thirty", "thirteen", "seven", "seventy"],
+  ...["Odběratel", "Odběratele", "Odběratelem", "smlouva", "smlouvy"],
+  ...["nájem", "nájemce", "assign", "assignee", "services", "Services"],
+);
 
-test("version-changes.replacements-keep-their-meaning", async () => {
+test("version-changes.every-replaced-pair-is-named", async () => {
   await assertProperty(
-    "version-changes.replacements-keep-their-meaning",
+    "version-changes.every-replaced-pair-is-named",
     fc.property(
       fc
         .array(
@@ -320,12 +310,13 @@ test("version-changes.replacements-keep-their-meaning", async () => {
         );
         for (const [from, to] of untold) {
           expect(
-            repeated.some(
-              (one) =>
-                meaningOf(one.from) === meaningOf(from) &&
-                meaningOf(one.to) === meaningOf(to),
-            ),
+            repeated
+              .flatMap((one) => [one, ...one.others])
+              .some((one) => one.from === from && one.to === to),
           ).toBe(true);
+        }
+        for (const { from, others, to } of repeated) {
+          expect(others).not.toContainEqual({ from: to, to: from });
         }
         expect(repeated.reduce((sum, { count }) => sum + count, 0)).toBe(
           untold.length,

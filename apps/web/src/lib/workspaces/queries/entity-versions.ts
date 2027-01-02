@@ -215,7 +215,8 @@ type RefreshMovedPredecessorOptions = {
 };
 
 /** Another version stands before this one now: a colleague deleted the one the
- *  list still names. The fresh list names the right one. */
+ *  list still names. Starting the list over drops its older pages as well: an
+ *  unchanged newest page would leave them as they were. */
 const refreshMovedPredecessor = ({
   client,
   entityId,
@@ -224,7 +225,7 @@ const refreshMovedPredecessor = ({
 }: RefreshMovedPredecessorOptions) => {
   if (toAPIError(error).code === VERSION_PREDECESSOR_CHANGED_ERROR_CODE) {
     detached(
-      client.invalidateQueries({
+      client.resetQueries({
         queryKey: entityVersionsKeys.all({ workspaceId, entityId }),
       }),
       "entity-versions.refresh-moved-predecessor",

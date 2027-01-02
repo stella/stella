@@ -169,6 +169,21 @@ const ChangedCount = ({ changes }: { changes: VersionChanges }) => {
     : t("fileDetail.furtherClausesChanged", counts);
 };
 
+const ReplacedWords = ({ from, to }: { from: string; to: string }) => (
+  <>
+    {from !== "" && (
+      <>
+        <ReviewDiffDeletion>{from}</ReviewDiffDeletion>{" "}
+      </>
+    )}
+    {to !== "" && (
+      <>
+        <ReviewDiffInsertion>{to}</ReviewDiffInsertion>{" "}
+      </>
+    )}
+  </>
+);
+
 type RepeatedProps = {
   isOpen: boolean;
   /** Opens the card of a closed version; null where nothing opens it. */
@@ -176,7 +191,8 @@ type RepeatedProps = {
   repeated: VersionChanges["repeated"];
 };
 
-/** Words replaced throughout: said once, not under every clause. */
+/** Words replaced throughout: said once, not under every clause. Every form
+ *  the count covers is named. */
 const Repeated = ({ isOpen, onOpen, repeated }: RepeatedProps) => {
   const t = useTranslations();
   const [isAll, setIsAll] = useState(false);
@@ -190,18 +206,12 @@ const Repeated = ({ isOpen, onOpen, repeated }: RepeatedProps) => {
   return (
     <div className="text-muted-foreground pb-1.5 text-sm leading-6">
       <ul className="px-4">
-        {shown.map(({ from, to, count }) => (
+        {shown.map(({ from, to, count, others }) => (
           <li className="wrap-anywhere" key={`${from}>${to}`}>
-            {from !== "" && (
-              <>
-                <ReviewDiffDeletion>{from}</ReviewDiffDeletion>{" "}
-              </>
-            )}
-            {to !== "" && (
-              <>
-                <ReviewDiffInsertion>{to}</ReviewDiffInsertion>{" "}
-              </>
-            )}
+            <ReplacedWords from={from} to={to} />
+            {others.map((other) => (
+              <ReplacedWords key={`${other.from}>${other.to}`} {...other} />
+            ))}
             {t("fileDetail.replacedThroughout", { count })}
           </li>
         ))}

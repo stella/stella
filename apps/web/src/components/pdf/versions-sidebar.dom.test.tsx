@@ -4,6 +4,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
+import { VERSION_NOTES_UNREAD_ERROR_CODE } from "@stll/api-contract/error";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -313,4 +314,34 @@ test("comparing an older version with the current one asks for those two", () =>
     baseVersionId: older.id,
     targetVersionId: current.id,
   });
+});
+
+test("a summary that could not read the notes says so", async () => {
+  const current = {
+    ...version,
+    versionNumber: 2,
+    file: { ...version.file, ...DOCX },
+  };
+  const older = {
+    ...current,
+    id: "019a0000-0000-7000-8000-000000000302",
+    versionNumber: 1,
+    file: { ...current.file, fieldId: "019a0000-0000-7000-8000-000000000303" },
+  };
+  const view = mount(
+    (request) =>
+      request.url.includes("summarize")
+        ? Response.json(
+            {
+              code: VERSION_NOTES_UNREAD_ERROR_CODE,
+              message: "The notes could not be read",
+            },
+            { status: 422 },
+          )
+        : refusal(),
+    current,
+    [older],
+  );
+  fireEvent.click(await view.findByText(messages.common.summarizeChanges));
+  expect(await view.findByText(messages.fileDetail.notesUnread)).toBeTruthy();
 });
