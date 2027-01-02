@@ -217,11 +217,15 @@ await runScriptWithErrorOutput(async () => {
       `${JSON.stringify({ event: "online.pending_unit", ...outcome })}\n`,
     );
   };
-  const runUnit = async (skip?: ReadonlySet<string>) =>
+  const runUnit = async (
+    skip?: ReadonlySet<string>,
+    proven?: ReadonlySet<string>,
+  ) =>
     await runNextPendingOnlineUnit(pool, {
       ...options,
       repairs: ONLINE_MIGRATION_REPAIRS,
       skip,
+      proven,
     });
   // An owner waiting on something that ends without an operator (a timed
   // pause, a powered-down deployment), or one whose row could not be read,

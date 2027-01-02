@@ -46,7 +46,10 @@ import type {
 import { readOnlineGateAdmission } from "./online-index-gate";
 import type { OnlineIndexGateOptions } from "./online-index-gate";
 import { readMaintenanceReceipt } from "./online-maintenance-receipt";
-import { ONLINE_DEFERRED_ATTEMPT } from "./online-migration-connection";
+import {
+  neededRepairNames,
+  ONLINE_DEFERRED_ATTEMPT,
+} from "./online-migration-connection";
 import type {
   OnlineMaintenanceUnit,
   OnlineMigrationConnection,
@@ -619,9 +622,13 @@ const unitsOfIndex = (name: string): readonly PendingOnlineUnit[] => {
       ];
 };
 
-const unitOfRepair = (name: string): PendingOnlineUnit =>
+const unitOfRepair = (
+  name: string,
+  repairs: readonly OnlineRepair[],
+): PendingOnlineUnit =>
   repairStepOf(
-    ONLINE_MIGRATION_REPAIRS.find((repair) => repair.name === name) ??
+    repairs.find((repair) => repair.name === name) ??
+      ONLINE_MIGRATION_REPAIRS.find((repair) => repair.name === name) ??
       panic(`Online repair ${name} is not registered`),
   );
 
@@ -658,8 +665,10 @@ const needsOf = (
     case "repair":
       return repairs
         .filter(({ name }) => name === step.name)
-        .flatMap(({ needsRepairs = [], needsIndexes }) => [
-          ...needsRepairs.map(unitOfRepair),
+        .flatMap(({ needsRepairs, needsIndexes }) => [
+          ...neededRepairNames(needsRepairs).map((name) =>
+            unitOfRepair(name, repairs),
+          ),
           ...needsIndexes.flatMap(unitsOfIndex),
         ]);
     default:
@@ -764,10 +773,16 @@ type PendingOnlineUnitOptions = Omit<
   "scope" | "settlement"
 > & {
   /**
-   * Units to pass over this call, such as those the drain set aside. A unit
-   * that waits for one of them is answered as `waiting`, never passed over.
+   * Unfinished units to pass over this call (held, paused or set aside). A
+   * unit that waits for one of them is answered as `waiting`, never passed
+   * over.
    */
   skip?: ReadonlySet<string> | undefined;
+  /**
+   * Repairs an earlier call of this run already read complete. They are passed
+   * over without re-reading, and any need on them counts as met.
+   */
+  proven?: ReadonlySet<string> | undefined;
 };
 
 export type OnlineMaintenanceTerminal =
@@ -936,6 +951,7 @@ const chooseNextPendingUnit = async ({
   registered,
   requiredRepairs,
   skip,
+  alreadyProven,
 }: {
   connection: OnlineMigrationConnection;
   catalogStep: PendingOnlineMigrationStep | undefined;
@@ -945,6 +961,7 @@ const chooseNextPendingUnit = async ({
   registered: readonly OnlineRepair[];
   requiredRepairs: ReadonlyMap<string, OnlineRepair>;
   skip: ReadonlySet<string>;
+  alreadyProven: ReadonlySet<string>;
 }): Promise<ChosenPendingUnit | PendingOnlineUnitOutcome> => {
   const proven: string[] = [];
   // The repair an unbuilt index waits for is the unit to run until it reads
@@ -954,9 +971,14 @@ const chooseNextPendingUnit = async ({
       ? requiredRepairs.get(catalogStep.name)
       : undefined;
   const repairs = required === undefined ? registered : [required];
+  const knownRepairs =
+    required === undefined ||
+    registered.some(({ name }) => name === required.name)
+      ? registered
+      : [required, ...registered];
   const heldBack = required === undefined ? {} : { heldBack: catalogStep };
   const skippedNeedOf = (step: PendingOnlineMigrationStep) =>
-    needsOf(step, { requiredRepairs, repairs }).find((unit) =>
+    needsOf(step, { requiredRepairs, repairs: knownRepairs }).find((unit) =>
       skip.has(pendingOnlineUnitKey(unit)),
     );
   if (catalogStep !== undefined) {
@@ -980,10 +1002,13 @@ const chooseNextPendingUnit = async ({
       await readFirstPendingRepair({
         connection,
         repairs,
+        registered,
         inScope: required === undefined ? inScope : EVERY_STEP,
         gate,
         log,
         proven,
+        alreadyProven,
+        skip,
         skippedNeedOf,
       }),
     catch: (cause: unknown) => cause,
@@ -1057,6 +1082,7 @@ export const runNextPendingOnlineUnit = async (
     reserveObserver,
     timing = DEFAULT_MIGRATION_TIMING,
     skip = new Set<string>(),
+    proven: alreadyProven = new Set<string>(),
     requiredRepairs = REQUIRED_REPAIRS,
     ...options
   }: PendingOnlineUnitOptions,
@@ -1087,10 +1113,15 @@ export const runNextPendingOnlineUnit = async (
         pending: [],
       };
       // Nothing past the first unfinished unit is read.
-      const inScope: OnlineStepFilter = (kind, name) =>
-        report.pending.length === 0 &&
-        onlineStepLifecycle(kind, name) === ONLINE_LIFECYCLE.pending &&
-        !skip.has(pendingOnlineUnitKey({ kind, name }));
+      const inScope: OnlineStepFilter = (kind, name) => {
+        const key = pendingOnlineUnitKey({ kind, name });
+        return (
+          report.pending.length === 0 &&
+          onlineStepLifecycle(kind, name) === ONLINE_LIFECYCLE.pending &&
+          !skip.has(key) &&
+          !alreadyProven.has(key)
+        );
+      };
       await validateOnlineCatalog(connection, {
         operation: "validate",
         inScope,
@@ -1110,6 +1141,7 @@ export const runNextPendingOnlineUnit = async (
         registered: options.repairs,
         requiredRepairs,
         skip,
+        alreadyProven,
       });
       if (chosen.type !== "walk") {
         return chosen;
@@ -1477,22 +1509,19 @@ type RepairProbe =
  * hold that one read, only the walk after it; while the disk balance holds,
  * the repair defers like a held build.
  */
-const probeRepair = async ({
+const finishTimedOutProbe = async ({
   connection,
   repair,
   gate,
   log,
+  budgetMs,
 }: {
   connection: OnlineMigrationConnection;
   repair: OnlineRepair;
   gate: OnlineIndexGateOptions;
   log: NonNullable<OnlineMigrationOptions["log"]>;
+  budgetMs: number;
 }): Promise<RepairProbe> => {
-  const budgetMs = loadGateHealthConfig().readTimeoutMs;
-  const bounded = await readCompletionWithin(connection, repair, budgetMs);
-  if (bounded !== undefined) {
-    return { type: "read", completion: bounded };
-  }
   log({
     event: "migrate.online_repair_probe_timed_out",
     repair: repair.name,
@@ -1512,6 +1541,24 @@ const probeRepair = async ({
     type: "read",
     completion: await readRepairCompletion(repair, connection),
   };
+};
+
+const probeRepair = async ({
+  connection,
+  repair,
+  gate,
+  log,
+}: {
+  connection: OnlineMigrationConnection;
+  repair: OnlineRepair;
+  gate: OnlineIndexGateOptions;
+  log: NonNullable<OnlineMigrationOptions["log"]>;
+}): Promise<RepairProbe> => {
+  const budgetMs = loadGateHealthConfig().readTimeoutMs;
+  const bounded = await readCompletionWithin(connection, repair, budgetMs);
+  return bounded !== undefined
+    ? { type: "read", completion: bounded }
+    : await finishTimedOutProbe({ connection, repair, gate, log, budgetMs });
 };
 
 /**
@@ -1592,35 +1639,165 @@ const validateOnlineCatalog = async (
  * it complete, because past that budget the read may need what is missing.
  * Each repair read complete on the way is added to `proven`.
  */
-const readFirstPendingRepair = async ({
-  connection,
-  repairs,
-  inScope,
-  gate,
-  log,
-  proven,
-  skippedNeedOf,
-  offset = 0,
-}: {
-  connection: OnlineMigrationConnection;
-  repairs: readonly OnlineRepair[];
-  inScope: OnlineStepFilter;
-  gate: OnlineIndexGateOptions;
-  log: NonNullable<OnlineMigrationOptions["log"]>;
-  proven: string[];
-  skippedNeedOf: (
-    step: PendingOnlineMigrationStep,
-  ) => PendingOnlineUnit | undefined;
-  offset?: number;
-}): Promise<
+type PendingRepairReadResult =
   | { type: "walk"; step: PendingOnlineMigrationStep; probe: RepairProbe }
   | {
       type: "waiting";
       step: PendingOnlineMigrationStep;
       needs: PendingOnlineUnit;
+    };
+
+type FinalizedNeedResolution = {
+  connection: OnlineMigrationConnection;
+  needs: readonly OnlineRepair[];
+  callerStep: PendingOnlineMigrationStep;
+  registered: readonly OnlineRepair[];
+  gate: OnlineIndexGateOptions;
+  log: NonNullable<OnlineMigrationOptions["log"]>;
+  proven: string[];
+  alreadyProven: ReadonlySet<string>;
+  skip: ReadonlySet<string>;
+  skippedNeedOf: (
+    step: PendingOnlineMigrationStep,
+  ) => PendingOnlineUnit | undefined;
+  visited: Set<string>;
+  offset?: number;
+};
+
+const directFinalizedNeedsOf = (
+  target: OnlineRepair,
+  registered: readonly OnlineRepair[],
+): readonly OnlineRepair[] =>
+  neededRepairNames(target.needsRepairs).flatMap((name) => {
+    if (onlineStepLifecycle("repair", name) !== ONLINE_LIFECYCLE.finalized) {
+      return [];
     }
-  | undefined
-> => {
+    const found =
+      registered.find((candidate) => candidate.name === name) ??
+      ONLINE_MIGRATION_REPAIRS.find((candidate) => candidate.name === name);
+    return found === undefined ? [] : [found];
+  });
+
+/**
+ * Checks finalized repairs that an unfinished pending repair needs, walking or
+ * waiting on the earliest unfinished one first. An already-complete finalized
+ * repair is recorded in `proven` and its own needs are not touched.
+ */
+const resolveFinalizedNeeds = async ({
+  connection,
+  needs,
+  callerStep,
+  registered,
+  gate,
+  log,
+  proven,
+  alreadyProven,
+  skip,
+  skippedNeedOf,
+  visited,
+  offset = 0,
+}: FinalizedNeedResolution): Promise<PendingRepairReadResult | undefined> => {
+  const need = needs.at(offset);
+  if (need === undefined) {
+    return undefined;
+  }
+  const rest = async () =>
+    await resolveFinalizedNeeds({
+      connection,
+      needs,
+      callerStep,
+      registered,
+      gate,
+      log,
+      proven,
+      alreadyProven,
+      skip,
+      skippedNeedOf,
+      visited,
+      offset: offset + 1,
+    });
+  const needStep = repairStepOf(need);
+  const needKey = pendingOnlineUnitKey(needStep);
+  if (alreadyProven.has(needKey) || proven.includes(needKey)) {
+    return await rest();
+  }
+  if (skip.has(needKey)) {
+    return { type: "waiting", step: callerStep, needs: needStep };
+  }
+  if (visited.has(need.name)) {
+    return await rest();
+  }
+  visited.add(need.name);
+  const budgetMs = loadGateHealthConfig().readTimeoutMs;
+  const bounded = await readCompletionWithin(connection, need, budgetMs);
+  if (bounded?.type === "complete") {
+    proven.push(needKey);
+    return await rest();
+  }
+  const needSkipped = skippedNeedOf(needStep);
+  if (needSkipped !== undefined) {
+    return { type: "waiting", step: callerStep, needs: needSkipped };
+  }
+  const earlier = await resolveFinalizedNeeds({
+    connection,
+    needs: directFinalizedNeedsOf(need, registered),
+    callerStep,
+    registered,
+    gate,
+    log,
+    proven,
+    alreadyProven,
+    skip,
+    skippedNeedOf,
+    visited,
+  });
+  if (earlier !== undefined) {
+    return earlier;
+  }
+  const probe =
+    bounded !== undefined
+      ? ({ type: "read", completion: bounded } as const)
+      : await finishTimedOutProbe({
+          connection,
+          repair: need,
+          gate,
+          log,
+          budgetMs,
+        });
+  if (probe.type === "deferred" || probe.completion.type !== "complete") {
+    return { type: "walk", step: needStep, probe };
+  }
+  proven.push(needKey);
+  return await rest();
+};
+
+const readFirstPendingRepair = async ({
+  connection,
+  repairs,
+  registered,
+  inScope,
+  gate,
+  log,
+  proven,
+  alreadyProven,
+  skip,
+  skippedNeedOf,
+  offset = 0,
+}: {
+  connection: OnlineMigrationConnection;
+  repairs: readonly OnlineRepair[];
+  registered: readonly OnlineRepair[];
+  inScope: OnlineStepFilter;
+  gate: OnlineIndexGateOptions;
+  log: NonNullable<OnlineMigrationOptions["log"]>;
+  proven: string[];
+  alreadyProven: ReadonlySet<string>;
+  skip: ReadonlySet<string>;
+  skippedNeedOf: (
+    step: PendingOnlineMigrationStep,
+  ) => PendingOnlineUnit | undefined;
+  offset?: number;
+}): Promise<PendingRepairReadResult | undefined> => {
   const repair = repairs.at(offset);
   if (!repair) {
     return undefined;
@@ -1628,19 +1805,62 @@ const readFirstPendingRepair = async ({
   if (inScope("repair", repair.name)) {
     const step = repairStepOf(repair);
     const needs = skippedNeedOf(step);
-    if (needs === undefined) {
-      const probe = await probeRepair({ connection, repair, gate, log });
-      if (probe.type === "deferred" || probe.completion.type !== "complete") {
-        return { type: "walk", step, probe };
-      }
-    } else {
+    const budgetMs = loadGateHealthConfig().readTimeoutMs;
+    if (needs !== undefined) {
       const completion = await readCompletionWithin(
         connection,
         repair,
-        loadGateHealthConfig().readTimeoutMs,
+        budgetMs,
       );
       if (completion?.type !== "complete") {
         return { type: "waiting", step, needs };
+      }
+    } else if (
+      neededRepairNames(repair.needsRepairs).some((name) => {
+        const key = pendingOnlineUnitKey({ kind: "repair", name });
+        return (
+          onlineStepLifecycle("repair", name) === ONLINE_LIFECYCLE.finalized &&
+          !alreadyProven.has(key) &&
+          !proven.includes(key)
+        );
+      })
+    ) {
+      const bounded = await readCompletionWithin(connection, repair, budgetMs);
+      if (bounded?.type !== "complete") {
+        const finalized = await resolveFinalizedNeeds({
+          connection,
+          needs: directFinalizedNeedsOf(repair, registered),
+          callerStep: step,
+          registered,
+          gate,
+          log,
+          proven,
+          alreadyProven,
+          skip,
+          skippedNeedOf,
+          visited: new Set([repair.name]),
+        });
+        if (finalized !== undefined) {
+          return finalized;
+        }
+        const probe =
+          bounded !== undefined
+            ? ({ type: "read", completion: bounded } as const)
+            : await finishTimedOutProbe({
+                connection,
+                repair,
+                gate,
+                log,
+                budgetMs,
+              });
+        if (probe.type === "deferred" || probe.completion.type !== "complete") {
+          return { type: "walk", step, probe };
+        }
+      }
+    } else {
+      const probe = await probeRepair({ connection, repair, gate, log });
+      if (probe.type === "deferred" || probe.completion.type !== "complete") {
+        return { type: "walk", step, probe };
       }
     }
     proven.push(pendingOnlineUnitKey({ kind: "repair", name: repair.name }));
@@ -1648,10 +1868,13 @@ const readFirstPendingRepair = async ({
   return await readFirstPendingRepair({
     connection,
     repairs,
+    registered,
     inScope,
     gate,
     log,
     proven,
+    alreadyProven,
+    skip,
     skippedNeedOf,
     offset: offset + 1,
   });
@@ -1876,37 +2099,50 @@ type OnlineRepairWalkOptions = {
 };
 
 /**
- * Defers the phase at a repair that needs one this walk left pending, unless
- * it reads complete: run now, it would work from unfinished rows.
+ * Whether `repair` waits for a repair this walk left pending. A repair that
+ * already reads complete within the gate's reading budget waits for nothing;
+ * otherwise it names the held repair it waits for, so the walk logs it as
+ * pending, adds it to `held`, and moves on to the repairs after it.
  */
-const deferForHeldRepair = async ({
+const heldNeedOf = async ({
   connection,
-  mode,
   repair,
   held,
-}: Pick<OnlineRepairWalkOptions, "connection" | "mode"> & {
+}: Pick<OnlineRepairWalkOptions, "connection"> & {
   repair: OnlineRepair;
   held: ReadonlySet<string>;
-}): Promise<OnlineMigrationOutcome> => {
-  const needs = repair.needsRepairs?.find((name) => held.has(name));
+}): Promise<
+  | { type: "none" }
+  | { type: "complete" }
+  | {
+      type: "waiting";
+      completion: Extract<OnlineRepairCompletion, { type: "pending" }>;
+    }
+> => {
+  const needs = neededRepairNames(repair.needsRepairs).find((name) =>
+    held.has(name),
+  );
   if (needs === undefined) {
-    return COMPLETE;
+    return { type: "none" };
   }
   const completion = await readCompletionWithin(
     connection,
     repair,
     loadGateHealthConfig().readTimeoutMs,
   );
-  return completion?.type === "complete"
-    ? COMPLETE
-    : {
-        type: "deferred",
-        step: repair.name,
-        attempt: ONLINE_DEFERRED_ATTEMPT.notStarted,
-        retryAfterMs: (mode.indexGate.config ?? readOnlineIndexConfig())
-          .retryMs,
-        reason: `it needs the repair ${needs}, which is held; the migration resumes both`,
-      };
+  if (completion?.type === "complete") {
+    return { type: "complete" };
+  }
+  return {
+    type: "waiting",
+    completion: {
+      type: "pending",
+      reason: `it needs the repair ${needs}, which is held; a later run resumes both`,
+      cursor: completion?.type === "pending" ? completion.cursor : null,
+      holdUntil: completion?.type === "pending" ? completion.holdUntil : null,
+      heldSince: completion?.type === "pending" ? completion.heldSince : null,
+    },
+  };
 };
 
 /** How a repair attempt that threw stopped. */
@@ -1962,9 +2198,14 @@ const processOnlineRepairAt = async ({
   if (!mode.inScope("repair", repair.name)) {
     return await next();
   }
-  const waits = await deferForHeldRepair({ connection, mode, repair, held });
-  if (waits.type === "deferred") {
-    return waits;
+  const waits = await heldNeedOf({ connection, repair, held });
+  if (waits.type === "waiting") {
+    log({
+      event: "online_repair_pending",
+      repair: repair.name,
+      completion: waits.completion,
+    });
+    return await next(new Set([...held, repair.name]));
   }
 
   const outcome = await processOnlineRepair({
@@ -1973,7 +2214,10 @@ const processOnlineRepairAt = async ({
     repair,
     log,
     observeRepair,
-    read,
+    read:
+      waits.type === "complete"
+        ? { repair: repair.name, completion: { type: "complete" } }
+        : read,
     settled,
   });
   switch (outcome.type) {

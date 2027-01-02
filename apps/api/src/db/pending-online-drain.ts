@@ -117,8 +117,14 @@ type PausedUnit = WaitingUnit & {
 };
 
 type PendingOnlineDrainOptions = {
-  /** One runner call, passing over the units in `skip`. */
-  runUnit: (skip: ReadonlySet<string>) => Promise<PendingOnlineUnitOutcome>;
+  /**
+   * One runner call, passing over unfinished units in `skip` (held, paused or
+   * set aside) and already-complete repairs in `proven`.
+   */
+  runUnit: (
+    skip: ReadonlySet<string>,
+    proven: ReadonlySet<string>,
+  ) => Promise<PendingOnlineUnitOutcome>;
   sleep: (milliseconds: number) => Promise<void>;
   /** Milliseconds on a clock that `sleep` advances. */
   now: () => number;
@@ -152,6 +158,12 @@ const waitsForUnit = (needs: PendingOnlineUnit) => {
     reason: `not started: it needs ${key} first, which is set aside; resolve what that unit reports, then run the drain again`,
   } as const;
 };
+
+const stillWaiting = (reason: string) =>
+  ({
+    type: "still_waiting",
+    reason: `${reason}; the run ended before it could be tried again, and the next drain tries it`,
+  }) as const;
 
 /** The unit and the index that waits for it, each with its reason. */
 const waitingUnitsOf = (
@@ -322,11 +334,12 @@ const createPassedUnits = async ({
       block(unit, waitsForUnit(needs));
     } else if (needsHeld !== undefined) {
       hold(unit, { ...needsHeld, reason });
-    } else if (needsPaused === undefined) {
-      // Read complete before; the next call reads it again for this unit.
-      proven.delete(needsKey);
-    } else {
+    } else if (needsPaused !== undefined) {
       pause(unit, { ...needsPaused, reason });
+    } else {
+      panic(
+        `Unit ${pendingOnlineUnitKey(unit.step)} waits for ${needsKey}, which is not skipped`,
+      );
     }
   };
   /**
@@ -366,13 +379,7 @@ const createPassedUnits = async ({
     ]);
     if (next > waitsUntil()) {
       for (const { step, reason } of [...held.values(), ...paused.values()]) {
-        setAside({
-          step,
-          outcome: {
-            type: "still_waiting",
-            reason: `${reason}; the run ended before it could be tried again, and the next drain tries it`,
-          },
-        });
+        setAside({ step, outcome: stillWaiting(reason) });
       }
       return false;
     }
@@ -397,8 +404,8 @@ const createPassedUnits = async ({
     waitForNextTry,
     /** An unfinished walk got further than the one before it. */
     advance: idle.restart,
-    keys: () =>
-      new Set([...held.keys(), ...paused.keys(), ...blocked.keys(), ...proven]),
+    skip: () => new Set([...held.keys(), ...paused.keys(), ...blocked.keys()]),
+    proven: () => new Set(proven),
     prove: (keys: readonly string[]) => {
       for (const key of keys) {
         proven.add(key);
@@ -475,7 +482,7 @@ export const drainPendingOnlineUnits = async ({
   const passed = await createPassedUnits(options);
   let units = 0;
   for (;;) {
-    const outcome = await runUnit(passed.keys());
+    const outcome = await runUnit(passed.skip(), passed.proven());
     emit(outcome);
     if (outcome.type !== "busy") {
       passed.prove(outcome.proven);

@@ -45,6 +45,7 @@ import type {
   OnlineMigrationConnection,
   OnlineMigrationOutcome,
   OnlineRepair,
+  OnlineRepairNeeds,
 } from "./online-migration-connection";
 
 /** Module-private, so a statement is constructible and readable only here. */
@@ -1234,12 +1235,12 @@ export const ensureTenantKey = async ({
 export const organizationKeyRepair = (
   key: TenantKey,
   introducedBy: string,
+  needsRepairs?: OnlineRepairNeeds,
 ): OnlineRepair => ({
   name: key.foreignKey.name,
   introducedBy,
   needsIndexes: [key.index.name],
-  // A key reads its own constraints and its index, and writes no row.
-  needsRepairs: [],
+  ...(needsRepairs === undefined ? {} : { needsRepairs }),
   readCompletion: async (connection) => {
     const state = await readTenantKeyState(connection, key);
     switch (state.type) {

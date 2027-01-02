@@ -66,5 +66,7 @@ export const LIBRARY_USAGE_ORGANIZATION_KEY_CONSTRAINTS =
 
 export const LIBRARY_USAGE_ORGANIZATION_KEY_REPAIRS =
   LIBRARY_USAGE_ORGANIZATION_KEYS.map((key) =>
-    organizationKeyRepair(key, INTRODUCED_BY),
+    organizationKeyRepair(key, INTRODUCED_BY, {
+      none: "Each key reads its own constraints and its index, and writes no row.",
+    }),
   );

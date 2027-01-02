@@ -82,6 +82,7 @@ const drain = async (
   const owners = [...stoppedOwners];
   const sleeps: number[] = [];
   const skips: string[][] = [];
+  const provens: string[][] = [];
   const ownerReads: PendingOnlineUnitHeld[] = [];
   const named: PendingOnlineBlockedUnit[] = [];
   const { counts, stops } = stopCounts();
@@ -93,8 +94,9 @@ const drain = async (
     onSetAside: (unit) => {
       named.push(unit);
     },
-    runUnit: async (skip) => {
+    runUnit: async (skip, proven) => {
       skips.push([...skip]);
+      provens.push([...proven]);
       const next = queue.shift();
       if (next === undefined) {
         throw new TypeError("Drain ran past idle");
@@ -114,7 +116,7 @@ const drain = async (
   });
   // Whatever a run reports at its end it said when it happened, once.
   expect(named).toEqual([...blocked]);
-  return { units, blocked, sleeps, skips, ownerReads, counts };
+  return { units, blocked, sleeps, skips, provens, ownerReads, counts };
 };
 
 /** The gate never let the unit start. */
@@ -981,6 +983,7 @@ describe("pending online drain", () => {
       blocked: [],
       sleeps: [],
       skips: [[]],
+      provens: [[]],
       ownerReads: [],
       counts: new Map(),
     });
@@ -1039,7 +1042,8 @@ describe("pending online drain", () => {
   });
 
   // A repair read complete is not read again in the run, held retries
-  // included, so a slow completion read costs the drain once.
+  // included, so a slow completion read costs the drain once; it is passed
+  // apart from skip so units that need it count it as met.
   test("passes over the repairs a call read complete for the rest of the run", async () => {
     const result = await drain([
       ran(
@@ -1052,9 +1056,10 @@ describe("pending online drain", () => {
       { type: "idle", proven: ["repair:b"] },
     ]);
     expect(result.units).toBe(2);
-    expect(result.skips).toEqual([
+    expect(result.skips).toEqual([[], ["repair:b"], [], []]);
+    expect(result.provens).toEqual([
       [],
-      ["repair:b", "repair:a"],
+      ["repair:a"],
       ["repair:a"],
       ["repair:a"],
     ]);
@@ -1201,14 +1206,23 @@ describe("pending online drain", () => {
     expect(result.blocked).toEqual([]);
   });
 
-  test("a repair read complete before is read again for its index", async () => {
+  test("a repair read complete before stays proven and never enters skip", async () => {
     const result = await drain([
       { ...ran("c", COMPLETE), proven: ["repair:a"] },
-      waiting,
       IDLE,
     ]);
-    expect(result.skips).toEqual([[], ["repair:a"], []]);
+    expect(result.skips).toEqual([[], []]);
+    expect(result.provens).toEqual([[], ["repair:a"]]);
     expect(result.blocked).toEqual([]);
+  });
+
+  test("refuses a waiting outcome whose needed unit is not in skip", async () => {
+    const error = await rejectionOf(
+      drain([{ ...ran("c", COMPLETE), proven: ["repair:a"] }, waiting, IDLE]),
+    );
+    expect(String(error)).toContain(
+      "Unit index:also_needs_a waits for repair:a, which is not skipped",
+    );
   });
 
   test("a held repair's index is tried again with it", async () => {

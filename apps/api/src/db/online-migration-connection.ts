@@ -169,6 +169,20 @@ export type OnlineStepIntroduction = string | CodeOwnedOnlineStep;
  * `readCompletion` must hold for every row live code writes: a writer that
  * breaks it is the defect.
  */
+/**
+ * The earlier repairs whose result this one reads, or that it would keep from
+ * finishing: a non-empty list of repair names, or `{ none }` stating why
+ * neither touches what the other does. An empty list is refused by the type.
+ */
+export type OnlineRepairNeeds =
+  readonly [string, ...string[]] | { readonly none: string };
+
+/** The repair names `needsRepairs` declares, empty when absent or `{ none }`. */
+export const neededRepairNames = (
+  needsRepairs: OnlineRepairNeeds | undefined,
+): readonly string[] =>
+  needsRepairs === undefined || "none" in needsRepairs ? [] : needsRepairs;
+
 export type OnlineRepair = {
   introducedBy: OnlineStepIntroduction;
   name: string;
@@ -182,10 +196,11 @@ export type OnlineRepair = {
    * The earlier repairs whose result this one reads, or that it would keep
    * from finishing: it does not start while one of them is unfinished. Order
    * alone does not say so, because a repair that waits lets later ones pass.
-   * A data repair after another one of its migration states this, an empty
-   * list with the reason beside it when neither touches what the other does.
+   * A data repair after another one of its migration states this: a non-empty
+   * list of repair names, or `{ none }` with the reason when neither touches
+   * what the other does.
    */
-  needsRepairs?: readonly string[];
+  needsRepairs?: OnlineRepairNeeds;
   readCompletion: (
     connection: OnlineMigrationConnection,
   ) => Promise<OnlineRepairCompletion>;

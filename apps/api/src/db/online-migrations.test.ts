@@ -54,11 +54,13 @@ import {
 } from "./online-ddl";
 import { createOnlineIndexHold } from "./online-index-gate";
 import type { OnlineIndexGateOptions } from "./online-index-gate";
+import { neededRepairNames } from "./online-migration-connection";
 import type {
   OnlineMigrationConnection,
   OnlineMigrationPool,
   OnlineRepair,
   OnlineRepairCompletion,
+  OnlineRepairNeeds,
 } from "./online-migration-connection";
 import { REQUIRED_REPAIRS } from "./online-migration-registry";
 import { assertOnlineRepairRehearsalCoverage } from "./online-migration-rehearsal-guard";
@@ -1845,12 +1847,30 @@ describe("online migrations", () => {
     });
 
     test("every repair another one names exists and comes before it, so none wait in a circle", () => {
+      // An empty list is refused by the type; independence must carry a reason.
+      expectTypeOf<readonly []>().not.toExtend<OnlineRepairNeeds>();
+      expectTypeOf<{
+        readonly none: string;
+      }>().toExtend<OnlineRepairNeeds>();
+      expectTypeOf<
+        readonly [string, ...string[]]
+      >().toExtend<OnlineRepairNeeds>();
+
       const order = ONLINE_MIGRATION_REPAIRS.map(({ name }) => name);
       const isFinalized = (name: string) =>
         onlineStepLifecycle("repair", name) === ONLINE_SCOPE.finalized;
-      const named = ONLINE_MIGRATION_REPAIRS.flatMap(
-        ({ name, needsRepairs = [] }) =>
-          needsRepairs.map((needs) => ({ name, needs })),
+      for (const { name, needsRepairs } of ONLINE_MIGRATION_REPAIRS) {
+        if (needsRepairs === undefined) {
+          continue;
+        }
+        if ("none" in needsRepairs) {
+          expect(needsRepairs.none.trim().length, name).toBeGreaterThan(0);
+        } else {
+          expect(needsRepairs.length, name).toBeGreaterThan(0);
+        }
+      }
+      const named = ONLINE_MIGRATION_REPAIRS.flatMap(({ name, needsRepairs }) =>
+        neededRepairNames(needsRepairs).map((needs) => ({ name, needs })),
       );
       expect(named.length).toBeGreaterThan(0);
       for (const { name, needs } of named) {
@@ -1864,8 +1884,8 @@ describe("online migrations", () => {
       );
       // An index has its repair run before the repairs registered earlier.
       expect(
-        [...REQUIRED_REPAIRS.values()].flatMap(
-          ({ needsRepairs = [] }) => needsRepairs,
+        [...REQUIRED_REPAIRS.values()].flatMap(({ needsRepairs }) =>
+          neededRepairNames(needsRepairs),
         ),
       ).toEqual([]);
     });
@@ -1947,11 +1967,17 @@ describe("online migrations", () => {
       expect(later.map(({ name }) => name)).toContain(
         ISSUED_INVOICE_SETTLEMENT_SNAPSHOT_BACKFILL.name,
       );
-      // State `needsRepairs`: the earlier repairs whose rows it reads, or an
-      // empty list with the reason beside it.
+      // State `needsRepairs`: a non-empty list of earlier repairs whose rows
+      // it reads, or `{ none }` with the reason when independent.
       expect(
         later
-          .filter(({ needsRepairs }) => needsRepairs === undefined)
+          .filter(
+            ({ needsRepairs }) =>
+              needsRepairs === undefined ||
+              ("none" in needsRepairs
+                ? needsRepairs.none.trim().length === 0
+                : needsRepairs.length === 0),
+          )
           .map(({ name }) => name),
       ).toEqual([]);
     });
@@ -2301,8 +2327,8 @@ describe("online migrations", () => {
         let clock = 0;
         expect(
           await drainPendingOnlineUnits({
-            runUnit: async (skip) =>
-              await run(harness, [slow, later], { skip }),
+            runUnit: async (skip, proven) =>
+              await run(harness, [slow, later], { skip, proven }),
             now: () => clock,
             busyWindows: [],
             sleep: async (milliseconds) => {

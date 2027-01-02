@@ -148,10 +148,16 @@ keys derive theirs; a `workspaceSized` walk and any other repair write them
 down. A repair that works from rows an earlier repair writes names that repair
 in `needsRepairs`. Registry order alone is not enough: a later repair runs
 while an earlier one is paused, held or set aside. A data repair after another
-one of its migration always states the field, an empty list with the reason
-beside it for none; a repair that only validates constraints writes no row and
-states nothing. A `migrate` run that leaves a needed repair held stops at the
-one that needs it, and the next run resumes both.
+one of its migration always states the field: a non-empty list of repair names,
+or `{ none }` carrying the reason when neither touches what the other does (an
+empty list is refused by the type); a repair that only validates constraints
+writes no row and states nothing. A `migrate` run that leaves a needed repair
+held logs any repair that needs it as pending with that reason, adds it to the
+held set so what needs it waits too, and goes on to the repairs after it. When
+an unfinished pending repair names a finalized repair, the drain checks and
+walks or waits on that finalized repair first so the pending one never runs
+before it is complete. A repair already read complete in a drain counts as met
+for every later repair that names it.
 
 A repair, an index that requires a repair and the drop of a replaced index all
 wait for what they need through one check: while that is set aside, the unit is

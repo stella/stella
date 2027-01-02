@@ -133,9 +133,9 @@ const createUncountedRecount = ({
         // Each usage row looks up its uncounted uses through this index.
         needsIndexes: ["library_usage_events_uncounted_idx"],
       },
-      // The carry adds to the counts, this marks a recount due; a recount
-      // adds to what the carry left, whichever comes first.
-      needsRepairs: [],
+      needsRepairs: {
+        none: "The carry adds to the counts, this marks a recount due; a recount adds to what the carry left, whichever comes first.",
+      },
       // A marked row is due now and leaves the pending rows, so each batch
       // takes the next ones without a cursor.
       batch: async ({ tx, size, owed }) => {
