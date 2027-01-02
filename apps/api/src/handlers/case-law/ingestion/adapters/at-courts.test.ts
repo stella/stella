@@ -2017,20 +2017,23 @@ describe("Austrian RIS stored-raw replay", () => {
     }
   });
 
-  it("reads a stored document that holds a replacement character as before", async () => {
-    const reparse =
-      createAtCourtsAdapter().reparseStoredRaw ??
-      panic("Expected RIS reparseStoredRaw");
-    const xml = (await fixtureXml()).replace("ü", "\uFFFD");
-    expect(xml).toContain("\uFFFD");
-    const row = assembleAtRisDecision(AT_COURTS_SOURCE, listingItem(), {
-      documentXml: xml,
-    });
-    expect(row.isListingOnly).not.toBe(true);
-    expect(
-      await withBlockedFetch(async () => await reparse(storedInputOf(row))),
-    ).toEqual({ type: "parsed", result: row });
-  });
+  it.each(["\uFFFD", "&#xFFFD;"])(
+    "reads a stored document containing %s as before",
+    async (character) => {
+      const reparse =
+        createAtCourtsAdapter().reparseStoredRaw ??
+        panic("Expected RIS reparseStoredRaw");
+      const xml = (await fixtureXml()).replace("ü", () => character);
+      expect(xml).toContain(character);
+      const row = assembleAtRisDecision(AT_COURTS_SOURCE, listingItem(), {
+        documentXml: xml,
+      });
+      expect(row.isListingOnly).not.toBe(true);
+      expect(
+        await withBlockedFetch(async () => await reparse(storedInputOf(row))),
+      ).toEqual({ type: "parsed", result: row });
+    },
+  );
 
   it("runs the fetch identity check during replay and refuses a mismatched stored XML", async () => {
     const adapter = createAtCourtsAdapter();

@@ -734,7 +734,10 @@ describe("a RIS document page served damaged", () => {
       decisionDate,
       id,
     });
-  const serving = (page: string | Uint8Array<ArrayBuffer>): typeof fetch =>
+  const serving = (
+    page: string | Uint8Array<ArrayBuffer>,
+    headnotes = emptyHeadnoteListing(AT_BVWG_SOURCE.application),
+  ): typeof fetch =>
     Object.assign(
       async (input: Parameters<typeof fetch>[0]): Promise<Response> => {
         const url = new URL(input instanceof Request ? input.url : input);
@@ -743,7 +746,7 @@ describe("a RIS document page served damaged", () => {
         }
         return await Promise.resolve(
           url.searchParams.get("Dokumenttyp.SucheInRechtssaetzen") === "true"
-            ? emptyHeadnoteListing(AT_BVWG_SOURCE.application)
+            ? headnotes
             : listing(),
         );
       },
@@ -775,6 +778,89 @@ describe("a RIS document page served damaged", () => {
   const inLatin1 = (page: string) =>
     Uint8Array.from(Buffer.from(page, "latin1"));
 
+  it("reports the cut first when the page ends inside a UTF-8 character", async () => {
+    const bytes = new TextEncoder().encode("<risdok><nutzdaten>Der Klä");
+    const cut = bytes.slice(0, -1);
+    expect(new TextDecoder().decode(cut)).toEndWith("\uFFFD");
+    expect(await readPage(cut)).toMatchObject(unreadBecause(INCOMPLETE));
+  });
+
+  it("rejects an error envelope ending with the document closing tag", async () => {
+    expect(
+      await readPage('<?xml version="1.0"?><fehler>Fehler</fehler></risdok>'),
+    ).toMatchObject({
+      type: "unavailable",
+      cause: { kind: "thrown", error: { reason: "unexpected-format" } },
+    });
+  });
+
+  const crawlText = async (text: string, headnotes?: Response) => {
+    const page = await xmlFixture({
+      caseNumber,
+      court,
+      courtField,
+      decisionDate,
+    });
+    const adapter = createAtRisSourceAdapter(AT_BVWG_SOURCE, {
+      sleep: async () => {},
+    });
+    return (
+      await withTestFetch(
+        serving(
+          page.replace("Der Kläger", () => text),
+          headnotes,
+        ),
+        async () => await adapter.fetchPage(null, {}),
+      )
+    ).unwrap();
+  };
+
+  it.each([
+    "&#xFFFD;",
+    "&#xfffd;",
+    "&#XFFFD;",
+    "&#x000FfFd;",
+    "&#65533;",
+    "&#065533;",
+    "&#0;",
+    "&#xD800;",
+    "&#x110000;",
+  ])(
+    "holds a document when %s decodes to a replacement character",
+    async (reference) => {
+      const result = await crawlText(`Der Kl${reference}ger`);
+      expect(result.decisions).toHaveLength(0);
+      expect(planUnreadItems(result.unreadItems, {})).toMatchObject({
+        holding: 1,
+        streaks: { [id]: 1 },
+      });
+    },
+  );
+
+  it("accepts a literal reference printed as text", async () => {
+    const result = await crawlText("Der Kl&amp;#xFFFD;ger");
+    expect(result.decisions.at(0)?.fulltext).toContain("Kl&#xFFFD;ger");
+  });
+
+  it.each(["\uFFFD", "\\uFFFD"])(
+    "holds a decision for an undecoded headnote (%s)",
+    async (character) => {
+      const headnotes = (await listing().text()).replace(
+        court,
+        () => character,
+      );
+      const result = await crawlText("Der Kläger", new Response(headnotes));
+      expect(result.decisions).toHaveLength(0);
+      expect(planUnreadItems(result.unreadItems, {})).toMatchObject({
+        holding: 1,
+        streaks: { [id]: 1 },
+      });
+      expect(result.unreadItems?.at(0)?.listing.sourceRaw).not.toContain(
+        character,
+      );
+    },
+  );
+
   it.each(printedPages)("reads %s whole and never in part", async (name) => {
     const page = await Bun.file(new URL(name, fixtures)).text();
     expect(await readPage(page)).toEqual({ type: "present", value: page });
@@ -805,6 +891,14 @@ describe("a RIS document page served damaged", () => {
   it.each([
     { damage: "cut", damaged: (page: string) => cutAt(page, 0.6) },
     { damage: "in another encoding", damaged: inLatin1 },
+    {
+      damage: "with an undecoded link address",
+      damaged: (page: string) =>
+        page.replace(
+          "Der Kläger",
+          '<link href="https://www.ris.bka.gv.at/&#xFFFD;">Der Kläger</link>',
+        ),
+    },
   ])(
     "keeps the listed decision of a page served $damage to be asked again and then reads it whole",
     async ({ damaged }) => {
@@ -891,6 +985,15 @@ describe("a RIS document page served damaged", () => {
       reason: INCOMPLETE,
     },
     { damage: "in another encoding", damaged: inLatin1, reason: UNDECODED },
+    {
+      damage: "with an undecoded section",
+      damaged: (page: string) =>
+        page.replace(
+          "</nutzdaten>",
+          '<absatz typ="erltext" ct="leitsatz">Rechtssatz &#65533;</absatz></nutzdaten>',
+        ),
+      reason: UNDECODED,
+    },
   ])(
     "fails the reconciliation read of a page served $damage",
     async ({ damaged, reason }) => {

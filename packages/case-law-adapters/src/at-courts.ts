@@ -1,3 +1,4 @@
+// parser-output-unchanged: Live reads retry undecoded documents and headnotes. Stored RIS envelopes use the same parser as before.
 // parser-output-unchanged: An unread item states the page reader's typed cause; built decisions and stored payloads are unchanged.
 // parser-output-unchanged: Stored-raw replay reads saved RIS envelopes through assembleAtRisDecision without changing fetched decisions.
 // parser-output-unchanged: The crawl consumes a transient identity reason. Listing metadata and parsed documents stay unchanged.
@@ -116,7 +117,9 @@ import { atRisSourceSurfaces } from "./at-ris-source-surfaces";
 import {
   AT_RIS_DOCUMENT_ORIGINS,
   type AtRisReadText,
+  hasRisReplacementCharacter,
   readAtRisText,
+  UNDECODED_RIS_DOCUMENT,
 } from "./at-ris-throttle";
 import {
   adapterErrorTag as errorTag,
@@ -1343,6 +1346,19 @@ const buildDecision = async ({
     return assembleAtRisDecision(source, item, {});
   }
 
+  const hold = (
+    items: UnreadListedItem[],
+    outcome: UnreadListedItem["outcome"],
+  ) => {
+    const listing = buildListingOnly({
+      identity,
+      item,
+      reason: "detail-not-fetched",
+      source,
+    });
+    items.push({ listing, outcome });
+    return listing;
+  };
   const outcome = await dependencies.readText(xmlUrl, {
     headers: { Accept: "application/xml" },
     fetchStage: "document",
@@ -1370,17 +1386,10 @@ const buildDecision = async ({
         outcome.cause.error instanceof PublisherPageError &&
         outcome.cause.error.classification !== "refusal"
       ) {
-        const listing = buildListingOnly({
-          identity,
-          item,
-          reason: "detail-not-fetched",
-          source,
-        });
         // The stored row names what the page lacked; a thrown cause names nothing.
         const cause =
           unavailablePublisherPageCause(outcome.cause.error) ?? outcome.cause;
-        unreadItems.push({ listing, outcome: { type: "unavailable", cause } });
-        return listing;
+        return hold(unreadItems, { type: "unavailable", cause });
       }
       throw unreadPublisherError({
         outcome,
@@ -1421,6 +1430,20 @@ const buildDecision = async ({
         headnotesReadOutcome = headnotes;
         break;
       case "unavailable":
+        if (
+          unreadItems !== undefined &&
+          headnotes.cause.kind === "thrown" &&
+          headnotes.cause.error instanceof PublisherPageError &&
+          headnotes.cause.error.reason === "unexpected-format"
+        ) {
+          return hold(unreadItems, {
+            type: "unavailable",
+            cause: {
+              kind: "publisher-page",
+              reason: headnotes.cause.error.reason,
+            },
+          });
+        }
         return await Promise.reject(
           unreadPublisherError({
             outcome: headnotes,
@@ -1436,10 +1459,23 @@ const buildDecision = async ({
         );
     }
   }
-  return assembleAtRisDecision(source, item, {
+  return assembleRisDecision(source, item, {
     documentXml: xml,
     headnoteListing,
     headnotesReadOutcome,
+    onUndecodedDocument: () => {
+      if (unreadItems === undefined) {
+        throw new AdapterFetchError({
+          message: `RIS detail request failed: ${UNDECODED_RIS_DOCUMENT}`,
+          adapterKey: source.key,
+          cursor,
+        });
+      }
+      return hold(unreadItems, {
+        type: "unavailable",
+        cause: { kind: "publisher-page", reason: "unexpected-format" },
+      });
+    },
   });
 };
 
@@ -1944,12 +1980,24 @@ const documentAbsenceReason = (
 export const assembleAtRisDecision = (
   source: AtRisSourceDefinition,
   item: RisListingItem,
+  payloads: AtRisDecisionPayloads,
+): IngestionResult => assembleRisDecision(source, item, payloads);
+
+type RisAssemblyOptions = AtRisDecisionPayloads & {
+  /** Only a live read can ask the publisher for a fresh copy. */
+  readonly onUndecodedDocument?: () => IngestionResult;
+};
+
+const assembleRisDecision = (
+  source: AtRisSourceDefinition,
+  item: RisListingItem,
   {
     documentXml,
     headnoteListing,
     headnotesReadOutcome,
     readOutcome,
-  }: AtRisDecisionPayloads,
+    onUndecodedDocument,
+  }: RisAssemblyOptions,
 ): IngestionResult => {
   const identity = identityOf(source, item);
   const { sourceDocumentId, sourceDocumentIdRepairAliases } = identity;
@@ -1997,6 +2045,13 @@ export const assembleAtRisDecision = (
     sourceUrl: data.sourceUrl,
     xml: documentXml,
   });
+  if (
+    onUndecodedDocument !== undefined &&
+    parseResult.isOk() &&
+    hasRisReplacementCharacter(parseResult.value)
+  ) {
+    return onUndecodedDocument();
+  }
   const resolved = resolveRisIdentityDecision({
     source,
     identity,

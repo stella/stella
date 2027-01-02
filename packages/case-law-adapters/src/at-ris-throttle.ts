@@ -1,3 +1,4 @@
+// parser-output-unchanged: Check decoded live headnotes before accepting their original response. Stored payloads are unchanged.
 // parser-output-unchanged: a live document page holding a replacement character fails the read; other pages and stored payloads read as before.
 // parser-output-unchanged: a live document page without its closing root tag fails the read; whole pages and stored payloads read as before.
 // parser-output-unchanged: RIS listing transport preserves response evidence alongside the original text.
@@ -60,12 +61,14 @@ const RIS_HOST_POLICY = {
  */
 const RIS_DOCUMENT_END = "</risdok>";
 
-/**
- * What decoding leaves for a byte that is not UTF-8. RIS serves UTF-8, so a
- * page holding one came in another encoding or damaged, and its words are not
- * the publisher's.
- */
-const REPLACEMENT_CHARACTER = "\uFFFD";
+/** Include nested values such as link addresses, even when their labels read cleanly. */
+export const hasRisReplacementCharacter = (value: unknown): boolean => {
+  const text = typeof value === "object" ? JSON.stringify(value) : value;
+  return typeof text === "string" && text.includes("\uFFFD");
+};
+
+export const UNDECODED_RIS_DOCUMENT =
+  "RIS document page holds characters that were not decoded";
 
 const RIS_PATH_PREFIXES = ["/ris/api/v2.6/Judikatur", "/Dokumente/"] as const;
 
@@ -95,7 +98,20 @@ export const readAtRisText: AtRisReadText = async (url, init) => {
       refusalScope: init.refusalScope,
       inspect: (body) => {
         if (init.fetchStage === "listing") {
-          return inspectPublisherJson(body, () => body);
+          const checked = inspectPublisherJson(
+            body,
+            hasRisReplacementCharacter,
+          );
+          if (checked.isErr()) {
+            return Result.err(checked.error);
+          }
+          return checked.value
+            ? Result.err({
+                type: "expected-content-missing",
+                message:
+                  "RIS headnote listing holds characters that were not decoded",
+              })
+            : Result.ok(body);
         }
         const trimmed = body.trimStart();
         const withoutXmlDecl = trimmed.replace(/^<\?xml\b[^?]*\?>\s*/iu, "");
@@ -116,10 +132,11 @@ export const readAtRisText: AtRisReadText = async (url, init) => {
             message: "RIS document page ends before its closing root tag",
           });
         }
-        if (body.includes(REPLACEMENT_CHARACTER)) {
+        // Short pages, comments and unused attributes never reach the parsed text.
+        if (hasRisReplacementCharacter(body)) {
           return Result.err({
             type: "expected-content-missing",
-            message: "RIS document page holds characters that were not decoded",
+            message: UNDECODED_RIS_DOCUMENT,
           });
         }
         return Result.ok(body);
