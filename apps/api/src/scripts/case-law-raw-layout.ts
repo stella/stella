@@ -20,9 +20,15 @@
  * passing `--apply` to `sweep-legacy` always refuses before opening any
  * connection or loading runtime configuration.
  */
+import "./case-law-raw-layout-guard";
+
 import { panic } from "better-result";
 
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  enterCaseLawMaintenanceLane,
+  openCaseLawReadOnlySession,
+} from "@/api/lib/case-law/maintenance-lane";
 import type { RawLayoutPageResult } from "@/api/lib/legal-search/case-law-raw-layout";
 import {
   brandPersistedCaseLawDecisionId,
@@ -34,10 +40,6 @@ import {
   readApplyFlag,
   rejectUnknownFlags,
 } from "@/api/scripts/repair-flags";
-
-const LEGACY_SWEEP_APPLY_REFUSED_EXIT_CODE = 2;
-const LEGACY_SWEEP_APPLY_REFUSED_MESSAGE =
-  "sweep-legacy --apply is disabled; run sweep-legacy without --apply to list older-layout objects.";
 
 const USAGE = `Usage: bun run src/scripts/case-law-raw-layout.ts <rows|sweep-legacy> [options]
 
@@ -55,17 +57,6 @@ const command = process.argv[2];
 if (command !== "rows" && command !== "sweep-legacy") {
   console.error(USAGE);
   process.exit(1);
-}
-if (
-  command === "sweep-legacy" &&
-  process.argv
-    .slice(3)
-    .some(
-      (argument) => argument === "--apply" || argument.startsWith("--apply="),
-    )
-) {
-  console.error(LEGACY_SWEEP_APPLY_REFUSED_MESSAGE);
-  process.exit(LEGACY_SWEEP_APPLY_REFUSED_EXIT_CODE);
 }
 
 rejectUnknownFlags({ known: ["source", "after", "page"], usage: USAGE });
@@ -85,8 +76,6 @@ if (command === "sweep-legacy" && sourceId === undefined) {
   process.exit(1);
 }
 
-const { enterCaseLawMaintenanceLane, openCaseLawReadOnlySession } =
-  await import("@/api/lib/case-law/maintenance-lane");
 const { RAW_LAYOUT_MODE, reconcileCaseLawRawLayoutPage } =
   await import("@/api/lib/legal-search/case-law-raw-layout");
 const { legacyRawSweepRefusalLines, sweepCaseLawLegacyRawSource } =
