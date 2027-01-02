@@ -4,12 +4,15 @@ import { readFileSync } from "node:fs";
 import {
   ASPOSE_SPACER_GAP,
   inlinesToPlainText,
+  normalizeInlines,
   walkInlines,
   type WalkInlinesOptions,
 } from "@stll/case-law-parsers/shared-inlines";
 import { load } from "@stll/html";
 import type { Inline } from "@stll/legal-ast/document-ast";
+import { IMAGE_PLACEHOLDER } from "@stll/legal-ast/inline";
 import { stripInlinePrefix } from "@stll/legal-ast/inline-line";
+import { textGapInline } from "@stll/legal-ast/text-gap";
 
 const walk = (
   html: string,
@@ -335,5 +338,166 @@ test("keeping a note call retains its raised mark inside the link", () => {
     children: [
       { type: "superscript", children: [{ type: "text", text: "3" }] },
     ],
+  });
+});
+
+describe("normalizeInlines", () => {
+  test("preserves spaces at inline formatting boundaries where the source placed them", () => {
+    const trailingItalic = normalizeInlines(
+      walk("<i>Avena byzantina </i>K.Koch"),
+    );
+    expect(trailingItalic).toEqual([
+      {
+        type: "italic",
+        children: [{ type: "text", text: "Avena byzantina " }],
+      },
+      { type: "text", text: "K.Koch" },
+    ]);
+    expect(inlinesToPlainText(trailingItalic)).toBe("Avena byzantina K.Koch");
+
+    const leadingItalic = normalizeInlines(walk("<b>stop</b><i> word</i>end"));
+    expect(leadingItalic).toEqual([
+      { type: "bold", children: [{ type: "text", text: "stop" }] },
+      { type: "italic", children: [{ type: "text", text: " word" }] },
+      { type: "text", text: "end" },
+    ]);
+    expect(inlinesToPlainText(leadingItalic)).toBe("stop wordend");
+
+    const linkBoundary = normalizeInlines(
+      walk('<a href="https://example.test/ref">úmluvy </a>ze dne 6. dubna'),
+    );
+    expect(linkBoundary).toEqual([
+      {
+        type: "link",
+        href: "https://example.test/ref",
+        children: [{ type: "text", text: "úmluvy " }],
+      },
+      { type: "text", text: "ze dne 6. dubna" },
+    ]);
+    expect(inlinesToPlainText(linkBoundary)).toBe("úmluvy ze dne 6. dubna");
+  });
+
+  test("keeps a whitespace-only inline wrapper between words as one separating space", () => {
+    const separated = normalizeInlines(walk("SCOb<b> </b>Průmyslové"));
+    expect(separated).toEqual([
+      { type: "text", text: "SCOb" },
+      { type: "bold", children: [{ type: "text", text: " " }] },
+      { type: "text", text: "Průmyslové" },
+    ]);
+    expect(inlinesToPlainText(separated)).toBe("SCOb Průmyslové");
+  });
+
+  test("collapses a run of spaces across edges into one space at its first site", () => {
+    const acrossWrappers = normalizeInlines(walk("<b>foo  </b>  <i>  bar</i>"));
+    expect(acrossWrappers).toEqual([
+      { type: "bold", children: [{ type: "text", text: "foo " }] },
+      { type: "italic", children: [{ type: "text", text: "bar" }] },
+    ]);
+    expect(inlinesToPlainText(acrossWrappers)).toBe("foo bar");
+
+    const spaceOnlyThenLeading = normalizeInlines(
+      walk("alpha<b>   </b><i>  beta</i>"),
+    );
+    expect(spaceOnlyThenLeading).toEqual([
+      { type: "text", text: "alpha" },
+      { type: "bold", children: [{ type: "text", text: " " }] },
+      { type: "italic", children: [{ type: "text", text: "beta" }] },
+    ]);
+    expect(inlinesToPlainText(spaceOnlyThenLeading)).toBe("alpha beta");
+  });
+
+  test("trims only the outer ends of the whole run, descending into wrappers", () => {
+    const outerSpaces = normalizeInlines(
+      walk("  <b>  <i>  hello  </i>  </b>  "),
+    );
+    expect(outerSpaces).toEqual([
+      {
+        type: "bold",
+        children: [
+          { type: "italic", children: [{ type: "text", text: "hello" }] },
+        ],
+      },
+    ]);
+
+    const outerSpaceWrappers = normalizeInlines(
+      walk("<b>  </b><i>hello</i><b>  </b>"),
+    );
+    expect(outerSpaceWrappers).toEqual([
+      { type: "italic", children: [{ type: "text", text: "hello" }] },
+    ]);
+
+    expect(normalizeInlines(walk("<b>   </b><i>\n\t</i>"))).toEqual([]);
+  });
+
+  test("keeps explicit line breaks and trims spaces beside each break", () => {
+    expect(
+      normalizeInlines(walk("  <i>line one </i><br><b> line two</b>  ")),
+    ).toEqual([
+      { type: "italic", children: [{ type: "text", text: "line one" }] },
+      { type: "line-break" },
+      { type: "bold", children: [{ type: "text", text: "line two" }] },
+    ]);
+
+    expect(normalizeInlines(walk("   <br>   "))).toEqual([
+      { type: "line-break" },
+    ]);
+
+    const breakInsideWrapper = normalizeInlines([
+      { type: "text", text: "before " },
+      {
+        type: "bold",
+        children: [{ type: "line-break" }, { type: "text", text: " after" }],
+      },
+    ]);
+    expect(breakInsideWrapper).toEqual([
+      { type: "text", text: "before" },
+      {
+        type: "bold",
+        children: [{ type: "line-break" }, { type: "text", text: "after" }],
+      },
+    ]);
+  });
+
+  test("preserves page anchors, gaps, image placeholders, and anonymization boundaries", () => {
+    const withAnchor = normalizeInlines([
+      { type: "text", text: "  " },
+      { type: "page-anchor", label: "5" },
+      { type: "text", text: "  alpha " },
+      { type: "page-anchor", label: "6" },
+      { type: "text", text: "  beta  " },
+      { type: "page-anchor", label: "7" },
+      { type: "text", text: "  " },
+    ]);
+    expect(withAnchor).toEqual([
+      { type: "page-anchor", label: "5" },
+      { type: "text", text: "alpha " },
+      { type: "page-anchor", label: "6" },
+      { type: "text", text: "beta" },
+      { type: "page-anchor", label: "7" },
+    ]);
+
+    const gap = textGapInline({ kind: "picture" });
+    const withSpecials = normalizeInlines([
+      { type: "text", text: "  " },
+      IMAGE_PLACEHOLDER,
+      { type: "text", text: "  " },
+      gap,
+      { type: "text", text: "  " },
+    ]);
+    expect(withSpecials).toEqual([
+      IMAGE_PLACEHOLDER,
+      { type: "text", text: " " },
+      gap,
+    ]);
+
+    const anonymized = normalizeInlines([
+      { type: "text", text: "foo " },
+      { type: "text", text: " bar", anonymized: true },
+      { type: "text", text: " baz", anonymized: true },
+    ]);
+    expect(anonymized).toEqual([
+      { type: "text", text: "foo " },
+      { type: "text", text: "bar baz", anonymized: true },
+    ]);
   });
 });
