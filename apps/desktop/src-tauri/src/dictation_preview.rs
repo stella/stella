@@ -257,11 +257,17 @@ impl Preview {
     change: impl FnOnce(&mut Self) -> bool,
   ) -> Transition {
     let menu_open = self.snapshot.menu_open;
-    let before = self.ready().then(|| self.interactive());
+    let was_interactive = self.interactive();
+    let before = self.ready().then(|| self.accepts_pointer());
     let changed = change(self);
-    let after = self.ready().then(|| self.interactive());
-    if after != Some(true) || menu_open != self.snapshot.menu_open {
+    let after = self.ready().then(|| self.accepts_pointer());
+    if after != Some(true)
+      || menu_open != self.snapshot.menu_open
+      || was_interactive != self.interactive()
+    {
       self.regions.clear();
+      self.dragging_until = None;
+    } else if !self.hands_free() {
       self.dragging_until = None;
     }
     let retry_window = after.is_some() && !has_window;
@@ -429,6 +435,23 @@ impl Preview {
   fn interactive(&self) -> bool {
     self.hands_free()
       || (self.snapshot.floating && self.snapshot.no_sound_device.is_some())
+  }
+
+  /// Whether the preview currently shows transcript text that may overflow and
+  /// accept wheel/thumb scrolling.
+  fn can_scroll_text(&self) -> bool {
+    self.password == PasswordBlock::Clear
+      && !self.snapshot.text.is_empty()
+      && matches!(
+        self.snapshot.stage,
+        Stage::Listening | Stage::Locked | Stage::Finishing | Stage::CleaningUp
+      )
+  }
+
+  /// Whether any part of the panel may take pointer events (controls or an
+  /// overflowing transcript card).
+  fn accepts_pointer(&self) -> bool {
+    self.interactive() || self.can_scroll_text()
   }
 
   fn menu(&mut self, id: DictationId, open: bool, pointer: u64) -> bool {
@@ -1150,6 +1173,9 @@ impl PanelRegion {
   }
 }
 
+/// At most the capsule, the microphone menu, and an overflowing speech card.
+const MAX_REGIONS: usize = 3;
+
 #[tauri::command]
 pub fn dictation_preview_regions(
   state: State<'_, PreviewState>,
@@ -1158,16 +1184,30 @@ pub fn dictation_preview_regions(
   dragging: bool,
 ) {
   state.update(|preview| {
-    if preview.snapshot.id == Some(id) && preview.interactive() && regions.len() <= 2 {
-      preview.regions = regions;
-      preview.dragging_until =
-        (dragging && preview.hands_free() && !preview.snapshot.menu_open)
-          .then(|| hint_clock(Instant::now()) + DRAG_HOLD);
-    }
+    let _ = preview.set_regions(id, regions, dragging, hint_clock(Instant::now()));
   });
 }
 
 impl Preview {
+  fn set_regions(
+    &mut self,
+    id: DictationId,
+    regions: Vec<PanelRegion>,
+    dragging: bool,
+    now: Duration,
+  ) -> bool {
+    if self.snapshot.id != Some(id)
+      || !self.accepts_pointer()
+      || regions.len() > MAX_REGIONS
+    {
+      return false;
+    }
+    self.regions = regions;
+    self.dragging_until = (dragging && self.hands_free() && !self.snapshot.menu_open)
+      .then(|| now + DRAG_HOLD);
+    true
+  }
+
   fn pointer_target(&self, point: Option<(f64, f64)>, now: Duration) -> bool {
     self.dragging_until.is_some_and(|until| now < until)
       || point.is_some_and(|p| self.regions.iter().any(|region| region.contains(p)))
@@ -1175,7 +1215,8 @@ impl Preview {
 }
 
 // An ignored webview receives no pointer-enter events. Sample the global
-// cursor only while interactive, with at most one main-thread task queued.
+// cursor only while a surface can take pointer events, with at most one
+// main-thread task queued.
 fn track_pointer(window: tauri::WebviewWindow, presentation: u64, accepting: bool) {
   let app = window.app_handle().clone();
   tauri::async_runtime::spawn(async move {
@@ -1187,7 +1228,7 @@ fn track_pointer(window: tauri::WebviewWindow, presentation: u64, accepting: boo
         let result = app.state::<PreviewState>().update(|preview| {
           if presentation != preview.presentation
             || !preview.ready()
-            || !preview.interactive()
+            || !preview.accepts_pointer()
           {
             return None;
           }
@@ -1621,13 +1662,17 @@ fn follow(app: &AppHandle) {
   };
   let panel = app.clone();
   let bring_in_line = move || {
-    let (visible, interactive, presentation) =
+    let (visible, accepts_pointer, presentation) =
       panel.state::<PreviewState>().update(|preview| {
         preview.presentation = preview.presentation.wrapping_add(1);
-        (preview.ready(), preview.interactive(), preview.presentation)
+        (
+          preview.ready(),
+          preview.accepts_pointer(),
+          preview.presentation,
+        )
       });
     if visible {
-      if present(&window) && interactive {
+      if present(&window) && accepts_pointer {
         track_pointer(window, presentation, false);
       }
     } else {
@@ -2877,5 +2922,168 @@ mod tests {
     preview2.start_session(id2, true);
     preview2.discard(id2);
     assert!(!preview2.show_hint(id1, "fn".to_string(), Duration::from_millis(120), 7));
+  }
+
+  #[test]
+  fn preview_pointer_regions_only_accept_overflowing_text_card_and_block_when_hidden_or_password()
+   {
+    let id = DictationId::for_tests(41);
+    let speech = || PanelRegion {
+      x: 40.,
+      y: 20.,
+      width: 260.,
+      height: 72.,
+      radius: 16.,
+    };
+    let capsule = || PanelRegion {
+      x: 110.,
+      y: 100.,
+      width: 120.,
+      height: 44.,
+      radius: 22.,
+    };
+    let menu = || PanelRegion {
+      x: 40.,
+      y: 10.,
+      width: 220.,
+      height: 80.,
+      radius: 16.,
+    };
+
+    // 1. Floating listening: no overflow (no regions) -> clicks pass through.
+    let mut preview = Preview::default();
+    preview.start_session(id, true);
+    preview.floating_position = Some(FloatingPosition {
+      area: area(0., 0., 800., 600.),
+      origin: LogicalPosition::new(0., 0.),
+      file: String::new(),
+    });
+    preview.text("Short text");
+    assert!(!preview.interactive());
+    assert!(preview.accepts_pointer());
+    assert!(!preview.pointer_target(Some((170., 56.)), Duration::ZERO));
+
+    // 2. Overflowing text card in listening: only inside the card's rounded shape
+    //    takes pointer events; corners & outside pass through; drag stays disabled.
+    assert!(preview.set_regions(id, vec![speech()], true, Duration::ZERO));
+    assert!(preview.pointer_target(Some((170., 56.)), Duration::ZERO));
+    assert!(!preview.pointer_target(Some((41., 21.)), Duration::ZERO));
+    assert!(!preview.pointer_target(Some((10., 10.)), Duration::ZERO));
+    assert!(!preview.pointer_target(Some((170., 122.)), Duration::ZERO));
+    assert_eq!(preview.dragging_until, None);
+
+    // 3. Locked (hands-free): capsule + menu + speech card (3 regions) accepted,
+    //    4 rejected; drag still works only in hands-free.
+    preview.lock(Some("fn".into()));
+    assert!(preview.interactive());
+    assert!(preview.set_regions(
+      id,
+      vec![capsule(), menu(), speech()],
+      true,
+      Duration::from_secs(1),
+    ));
+    assert!(preview.dragging_until.is_some());
+    assert!(!preview.set_regions(
+      id,
+      vec![capsule(), menu(), speech(), speech()],
+      false,
+      Duration::from_secs(1),
+    ));
+
+    // 4. Transition from locked -> finishing clears stale capsule/drag regions,
+    //    and still allows the overflowing speech card to take pointer events.
+    let step = preview.transition(true, Preview::release);
+    assert!(step.changed);
+    assert!(!preview.interactive());
+    assert!(preview.accepts_pointer());
+    assert!(preview.regions.is_empty());
+    assert_eq!(preview.dragging_until, None);
+    assert!(preview.set_regions(id, vec![speech()], false, Duration::ZERO));
+    assert!(preview.pointer_target(Some((170., 56.)), Duration::ZERO));
+    assert!(!preview.pointer_target(Some((170., 122.)), Duration::ZERO));
+
+    // 5. CleaningUp still allows scrolling the speech card.
+    preview.clean_up(CleanupId::next());
+    assert!(preview.accepts_pointer());
+    assert!(preview.set_regions(id, vec![speech()], false, Duration::ZERO));
+    assert!(preview.pointer_target(Some((170., 56.)), Duration::ZERO));
+
+    // 6. Password block clears text and regions; clicks pass through.
+    let step = preview.transition(true, Preview::block);
+    assert!(step.changed);
+    assert!(!preview.accepts_pointer());
+    assert!(preview.regions.is_empty());
+    assert!(!preview.pointer_target(Some((170., 56.)), Duration::ZERO));
+    assert!(!preview.set_regions(id, vec![speech()], false, Duration::ZERO));
+
+    // 7. Hidden stage clears regions and rejects new ones.
+    let mut hidden = Preview::default();
+    hidden.start_session(id, true);
+    hidden.text("Some long dictated text");
+    assert!(hidden.set_regions(id, vec![speech()], false, Duration::ZERO));
+    let step = hidden.transition(true, Preview::end);
+    assert!(step.changed);
+    assert!(!hidden.accepts_pointer());
+    assert!(hidden.regions.is_empty());
+    assert!(!hidden.pointer_target(Some((170., 56.)), Duration::ZERO));
+    assert!(!hidden.set_regions(id, vec![speech()], false, Duration::ZERO));
+
+    // 8. Status-icon card (!floating) also accepts an overflowing card region
+    //    when text is shown, and blocks when password-blocked or hidden.
+    let mut card = Preview::default();
+    card.start_session(id, false);
+    card.text("Long dictated text under the status icon");
+    assert!(!card.interactive());
+    assert!(card.accepts_pointer());
+    assert!(card.set_regions(id, vec![speech()], false, Duration::ZERO));
+    assert!(card.pointer_target(Some((170., 56.)), Duration::ZERO));
+    assert!(!card.pointer_target(Some((10., 10.)), Duration::ZERO));
+    let _ = card.transition(true, Preview::block);
+    assert!(!card.accepts_pointer());
+    assert!(card.regions.is_empty());
+  }
+
+  #[test]
+  fn status_icon_card_keeps_interactive_false_and_preserves_regions_across_stages() {
+    let id = DictationId::for_tests(42);
+    let card_region = PanelRegion {
+      x: 8.,
+      y: 8.,
+      width: 364.,
+      height: 160.,
+      radius: 12.,
+    };
+    let mut card = Preview::default();
+    card.start_session(id, false);
+    card.text("Long dictated text under the status icon");
+    assert!(!card.interactive());
+    assert!(card.accepts_pointer());
+    assert!(card.set_regions(id, vec![card_region], false, Duration::ZERO));
+    assert!(card.pointer_target(Some((190., 90.)), Duration::ZERO));
+
+    // interactive() is always false when !floating (even in Locked or with a
+    // no-sound warning), so native transitions across all text-showing stages
+    // keep the card's reported region intact.
+    let _ = card.transition(true, |preview| preview.lock(Some("fn".into())));
+    assert!(!card.interactive());
+    assert!(card.accepts_pointer());
+    assert_eq!(card.regions.len(), 1);
+    assert!(card.pointer_target(Some((190., 90.)), Duration::ZERO));
+
+    let _ = card.transition(true, |preview| preview.no_sound(Some("Mic".into())));
+    assert!(!card.interactive());
+    assert_eq!(card.regions.len(), 1);
+
+    let _ = card.transition(true, Preview::release);
+    assert!(!card.interactive());
+    assert!(card.accepts_pointer());
+    assert_eq!(card.regions.len(), 1);
+    assert!(card.pointer_target(Some((190., 90.)), Duration::ZERO));
+
+    let _ = card.transition(true, |preview| preview.clean_up(CleanupId::next()));
+    assert!(!card.interactive());
+    assert!(card.accepts_pointer());
+    assert_eq!(card.regions.len(), 1);
+    assert!(card.pointer_target(Some((190., 90.)), Duration::ZERO));
   }
 }

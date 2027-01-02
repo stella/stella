@@ -4,8 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { useMountEffect } from "@stll/ui/effects";
-import { useLayoutMeasurement } from "@stll/ui/effects-dom";
+import { useLayoutSyncEffect, useMountEffect } from "@stll/ui/effects";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
@@ -25,9 +24,10 @@ import {
   KEY_SENTINEL,
   renderKeyPlaceholder,
 } from "./DictationKeycap";
+import { DictationPreviewText } from "./DictationPreviewText";
 import { DOT_SCOPE_PHASES, SILENT_DBFS } from "./dot-scope.logic";
 import type { DotScopePhase } from "./dot-scope.logic";
-import { FloatingDictationBar } from "./FloatingDictationBar";
+import { FloatingDictationBar, roundedRegion } from "./FloatingDictationBar";
 import type { PreviewRegions } from "./FloatingDictationBar";
 import { isShownStage, STAGE_LABELS } from "./preview-stages";
 import type { PreviewStage } from "./preview-stages";
@@ -341,15 +341,9 @@ const DictationPreviewApp = () => {
     };
   });
 
-  // The top edge fades only once older lines have left it. Measured before
-  // paint whenever the text changes or the box resizes.
-  const [textBox, setTextBox] = useState<HTMLDivElement | null>(null);
-  const overflowing = useLayoutMeasurement(
-    textBox,
-    linesOverflow,
-    [snapshot.text],
-    false,
-  );
+  const cardRef = useRef<HTMLElement>(null);
+  const [cardOverflowing, setCardOverflowing] = useState(false);
+  const reportedCardRegions = useRef(false);
 
   const { awaitingSound, cancel, finishKey, noSoundDevice, skipKey, stage } =
     snapshot;
@@ -359,6 +353,40 @@ const DictationPreviewApp = () => {
   // A cancel to confirm shows even beside a password field.
   const visible = isPreviewVisible(snapshot);
   const shownText = stage === "hidden" ? "" : snapshot.text;
+  const cardScrollable =
+    !snapshot.floating &&
+    visible &&
+    stage !== "tapHint" &&
+    shownText !== "" &&
+    cardOverflowing;
+
+  useLayoutSyncEffect(() => {
+    if (snapshot.floating || snapshot.id === null) {
+      return undefined;
+    }
+    const id = snapshot.id;
+    const send = () => {
+      const regions =
+        cardScrollable && cardRef.current
+          ? [roundedRegion(cardRef.current)]
+          : [];
+      if (regions.length > 0 || reportedCardRegions.current) {
+        reportedCardRegions.current = regions.length > 0;
+        reportRegions({ id, regions, dragging: false });
+      }
+    };
+    send();
+    if (!cardScrollable || !cardRef.current) {
+      return undefined;
+    }
+    const observer = new ResizeObserver(send);
+    observer.observe(cardRef.current);
+    window.addEventListener("resize", send);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", send);
+    };
+  }, [snapshot.floating, snapshot.id, cardScrollable]);
   const showsWaiting =
     snapshot.cloudWaiting && stage !== "hidden" && !asksToCancel;
   const footer = (() => {
@@ -490,6 +518,7 @@ const DictationPreviewApp = () => {
             className="flex max-h-full min-h-0 w-full flex-col"
             label={t("label")}
             loudnessRef={loudnessRef}
+            ref={cardRef}
             stage={
               stage === "hidden"
                 ? null
@@ -516,16 +545,14 @@ const DictationPreviewApp = () => {
                 {t("waiting")}
               </p>
             ) : null}
-            <div
+            <DictationPreviewText
               className={cn(
-                "dictation-preview-text min-h-0 text-sm leading-snug",
+                "min-h-0 w-full text-sm leading-5",
                 shownText !== "" && "mt-1",
               )}
-              data-overflowing={overflowing}
-              ref={setTextBox}
-            >
-              <p>{shownText}</p>
-            </div>
+              onOverflowChange={setCardOverflowing}
+              text={shownText}
+            />
             {footer !== null ? (
               <footer
                 className={cn(
@@ -546,12 +573,6 @@ const DictationPreviewApp = () => {
       </div>
     </main>
   );
-};
-
-/** Whether the text box's line runs taller than the box. */
-const linesOverflow = (box: HTMLDivElement): boolean => {
-  const line = box.firstElementChild;
-  return line instanceof HTMLElement && line.offsetHeight > box.clientHeight;
 };
 
 export default DictationPreviewApp;
