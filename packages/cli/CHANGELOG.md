@@ -1,5 +1,11 @@
 # @stll/cli
 
+## 11.5.3
+
+### Patch Changes
+
+- [#14142](https://github.com/stella/stella/pull/14142) [`a193c27`](https://github.com/stella/stella/commit/a193c27d6cc63d043302d6b7d38c16c01ae913f5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Law reads name three more kinds of gap in an official text: text missing at its source, a part of a text missing there, and most of an act.
+
 ## 11.5.2
 
 ### Patch Changes
