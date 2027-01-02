@@ -4,6 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
+import { answered } from "../helpers/answered";
 import { apiPost, apiUploadDocx } from "../helpers/api";
 import { itemDeleted } from "../helpers/deleted-item";
 import { readEntity } from "../helpers/docx";
@@ -110,7 +111,12 @@ test(
       .click(ready);
     const name = shell.getByRole("textbox");
     await name.fill(NEW_NAME, ready);
-    await name.press("Enter");
+    // The row shows the new name before the server has stored it.
+    await answered(
+      page,
+      { method: "PATCH", path: `/v1/entities/${matter.id}/rename`, ...ready },
+      async () => await name.press("Enter"),
+    );
     await expect(row(NEW_NAME)).toBeVisible(ready);
     await expect
       .poll(async () => {
