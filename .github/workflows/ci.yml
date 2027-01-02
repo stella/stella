@@ -5959,7 +5959,9 @@ jobs:
       - name: Read production E2E shard count
         id: e2e-shards
         timeout-minutes: 1
-        run: echo "count=$(bun scripts/e2e-spec-shards-core.ts count)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "count=$(bun scripts/e2e-spec-shards-core.ts count)" >> "$GITHUB_OUTPUT"
+          echo "weights=$(bun scripts/e2e-spec-shards-core.ts weights)" >> "$GITHUB_OUTPUT"
 
       - name: Resolve e2e shard budget
         id: e2e-budget
@@ -6066,7 +6068,9 @@ jobs:
               ;;
           esac
           status=0
-          bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" \
+          # Only this batch has uneven tests, so only it gets uneven shares.
+          PWTEST_SHARD_WEIGHTS="${{ steps.e2e-shards.outputs.weights }}" \
+            bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" \
             bun --filter @stll/web test:e2e -- --grep-invert='route-smoke' "${args[@]}" || status=$?
           if [[ "$E2E_MODE" == full ]]; then
             # Shard the uniform-cost matrices independently, geometry and then
