@@ -1696,7 +1696,9 @@
   },
   "updates": {
     "ready": "Aktualizácia je pripravená",
-    "restart": "Reštartovať"
+    "restart": "Reštartovať",
+    "restartDictationMessage": "Diktát ešte nie je dokončený alebo uložený. Ak ho chcete zachovať, najprv ho dokončite.",
+    "restartDictationTitle": "Reštartovať a zmazať neuložený diktát?"
   },
   "writes": {
     "consentNeeded": "Aby aplikácia mohla robiť zmeny, stella potrebuje vaše povolenie. Prihláste sa znova a udeľte ho.",

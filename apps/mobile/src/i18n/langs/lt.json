@@ -1696,7 +1696,9 @@
   },
   "updates": {
     "ready": "Atnaujinimas paruoštas",
-    "restart": "Paleisti iš naujo"
+    "restart": "Paleisti iš naujo",
+    "restartDictationMessage": "Diktavimas dar nebaigtas arba neišsaugotas. Jei norite jį išsaugoti, pirmiausia jį užbaikite.",
+    "restartDictationTitle": "Paleisti iš naujo ir ištrinti neišsaugotą diktavimą?"
   },
   "writes": {
     "consentNeeded": "Kad galėtumėte keisti duomenis programėlėje, stella reikia jūsų leidimo. Prisijunkite iš naujo, kad jį suteiktumėte.",

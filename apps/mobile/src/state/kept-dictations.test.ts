@@ -1133,6 +1133,7 @@ describe("kept dictations", () => {
     expect(await store.held()).toBe(0);
     const release = store.hold();
     expect(await store.held()).toBe(1);
+    expect(store.unsaved()).toBe(1);
     store.keep({
       owner: "here",
       setup: SETUP,
@@ -1143,6 +1144,8 @@ describe("kept dictations", () => {
     release();
     release();
     expect(await store.held()).toBe(1);
+    // Kept on the phone, it outlasts a restart.
+    expect(store.unsaved()).toBe(0);
   });
 
   test("an earlier run's dictations count even before they were read", async () => {
