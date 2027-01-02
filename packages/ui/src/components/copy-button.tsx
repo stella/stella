@@ -5,6 +5,7 @@ import type { ComponentProps } from "react";
 
 import { useMountEffect } from "../effects/effects";
 import { CheckIcon, CopyToClipboardIcon } from "../icons";
+import { TOUCH_TARGET_LINE_CLASS } from "../lib/touch-target";
 import { cn } from "../lib/utils";
 import { Button } from "./button";
 
@@ -86,6 +87,46 @@ export const CopyButton = ({
         labelClassName={labelClassName}
       />
     </Button>
+  );
+};
+
+type RepeatedCopyButtonProps = {
+  className?: string | undefined;
+  copied: boolean;
+  /** Names the action, or what it has just done. */
+  label: string;
+  onPress: (button: HTMLElement) => void;
+};
+
+/**
+ * The quiet copy button a long document repeats beside each of its tables. A
+ * law opens with hundreds of them, and a full `Button` with the two-glyph
+ * swap takes about a millisecond each on a slow phone; this is a native
+ * button with one glyph. Under a coarse pointer the label is spoken only.
+ */
+export const RepeatedCopyButton = ({
+  className,
+  copied,
+  label,
+  onPress,
+}: RepeatedCopyButtonProps) => {
+  const Icon = copied ? CheckIcon : CopyToClipboardIcon;
+  return (
+    <button
+      aria-label={label}
+      className={cn(
+        TOUCH_TARGET_LINE_CLASS,
+        "text-muted-foreground hover:text-foreground hover:bg-accent focus-visible:ring-ring relative flex h-7 cursor-pointer items-center gap-1 rounded-md px-2 text-xs outline-none focus-visible:ring-2",
+        className,
+      )}
+      onClick={({ currentTarget }) => {
+        onPress(currentTarget);
+      }}
+      type="button"
+    >
+      <Icon aria-hidden="true" className="size-3.5" />
+      <span className="pointer-coarse:hidden">{label}</span>
+    </button>
   );
 };
 
