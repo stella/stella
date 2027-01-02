@@ -1,46 +1,54 @@
-// Does a runner let Safari be driven, print and be seen from outside?
+// Does a runner let Safari be driven, paint, print and be seen from outside?
 import { readFileSync } from "node:fs";
 import { createServer } from "node:https";
 
 import {
-  clickOnPage,
   openPlainSafari,
   openSafari,
   pressEscape,
+  pressKey,
   quitPlainSafari,
+  resizeWindow,
   say,
   screen,
-  textsOfPage,
   textsOfPrintWindow,
   wait,
   windowsOfSafari,
 } from "./driver.mjs";
 
 const PAGE_PORT = 8443;
+const COMMAND = " using command down";
+const META = "\uE03D";
+const site = `https://127.0.0.1:${PAGE_PORT}`;
 const tls = process.env.TLS_DIR;
-const timing = readFileSync(new URL("print-timing.html", import.meta.url));
-const plain = `<!doctype html><title>Probe</title><h1>Probe page</h1>
-<button id="print" onclick="window.print()">Print</button>
+const pages = {
+  "/colour": `<!doctype html><title>Colour</title><body style="background:#0a7d32;color:#fff;font:60px sans-serif">Painted`,
+  "/timing": readFileSync(new URL("print-timing.html", import.meta.url)),
+  "/": `<!doctype html><title>Probe</title><h1>Probe page</h1>
 <input aria-label="Field"><output id="keys"></output>
-<script>addEventListener("keydown", (e) => { document.querySelector("#keys").textContent += (e.metaKey ? "Meta+" : "") + e.key + " "; });</script>
-<p style="break-before:page">Second page</p>`;
+<script>addEventListener("keydown", (e) => { document.querySelector("#keys").textContent += (e.metaKey ? "Meta+" : "") + e.key + " "; });</script>`,
+};
+let times = "";
 
 const server = createServer(
   {
     key: readFileSync(`${tls}/key.pem`),
     cert: readFileSync(`${tls}/cert.pem`),
   },
-  (request, response) => {
+  async (request, response) => {
+    if (request.url === "/times") {
+      times = Buffer.concat(await request.toArray()).toString("utf8");
+      response.writeHead(204).end();
+      return;
+    }
     response.setHeader("content-type", "text/html; charset=utf-8");
-    response.end(request.url === "/timing" ? timing : plain);
+    response.end(pages[request.url] ?? "");
   },
 );
 await new Promise((resolve) => {
   server.listen(PAGE_PORT, "127.0.0.1", resolve);
 });
 
-const META = "\uE03D";
-const site = `https://127.0.0.1:${PAGE_PORT}`;
 const tell = (what, answer) => say(`${what} ${JSON.stringify(answer)}`);
 
 const part = async (name, work) => {
@@ -54,8 +62,8 @@ const part = async (name, work) => {
   }
 };
 
-const printAndClose = async (label, name, openFor) => {
-  tell(`${name} click`, await clickOnPage(label));
+const printAndClose = async (name, press, openFor) => {
+  tell(`${name} key`, await press());
   await wait(openFor);
   await screen(`${name}-open`);
   tell(`${name} windows`, await windowsOfSafari());
@@ -66,25 +74,28 @@ const printAndClose = async (label, name, openFor) => {
   tell(`${name} windows after`, await windowsOfSafari());
 };
 
-await part("plain", async () => {
-  await openPlainSafari(`${site}/`);
-  await wait(8000);
-  await screen("plain-start");
-  tell("plain windows", await windowsOfSafari());
-  tell("plain page", await textsOfPage());
-  await printAndClose("Print", "plain-print", 5000);
+await part("paint", async () => {
+  await openPlainSafari(`${site}/colour`);
+  await wait(6000);
+  await screen("paint-1-opened");
+  tell("resized", await resizeWindow(800, 560));
+  await wait(3000);
+  await screen("paint-2-resized");
+});
 
+await part("print", async () => {
+  await printAndClose("menu", async () => await pressKey("p", COMMAND), 5000);
   await openPlainSafari(`${site}/timing`);
   await wait(5000);
   for (const [turn, number] of [1, 2, 3, 2].entries()) {
     // The third button asks for its window only after six seconds.
     await printAndClose(
-      `${number}. Print`,
       `timing-${turn + 1}-button-${number}`,
+      async () => await pressKey(String(number)),
       { 1: 5000, 2: 6000, 3: 11_000 }[number],
     );
   }
-  tell("times", await textsOfPage());
+  say(`times\n${times}`);
 });
 tell("quit", await quitPlainSafari());
 await wait(3000);
@@ -94,10 +105,10 @@ await part("driven", async () => {
   const { browserVersion, platformName } = safari.capabilities;
   say(`Safari ${browserVersion} on ${platformName}`);
   try {
-    await safari.go(`${site}/`);
+    await safari.go(`${site}/colour`);
     await wait(3000);
-    await safari.picture("driven-page");
-    await screen("driven-screen");
+    await safari.picture("driven-colour");
+    await safari.go(`${site}/`);
     await safari.type(await safari.find("input"), "typed");
     await safari.chord(META, "k");
     const typed = await safari.evaluate(

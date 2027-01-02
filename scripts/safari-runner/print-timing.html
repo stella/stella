@@ -38,7 +38,12 @@
       let start = performance.now();
       const say = (text) => {
         log.textContent += `${((performance.now() - start) / 1000).toFixed(2).padStart(6)} s  ${text}\n`;
+        // Read outside the page, which the runner may not paint.
+        navigator.sendBeacon("/times", log.textContent);
       };
+      addEventListener("keydown", ({ key }) => {
+        document.querySelectorAll("button")[Number(key) - 1]?.click();
+      });
       const watch = (target, name) => {
         for (const type of ["beforeprint", "afterprint"])
           target.addEventListener(type, () => say(`${type} on the ${name}`));

@@ -58,19 +58,14 @@ export const textsOfPrintWindow = async () =>
     ),
   );
 
-/** A real click of the mouse on what the screen reader calls `label`. */
-export const clickOnPage = async (label) =>
-  await script(
-    events(
-      `set frontmost to true\nrepeat with e in entire contents of window 1\ntry\nif role of e is "AXButton" and ((name of e as text) contains "${label}" or (description of e as text) contains "${label}") then\nset {x, y} to position of e\nset {w, h} to size of e\nclick at {x + w / 2, y + h / 2}\nreturn "clicked at " & x & "," & y\nend if\nend try\nend repeat\nreturn "not found"`,
-    ),
-  );
+/** A key of the system, pressed in the window in front. */
+export const pressKey = async (key, modifiers = "") =>
+  await script(events(`set frontmost to true\nkeystroke "${key}"${modifiers}`));
 
-/** What a screen reader finds on the page itself. */
-export const textsOfPage = async () =>
+export const resizeWindow = async (width, height) =>
   await script(
     events(
-      `set found to ""\nrepeat with e in entire contents of window 1\ntry\nif role of e is "AXStaticText" then set found to found & (value of e as text) & linefeed\nend try\nend repeat\nreturn found`,
+      `set position of window 1 to {60, 60}\nset size of window 1 to {${width}, ${height}}\nreturn size of window 1`,
     ),
   );
 
