@@ -420,8 +420,8 @@ test("CLI refuses partial or empty load config before opening DB, and orders sou
   );
 });
 
-test("refuses all eleven Austrian RIS sources and Findok by name when run by hand without load settings", async () => {
-  const austriana = [
+test("refuses the Austrian sources and the Italian Constitutional Court by name when run by hand without load settings", async () => {
+  const guardedSources = [
     ADAPTER_KEYS.AT_ASYLGH,
     ADAPTER_KEYS.AT_BKS,
     ADAPTER_KEYS.AT_BVWG,
@@ -434,10 +434,13 @@ test("refuses all eleven Austrian RIS sources and Findok by name when run by han
     ADAPTER_KEYS.AT_VFGH,
     ADAPTER_KEYS.AT_VWGH,
     ADAPTER_KEYS.AT_FINDOK,
+    ADAPTER_KEYS.IT_CONSTITUTIONAL,
   ] as const;
-  expect(MANUAL_LOAD_SETTINGS_REQUIRED_SOURCES).toEqual(new Set(austriana));
+  expect(MANUAL_LOAD_SETTINGS_REQUIRED_SOURCES).toEqual(
+    new Set(guardedSources),
+  );
 
-  for (const key of austriana) {
+  for (const key of guardedSources) {
     const expected = manualLoadSettingsRequiredRefusal(key);
     expect(expected).toContain(key);
     expect(expected).toContain("CASE_LAW_LOAD_LOGIN");

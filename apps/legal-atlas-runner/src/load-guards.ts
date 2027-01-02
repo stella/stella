@@ -22,7 +22,7 @@ const EXPECTED_LOGIN_PATTERN = /^[^\s]{1,128}$/u;
 
 /**
  * Sources that must not run by hand without the four load-mode settings:
- * the eleven Austrian RIS sources and Findok.
+ * the eleven Austrian RIS sources, Findok and the Italian Constitutional Court.
  */
 export const MANUAL_LOAD_SETTINGS_REQUIRED_SOURCES: ReadonlySet<AdapterKey> =
   new Set<AdapterKey>([
@@ -38,6 +38,7 @@ export const MANUAL_LOAD_SETTINGS_REQUIRED_SOURCES: ReadonlySet<AdapterKey> =
     ADAPTER_KEYS.AT_VERG,
     ADAPTER_KEYS.AT_VFGH,
     ADAPTER_KEYS.AT_VWGH,
+    ADAPTER_KEYS.IT_CONSTITUTIONAL,
   ]);
 
 export const missingCaseLawSourceRefusal = (adapterKey: AdapterKey): string =>

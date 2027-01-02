@@ -490,6 +490,24 @@ if (!runPostgresTests) {
         });
       }
 
+      const migratedItalianRows = await rootDb
+        .select()
+        .from(caseLawSources)
+        .where(eq(caseLawSources.adapterKey, ADAPTER_KEYS.IT_CONSTITUTIONAL));
+      expect(migratedItalianRows).toHaveLength(1);
+      expect(migratedItalianRows.at(0)).toMatchObject({
+        name: ADAPTER_MANIFESTS[ADAPTER_KEYS.IT_CONSTITUTIONAL].name,
+        enabled: false,
+        syncCursor: null,
+        config: {},
+        descriptor: {
+          license: "cc-by-sa",
+          attribution: "Corte costituzionale",
+          allowsRedistribution: false,
+          allowsDerivedAi: false,
+        },
+      });
+
       // 2c proof on migrated Postgres: switched-off, closed RIS rows do not
       // enter coverage sources or freshness stall metrics.
       const coverageRows = await rootDb.transaction(
@@ -500,7 +518,11 @@ if (!runPostgresTests) {
           ),
       );
       expect(
-        coverageRows.filter(({ adapterKey }) => adapterKey.startsWith("at-")),
+        coverageRows.filter(
+          ({ adapterKey }) =>
+            adapterKey.startsWith("at-") ||
+            adapterKey === ADAPTER_KEYS.IT_CONSTITUTIONAL,
+        ),
       ).toEqual([]);
       const freshness = await rootDb.transaction(
         async (tx) => await readCaseLawFreshnessReportTx(tx),
