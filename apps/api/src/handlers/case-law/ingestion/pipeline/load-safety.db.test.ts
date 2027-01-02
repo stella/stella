@@ -686,6 +686,69 @@ test("load governor holds cursor when verdict transitions from normal to stop mi
   expect(midPageHeld.cursorAfter).toBe("cursor-1");
 });
 
+test("consumes lastDurationMs once and clears it so one slow batch halves the size once", async () => {
+  const config = {
+    ...defaultConfig,
+    targetDurationMs: 1000,
+    minSleepMs: 100,
+    maxSleepMs: 30_000,
+  };
+  let clock = 7_000_000;
+  const governor = createCaseLawLoadGovernor({
+    config,
+    clock: () => clock,
+    sleep: async (ms) => {
+      clock += ms;
+      await Promise.resolve();
+    },
+    readVerdict: async () => await Promise.resolve(normalVerdict),
+  });
+
+  const admitBatchSize = async (): Promise<number> => {
+    const admitted = await governor.admitStep();
+    expect(admitted.isOk()).toBe(true);
+    const step = admitted.unwrap();
+    expect(step.type).toBe("run");
+    if (step.type !== "run") {
+      return panic("expected run admission");
+    }
+    return step.batchSize;
+  };
+
+  // One slow batch halves 100 -> 50 once; unmeasured follow-up steps stay at 50.
+  governor.recordBatchDuration(5000);
+  expect([
+    await admitBatchSize(),
+    await admitBatchSize(),
+    await admitBatchSize(),
+  ]).toEqual([50, 50, 50]);
+
+  // A second recorded slow batch resizes once more (50 -> 25), then stays at 25.
+  governor.recordBatchDuration(5000);
+  expect([await admitBatchSize(), await admitBatchSize()]).toEqual([25, 25]);
+
+  // One fast batch does not replay across unmeasured steps to inflate batch size.
+  const fastGovernor = createCaseLawLoadGovernor({
+    config: { ...config, stableBatchesBeforeGrow: 2 },
+    clock: () => clock,
+    sleep: async (ms) => {
+      clock += ms;
+      await Promise.resolve();
+    },
+    readVerdict: async () => await Promise.resolve(normalVerdict),
+  });
+  fastGovernor.recordBatchDuration(50);
+  const fastSizes: number[] = [];
+  for (let i = 0; i < 4; i += 1) {
+    const step = (await fastGovernor.admitStep()).unwrap();
+    expect(step.type).toBe("run");
+    if (step.type === "run") {
+      fastSizes.push(step.batchSize);
+    }
+  }
+  expect(fastSizes).toEqual([100, 100, 100, 100]);
+});
+
 test("daily mode without storage floor or load governor runs unchanged", async () => {
   const live = await runPipelineWithPages({
     pages: [

@@ -474,10 +474,12 @@ export const createCaseLawLoadGovernor = ({
       if (signal?.aborted) {
         return Result.ok({ type: "aborted" });
       }
+      const measuredDurationMs = lastDurationMs;
+      lastDurationMs = null;
       const decision = nextBatch({
         state,
         verdict,
-        lastDurationMs,
+        lastDurationMs: measuredDurationMs,
         config: governedConfig,
         clock,
       });
