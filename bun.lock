@@ -1094,7 +1094,7 @@
     },
     "packages/chat": {
       "name": "@stll/chat",
-      "version": "0.7.13",
+      "version": "0.7.14",
       "dependencies": {
         "@ag-ui/core": "1.0.7",
         "@stll/ai-catalog": "workspace:^",
@@ -2123,7 +2123,7 @@
     },
     "packages/ui": {
       "name": "@stll/ui",
-      "version": "0.147.0",
+      "version": "0.148.0",
       "dependencies": {
         "better-result": "catalog:",
         "lucide-react": "catalog:",
@@ -2216,7 +2216,7 @@
     },
     "packages/workspace-ui": {
       "name": "@stll/workspace-ui",
-      "version": "0.30.10",
+      "version": "0.30.11",
       "dependencies": {
         "@stll/calculations": "workspace:^",
         "@stll/conditions": "workspace:^",

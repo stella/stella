@@ -1,5 +1,19 @@
 # @stll/ui
 
+## 0.148.0
+
+### Minor Changes
+
+- [#14102](https://github.com/stella/stella/pull/14102) [`607501e`](https://github.com/stella/stella/commit/607501ebd498030a7fbde1a8d3c43563cfae3934) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add the `scrollbar-persistent` class: the subtle scroll bar, drawn for as long as the content overflows instead of only while it scrolls. Firefox follows the system setting, and Safari on iOS has no lasting bar. Add `scrollEdgeFadeOf`, which measures the edge fade without writing it. The edge fade's `--scroll-fade-*` properties no longer inherit, so a change restyles the scroller alone.
+
+- [#14111](https://github.com/stella/stella/pull/14111) [`069e755`](https://github.com/stella/stella/commit/069e755469a0592d13277bf54799ebcb00fc848d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - A button action of `@stll/ui/rows` and a suggestion block of `DayCalendar` take an optional `disabledReason`: set, pressing them does nothing and they say why on hover and to a screen reader. The `selection` of an `ItemRow` takes `disabled`.
+
+- [#14095](https://github.com/stella/stella/pull/14095) [`2aa2805`](https://github.com/stella/stella/commit/2aa28056206416625d080f77e8225943d32d21f7) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Return the focus near a deleted item once its confirm dialog is gone. `useFocusAfterDialog` from `@stll/ui/alert-dialog` does the same for a dialog of your own.
+
+### Patch Changes
+
+- [#13946](https://github.com/stella/stella/pull/13946) [`22905d0`](https://github.com/stella/stella/commit/22905d0b8965d7b6ea7e1fb7fab3e784ef579b87) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Leave room in `HorizontalScroller` for the focus ring of its items, and drop its controls once the content fits without them.
+
 ## 0.147.0
 
 ### Minor Changes
