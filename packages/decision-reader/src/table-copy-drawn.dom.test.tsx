@@ -3,7 +3,7 @@ import { afterAll, expect, test } from "bun:test";
 
 import type { Block, Inline } from "@stll/legal-ast/document-ast";
 import { tableCellPieceId } from "@stll/legal-ast/document-ast";
-import { IMAGE_PLACEHOLDER } from "@stll/legal-ast/inline";
+import { IMAGE_PLACEHOLDER, TEXT_GAP_KINDS } from "@stll/legal-ast/inline";
 import { textGapInline } from "@stll/legal-ast/text-gap";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -110,3 +110,17 @@ test("what the reader draws in a cell is what the copy says", () => {
   expect(html).toContain(">[Image]</td>");
   expect(html).toContain(">Fee […]</td>");
 });
+
+test.each(TEXT_GAP_KINDS)(
+  "a copied cell never reads as whole where words are missing: %s",
+  (kind) => {
+    const gap = textGapInline({ kind });
+    const { html, plain } = copyDrawn([
+      { inlines: [gap] },
+      { inlines: [words("Fee "), gap, words(" per day")] },
+      { inlines: [{ type: "bold", children: [words("Fee "), gap] }] },
+    ]);
+    expect(plain).toBe("[…]\tFee […] per day\tFee […]");
+    expect(html.match(/\[…\]/gu)).toHaveLength(3);
+  },
+);

@@ -713,7 +713,7 @@ test.describe("with two columns that stay, on a phone", () => {
     });
     // The rows are no whole number of pixels high, so where they start decides
     // which of them would cover the line above.
-    for (const offset of [0, 0.35, 0.7]) {
+    for (const offset of [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]) {
       await box.evaluate((node, top) => {
         node.style.marginTop = `${top}px`;
         node.scrollIntoView({ behavior: "instant", block: "center" });

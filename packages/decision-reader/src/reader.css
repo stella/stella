@@ -257,16 +257,19 @@ article [data-highlight] {
   border-radius: 0.25rem;
 }
 
-/* The same wash over a column that stays in view, whose own colour would hide
-   the one behind it. */
+/* The same wash on a column that stays in view, which keeps what goes under it
+   covered. */
 @keyframes reader-highlight-held {
   0%,
   40% {
-    box-shadow: inset 0 0 0 100vmax
-      color-mix(in srgb, var(--color-primary) 22%, transparent);
+    background-color: color-mix(
+      in srgb,
+      var(--color-primary) 22%,
+      var(--reader-surface-color)
+    );
   }
   100% {
-    box-shadow: inset 0 0 0 100vmax transparent;
+    background-color: var(--reader-surface-color);
   }
 }
 
@@ -588,6 +591,12 @@ a.reader-note-ref:hover {
     inset-inline-start: var(--reader-held-start);
   }
 
+  /* A cell that ends between two pixels is drawn to the next one. This is its
+     room, so the held columns leave the table's last line in sight. */
+  [data-reader-held] table {
+    padding-block-end: 1px;
+  }
+
   /* What goes under the held columns fades out before their edge, so that the
      rest of a cut amount never reads as an amount of its own. */
   [data-reader-scrolled][data-reader-held="first"]
@@ -625,7 +634,7 @@ a.reader-note-ref:hover {
     mask-image: linear-gradient(
       to right,
       transparent var(--reader-row-scrolled),
-      black
+      var(--reader-surface-color)
         calc(
           var(--reader-row-scrolled) + min(var(--reader-row-scrolled), 1.5rem)
         )
@@ -636,7 +645,7 @@ a.reader-note-ref:hover {
     mask-image: linear-gradient(
       to left,
       transparent var(--reader-row-scrolled),
-      black
+      var(--reader-surface-color)
         calc(
           var(--reader-row-scrolled) + min(var(--reader-row-scrolled), 1.5rem)
         )
