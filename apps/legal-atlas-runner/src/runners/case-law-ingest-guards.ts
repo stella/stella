@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 
 import type { AdapterKey } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
@@ -9,16 +9,19 @@ import {
 
 import {
   CASE_LAW_LOAD_LOGIN_REFUSED_EXIT_CODE,
+  CASE_LAW_LOAD_MISSING_SOURCE_EXIT_CODE,
   CASE_LAW_LOAD_NOT_RUN_EXIT_CODE,
   type CaseLawLoadModeConfig,
   MANUAL_LOAD_SETTINGS_REQUIRED_SOURCES,
   manualLoadSettingsRequiredRefusal,
+  missingCaseLawSourceRefusal,
 } from "../load-guards";
 import { storedRawReaderRefusal } from "./case-law-runner-sources";
 
 export type ManualWorkOutcome =
   | { type: "drained" }
   | { type: "lease_busy" }
+  | { type: "missing_source" }
   | { type: typeof PUBLISHER_HELD_OUTCOME; heldUntilMs: number }
   | {
       type: "ran";
@@ -57,6 +60,25 @@ const emitStderr = async (
   process.stderr.write(`${text}\n`);
 };
 
+export const resolveCaseLawSourceForCycle = async <TSource>(
+  adapterKey: AdapterKey,
+  loadMode: CaseLawLoadModeConfig | undefined,
+  findSource: () => Promise<TSource | undefined>,
+  createSource: () => Promise<TSource | undefined>,
+): Promise<Result<TSource, string>> => {
+  const existing = await findSource();
+  if (existing !== undefined) {
+    return Result.ok(existing);
+  }
+  if (loadMode !== undefined) {
+    return Result.err(missingCaseLawSourceRefusal(adapterKey));
+  }
+  const created = await createSource();
+  return created === undefined
+    ? panic(`Failed to create source row for adapter "${adapterKey}"`)
+    : Result.ok(created);
+};
+
 /**
  * Execute a manual single-source selection in the required guard order:
  * 1. source allowlist (load mode)
@@ -77,6 +99,16 @@ export const runManualSelectionWithGuards = async ({
     await emitStderr(
       writeErr,
       `Source ${adapterKey} is outside CASE_LAW_ONLY_SOURCES (${[...loadMode.allowedSources].join(", ")})`,
+    );
+    return 64;
+  }
+  if (
+    loadMode !== undefined &&
+    (!Number.isSafeInteger(loadMode.maxDecisions) || loadMode.maxDecisions < 1)
+  ) {
+    await emitStderr(
+      writeErr,
+      "Load mode requires --max-decisions (a whole number of 1 or more)",
     );
     return 64;
   }
@@ -109,6 +141,10 @@ export const runManualSelectionWithGuards = async ({
 
   // 4. Work and mode-specific exit codes.
   const outcome = await runWork();
+  if (outcome.type === "missing_source") {
+    await emitStderr(writeErr, missingCaseLawSourceRefusal(adapterKey));
+    return CASE_LAW_LOAD_MISSING_SOURCE_EXIT_CODE;
+  }
   if (outcome.type !== "ran") {
     if (loadMode === undefined) {
       return 0;

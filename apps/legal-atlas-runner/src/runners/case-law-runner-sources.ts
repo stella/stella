@@ -14,6 +14,7 @@ import { LEGAL_ATLAS_RUNNER_ENV } from "../env";
 import {
   type CaseLawLoadGuardEnv,
   type CaseLawLoadModeConfig,
+  parseMaxDecisions,
   resolveCaseLawLoadMode,
 } from "../load-guards";
 
@@ -143,6 +144,15 @@ const parseIngestArgs = async (
         args.maxDecisions = parsed.value;
       }
       i += 1;
+      continue;
+    }
+    if (arg?.startsWith("--max-decisions=")) {
+      const parsed = parseMaxDecisions(arg.slice("--max-decisions=".length));
+      if (parsed.isErr()) {
+        await writeErr(parsed.error);
+        return null;
+      }
+      args.maxDecisions = parsed.value;
       continue;
     }
     if (arg === "--run-id" || arg === "--min-free-storage-gib") {

@@ -102,9 +102,18 @@ test("enforces complete-or-refuse across all 16 subsets of the four load-mode se
               ? { expectedLoginRaw: COMPLETE_ENV.expectedLoginRaw }
               : {}),
           };
-          const resolved = resolveCaseLawLoadMode([ADAPTER_KEYS.CZ_NSS], env);
+          const resolved = resolveCaseLawLoadMode(
+            [ADAPTER_KEYS.CZ_NSS, "--max-decisions", "200"],
+            env,
+          );
           const startupRefusal = preDatabaseLoadGuardRefusal(
-            ["run", "case-law-ingest", ADAPTER_KEYS.CZ_NSS],
+            [
+              "run",
+              "case-law-ingest",
+              ADAPTER_KEYS.CZ_NSS,
+              "--max-decisions",
+              "200",
+            ],
             env,
           );
           const allUnset = !hasSources && !hasRunId && !hasFloor && !hasLogin;
@@ -184,7 +193,7 @@ test("rejects every empty or whitespace value across env vars and CLI flags", ()
   }
 });
 
-test("accepts CLI flags for run id and storage floor when paired with allowlist and expected login", () => {
+test("accepts CLI flags for run id, storage floor, and max-decisions when paired with allowlist and expected login", () => {
   const resolved = resolveCaseLawLoadMode(
     [
       ADAPTER_KEYS.CZ_NSS,
@@ -192,6 +201,8 @@ test("accepts CLI flags for run id and storage floor when paired with allowlist 
       "run-cli-1",
       "--min-free-storage-gib",
       "90.5",
+      "--max-decisions",
+      "200",
     ],
     {
       onlySourcesRaw: ADAPTER_KEYS.CZ_NSS,
@@ -205,8 +216,108 @@ test("accepts CLI flags for run id and storage floor when paired with allowlist 
       runId: "run-cli-1",
       minFreeStorageGib: 90.5,
       expectedLogin: "stella_load_worker",
+      maxDecisions: 200,
     },
   });
+});
+
+test("requires --max-decisions as a whole number of 1 or more in load mode while leaving daily and sample runs unchanged", async () => {
+  const missing = resolveCaseLawLoadMode([ADAPTER_KEYS.CZ_NSS], COMPLETE_ENV);
+  expect(missing.type).toBe("refused");
+  if (missing.type === "refused") {
+    expect(missing.reason).toContain("--max-decisions");
+  }
+  const missingStartup = preDatabaseLoadGuardRefusal(
+    ["run", "case-law-ingest", ADAPTER_KEYS.CZ_NSS],
+    COMPLETE_ENV,
+  );
+  expect(missingStartup).not.toBeNull();
+  expect(missingStartup ?? "").toContain("--max-decisions");
+
+  const source = ADAPTER_KEYS.CZ_NSS;
+  for (const argv of [
+    [source, "--max-decisions"],
+    [source, "--max-decisions", ""],
+    [source, "--max-decisions", "   "],
+    [source, "--max-decisions="],
+    [source, "--max-decisions", "0"],
+    [source, "--max-decisions=0"],
+    [source, "--max-decisions", "-1"],
+    [source, "--max-decisions", "1.5"],
+    [source, "--max-decisions=2.5"],
+    [source, "--max-decisions", "1e2"],
+    [source, "--max-decisions", "abc"],
+    [source, "--max-decisions", "0", "--max-decisions", "10"],
+    [source, "--max-decisions", "", "--max-decisions", "10"],
+  ]) {
+    const res = resolveCaseLawLoadMode(argv, COMPLETE_ENV);
+    expect(res.type).toBe("refused");
+    if (res.type === "refused") {
+      expect(res.reason).toContain("--max-decisions");
+    }
+  }
+
+  for (const [argv, expectedMax] of [
+    [[source, "--max-decisions", "1"], 1],
+    [[source, "--max-decisions", "200"], 200],
+    [[source, "--max-decisions=200"], 200],
+  ] as const) {
+    const res = resolveCaseLawLoadMode(argv, COMPLETE_ENV);
+    expect(res).toEqual({
+      type: "load",
+      config: {
+        allowedSources: new Set([source]),
+        runId: COMPLETE_ENV.ingestRunIdRaw!,
+        minFreeStorageGib: 90,
+        expectedLogin: COMPLETE_ENV.expectedLoginRaw!,
+        maxDecisions: expectedMax,
+      },
+    });
+    expect(
+      preDatabaseLoadGuardRefusal(
+        ["run", "case-law-ingest", ...argv],
+        COMPLETE_ENV,
+      ),
+    ).toBeNull();
+  }
+
+  // Daily and sample runs without load settings remain unchanged.
+  expect(resolveCaseLawLoadMode([], {}).type).toBe("daily");
+  expect(resolveCaseLawLoadMode([source], {}).type).toBe("daily");
+  expect(resolveCaseLawLoadMode([source, "--max-pages", "2"], {}).type).toBe(
+    "daily",
+  );
+  expect(
+    resolveCaseLawLoadMode([source, "--max-decisions", "5"], {}).type,
+  ).toBe("daily");
+  expect(resolveCaseLawLoadMode([source, "--max-decisions=5"], {}).type).toBe(
+    "daily",
+  );
+
+  // Real CLI refuses load mode without --max-decisions before opening DB.
+  const cliMissing = await spawnCli(
+    ["run", "case-law-ingest", ADAPTER_KEYS.CZ_NSS],
+    {
+      CASE_LAW_ONLY_SOURCES: ADAPTER_KEYS.CZ_NSS,
+      CASE_LAW_INGEST_RUN_ID: "run-1",
+      CASE_LAW_MIN_FREE_STORAGE_GIB: "90",
+      CASE_LAW_LOAD_LOGIN: "stella_load_worker",
+    },
+  );
+  expect(cliMissing.exitCode).toBe(64);
+  expect(cliMissing.stderr).toContain("--max-decisions");
+
+  const cliZero = await spawnCli(
+    ["run", "case-law-ingest", ADAPTER_KEYS.CZ_NSS, "--max-decisions", "0"],
+    {
+      CASE_LAW_ONLY_SOURCES: ADAPTER_KEYS.CZ_NSS,
+      CASE_LAW_INGEST_RUN_ID: "run-1",
+      CASE_LAW_MIN_FREE_STORAGE_GIB: "90",
+      CASE_LAW_LOAD_LOGIN: "stella_load_worker",
+    },
+  );
+  expect(cliZero.exitCode).toBe(64);
+  expect(cliZero.stderr).toContain("--max-decisions");
 });
 
 test("refuses daemon mode, unlisted sources, and other runners when load-mode settings are set", () => {
@@ -281,7 +392,7 @@ test("CLI refuses partial or empty load config before opening DB, and orders sou
 
   // Source without stored-raw reader outside allowlist -> list refusal wins first (exit 64).
   const unlistedWithoutReader = await spawnCli(
-    ["run", "case-law-ingest", ADAPTER_KEYS.AT_FINDOK],
+    ["run", "case-law-ingest", ADAPTER_KEYS.AT_FINDOK, "--max-decisions", "10"],
     {
       CASE_LAW_ONLY_SOURCES: ADAPTER_KEYS.AT_COURTS,
       CASE_LAW_INGEST_RUN_ID: "run-1",
@@ -295,7 +406,7 @@ test("CLI refuses partial or empty load config before opening DB, and orders sou
   // Source without stored-raw reader inside allowlist with complete load config ->
   // passes list check, then stops at stored-raw reader refusal (exit 1) before DB open.
   const listedWithoutReader = await spawnCli(
-    ["run", "case-law-ingest", ADAPTER_KEYS.AT_FINDOK],
+    ["run", "case-law-ingest", ADAPTER_KEYS.AT_FINDOK, "--max-decisions", "10"],
     {
       CASE_LAW_ONLY_SOURCES: ADAPTER_KEYS.AT_FINDOK,
       CASE_LAW_INGEST_RUN_ID: "run-1",
@@ -344,8 +455,8 @@ test("refuses all eleven Austrian RIS sources and Findok by name when run by han
       preDatabaseLoadGuardRefusal(["run", "case-law-ingest", key], {}),
     ).toBe(expected);
 
-    // With complete load settings, each source enters load mode.
-    const admitted = resolveCaseLawLoadMode([key], {
+    // With complete load settings and --max-decisions, each source enters load mode.
+    const admitted = resolveCaseLawLoadMode([key, "--max-decisions", "200"], {
       ...COMPLETE_ENV,
       onlySourcesRaw: key,
     });

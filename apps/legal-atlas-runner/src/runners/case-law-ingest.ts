@@ -118,9 +118,13 @@ import {
   withRunnerRootDatabase,
 } from "../db";
 import { LEGAL_ATLAS_RUNNER_ENV } from "../env";
-import type { CaseLawLoadModeConfig } from "../load-guards";
+import {
+  type CaseLawLoadModeConfig,
+  missingCaseLawSourceRefusal,
+} from "../load-guards";
 import {
   type ManualWorkOutcome,
+  resolveCaseLawSourceForCycle,
   runManualSelectionWithGuards,
 } from "./case-law-ingest-guards";
 import {
@@ -680,6 +684,7 @@ type CycleOptions = CycleBounds & {
 type CycleAttempt =
   | { type: "drained" }
   | { type: "lease_busy" }
+  | { type: "missing_source" }
   | { type: typeof PUBLISHER_HELD_OUTCOME; heldUntilMs: number }
   | { cycle: RecordableCycleResult; type: "ran" };
 
@@ -690,8 +695,18 @@ const runOneCycle = async (
 ): Promise<CycleAttempt> => {
   const initialCursor =
     adapterKey === ADAPTER_KEYS.CZ_REGIONAL ? daysAgoCursor(7) : null;
-
-  const configuredSource = await ensureSource(adapterKey, name, initialCursor);
+  const maxDecisions = bounds.loadMode?.maxDecisions ?? bounds.maxDecisions;
+  const sourceInput = { adapterKey, name, syncCursor: initialCursor };
+  const resolvedSource = await resolveCaseLawSourceForCycle(
+    adapterKey,
+    bounds.loadMode,
+    async () => await findCaseLawSource(adapterKey),
+    async () => await createCaseLawSource(sourceInput),
+  );
+  if (resolvedSource.isErr()) {
+    return { type: "missing_source" };
+  }
+  const configuredSource = resolvedSource.value;
   // The owner releases the lease in its own `finally`, whatever the cycle
   // does; a failed release fails the cycle rather than leave the source
   // leased unnoticed until the lease expires.
@@ -731,9 +746,7 @@ const runOneCycle = async (
               abortEarlyOn: [drainController.signal],
             },
             ...(bounds.maxPages !== undefined && { maxPages: bounds.maxPages }),
-            ...(bounds.maxDecisions !== undefined && {
-              maxDecisions: bounds.maxDecisions,
-            }),
+            ...(maxDecisions !== undefined && { maxDecisions }),
             ...(bounds.loadMode !== undefined && {
               freeStorageFloor: createCaseLawFreeStorageFloorFromEnv({
                 minFreeGib: bounds.loadMode.minFreeStorageGib,
@@ -878,6 +891,8 @@ const runAdapterLoop = async (
           return;
         } else if (attempt.type === PUBLISHER_HELD_OUTCOME) {
           heldUntilMs = attempt.heldUntilMs;
+        } else if (attempt.type === "missing_source") {
+          panic(missingCaseLawSourceRefusal(adapterKey));
         } else {
           const { cycle } = attempt;
           const { outcome } = cycle;
