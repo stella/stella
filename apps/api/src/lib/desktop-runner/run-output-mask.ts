@@ -13,6 +13,7 @@ import { encryptContent } from "@/api/lib/content-encryption";
 import type { AskedHashes } from "@/api/lib/desktop-runner/asked-calls";
 import {
   openCredentialStart,
+  sanitizeFieldCredentials,
   sanitizeOutputCredentials,
 } from "@/api/lib/observability/credential-text";
 import { isRecord } from "@/api/lib/type-guards";
@@ -91,7 +92,13 @@ const maskRunValue = (value: unknown): unknown => {
     return value;
   }
   const entries = Object.entries(value).map(
-    ([key, child]) => [key, maskRunValue(child)] as const,
+    ([key, child]) =>
+      [
+        key,
+        typeof child === "string"
+          ? sanitizeFieldCredentials(key, child)
+          : maskRunValue(child),
+      ] as const,
   );
   return entries.some(([key, child]) => child !== value[key])
     ? Object.fromEntries(entries)

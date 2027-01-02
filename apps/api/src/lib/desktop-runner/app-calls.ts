@@ -7,7 +7,10 @@ import type { StableStringifyInput } from "@stll/stable-stringify";
 import { desktopRunnerAppCalls, desktopRunnerRuns } from "@/api/db/schema";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import type { DesktopRunnerDb, RunOwner } from "@/api/lib/desktop-runner/store";
-import { sanitizeOutputCredentials } from "@/api/lib/observability/credential-text";
+import {
+  sanitizeFieldCredentials,
+  sanitizeOutputCredentials,
+} from "@/api/lib/observability/credential-text";
 
 /**
  * The ledger of what stella's MCP server answered a local run for tools that
@@ -27,7 +30,8 @@ export const MAX_APP_CALLS_PER_RUN = 16;
 
 const toStableInput = (
   value: unknown,
-  textOf: (text: string) => string,
+  textOf: (text: string, field: string | null) => string,
+  field: string | null = null,
 ): StableStringifyInput => {
   if (
     value === null ||
@@ -37,7 +41,7 @@ const toStableInput = (
     return value;
   }
   if (typeof value === "string") {
-    return textOf(value);
+    return textOf(value, field);
   }
   if (Array.isArray(value)) {
     return value.map((child) => toStableInput(child, textOf));
@@ -45,7 +49,7 @@ const toStableInput = (
   if (typeof value === "object") {
     return Object.fromEntries(
       Object.entries(value).flatMap(([key, child]) =>
-        child === undefined ? [] : [[key, toStableInput(child, textOf)]],
+        child === undefined ? [] : [[key, toStableInput(child, textOf, key)]],
       ),
     );
   }
@@ -59,7 +63,15 @@ const toStableInput = (
  * credentials in it, so both sides are hashed without them.
  */
 export const appCallArgumentsHash = (args: unknown): string =>
-  sha256Hex(stableStringify(toStableInput(args, sanitizeOutputCredentials)));
+  sha256Hex(
+    stableStringify(
+      toStableInput(args, (text, field) =>
+        field === null
+          ? sanitizeOutputCredentials(text)
+          : sanitizeFieldCredentials(field, text),
+      ),
+    ),
+  );
 
 /**
  * What identifies a change the server itself received and carries out: two
