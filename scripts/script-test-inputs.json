@@ -24,6 +24,7 @@
     "scripts/autofix-workflow.test.ts": ["**"],
     "scripts/baseline-paths.test.ts": ["**"],
     "scripts/baseline-shrink.test.ts": ["**"],
+    "scripts/betterleaks.test.ts": ["**"],
     "scripts/bot-refresh-auto-merge.test.ts": ["**"],
     "scripts/brand-claim.test.ts": ["**"],
     "scripts/brand-glass-images.test.ts": ["**"],
@@ -402,7 +403,6 @@
     "scripts/gh-retry-processes.test.ts": ["**"],
     "scripts/gh-retry.test.ts": ["**"],
     "scripts/github-expression.test.ts": ["**"],
-    "scripts/gitleaks.test.ts": ["**"],
     "scripts/global-rule-inputs.test.ts": ["**"],
     "scripts/guard-rollouts.test.ts": ["**"],
     "scripts/history-reads-fail-closed.test.ts": ["**"],
@@ -640,6 +640,7 @@
       ".oxlint-plugins/no-computed-key-record-assignment.ts"
     ],
     "scripts/search-score-ratchet.test.ts": ["**"],
+    "scripts/secret-scan.test.ts": ["**"],
     "scripts/seed-test-determinism-baselines.test.ts": ["**"],
     "scripts/selfhost-contract.test.ts": ["docker-compose.selfhost.yml"],
     "scripts/sha256-migration-ledger.test.ts": ["**"],

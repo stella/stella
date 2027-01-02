@@ -83,7 +83,7 @@ of whether a source document was previously public.
     never in source code or configuration files.
 
 11. **Local secret scanning.** Developers who install the repository
-    Lefthook hooks get a staged Gitleaks scan that
+    Lefthook hooks get a staged Betterleaks scan that
     blocks commits containing candidate credentials or tokens.
 
 12. **No secrets in logs.** Error handlers and logging
@@ -95,7 +95,7 @@ of whether a source document was previously public.
   layer (`authorizeWorkspace`, `SafeId`) and the database
   layer (FK constraints, scoped indexes).
 - Developers who install Lefthook hooks get staged secret
-  scanning via Gitleaks before secrets enter Git history.
+  scanning via Betterleaks before secrets enter Git history.
 - S3 ACL and presigned URL expiry are set in code and verified
   during code review.
 

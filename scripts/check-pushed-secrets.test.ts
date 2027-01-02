@@ -9,12 +9,12 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { childExitStatus } from "../packages/scripts/src/child-exit-status";
-import { GITLEAKS_VERSION } from "./gitleaks-pins";
+import { BETTERLEAKS_VERSION } from "./betterleaks-pins";
 
 const SCRIPT = fileURLToPath(
   new URL("check-pushed-secrets.sh", import.meta.url),
@@ -23,7 +23,26 @@ const ZERO_OID = "0".repeat(40);
 /** A commit id no clone has: what a remote tip looks like before a fetch. */
 const UNFETCHED_OID = "1".repeat(40);
 const REAL_GIT = Bun.which("git") ?? "git";
-const REAL_GITLEAKS = Bun.which("gitleaks");
+const scannerCache = (cacheHome: string) =>
+  path.join(
+    cacheHome,
+    "stella",
+    "betterleaks",
+    BETTERLEAKS_VERSION,
+    `${process.platform}-${process.arch}`,
+  );
+/**
+ * Whether this host has provisioned the pinned scanner. CI runs this file before
+ * the dependency install, so it cannot ask the provisioner, which needs them.
+ */
+const HAS_REAL_SCANNER = existsSync(
+  path.join(
+    scannerCache(
+      process.env["XDG_CACHE_HOME"] ?? path.join(homedir(), ".cache"),
+    ),
+    "betterleaks",
+  ),
+);
 
 const root = mkdtempSync(path.join(tmpdir(), "pushed-secrets-"));
 afterAll(() => {
@@ -41,47 +60,30 @@ const run = (cwd: string, command: string[]): string => {
   return result.stdout.toString().trim();
 };
 
-// The fake scanner records the log options it was asked to read, one per
-// line, and every argument it received. Like gitleaks (`git log -p -U0
-// <log-opts>`), it reads the patch text Git prints for those options and
-// keeps it, so a test can see what a scan would have covered. Like gitleaks,
-// it logs how many commits it read: FAKE_GITLEAKS_SCANNED when set ("none"
-// omits the line), otherwise the commits with a hunk in a kept file. It exits
-// with FAKE_GITLEAKS_EXIT (default 0), or 1 for an added fake fixture key.
+// A `bun` that stands in for scripts/secret-scan.ts: it keeps the patch each
+// scan reads on stdin, so a test can see what was covered, and counts the scans.
+// It exits with FAKE_SCAN_EXIT (default 0), or 1 for an added fake fixture key.
+// With REAL_SCAN set it runs the real script instead.
 const bin = path.join(root, "bin");
-const log = path.join(root, "ranges.log");
-const argsLog = path.join(root, "args.log");
+const scansLog = path.join(root, "scans.log");
 const patchLog = path.join(root, "patch.log");
 mkdirSync(bin);
 writeFileSync(
-  path.join(bin, "gitleaks"),
+  path.join(bin, "bun"),
   `#!/usr/bin/env bash
-if [[ -n "\${GITLEAKS_TEST_BINARY:-}" ]]; then
-  exec "$GITLEAKS_TEST_BINARY" "$@"
+if [[ -n "\${REAL_SCAN:-}" ]]; then
+  exec "${process.execPath}" "$@"
 fi
-scanned=0
-for arg in "$@"; do
-  echo "$arg" >> "${argsLog}"
-  case "$arg" in
-    --log-opts=*)
-      opts="\${arg#--log-opts=}"
-      echo "$opts" >> "${log}"
-      read -r -a words <<<"$opts"
-      patch="$(git log -p -U0 "\${words[@]}")" || exit 0
-      echo "$patch" >> "${patchLog}"
-      if echo "$patch" | grep -q '^+[^+].*sk_test_FAKE'; then
-        exit 1
-      fi
-      scanned="$(git log -p -U0 --format=%x01 "\${words[@]}" | awk '/^\\001/ { c = 0; next } /^diff --git / { d = 0; next } /^deleted file mode / { d = 1; next } /^@@ / && !d && !c { n++; c = 1 } END { print n + 0 }')"
-      ;;
-  esac
-done
-scanned="\${FAKE_GITLEAKS_SCANNED:-$scanned}"
-[[ "$scanned" == none ]] || echo "INF $scanned commits scanned." >&2
-exit "\${FAKE_GITLEAKS_EXIT:-0}"
+echo "$1" >> "${scansLog}"
+patch="$(cat)"
+echo "$patch" >> "${patchLog}"
+if echo "$patch" | grep -q '^+[^+].*sk_test_FAKE'; then
+  exit 1
+fi
+exit "\${FAKE_SCAN_EXIT:-0}"
 `,
 );
-chmodSync(path.join(bin, "gitleaks"), 0o755);
+chmodSync(path.join(bin, "bun"), 0o755);
 
 // A Git older than 2.36, which rejects --remerge-diff.
 const oldGitBin = path.join(root, "old-git-bin");
@@ -149,21 +151,23 @@ const initRepo = (name: string): string => {
 };
 
 const repo = initRepo("repo");
-run(repo, ["git", "commit", "-q", "--allow-empty", "-m", "base"]);
+const BASE = "MARKER_BASE";
+const CHANGE = "MARKER_CHANGE";
+writeFileSync(path.join(repo, "base.txt"), `${BASE}\n`);
+run(repo, ["git", "add", "."]);
+run(repo, ["git", "commit", "-q", "-m", "base"]);
 const base = run(repo, ["git", "rev-parse", "HEAD"]);
-run(repo, ["git", "commit", "-q", "--allow-empty", "-m", "change"]);
+writeFileSync(path.join(repo, "change.txt"), `${CHANGE}\n`);
+run(repo, ["git", "add", "."]);
+run(repo, ["git", "commit", "-q", "-m", "change"]);
 const head = run(repo, ["git", "rev-parse", "HEAD"]);
-
-/** The log options the script passes for a revision range. */
-const scanOf = (range: string): string => `--no-merges ${range}`;
 
 type ScanOptions = {
   cwd?: string;
   pathPrefix?: string;
   scannerExit?: number;
-  /** What the scanner logs as read: a count, or "none" for no line. */
-  scannerScanned?: string;
-  scannerBinary?: string;
+  /** Runs the real scan script, and the scanner it provisions. */
+  real?: boolean;
   /** Replaces PATH entirely, leaving out the fake scanner. */
   path?: string;
   cacheHome?: string;
@@ -171,7 +175,7 @@ type ScanOptions = {
 type ScanResult = {
   exitCode: number;
   patch: string;
-  ranges: string[];
+  scans: number;
   stderr: string;
 };
 
@@ -181,14 +185,12 @@ const scan = (
     cwd = repo,
     pathPrefix = bin,
     scannerExit = 0,
-    scannerScanned,
-    scannerBinary,
+    real = false,
     path: searchPath,
     cacheHome,
   }: ScanOptions = {},
 ): ScanResult => {
-  rmSync(log, { force: true });
-  rmSync(argsLog, { force: true });
+  rmSync(scansLog, { force: true });
   rmSync(patchLog, { force: true });
   const scanPath =
     searchPath ?? `${pathPrefix}:${bin}:${process.env["PATH"] ?? ""}`;
@@ -198,11 +200,8 @@ const scan = (
       cwd,
       env: {
         ...process.env,
-        FAKE_GITLEAKS_EXIT: String(scannerExit),
-        GITLEAKS_TEST_BINARY: scannerBinary ?? "",
-        ...(scannerScanned === undefined
-          ? {}
-          : { FAKE_GITLEAKS_SCANNED: scannerScanned }),
+        FAKE_SCAN_EXIT: String(scannerExit),
+        REAL_SCAN: real ? "1" : "",
         PATH: searchPath ?? `${pathPrefix}:${bin}:${process.env["PATH"] ?? ""}`,
         ...(cacheHome === undefined ? {} : { XDG_CACHE_HOME: cacheHome }),
       },
@@ -213,80 +212,72 @@ const scan = (
   return {
     exitCode: childExitStatus(result),
     patch: existsSync(patchLog) ? readFileSync(patchLog, "utf-8") : "",
-    ranges: existsSync(log)
-      ? readFileSync(log, "utf-8").trim().split("\n")
-      : [],
+    scans: existsSync(scansLog)
+      ? (readFileSync(scansLog, "utf-8").match(/\n/gu)?.length ?? 0)
+      : 0,
     stderr: result.stderr.toString(),
   };
 };
 
-const scannedRanges = (stdin: string): string[] => {
+const scanned = (stdin: string): ScanResult => {
   const result = scan(stdin);
   expect(result.exitCode).toBe(0);
-  return result.ranges;
+  return result;
 };
 
 describe("pushed-secret scan ranges", () => {
   test("a known remote tip scans only the new unpublished commits", () => {
-    expect(
-      scannedRanges(`refs/heads/x ${head} refs/heads/x ${base}\n`),
-    ).toEqual([scanOf(`${base}..${head} --not --remotes`)]);
+    const { patch } = scanned(`refs/heads/x ${head} refs/heads/x ${base}\n`);
+    expect(patch).toContain(CHANGE);
+    expect(patch).not.toContain(BASE);
   });
 
-  test("a remote tip this clone never fetched scans everything unpublished", () => {
-    expect(
-      scannedRanges(`refs/heads/x ${head} refs/heads/x ${UNFETCHED_OID}\n`),
-    ).toEqual([scanOf(`${head} --not --remotes`)]);
-  });
+  test.each([UNFETCHED_OID, ZERO_OID])(
+    "a remote tip this clone does not have scans everything unpublished: %s",
+    (remote) => {
+      const { patch } = scanned(
+        `refs/heads/x ${head} refs/heads/x ${remote}\n`,
+      );
+      expect(patch).toContain(CHANGE);
+      expect(patch).toContain(BASE);
+    },
+  );
 
-  test("a new remote ref scans everything unpublished", () => {
-    expect(
-      scannedRanges(`refs/heads/x ${head} refs/heads/x ${ZERO_OID}\n`),
-    ).toEqual([scanOf(`${head} --not --remotes`)]);
-  });
-
-  // The fake scanner exits 0 for any range, as a real scanner can when Git
-  // cannot resolve the commits it was asked to read.
   test("an unresolvable range fails before the scanner runs", () => {
     const result = scan(`refs/heads/x ${UNFETCHED_OID} refs/heads/x ${base}\n`);
     expect(result.exitCode).toBe(1);
-    expect(result.ranges).toEqual([]);
+    expect(result.scans).toBe(0);
     expect(result.stderr).toContain("cannot resolve pushed commit range");
   });
 
   test("every pushed ref is scanned", () => {
-    expect(
-      scannedRanges(
-        `refs/heads/x ${head} refs/heads/x ${base}\n` +
-          `refs/heads/y ${head} refs/heads/y ${ZERO_OID}\n`,
-      ),
-    ).toEqual([
-      scanOf(`${base}..${head} --not --remotes`),
-      scanOf(`${head} --not --remotes`),
-    ]);
+    const { patch, scans } = scanned(
+      `refs/heads/x ${head} refs/heads/x ${base}
+` +
+        `refs/heads/y ${head} refs/heads/y ${ZERO_OID}
+`,
+    );
+    expect(scans).toBe(2);
+    expect(patch).toContain(BASE);
   });
 
   test("a deleted ref does not stop the refs after it", () => {
-    expect(
-      scannedRanges(
-        `(delete) ${ZERO_OID} refs/heads/old ${base}\n` +
-          `refs/heads/x ${head} refs/heads/x ${base}\n`,
-      ),
-    ).toEqual([scanOf(`${base}..${head} --not --remotes`)]);
+    const { patch, scans } = scanned(
+      `(delete) ${ZERO_OID} refs/heads/old ${base}
+` +
+        `refs/heads/x ${head} refs/heads/x ${base}
+`,
+    );
+    expect(scans).toBe(1);
+    expect(patch).toContain(CHANGE);
   });
 
   test("a leak the scanner reports fails the push", () => {
     const result = scan(`refs/heads/x ${head} refs/heads/x ${base}\n`, {
       scannerExit: 1,
     });
-    expect(result.exitCode).not.toBe(0);
-    expect(result.ranges).toEqual([scanOf(`${base}..${head} --not --remotes`)]);
-  });
-
-  test("the scanner keeps its failing exit code", () => {
-    scan(`refs/heads/x ${head} refs/heads/x ${base}\n`);
-    const args = readFileSync(argsLog, "utf-8").split("\n");
-    expect(args.filter((arg) => arg.startsWith("--exit-code"))).toEqual([]);
+    expect(result.exitCode).toBe(1);
+    expect(result.scans).toBe(1);
   });
 
   test("one unresolvable ref refuses the whole push", () => {
@@ -295,7 +286,7 @@ describe("pushed-secret scan ranges", () => {
         `refs/heads/y ${UNFETCHED_OID} refs/heads/y ${base}\n`,
     );
     expect(result.exitCode).toBe(1);
-    expect(result.ranges).toEqual([]);
+    expect(result.scans).toBe(0);
   });
 
   test("a Git without --remerge-diff refuses the scan", () => {
@@ -303,7 +294,7 @@ describe("pushed-secret scan ranges", () => {
       pathPrefix: oldGitBin,
     });
     expect(result.exitCode).toBe(1);
-    expect(result.ranges).toEqual([]);
+    expect(result.scans).toBe(0);
     expect(result.stderr).toContain("--remerge-diff is unsupported");
   });
 
@@ -312,7 +303,7 @@ describe("pushed-secret scan ranges", () => {
       pathPrefix: unreadableGitBin,
     });
     expect(result.exitCode).toBe(1);
-    expect(result.ranges).toEqual([]);
+    expect(result.scans).toBe(0);
     expect(result.stderr).toContain("cannot read the patches");
   });
 });
@@ -425,22 +416,8 @@ describe("a merge resolution", () => {
     );
     expect(result.exitCode).toBe(0);
     expect(result.stderr).toContain("cannot replay merge");
-    expect(result.ranges).toContain(
-      `--diff-merges=first-parent -n 1 ${mergeTip}`,
-    );
     expect(result.patch).toContain(CONFLICT_RESOLUTION);
     expect(result.patch).toContain(CLEAN_MERGE_ADDITION);
-  });
-
-  test("a merge the scanner did not read refuses", () => {
-    const result = scan(
-      `refs/heads/feature ${mergeTip} refs/heads/feature ${branchTip}\n`,
-      { cwd: dir, scannerScanned: "0" },
-    );
-    expect(result.exitCode).toBe(1);
-    expect(result.stderr).toContain(
-      `read 0 of 1 changed commits in merge ${mergeTip}`,
-    );
   });
 
   test("an unresolvable remote range with merges fails closed", () => {
@@ -449,7 +426,7 @@ describe("a merge resolution", () => {
       { cwd: dir },
     );
     expect(result.exitCode).toBe(1);
-    expect(result.ranges).toEqual([]);
+    expect(result.scans).toBe(0);
   });
 });
 
@@ -527,37 +504,14 @@ describe("merge replay fallback", () => {
       expect(result.patch).toContain(BRANCH_BEFORE_MERGE);
       expect(run(dir, ["git", "show-ref"])).toBe(beforeRefs);
       expect(run(dir, ["git", "status", "--porcelain"])).toBe("");
-      // Exercise the real parser and path allowlists when the tool is installed.
-      if (REAL_GITLEAKS) {
-        const realScan = () =>
-          scan(push, {
-            cwd: dir,
-            pathPrefix: replayErrorGitBin,
-            scannerBinary: REAL_GITLEAKS,
-          });
-        expect(realScan().exitCode).toBe(resolution === "secret" ? 1 : 0);
-        if (resolution === "secret") {
-          writeFileSync(
-            path.join(dir, ".gitleaks.toml"),
-            `[extend]
-useDefault = true
-[allowlist]
-condition = "AND"
-paths = ['''^resolution\\.txt$''']
-regexes = ['''sk_test_FAKE''']
-`,
-          );
-          expect(realScan().exitCode).toBe(0);
-        }
-      }
-      if (resolution === "clean") {
-        const unread = scan(push, {
+      // The real scanner reads the same patch when this host has it.
+      if (HAS_REAL_SCANNER) {
+        const real = scan(push, {
           cwd: dir,
           pathPrefix: replayErrorGitBin,
-          scannerScanned: "0",
+          real: true,
         });
-        expect(unread.exitCode).toBe(1);
-        expect(unread.stderr).toContain("read 0 of 1 changed commits in merge");
+        expect(real.exitCode).toBe(resolution === "secret" ? 1 : 0);
       }
     });
   }
@@ -583,8 +537,47 @@ regexes = ['''sk_test_FAKE''']
       },
     );
     expect(result.exitCode).toBe(0);
-    expect(result.ranges).toContain(`--diff-merges=first-parent -n 1 ${tip}`);
     expect(result.patch).toContain(MAIN_ONLY);
+  });
+});
+
+describe("patches Git would shorten or skip", () => {
+  test("a line between unchanged lines is scanned", () => {
+    const dir = initRepo("context");
+    const before = commitFile(dir, { file: "a.txt", text: "old\nkeep\nz\n" });
+    run(dir, ["git", "config", "diff.interHunkContext", "3"]);
+    const tip = commitFile(dir, {
+      file: "a.txt",
+      text: `keep\n${BRANCH_AFTER_MERGE}\nz\n`,
+    });
+    const { patch } = scan(`refs/heads/x ${tip} refs/heads/x ${before}\n`, {
+      cwd: dir,
+    });
+    expect(patch).toContain(`+${BRANCH_AFTER_MERGE}`);
+    expect(patch).not.toMatch(/^ keep$/mu);
+  });
+
+  test("what a merge of several branches adds is scanned", () => {
+    const dir = initRepo("octopus");
+    const before = commitFile(dir, { file: "base.txt", text: "base\n" });
+    for (const branch of ["one", "two"]) {
+      run(dir, ["git", "switch", "-q", "-c", branch, before]);
+      commitFile(dir, { file: `${branch}.txt`, text: `${branch}\n` });
+    }
+    run(dir, ["git", "switch", "-q", "main"]);
+    run(dir, ["git", "merge", "-q", "--no-ff", "--no-commit", "one", "two"]);
+    const tip = commitFile(dir, {
+      file: "added.txt",
+      text: `${CLEAN_MERGE_ADDITION}\n`,
+    });
+    const parents = run(dir, ["git", "show", "-s", "--format=%P", tip]);
+    expect(parents.split(" ")).toHaveLength(3);
+    const { exitCode, patch } = scan(
+      `refs/heads/main ${tip} refs/heads/main ${before}\n`,
+      { cwd: dir },
+    );
+    expect(exitCode).toBe(0);
+    expect(patch).toContain(CLEAN_MERGE_ADDITION);
   });
 });
 
@@ -598,17 +591,7 @@ describe("a host without a scanner on PATH", () => {
   // on PATH, so a scanner installed anywhere on the host stays out of reach.
   const toolsBin = path.join(root, "no-scanner-bin");
   mkdirSync(toolsBin);
-  const tools = [
-    "bash",
-    "git",
-    "dirname",
-    "mktemp",
-    "awk",
-    "sed",
-    "cat",
-    "rm",
-    "tail",
-  ];
+  const tools = ["bash", "git", "dirname", "mktemp", "awk", "sed", "cat", "rm"];
   for (const tool of tools) {
     const resolved = Bun.which(tool);
     if (resolved === null) {
@@ -621,152 +604,19 @@ describe("a host without a scanner on PATH", () => {
   }
   symlinkSync(process.execPath, path.join(toolsBin, "bun"));
   const searchPath = toolsBin;
-  const platformKey = `${process.platform}-${process.arch}`;
-  const pinnedCache = (cacheHome: string) =>
-    path.join(cacheHome, "stella", "gitleaks", GITLEAKS_VERSION, platformKey);
-
-  test("the test PATH really has no scanner", () => {
-    const probe = Bun.spawnSync(
-      [path.join(toolsBin, "bash"), "-c", "command -v gitleaks"],
-      {
-        env: { PATH: searchPath },
-      },
-    );
-    expect(probe.exitCode).not.toBe(0);
-  });
 
   test("an unverifiable scanner download refuses the push", () => {
     const cacheHome = mkdtempSync(path.join(root, "cache-"));
-    mkdirSync(pinnedCache(cacheHome), { recursive: true });
+    mkdirSync(scannerCache(cacheHome), { recursive: true });
     // A cached archive is reverified before use, so this one never runs.
     writeFileSync(
-      path.join(pinnedCache(cacheHome), "archive.tar.gz"),
+      path.join(scannerCache(cacheHome), "archive.tar.gz"),
       "not the release",
     );
     const result = scan(push, { cwd: dir, path: searchPath, cacheHome });
     // Where dependencies are installed the provisioner names the mismatch; an
-    // install-free run cannot load it. Either way nothing is scanned.
+    // install-free run cannot load it. Either way the push is refused.
     expect(result.exitCode).toBe(1);
-    expect(result.stderr).toContain(
-      "cannot provision the pinned gitleaks; secret scanning refused",
-    );
-    expect(result.ranges).toEqual([]);
-  });
-});
-
-describe("what the scanner read", () => {
-  const dir = initRepo("scanner-count");
-  const before = commitFile(dir, { file: "kept.txt", text: "one\n" });
-  publish(dir, { ref: "main", oid: before });
-  const changed = commitFile(dir, { file: "kept.txt", text: "two\n" });
-  const push = `refs/heads/x ${changed} refs/heads/x ${before}\n`;
-
-  test("a scanner that read fewer changed commits than the range refuses", () => {
-    const result = scan(push, { cwd: dir, scannerScanned: "0" });
-    expect(result.exitCode).toBe(1);
-    expect(result.stderr).toContain("read 0 of 1 changed commits");
-  });
-
-  test("a scanner that read only part of a multi-commit push refuses", () => {
-    const second = commitFile(dir, { file: "kept.txt", text: "three\n" });
-    const result = scan(`refs/heads/x ${second} refs/heads/x ${before}\n`, {
-      cwd: dir,
-      scannerScanned: "1",
-    });
-    expect(result.exitCode).toBe(1);
-    expect(result.stderr).toContain("read 1 of 2 changed commits");
-    run(dir, ["git", "reset", "-q", "--hard", changed]);
-  });
-
-  test("a scanner that reports no count refuses", () => {
-    const result = scan(push, { cwd: dir, scannerScanned: "none" });
-    expect(result.exitCode).toBe(1);
-    expect(result.stderr).toContain("did not report how many commits");
-  });
-
-  test("a scanner that read every changed commit passes", () => {
-    expect(scan(push, { cwd: dir }).exitCode).toBe(0);
-  });
-
-  // gitleaks counts none of these: no text line changes in a file it keeps.
-  test("commits without a text change in a kept file expect no scan", () => {
-    run(dir, ["git", "commit", "-q", "--allow-empty", "-m", "empty"]);
-    run(dir, ["git", "mv", "kept.txt", "moved.txt"]);
-    run(dir, ["git", "commit", "-q", "-m", "rename"]);
-    chmodSync(path.join(dir, "moved.txt"), 0o755);
-    run(dir, ["git", "commit", "-q", "-am", "mode"]);
-    writeFileSync(path.join(dir, "blob.bin"), Buffer.from([0, 1, 2]));
-    run(dir, ["git", "add", "blob.bin"]);
-    run(dir, ["git", "commit", "-q", "-m", "binary"]);
-    run(dir, ["git", "rm", "-q", "moved.txt"]);
-    run(dir, ["git", "commit", "-q", "-m", "delete"]);
-    const tip = run(dir, ["git", "rev-parse", "HEAD"]);
-    const result = scan(`refs/heads/x ${tip} refs/heads/x ${changed}\n`, {
-      cwd: dir,
-    });
-    expect(result.exitCode).toBe(0);
-  });
-});
-
-// The rule lives in the repository's config, so only the real scanner can say
-// what it matches. Hosts without the tool skip these cases.
-describe.skipIf(REAL_GITLEAKS === null)("service URL passwords", () => {
-  const CONFIG = fileURLToPath(new URL("../.gitleaks.toml", import.meta.url));
-  const REMOTE_HOST = "db.abc123.eu-central-1.rds.amazonaws.com:5432/app";
-
-  const reports = (url: string) => {
-    const result = Bun.spawnSync(
-      [
-        REAL_GITLEAKS ?? "gitleaks",
-        "stdin",
-        "--config",
-        CONFIG,
-        "--enable-rule",
-        "stella-service-uri-password",
-        "--no-banner",
-        "--exit-code=9",
-      ],
-      { stdin: Buffer.from(`url: "${url}"\n`), stderr: "pipe" },
-    );
-    if (result.exitCode !== 0 && result.exitCode !== 9) {
-      throw new Error(result.stderr.toString());
-    }
-    return result.exitCode === 9;
-  };
-
-  test.each([
-    ["postgres", "owner:kT9vQ2xLr7Wm", REMOTE_HOST],
-    ["postgresql", "owner:kT9vQ2xLr7Wm", REMOTE_HOST],
-    ["rediss", "default:kT9vQ2xLr7Wm", "cache.stll.app:6380"],
-    ["redis", ":kT9vQ2xLr7Wm", "10.0.4.12:6379"],
-    ["mysql", "owner:kT9vQ2xLr7Wm", "db.stll.app/app"],
-    ["mongodb+srv", "owner:kT9vQ2xLr7Wm", "db.stll.app/app"],
-    ["amqps", "owner:kT9vQ2xLr7Wm", "[2001:db8::1]:5671"],
-    ["postgresql+psycopg2", "owner:kT9vQ2xLr7Wm", REMOTE_HOST],
-    // A leading symbol, raw or percent-encoded, does not make a placeholder.
-    ["postgres", "owner:%21kT9vQ2xLr7Wm", REMOTE_HOST],
-    ["postgres", "owner:%24kT9vQ2xLr7Wm", REMOTE_HOST],
-    ["postgres", "owner:{kT9vQ2xLr7Wm", REMOTE_HOST],
-    // A default password is only harmless on a local service.
-    ["postgres", "postgres:postgres", REMOTE_HOST],
-    ["postgres", "owner:kT9vQ2xLr7Wm", "localhost:5432/app"],
-    // Only the host decides, not text later in the URL.
-    ["postgres", "owner:kT9vQ2xLr7Wm", `${REMOTE_HOST}?from=a@localhost`],
-    ["postgres", "owner:kT9vQ2xLr7Wm", "db.example.com.stll.app/app"],
-  ])("reports %s with %s at %s", (scheme, credentials, host) => {
-    expect(reports(`${scheme}://${credentials}@${host}`)).toBe(true);
-  });
-
-  test.each([
-    ["postgres", "stella:stella", "127.0.0.1:5432/stella"],
-    ["postgres", "postgres:postgres", "postgres:5432/stella"],
-    ["postgres", "owner:$DB_PASSWORD", REMOTE_HOST],
-    ["postgres", "owner:<password>", REMOTE_HOST],
-    ["postgres", "owner:changeme", REMOTE_HOST],
-    ["postgres", "owner:kT9vQ2xLr7Wm", "db.example.internal:5432/app"],
-    ["rediss", "user:kT9vQ2xLr7Wm", "redis.example.test:6380"],
-    ["postgres", "owner", REMOTE_HOST],
-  ])("ignores %s with %s at %s", (scheme, credentials, host) => {
-    expect(reports(`${scheme}://${credentials}@${host}`)).toBe(false);
+    expect(result.scans).toBe(0);
   });
 });

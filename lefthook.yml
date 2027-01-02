@@ -125,7 +125,7 @@ pre-push:
       run: bash scripts/pre-push-checkout.sh bun scripts/check-parser-versions.ts
     secrets:
       # The hook's stdin carries the ref updates the push would publish; the
-      # scanner scopes each gitleaks run to exactly those commits.
+      # scanner scopes each scan to exactly those commits.
       use_stdin: true
       run: bun run secrets:check:pushed
     # Main accepts only signed commits; a pull request carrying an unsigned

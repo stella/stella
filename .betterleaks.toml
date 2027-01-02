@@ -1,0 +1,93 @@
+# Secret scan of the Git hooks (scripts/secret-scan.ts). `filter` drops a finding
+# when it is true: known placeholders and generated values, each tied to the place
+# or shape that makes it harmless. scripts/secret-scan.test.ts holds both sides.
+title = "stella secret scan"
+filter = '''
+let path = attributes["path"] ?? "";
+let secret = finding["secret"];
+let rule = finding["rule_id"] ?? "";
+let host = finding["captures"]?.host ?? "";
+let user = finding["captures"]?.username ?? "";
+let isPassword = rule == "generic-password";
+let isUri = rule == "generic-credential-uri";
+let isTest = matchesAny(path, [
+  `(?:^|/)(?:__tests__|__fixtures__|tests?|fixtures?|e2e)/`,
+  `\.(?:test|spec)\.[^/]+$`
+]);
+// Places that only configure throwaway local or CI services.
+let isLocalSetup = isTest || matchesAny(path, [
+  `^\.github/workflows/`, `^\.github/ci-test-services\.yml$`, `(?:^|/)\.env\.example$`, `^docker-compose\.yml$`, `(?:^|/)Dockerfile$`, `^(?:apps/api/)?scripts/`, `^packages/runtime-mode/src/secret-examples\.generated\.ts$`
+]);
+let isDefaultValue = matchesAny(secret, [
+  `^(?:stella|postgres|test|parser|fixture|smoke|minioadmin|gotenberg|smoke-only|smtp-password|migration-smoke-password)$`
+]);
+(rule == "generic-api-key" && path == "provenance/projects/root/sbom.cdx.json" && matchesAny(finding["match"], [`APIRoute,astro/APIRoute`, `cheerio/slim`]))
+// Translated interface labels.
+|| (isPassword && matchesAny(path, [`^(?:apps|packages)/[^/]+/(?:src/)?i18n/.*\.json$`]))
+// Translation and document checksums.
+|| (path == "i18n.lock" && matchesAny(secret, [`^[0-9a-f]{32}$`]))
+|| (path == "packages/scripts/src/auth-md-spec.lock.json" && matchesAny(secret, [`^[0-9a-f]{64}$`]))
+// Generated selector code: the value is punctuation, not a password.
+|| (isPassword && path == "apps/api/src/handlers/visual-sandbox/generated/runtime.js.txt" && matchesAny(secret, [`[()\[\]:]`]))
+// Environment references and constant names.
+|| (rule == "curl-auth-user" && matchesAny(secret, [`^\$+\{[A-Z_]+\}:\$+\{[A-Z_]+\}$`]))
+|| (isPassword && matchesAny(secret, [`^(?:PLACEHOLDER_SET_ME|(?:[A-Z]+_)*PASSWORD(?:_[A-Z]+)*)$`]))
+// Policy tables keyed by password routes.
+|| (isPassword && matchesAny(secret, [`^(?:refused|step-up-method|signs-in|account|email|28P01|(?:change|forget)-password|auth\.password|otp\.forgetPassword)$`]))
+|| (isPassword && matchesAny(secret, [`^SMTP password or API key`, `^replace-with-[a-z-]+$`]))
+// Default passwords, only where a local service is configured.
+|| (isPassword && isLocalSetup && isDefaultValue)
+|| (isUri && (isDefaultValue || secret in ["dev", "admin", "unused"]) && matchesAny(host, [`^(?:localhost|127\.0\.0\.1|\[::1\]|db|postgres|redis|valkey|smoke-[a-z-]+(?:\.railway\.internal)?)$`]))
+// The word itself, in tests.
+|| (isUri && isTest && secret == "reader-secret")
+// Words that stand for a password still to be set.
+|| (isUri && matchesAny(secret, [`(?i)^(?:p|pw|pass|password|secret|user|changeme|redacted|your[_-]password)$`]))
+// Reserved hosts, and placeholder user and password pairs in tests.
+|| (isUri && matchesAny(host, [`(?i)^(?:[a-z0-9-]+\.)*(?:test|example|invalid|example\.(?:com|org|net|internal|gov))\.?$`]))
+|| (isUri && (isTest || matchesAny(path, [`^apps/desktop/src-tauri/src/detail_scrub\.rs$`])) && user in ["u", "user", "appuser"] && secret in ["p", "pw", "pass", "private", "secret", "s3cr3t"])
+// Dummy phrases in tests: plain lowercase words, never mixed case or random text.
+|| (isPassword && isTest && matchesAny(secret, [`^ ?[A-Za-z][a-z]*(?:[ ,_@-]+[a-z]+)* ?(?: [0-9]{1,3}!?)?$`]) && matchesAny(secret, [`(?i)fixture|example|password|secret|correct horse`]))
+// Descriptions of password settings, and labels that say "password".
+|| (isPassword && path == "scripts/env-catalog.ts" && matchesAny(secret, [`^(?:Password for|Postgres password|SMTP password)`]))
+|| (isPassword && path in ["apps/web/src/components/auth/sign-in-panel.logic.ts", "apps/web/src/lib/pdf/pdf-errors.ts"] && secret == "password")
+|| (isPassword && path == "apps/api/src/lib/auth/installation-sign-in.ts" && secret == "your password")
+|| (isPassword && path == "packages/transactional/i18n/langs/messages.gen.ts")
+|| (isPassword && path == "apps/api/src/tests/security/credential-column-classifications.json")
+// Passwords made of URL delimiters, for encoding tests.
+|| (isPassword && isTest && secret in ["p@ss:w/rd?#", "p@ss/1", "fixture@:@/+#", "theirs"])
+// AWS's published example key.
+|| (rule == "generic-api-key" && matchesAny(secret, [`EXAMPLEKEY$`]))
+'''
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "stella-synthetic-key"
+description = "Stella synthetic key"
+regex = '''stl_syn_[A-Za-z0-9_-]{43}'''
+keywords = ["stl_syn_"]
+
+# Beside the built-in URL rule, which misses schemes that name a driver and
+# passwords that look like a template.
+[[rules]]
+id = "stella-service-uri-password"
+description = "Password in a database, cache or queue connection URL"
+regex = '''(?i)\b(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|rediss?|amqps?)(?:\+[a-z0-9]+)?://[^:/@\s'"`]*:([^/@\s'"`]+)@(?:\[[0-9a-f:.]+\]|[a-z0-9][a-z0-9._-]*)'''
+keywords = ["postgres", "mysql", "mariadb", "mongodb", "redis", "amqp"]
+filter = '''
+// Interpolated values and documentation placeholders are not literals.
+matchesAny(finding["secret"], [
+  `\$\{[^}]+\}`,
+  `^\$(?:[A-Z][A-Z0-9_]*|[a-z][a-z_]*)$`,
+  `^<[^<>]+>$`,
+  `^\{\{?[^{}]+\}\}?$`,
+  `^(?i:p|pw|pass|password|secret|user|changeme|redacted|your[_-]password|x+|\*+|\.+)$`
+])
+|| matchesAny(finding["match"], [
+  // Default passwords of services that exist only on the machine running them.
+  `://[^:/@]*:(?:stella|postgres|fixture|smoke|smoke-only|test|dev|admin|parser|unused)@(?:localhost|127\.0\.0\.1|\[::1\]|db|postgres|redis|valkey|smoke-[a-z-]+(?:\.railway\.internal)?)$`,
+  // Reserved names (RFC 2606, RFC 6761) never resolve to a real service.
+  `(?i)@(?:[a-z0-9-]+\.)*(?:test|example|invalid|example\.(?:com|org|net|internal))\.?$`
+])
+'''

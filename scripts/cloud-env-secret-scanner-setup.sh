@@ -4,17 +4,17 @@
 set -uo pipefail
 
 skip() {
-  echo "gitleaks NOT installed: $*" >&2
+  echo "betterleaks NOT installed: $*" >&2
   exit 0
 }
 
 command -v bun >/dev/null 2>&1 || skip "Bun is required to provision the pinned scanner"
 SCRIPT_DIR="$(cd -- "$(dirname -- "$0")" && pwd)" || skip "cannot locate provisioner"
-SCANNER="$(bun "$SCRIPT_DIR/gitleaks.ts")" || skip "provisioning failed"
+SCANNER="$(bun "$SCRIPT_DIR/betterleaks.ts")" || skip "provisioning failed"
 [ -f "$SCANNER" ] && [ -x "$SCANNER" ] || skip "provisioner returned no executable"
 
-if [ "$SCANNER" = /usr/local/bin/gitleaks ]; then
-  echo "gitleaks already available at $SCANNER"
+if [ "$SCANNER" = /usr/local/bin/betterleaks ]; then
+  echo "betterleaks already available at $SCANNER"
   exit 0
 fi
 
@@ -27,5 +27,5 @@ else
 fi
 
 $SUDO install -d -m 755 /usr/local/bin || skip "cannot create /usr/local/bin"
-$SUDO install -m 755 "$SCANNER" /usr/local/bin/gitleaks || skip "cannot write /usr/local/bin/gitleaks"
-echo "gitleaks installed at /usr/local/bin/gitleaks"
+$SUDO install -m 755 "$SCANNER" /usr/local/bin/betterleaks || skip "cannot write /usr/local/bin/betterleaks"
+echo "betterleaks installed at /usr/local/bin/betterleaks"
