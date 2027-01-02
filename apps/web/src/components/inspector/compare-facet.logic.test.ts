@@ -29,6 +29,7 @@ const version = ({
   description: null,
   diffWordsAdded: null,
   diffWordsRemoved: null,
+  importOrigin: null,
   sourceKind,
   browserDownload: null,
   unresolvedTrackedChanges: null,

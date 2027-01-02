@@ -4,6 +4,8 @@ import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { placeOfComment } from "@stll/api-contract/document-comment";
+import { blockAtPlace } from "@stll/api-contract/document-place";
+import type { DocumentPlace } from "@stll/api-contract/document-place";
 import type { DocxEditorRef } from "@stll/folio-react";
 import {
   useExternalSyncEffect,
@@ -31,6 +33,9 @@ type ScrollEditor = Pick<
     getView: () => object | null;
     getLayout: () => { pages: readonly unknown[] } | null;
   } | null;
+  createAIEditSnapshot: () => {
+    blocks: readonly { id: string; text: string }[];
+  } | null;
 };
 
 type BlockTarget = {
@@ -40,16 +45,21 @@ type BlockTarget = {
   seq?: number;
 };
 type Target =
-  BlockTarget | { type: "comment"; commentKey: string; seq: number };
+  | BlockTarget
+  | { type: "comment"; commentKey: string; seq: number }
+  | { type: "place"; place: DocumentPlace; seq: number };
 
 /** Whether a request made through the store is still the one it asks for. */
 const isCurrent = ({ seq, type }: Target): boolean => {
   if (seq === undefined) {
     return true;
   }
-  const { pendingBlockScroll, pendingDocxComment } =
-    useInspectorCommandStore.getState();
-  const asked = type === "block" ? pendingBlockScroll : pendingDocxComment;
+  const state = useInspectorCommandStore.getState();
+  const asked = {
+    block: state.pendingBlockScroll,
+    comment: state.pendingDocxComment,
+    place: state.pendingDocxPlace,
+  }[type];
   return asked?.seq === seq;
 };
 
@@ -80,8 +90,22 @@ const showComment = (editor: ScrollEditor, commentKey: string): boolean => {
   return true;
 };
 
+/** Shows the whole paragraph. False when the document no longer has it. */
+const showPlace = (editor: ScrollEditor, place: DocumentPlace): boolean => {
+  const block = blockAtPlace(
+    editor.createAIEditSnapshot()?.blocks ?? [],
+    place,
+  );
+  return (
+    block !== null &&
+    editor.highlightPassage({ blockId: block.id, text: block.text }) !== "none"
+  );
+};
+
+type Gone = { comment: () => void; place: () => void };
+
 const createBlockScroll = (
-  onCommentGone: () => void,
+  onGone: Gone,
   navigated: ((reveal?: () => void) => void) | undefined,
 ) => {
   let editor: ScrollEditor | null = null;
@@ -144,9 +168,21 @@ const createBlockScroll = (
         if (showComment(editor, target.commentKey)) {
           navigated?.();
         } else {
-          onCommentGone();
+          onGone.comment();
         }
         useInspectorCommandStore.getState().clearPendingDocxComment(target.seq);
+        return;
+      case "place":
+        if (showPlace(editor, target.place)) {
+          navigated?.(() => {
+            if (editor) {
+              showPlace(editor, target.place);
+            }
+          });
+        } else {
+          onGone.place();
+        }
+        useInspectorCommandStore.getState().clearPendingDocxPlace(target.seq);
         return;
       default:
         target satisfies never;
@@ -174,11 +210,18 @@ export const useDocxBlockScroll = (fieldId: string) => {
   const onCommentGone = useLatestCallback(() =>
     notifyUserProblem("expected", t("folio.comments.gone")),
   );
+  const onPlaceGone = useLatestCallback(() =>
+    notifyUserProblem("expected", t("fileDetail.changeNotInDocument")),
+  );
   const [scroll] = useKeyedState(fieldId, () =>
-    createBlockScroll(onCommentGone, place?.navigated),
+    createBlockScroll(
+      { comment: onCommentGone, place: onPlaceGone },
+      place?.navigated,
+    ),
   );
   const pending = useInspectorCommandStore((s) => s.pendingBlockScroll);
   const comment = useInspectorCommandStore((s) => s.pendingDocxComment);
+  const change = useInspectorCommandStore((s) => s.pendingDocxPlace);
 
   useExternalSyncEffect(() => {
     if (
@@ -203,6 +246,15 @@ export const useDocxBlockScroll = (fieldId: string) => {
       });
     }
   }, [comment, fieldId, scroll]);
+
+  useExternalSyncEffect(() => {
+    if (
+      change?.tabId === fieldId &&
+      useInspectorCommandStore.getState().pendingDocxPlace?.seq === change.seq
+    ) {
+      scroll.request({ type: "place", place: change.place, seq: change.seq });
+    }
+  }, [change, fieldId, scroll]);
 
   useExternalSyncEffect(() => {
     // `FOLIO_SCROLL_EVENT` isn't in the WindowEventMap because it's

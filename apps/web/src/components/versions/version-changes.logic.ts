@@ -1,8 +1,9 @@
-import { panic } from "better-result";
-
 import type { ReviewDiffSegment } from "@stll/ui/review-diff-text";
 
 import type { VersionDiffSegment } from "@/components/versions/version-list";
+import type { versionChangesOptions } from "@/lib/workspaces/queries/entity-versions";
+
+type VersionChangesQuery = ReturnType<typeof versionChangesOptions>;
 
 const WORDS_BEFORE = 3;
 const WORDS_AFTER = 3;
@@ -124,7 +125,7 @@ const spaced = (change: readonly ReviewDiffSegment[]): ReviewDiffSegment[] => {
 };
 
 /** The edits of one paragraph, each with a few words around it. */
-const changesInParagraph = (
+export const changesInParagraph = (
   paragraph: readonly Run[],
 ): ReviewDiffSegment[][] => {
   const runs = withWholeNumbers(paragraph);
@@ -157,70 +158,99 @@ const changesInParagraph = (
   return changes.map(spaced);
 };
 
-/** One edit, under the clause heading it stands below where that is certain. */
-export type VersionChange = {
-  heading: string | null;
-  segments: readonly ReviewDiffSegment[];
+export type VersionChanges = Awaited<
+  ReturnType<NonNullable<VersionChangesQuery["queryFn"]>>
+>["changes"];
+export type VersionChangeSection = VersionChanges["sections"][number];
+
+const LONG_PARAGRAPH_CHARS = 700;
+
+/** A paragraph with its edits; of a very long one, only the words around them. */
+export const paragraphSegments = (
+  runs: readonly Run[],
+): ReviewDiffSegment[] => {
+  const length = runs.reduce((sum, { text }) => sum + text.length, 0);
+  return length > LONG_PARAGRAPH_CHARS
+    ? changesInParagraph(runs).flatMap((change, index) =>
+        index === 0
+          ? change
+          : [{ type: "equal" as const, text: " " }, ...change],
+      )
+    : spaced(
+        withWholeNumbers(runs).map(({ kind, text }) => ({
+          type: TYPES[kind],
+          text,
+        })),
+      );
 };
 
-const HEADING_MAX_LENGTH = 80;
+/** The telling edit of a clause, in a few words. */
+export const excerptSegments = (runs: readonly Run[]): ReviewDiffSegment[] =>
+  changesInParagraph(runs).at(0) ?? [];
 
-/**
- * A short line with no sentence ending. Only the line right above an edit
- * counts: further up, a heading may belong to another clause, and naming the
- * wrong clause is worse than naming none.
- */
-const isHeading = (line: string) =>
-  line.length <= HEADING_MAX_LENGTH &&
-  /\p{L}/u.test(line) &&
-  !/[.,;:!?…]$/u.test(line);
+const CLAUSES_AT_A_GLANCE = 3;
+/** What a reader looks for first. */
+const WEIGHT = {
+  clause: 3,
+  figure: 2,
+  wording: 1,
+  minor: 0,
+} as const satisfies Record<VersionChangeSection["kind"], number>;
 
-const lines = (text: string) =>
-  text
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean);
-
-/** A new or removed passage that brings its own heading shows it as one. */
-const wholePassage = (
-  type: "insert" | "delete",
-  text: string,
-  above: string | null,
-): VersionChange => {
-  const [first, ...rest] = lines(text);
-  return first !== undefined && rest.length > 0 && isHeading(first)
-    ? { heading: first, segments: [{ type, text: rest.join(" ") }] }
-    : { heading: above, segments: [{ type, text }] };
+/** The few clauses a closed version shows, still in document order. */
+export const clausesAtAGlance = (
+  sections: readonly VersionChangeSection[],
+): VersionChangeSection[] => {
+  const first = new Set(
+    sections
+      .toSorted((a, b) => WEIGHT[b.kind] - WEIGHT[a.kind] || b.edits - a.edits)
+      .slice(0, CLAUSES_AT_A_GLANCE),
+  );
+  return sections.filter((section) => first.has(section));
 };
 
-/** What a version changed, in the document's own words and order. */
-export const versionChanges = (
-  segments: readonly VersionDiffSegment[],
-): VersionChange[] => {
-  let above: string | null = null;
-  return segments.flatMap((segment): VersionChange[] => {
-    const heading = above;
-    above = null;
-    switch (segment.kind) {
-      case "changed":
-        return changesInParagraph(segment.runs).map((change) => ({
-          heading,
-          segments: change,
-        }));
-      case "added":
-        return [wholePassage("insert", segment.text, heading)];
-      case "removed":
-        return [wholePassage("delete", segment.text, heading)];
-      case "unchanged": {
-        const last = lines(segment.text).at(-1);
-        above = last !== undefined && isHeading(last) ? last : null;
-        return [];
-      }
-      case "gap":
-        return [];
-      default:
-        segment satisfies never;
-        return panic("Unhandled diff segment");
+const RUN_FROM = 3;
+
+/** What stands in one row of the list: a clause, or a run of neighbours that
+ *  were all added or all removed, such as a schedule. */
+export type ClauseRow =
+  | { type: "clause"; section: VersionChangeSection }
+  | {
+      type: "run";
+      status: "added" | "removed";
+      sections: readonly [VersionChangeSection, ...VersionChangeSection[]];
+    };
+
+export const clauseRows = (
+  sections: readonly VersionChangeSection[],
+): ClauseRow[] => {
+  const rows: ClauseRow[] = [];
+  let at = 0;
+  while (at < sections.length) {
+    const first = sections[at];
+    if (first === undefined) {
+      break;
     }
-  });
+    const { status } = first;
+    let end = at + 1;
+    while (
+      sections[end]?.status === status &&
+      sections[end]?.index === first.index + end - at
+    ) {
+      end += 1;
+    }
+    if ((status === "added" || status === "removed") && end - at >= RUN_FROM) {
+      rows.push({
+        type: "run",
+        status,
+        sections: [first, ...sections.slice(at + 1, end)],
+      });
+    } else {
+      for (const section of sections.slice(at, end)) {
+        rows.push({ type: "clause", section });
+      }
+    }
+    at = end;
+  }
+  return rows;
 };

@@ -367,5 +367,9 @@ export const IDEMPOTENCY_IN_PROGRESS_CODE = "idempotency_in_progress" as const;
 
 export const IDEMPOTENCY_KEY_REUSED_CODE = "idempotency_key_reused" as const;
 
+/** The version has fewer changed sections than the one asked for. */
+export const VERSION_CHANGE_SECTION_NOT_FOUND_ERROR_CODE =
+  "version_change_section_not_found" as const;
+
 export const SAVED_SEARCH_NOT_FOUND_ERROR_CODE =
   "saved_search_not_found" as const;

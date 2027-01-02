@@ -60,6 +60,7 @@ import listUnsavedCopies from "@/api/handlers/entities/unsaved-copies/list";
 import uploadEntity, {
   uploadGeneratedDocument,
 } from "@/api/handlers/entities/upload";
+import versionChangeSection from "@/api/handlers/entities/versions/changes/get";
 import deleteVersion from "@/api/handlers/entities/versions/delete";
 import updateVersionDescription from "@/api/handlers/entities/versions/description/update";
 import versionDiff from "@/api/handlers/entities/versions/diff";
@@ -167,6 +168,9 @@ const entities = routes({
   },
   "/entity/:entityId/ocr": { POST: requestOcr },
   "/entity/:entityId/versions/:versionId/diff": { GET: versionDiff },
+  "/entity/:entityId/versions/:versionId/changes/:section": {
+    GET: versionChangeSection,
+  },
   "/entity/:entityId/versions/:versionId/summarize": {
     POST: versionSummarize,
   },

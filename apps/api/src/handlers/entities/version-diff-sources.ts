@@ -11,6 +11,7 @@ import { Result } from "better-result";
 import { and, desc, eq, inArray, isNull, lt } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
+import type { ExtractedParagraph } from "@stll/docx-engine/types";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { entityVersions, fields } from "@/api/db/schema";
@@ -205,8 +206,10 @@ export const loadEntityVersionDiffSources = async function* ({
           .map((p) => p.text)
           .join("\n");
         let prevText = "";
+        let prevParagraphs: ExtractedParagraph[] = [];
         if (previousFile && previousFile.id === currentFile.id) {
           prevText = currentText;
+          prevParagraphs = currentExtracted.paragraphs;
         } else if (loadedFiles.prevStored !== null) {
           const prevExtracted = await extractDocxDocument(
             loadedFiles.prevStored,
@@ -216,8 +219,14 @@ export const loadEntityVersionDiffSources = async function* ({
             },
           );
           prevText = prevExtracted.paragraphs.map((p) => p.text).join("\n");
+          prevParagraphs = prevExtracted.paragraphs;
         }
-        return { currentText, prevText };
+        return {
+          currentText,
+          currentParagraphs: currentExtracted.paragraphs,
+          prevText,
+          prevParagraphs,
+        };
       },
       catch: readVersionError,
     }),

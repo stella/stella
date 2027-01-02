@@ -45,19 +45,17 @@ import { cn } from "@stll/ui/utils";
 
 import { downloadTabFile } from "@/components/inspector/file-download-service";
 import { RecoveryDrafts } from "@/components/inspector/recovery-drafts";
+import { useShowInDocument } from "@/components/inspector/use-show-in-document";
 import { isMenuNavigationKey } from "@/components/menu-input-keys";
 import { UnresolvedTrackedChanges } from "@/components/versions/unresolved-tracked-changes";
 import { countUnresolvedTrackedChanges } from "@/components/versions/unresolved-tracked-changes.logic";
-import { versionChanges } from "@/components/versions/version-changes.logic";
+import type { VersionChangesState } from "@/components/versions/version-changes-view";
+import type { VersionChanges } from "@/components/versions/version-changes.logic";
 import { VersionEntry } from "@/components/versions/version-entry";
-import type { VersionChangesView } from "@/components/versions/version-entry";
 import { groupVersions } from "@/components/versions/version-groups.logic";
 import { versionDisplayLabel } from "@/components/versions/version-label";
 import { VersionSummaryBlock } from "@/components/versions/version-list";
-import type {
-  AsyncContent,
-  VersionDiffSegment,
-} from "@/components/versions/version-list";
+import type { AsyncContent } from "@/components/versions/version-list";
 import {
   EndingTextQuestion,
   useEndingText,
@@ -83,6 +81,7 @@ import { isUnsavedTextRefusal } from "@/lib/workspaces/mutations/entities.logic"
 import {
   type EntityVersion as Version,
   entityVersionsKeys,
+  versionChangeSectionOptions,
   versionChangesOptions,
 } from "@/lib/workspaces/queries/entity-versions";
 
@@ -401,7 +400,7 @@ export const VersionsSidebar = ({
       {/* Version list */}
       <ScrollArea className="flex-1" viewportRef={viewportRef}>
         <RecoveryDrafts entityId={entityId} workspaceId={workspaceId} />
-        <ol className="flex flex-col gap-1 p-2">
+        <ol className="flex flex-col gap-3 p-3">
           {groups.map((group) =>
             group.type === "version" ? (
               renderVersion(group.version)
@@ -588,13 +587,15 @@ const VersionItem = ({
   const [element, setElement] = useState<HTMLLIElement | null>(null);
   const isNear = useIntersecting(element, { once: true, rootMargin: "200px" });
   const hasText = version.file?.mimeType === DOCX_MIME_TYPE;
+  const inDocument = useShowInDocument({ entityId, fieldId: currentFieldId });
+  const changesKey = {
+    workspaceId,
+    entityId,
+    versionId: version.id,
+    previousVersionId: previousVersionId ?? "",
+  };
   const changes = useQuery({
-    ...versionChangesOptions({
-      workspaceId,
-      entityId,
-      versionId: version.id,
-      previousVersionId: previousVersionId ?? "",
-    }),
+    ...versionChangesOptions(changesKey),
     enabled: isNear && hasText && previousVersionId !== null,
   });
   const origin = version.importOrigin;
@@ -633,7 +634,11 @@ const VersionItem = ({
           ]
             .filter((part) => part !== null)
             .join(" · ")}
-          changes={changesView(changes, hasText && previousVersionId !== null)}
+          changes={changesView(changes, hasText && previousVersionId !== null, {
+            inDocument,
+            sectionOptions: (section) =>
+              versionChangeSectionOptions({ ...changesKey, section }),
+          })}
           details={
             <VersionDetails
               isCurrent={isCurrent}
@@ -663,9 +668,7 @@ const VersionItem = ({
                 }
           }
           ref={setElement}
-          versionLabel={t("common.versionLabel", {
-            version: String(version.versionNumber),
-          })}
+          versionNumber={version.versionNumber}
           warning={
             countUnresolvedTrackedChanges(version.unresolvedTrackedChanges) >
             0 ? (
@@ -815,15 +818,18 @@ const VersionItem = ({
   );
 };
 
+type ReadyChanges = Extract<VersionChangesState, { status: "ready" }>;
+
 const changesView = (
-  query: UseQueryResult<VersionDiffSegment[], unknown>,
+  query: UseQueryResult<{ changes: VersionChanges }, unknown>,
   canCompare: boolean,
-): VersionChangesView => {
+  reading: Pick<ReadyChanges, "inDocument" | "sectionOptions">,
+): VersionChangesState => {
   if (!canCompare) {
     return { status: "none" };
   }
   if (query.data !== undefined) {
-    return { status: "ready", changes: versionChanges(query.data) };
+    return { status: "ready", changes: query.data.changes, ...reading };
   }
   return query.isError ? { status: "failed" } : { status: "loading" };
 };
@@ -957,7 +963,7 @@ const VersionsBetween = ({ versions, children }: VersionsBetweenProps) => {
         )
       : "";
   return (
-    <li className="ps-3">
+    <li>
       <Button
         aria-expanded={isOpen}
         onClick={() => setIsOpen(!isOpen)}
@@ -967,9 +973,7 @@ const VersionsBetween = ({ versions, children }: VersionsBetweenProps) => {
         <DisclosureChevron className="size-3.5" open={isOpen} />
         {t("fileDetail.versionsBetween", { count: versions.length, dates })}
       </Button>
-      {isOpen && (
-        <ol className="ms-4 flex flex-col gap-1 border-s ps-1">{children}</ol>
-      )}
+      {isOpen && <ol className="flex flex-col gap-3 pt-2">{children}</ol>}
     </li>
   );
 };

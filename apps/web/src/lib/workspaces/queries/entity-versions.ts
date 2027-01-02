@@ -213,7 +213,44 @@ export const versionChangesOptions = ({
           .entity({ entityId })
           .versions({ versionId: toSafeId<"entityVersion">(versionId) })
           .diff.get({ fetch: { signal } });
-        return unwrapApiResponse(response).segments;
+        const { changes } = unwrapApiResponse(response);
+        return { changes };
+      },
+    }),
+    {
+      resources: [RESOURCE_TYPE.ENTITY_VERSION],
+      scope: { type: "workspace", workspaceId },
+    },
+  );
+
+/** The changed paragraphs of one clause, read as somebody opens it. */
+export const versionChangeSectionOptions = ({
+  workspaceId,
+  entityId,
+  versionId,
+  previousVersionId,
+  section,
+}: VersionChangesKey & { section: number }) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: [
+        "entity-version-changes",
+        workspaceId,
+        entityId,
+        versionId,
+        previousVersionId,
+        section,
+      ],
+      staleTime: Number.POSITIVE_INFINITY,
+      retry: shouldRetryAPIRequest,
+      queryFn: async ({ signal }) => {
+        const response = await api
+          .entities({ workspaceId })
+          .entity({ entityId })
+          .versions({ versionId: toSafeId<"entityVersion">(versionId) })
+          .changes({ section })
+          .get({ fetch: { signal } });
+        return unwrapApiResponse(response);
       },
     }),
     {

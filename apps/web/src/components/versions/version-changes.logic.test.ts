@@ -4,7 +4,13 @@ import type { ReviewDiffSegment } from "@stll/ui/review-diff-text";
 
 import type { VersionDiffSegment } from "@/components/versions/version-list";
 
-import { versionChanges } from "./version-changes.logic";
+import {
+  changesInParagraph,
+  clauseRows,
+  clausesAtAGlance,
+  paragraphSegments,
+} from "./version-changes.logic";
+import type { VersionChangeSection } from "./version-changes.logic";
 
 type Runs = Extract<VersionDiffSegment, { kind: "changed" }>["runs"];
 
@@ -15,10 +21,7 @@ const MARKS = {
 };
 const read = (change: readonly ReviewDiffSegment[]) =>
   change.map(({ type, text }) => MARKS[type](text)).join("");
-const changed = (runs: Runs) =>
-  versionChanges([{ kind: "changed", runs }]).map(({ segments }) =>
-    read(segments),
-  );
+const changed = (runs: Runs) => changesInParagraph(runs).map(read);
 
 test("an edit inside an amount shows both whole amounts", () => {
   expect(
@@ -97,43 +100,74 @@ test("edits far apart are separate changes, close ones are one", () => {
   ]);
 });
 
-test("unchanged context is never a change", () => {
-  expect(
-    versionChanges([
-      { kind: "unchanged", text: "1. Subject" },
-      { kind: "gap", text: "" },
-    ]),
-  ).toEqual([]);
+const DAYS: Runs = [
+  { kind: "same", text: "Lhůta je " },
+  { kind: "del", text: "14" },
+  { kind: "ins", text: "21" },
+  { kind: "same", text: " dnů od potvrzení objednávky dodavatelem." },
+];
+const clause = (
+  heading: string,
+  kind: VersionChangeSection["kind"],
+  edits = 1,
+): VersionChangeSection => ({
+  index: 0,
+  area: "body",
+  heading,
+  status: "edited",
+  kind,
+  edits,
+  excerpt: [],
+  place: null,
 });
 
-test("a change names the clause heading right above it, and no other", () => {
-  const edit = {
-    kind: "changed",
-    runs: [
-      { kind: "del", text: "14" },
-      { kind: "ins", text: "21" },
-    ],
-  } as const satisfies VersionDiffSegment;
-  const headings = (text: string) =>
-    versionChanges([
-      { kind: "unchanged", text },
-      { ...edit, runs: [...edit.runs] },
-    ]).map(({ heading }) => heading);
-  expect(headings("2. Dodací lhůta")).toEqual(["2. Dodací lhůta"]);
-  expect(headings("6. Rozhodné právo\nSmlouva se řídí českým právem.")).toEqual(
-    [null],
+test("an opened paragraph keeps all its words", () => {
+  expect(read(paragraphSegments(DAYS))).toBe(
+    "Lhůta je [-14-] [+21+] dnů od potvrzení objednávky dodavatelem.",
   );
 });
 
-test("a new clause brings its own heading", () => {
+test("a very long paragraph shows only the words around its edits", () => {
+  const long = { kind: "same" as const, text: " slovo".repeat(400) };
+  expect(read(paragraphSegments([long, ...DAYS, long])).length).toBeLessThan(
+    120,
+  );
+});
+
+test("a closed version shows whole clauses, then figures, in document order", () => {
   expect(
-    versionChanges([
-      { kind: "added", text: "5. Odpovědnost\nOdpovědnost je omezena." },
-    ]),
-  ).toEqual([
-    {
-      heading: "5. Odpovědnost",
-      segments: [{ type: "insert", text: "Odpovědnost je omezena." }],
-    },
-  ]);
+    clausesAtAGlance([
+      clause("1. Oznámení", "wording", 40),
+      clause("2. Lhůta", "figure"),
+      clause("3. Jakost", "wording", 12),
+      clause("4. Mlčenlivost", "clause"),
+      clause("5. Audit", "clause"),
+    ]).map(({ heading }) => heading),
+  ).toEqual(["2. Lhůta", "4. Mlčenlivost", "5. Audit"]);
+});
+
+test("neighbours removed or added together take one row", () => {
+  const neighbours = <Status extends string>(status: Status, count: number) =>
+    Array.from({ length: count }, () => status);
+  const sections = [
+    ...neighbours("edited", 1),
+    ...neighbours("removed", 3),
+    ...neighbours("added", 2),
+    ...neighbours("moved", 3),
+  ].map((status, index) => ({
+    ...clause(String(index), "clause"),
+    index,
+    status,
+  }));
+  const told = (given: typeof sections) =>
+    clauseRows(given).map((row) =>
+      row.type === "run"
+        ? `${row.status} ${row.sections.length}`
+        : row.section.heading,
+    );
+  expect(told(sections)).toEqual(["0", "removed 3", "4", "5", "6", "7", "8"]);
+  // An unchanged clause between them parts the run.
+  expect(told(sections.filter(({ index }) => index !== 2))).not.toContain(
+    "removed 2",
+  );
 });

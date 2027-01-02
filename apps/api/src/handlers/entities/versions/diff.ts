@@ -10,6 +10,7 @@ import {
   requestTimeoutFor,
 } from "@/api/lib/load/request-time-limits";
 import { buildLineDiffSegments } from "@/api/lib/text-diff";
+import { buildVersionChanges } from "@/api/lib/version-changes";
 
 const config = {
   effect: "unverified",
@@ -61,6 +62,10 @@ const versionDiff = createSafeHandler(
 
     return Result.ok({
       segments: buildLineDiffSegments(sources.prevText, sources.currentText),
+      changes: buildVersionChanges(
+        sources.prevParagraphs,
+        sources.currentParagraphs,
+      ),
     });
   },
 );

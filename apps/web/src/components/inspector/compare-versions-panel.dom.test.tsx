@@ -31,6 +31,7 @@ const version = (versionNumber: number): EntityVersion => ({
   description: null,
   diffWordsAdded: null,
   diffWordsRemoved: null,
+  importOrigin: null,
   sourceKind: "upload",
   browserDownload: null,
   unresolvedTrackedChanges: null,

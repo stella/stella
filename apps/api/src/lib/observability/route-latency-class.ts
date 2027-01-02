@@ -302,6 +302,8 @@ export const ROUTE_LATENCY_CLASSES = {
     "download",
   "GET /v1/entities/:workspaceId/entity/:entityId/versions": "crud",
   "GET /v1/entities/:workspaceId/entity/:entityId/versions/:versionId": "crud",
+  "GET /v1/entities/:workspaceId/entity/:entityId/versions/:versionId/changes/:section":
+    "crud",
   "GET /v1/entities/:workspaceId/entity/:entityId/versions/:versionId/diff":
     "crud",
   "GET /v1/entities/:workspaceId/files": "crud",
