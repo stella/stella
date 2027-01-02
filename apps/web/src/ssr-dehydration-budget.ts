@@ -114,6 +114,83 @@ export const boundedJsonBytes = (
   return bytes;
 };
 
+/**
+ * The deepest a read's data may nest to travel in the page. The page's
+ * serializer accepts 64 levels in all; the levels left over hold the router
+ * state around a query's data.
+ */
+export const SSR_DEHYDRATED_DEPTH_MAX = 48;
+
+/** What the serializer descends into, one level below `value`. */
+const entriesOf = (value: object): Iterable<unknown> => {
+  if (value instanceof Map) {
+    const map: ReadonlyMap<unknown, unknown> = value;
+    return [...map.keys(), ...map.values()];
+  }
+  return value instanceof Set ? value : Object.values(value);
+};
+
+/**
+ * Whether no value in `value` sits more than `maxDepth` levels below it. An
+ * object reached twice is walked again only from a deeper place, so shared
+ * objects and cycles end.
+ */
+export const nestsWithin = (value: unknown, maxDepth: number): boolean => {
+  const deepest = new Map<object, number>();
+  const stack: { value: unknown; depth: number }[] = [{ value, depth: 0 }];
+  for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
+    const { depth } = next;
+    if (depth > maxDepth) {
+      return false;
+    }
+    if (typeof next.value !== "object" || next.value === null) {
+      continue;
+    }
+    if ((deepest.get(next.value) ?? -1) >= depth) {
+      continue;
+    }
+    deepest.set(next.value, depth);
+    for (const entry of entriesOf(next.value)) {
+      stack.push({ value: entry, depth: depth + 1 });
+    }
+  }
+  return true;
+};
+
+type DehydrationDepthBoundOptions = {
+  maxDepth: number;
+  shouldDehydrate: (query: Query) => boolean;
+  /** Called once, for the first query the bound leaves out. */
+  onTooDeep: (query: Query) => void;
+};
+
+/**
+ * `shouldDehydrate`, less the queries whose data nests past `maxDepth`. The
+ * browser reads such a query again itself, as it reads any query the page
+ * did not carry.
+ */
+export const createDehydrationDepthBound = ({
+  maxDepth,
+  shouldDehydrate,
+  onTooDeep,
+}: DehydrationDepthBoundOptions) => {
+  let reported = false;
+  return (query: Query): boolean => {
+    // Size first: a capped render then walks only data that fits its cap.
+    if (!shouldDehydrate(query)) {
+      return false;
+    }
+    if (nestsWithin(query.state.data, maxDepth)) {
+      return true;
+    }
+    if (!reported) {
+      reported = true;
+      onTooDeep(query);
+    }
+    return false;
+  };
+};
+
 type ServerDehydrationBudgetOptions = {
   maxBytes: number;
   /** Called once, for the first query the budget leaves out. */
