@@ -1,3 +1,5 @@
+import * as v from "valibot";
+
 // Three dot-separated base64url segments, each long enough to be a real token
 // (>= 10 chars), so version strings ("1.2.3") and IPv4 literals never match.
 const JWT_REGEX =
@@ -139,7 +141,7 @@ const SECRET_KEY_NAME = "(?:aws[_ -]?)?secret[_ -]?access[_ -]?key";
 const SECRET_KEY_SEPARATOR = String.raw`\\?["']?(?:\s{0,8}(?:[:=]>?|>)\s{0,8}|\s{1,8})\\?["']?`;
 const SECRET_KEY_CHARACTERS = "[A-Za-z0-9/+]";
 const SECRET_KEY_REGEX = new RegExp(
-  `(${SECRET_KEY_NAME_START}${SECRET_KEY_NAME}${SECRET_KEY_SEPARATOR})(${SECRET_KEY_CHARACTERS}{40})(?![A-Za-z0-9/+=_-]|\\.[A-Za-z0-9])`,
+  `(${SECRET_KEY_NAME_START}${SECRET_KEY_NAME}${SECRET_KEY_SEPARATOR})(${SECRET_KEY_CHARACTERS}{40})(?![A-Za-z0-9/+=])`,
   "giu",
 );
 /** A commit or another hash in hex has letters of one case only. */
@@ -192,10 +194,16 @@ export const sanitizeFieldCredentials = (
   name: string,
   value: string,
 ): string => {
-  const start = `"${name}":"`;
-  const pair = redactSecretKeys(`${start}${value}"`, markRedacted);
+  const field = `${JSON.stringify(name)}:`;
+  const pair = `${field}${JSON.stringify(value)}`;
+  const masked = redactSecretKeys(pair, markRedacted);
+  if (masked === pair) {
+    return sanitizeOutputCredentials(value);
+  }
+  // The name may hold a key too, so it is measured as it was masked.
+  const maskedField = redactSecretKeys(field, markRedacted);
   return sanitizeOutputCredentials(
-    pair.startsWith(start) ? pair.slice(start.length, -1) : value,
+    v.parse(v.string(), JSON.parse(masked.slice(maskedField.length))),
   );
 };
 
@@ -248,7 +256,7 @@ const OPEN_CREDENTIAL_REGEXES = [
     "iu",
   ),
   new RegExp(
-    `${SECRET_KEY_NAME_START}${SECRET_KEY_NAME}(?:\\\\?["']?|${SECRET_KEY_SEPARATOR}${SECRET_KEY_CHARACTERS}{0,40}\\.?|\\\\?["']?\\s{0,8}[:=]?>?)$`,
+    `${SECRET_KEY_NAME_START}${SECRET_KEY_NAME}(?:\\\\?["']?|${SECRET_KEY_SEPARATOR}${SECRET_KEY_CHARACTERS}{0,40}|\\\\?["']?\\s{0,8}[:=]?>?)$`,
     "iu",
   ),
   new RegExp(
@@ -256,7 +264,7 @@ const OPEN_CREDENTIAL_REGEXES = [
     "iu",
   ),
   // An escape or a color code, after which a name may start.
-  /\\$/u,
+  /\\[nrt]?$/u,
   /\[[0-9;]{0,16}$/u,
   /:\/{0,2}$/u,
   /:\/\/[^\s/?#@"`<>\\[\]{}|^]+$/u,

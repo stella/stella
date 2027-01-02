@@ -144,7 +144,10 @@ const SECRET_KEY_LINES: readonly ((key: string) => string)[] = [
   (key) => `{ secretAccessKey: '${key}' }`,
   (key) => `<SecretAccessKey>${key}</SecretAccessKey>`,
   (key) => `Secret access key: ${key}.`,
+  (key) => `Secret access key: ${key}.Next sentence`,
   (key) => JSON.stringify(`ok\nAWS_SECRET_ACCESS_KEY=${key}`),
+  (key) => JSON.stringify(`ok\nSecretAccessKey=${key}`),
+  (key) => JSON.stringify(`ok\r\nsecretAccessKey: ${key}`),
   (key) => `\u001B[31mAWS_SECRET_ACCESS_KEY=${key}`,
 ];
 
@@ -243,8 +246,6 @@ describe("credentials in ordinary output", () => {
       `secret_access_key = ${COMMIT}`,
       "const secretAccessKey = process.env.AWS_SECRET_ACCESS_KEY;",
       `secret_access_key = ${AWS_SECRET_KEY}${AWS_SECRET_KEY}`,
-      `secret_access_key = ${AWS_SECRET_KEY}_ef`,
-      `secret_access_key = ${AWS_SECRET_KEY}.ts`,
     ]) {
       expect(sanitizeOutputCredentials(benign)).toBe(benign);
     }
@@ -270,6 +271,9 @@ describe("credentials in ordinary output", () => {
       "aws.secret_access_key",
       "notasecretaccesskey",
       "title",
+      "SecretAccessKey\\",
+      "x\bSecretAccessKey",
+      `SecretAccessKey=${AWS_SECRET_KEY} SecretAccessKey`,
     ];
     const values = [
       AWS_SECRET_KEY,
@@ -281,9 +285,12 @@ describe("credentials in ordinary output", () => {
     ];
     for (const name of names) {
       for (const value of values) {
-        expect({ [name]: sanitizeFieldCredentials(name, value) }).toEqual(
-          JSON.parse(
-            sanitizeOutputCredentials(JSON.stringify({ [name]: value })),
+        // The field's own name may be masked too, so only the values compare.
+        expect([sanitizeFieldCredentials(name, value)]).toEqual(
+          Object.values(
+            JSON.parse(
+              sanitizeOutputCredentials(JSON.stringify({ [name]: value })),
+            ),
           ),
         );
       }
