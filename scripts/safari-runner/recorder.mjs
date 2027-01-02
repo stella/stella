@@ -57,6 +57,26 @@ export const RECORDER = `(() => {
     wrap(window, "getComputedStyle", "getComputedStyle");
     wrap(History.prototype, "replaceState", "replaceState");
   }
+  if (window.CanvasRenderingContext2D) {
+    const read = CanvasRenderingContext2D.prototype.getImageData;
+    CanvasRenderingContext2D.prototype.getImageData = function (...args) {
+      try {
+        const image = read.apply(this, args);
+        counts["read a pixel"] = (counts["read a pixel"] || 0) + 1;
+        return image;
+      } catch (error) {
+        const label = "no pixel: " + error.name + " " + error.message;
+        counts[label] = (counts[label] || 0) + 1;
+        if (window.safariRunnerHelps) {
+          return new ImageData(new Uint8ClampedArray([255, 255, 255, 255]), 1, 1);
+        }
+        throw error;
+      }
+    };
+  }
+  window.matchMedia && matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+    counts["scheme changed"] = (counts["scheme changed"] || 0) + 1;
+  });
   addEventListener("error", (event) => tell({ error: String(event.message).slice(0, 300) }));
   addEventListener("unhandledrejection", (event) => tell({ refused: String(event.reason).slice(0, 300) }));
   for (const after of [1000, 3000, 8000, 15000]) {
@@ -64,8 +84,11 @@ export const RECORDER = `(() => {
   }
 })();`;
 
+/** Gives the page a white pixel where this Mac cannot read one. */
+export const HELP = "window.safariRunnerHelps = true;";
+
 /** Puts the recorder first in the page's head, under the page's own nonce. */
-export const withRecorder = (policy) => {
+export const withRecorder = (policy, help = "") => {
   const nonce = /'nonce-([^']+)'/u.exec(policy ?? "")?.[1] ?? "";
   let before = "";
   let placed = false;
@@ -86,7 +109,7 @@ export const withRecorder = (policy) => {
       done(
         null,
         Buffer.from(
-          `${before.slice(0, end)}<script nonce="${nonce}">${RECORDER}</script>${before.slice(end)}`,
+          `${before.slice(0, end)}<script nonce="${nonce}">${help}${RECORDER}</script>${before.slice(end)}`,
           "latin1",
         ),
       );

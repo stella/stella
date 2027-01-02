@@ -3,7 +3,7 @@ import { createWriteStream, existsSync, readFileSync } from "node:fs";
 import { Agent, createServer, request as httpRequest } from "node:http";
 import { createSecureServer } from "node:http2";
 
-import { withRecorder } from "./recorder.mjs";
+import { HELP, withRecorder } from "./recorder.mjs";
 
 const CONTROL_PORT = 3445;
 const API_PORT = 3444;
@@ -50,6 +50,7 @@ const unanswered = new Set();
 let cut = false;
 let webPort = 3000;
 let recording = false;
+let helping = false;
 let notes = [];
 
 const forward = (door, ownPort) => (request, response) => {
@@ -117,7 +118,12 @@ const forward = (door, ownPort) => (request, response) => {
           delete sent["content-length"];
           response.writeHead(answer.statusCode, sent);
           answer
-            .pipe(withRecorder(answer.headers["content-security-policy"]))
+            .pipe(
+              withRecorder(
+                answer.headers["content-security-policy"],
+                helping ? HELP : "",
+              ),
+            )
             .pipe(response);
           return;
         }
@@ -174,7 +180,7 @@ serve("api", API_PORT, 3001);
 // /cut closes the lines to the API and storage, /join lets them in again,
 // /open tells what kinds of requests have no whole answer yet, /released and
 // /candidate choose the web build behind the same address, /record puts the
-// recorder into pages and /notes ends that and gives what it told.
+// recorder into pages, /help also the white pixel, and /notes ends that and gives what it told.
 createServer((request, response) => {
   if (request.url === "/open") {
     const now = Date.now();
@@ -185,8 +191,9 @@ createServer((request, response) => {
     );
     return;
   }
-  if (request.url === "/record") {
+  if (request.url === "/record" || request.url === "/help") {
     recording = true;
+    helping = request.url === "/help";
     notes = [];
     response.end("ok");
     return;

@@ -1,5 +1,7 @@
-// Which functions keep the page busy, in the Safari nobody drives.
+// Whether the page settles in the Safari nobody drives, with this Mac's own
+// canvas and with help where it gives no pixel.
 import { execFileSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
 
 import {
   openPlainSafari,
@@ -17,6 +19,8 @@ const control = async (what) => {
   });
   return await answer.text();
 };
+const notesNow = async () =>
+  JSON.parse(await control("notes")).map((note) => JSON.parse(note));
 
 const pagesNow = (label) => {
   const pages = execFileSync("ps", ["-Ao", "pcpu=,time=,comm="], {
@@ -28,34 +32,55 @@ const pagesNow = (label) => {
   say(`${label}, page processes: ${pages.join("; ")}`);
 };
 
+// A page without the app: every step of reading one pixel on its own.
+const CANVAS_PAGE = `<!doctype html><title>canvas</title><p>Canvas</p><script>
+const result = {};
+const step = (name, run) => { try { result[name] = String(run()); } catch (error) { result[name] = error.name + ": " + error.message; } };
+const read = (name, size, options) => {
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  let context = null;
+  step(name + ", context", () => { context = canvas.getContext("2d", options); return context === null ? "null" : "there"; });
+  step(name + ", fill", () => { context.fillStyle = "rgb(1 2 3)"; context.fillRect(0, 0, size, size); return "done"; });
+  step(name + ", read", () => { const image = context.getImageData(0, 0, 1, 1); return image && image.data ? [...image.data].join(" ") : "no data"; });
+};
+read("1 pixel", 1);
+read("1 pixel, read often", 1, { willReadFrequently: true });
+read("300 pixels", 300);
+step("webgl", () => document.createElement("canvas").getContext("webgl") === null ? "null" : "there");
+navigator.sendBeacon("/safari-runner/note", JSON.stringify(result));
+</script>`;
+
+writeFileSync(process.env.OPEN_PAGE, CANVAS_PAGE);
+await control("record");
+await openPlainSafari(`${WEB}/safari-runner/open`);
+await wait(6000);
+for (const note of await notesNow()) {
+  say(`plain page ${JSON.stringify(note)}`);
+}
+await quitPlainSafari();
+await wait(2000);
+
 for (const build of ["candidate", "released"]) {
   await control(build);
-  await control("record");
-  await openPlainSafari(`${WEB}/workspaces`);
-  await wait(25_000);
-  const notes = JSON.parse(await control("notes")).map((note) =>
-    JSON.parse(note),
-  );
-  say(`${build}: ${notes.length} notes`);
-  for (const { stack, ...rest } of notes) {
-    say(`${build} ${JSON.stringify(rest)}`);
-    for (const call of (stack ?? "").split("\n").slice(0, 45)) {
-      say(`    ${call.replace("https://localhost:3443", "").slice(0, 150)}`);
+  for (const how of ["record", "help"]) {
+    const label = `${build}, ${how === "help" ? "canvas helped" : "as it is"}`;
+    await control(how);
+    await openPlainSafari(`${WEB}/workspaces`);
+    await wait(18_000);
+    const notes = await notesNow();
+    const last = notes.at(-1);
+    say(
+      `${label}: ${notes.length} notes, the last ${JSON.stringify({ ...last, stack: undefined })}`,
+    );
+    for (const note of notes.filter(({ error, refused }) => error || refused)) {
+      say(`${label}: ${note.error ?? note.refused}`);
     }
+    pagesNow(label);
+    await pageHolds("Continue with SSO");
+    await screen(`busy-${build}-${how}`);
+    await quitPlainSafari();
+    await wait(2000);
   }
-  pagesNow(build);
-  await pageHolds("Continue with SSO");
-  await screen(`busy-${build}`);
-  await quitPlainSafari();
-  await wait(2000);
 }
-
-// The public sign-in page as it is served, once and only looked at.
-await openPlainSafari("https://my.stll.app/auth");
-await wait(15_000);
-pagesNow("served page after 15 s");
-await wait(10_000);
-pagesNow("served page after 25 s");
-await pageHolds("Continue with SSO");
-await screen("busy-served");
-await quitPlainSafari();

@@ -153,6 +153,7 @@ jobs:
         timeout-minutes: 7
         env:
           OUT_DIR: ${{ runner.temp }}/out
+          OPEN_PAGE: ${{ runner.temp }}/open.html
         run: |
           sw_vers
           /usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" -c "Print CFBundleVersion" /Applications/Safari.app/Contents/Info.plist || true
