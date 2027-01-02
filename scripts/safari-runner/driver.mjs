@@ -29,7 +29,7 @@ export const screen = async (name) => {
 export const script = async (source) => {
   try {
     const { stdout } = await run("osascript", ["-e", source], {
-      timeout: 20_000,
+      timeout: 60_000,
     });
     return { ok: true, text: stdout.trim() };
   } catch (error) {
@@ -57,6 +57,29 @@ export const textsOfPrintWindow = async () =>
       `set found to ""\nrepeat with w in windows\nrepeat with s in sheets of w\nrepeat with e in entire contents of s\ntry\nset found to found & (role of e) & ": " & (value of e as text) & linefeed\nend try\nend repeat\nend repeat\nend repeat\nreturn found`,
     ),
   );
+
+/** A real click of the mouse on what the screen reader calls `label`. */
+export const clickOnPage = async (label) =>
+  await script(
+    events(
+      `set frontmost to true\nrepeat with e in entire contents of window 1\ntry\nif role of e is "AXButton" and ((name of e as text) contains "${label}" or (description of e as text) contains "${label}") then\nset {x, y} to position of e\nset {w, h} to size of e\nclick at {x + w / 2, y + h / 2}\nreturn "clicked at " & x & "," & y\nend if\nend try\nend repeat\nreturn "not found"`,
+    ),
+  );
+
+/** What a screen reader finds on the page itself. */
+export const textsOfPage = async () =>
+  await script(
+    events(
+      `set found to ""\nrepeat with e in entire contents of window 1\ntry\nif role of e is "AXStaticText" then set found to found & (value of e as text) & linefeed\nend try\nend repeat\nreturn found`,
+    ),
+  );
+
+export const openPlainSafari = async (url) => {
+  await run("open", ["-a", "Safari", url], { timeout: 30_000 });
+};
+
+export const quitPlainSafari = async () =>
+  await script(`tell application "Safari" to quit`);
 
 const call = async (method, path, body, timeout = 30_000) => {
   const answer = await fetch(`http://127.0.0.1:${PORT}${path}`, {
@@ -100,6 +123,23 @@ export const openSafari = async () => {
     find,
     go: async (url) => await call("POST", `${at}/url`, { url }, 60_000),
     title: async () => await call("GET", `${at}/title`),
+    type: async (id, text) =>
+      await call("POST", `${at}/element/${id}/value`, { text }),
+    /** Keys pressed together, held in order. */
+    chord: async (...keys) => {
+      await call("POST", `${at}/actions`, {
+        actions: [
+          {
+            type: "key",
+            id: "keyboard",
+            actions: [
+              ...keys.map((value) => ({ type: "keyDown", value })),
+              ...keys.toReversed().map((value) => ({ type: "keyUp", value })),
+            ],
+          },
+        ],
+      });
+    },
     click: async (id) => await call("POST", `${at}/element/${id}/click`, {}),
     evaluate: async (source) =>
       await call("POST", `${at}/execute/sync`, { script: source, args: [] }),
