@@ -632,6 +632,7 @@
     "overdue": "En retard",
     "overdueDueDate": "<status>En retard</status> · {date}",
     "owner": "Pris en charge par",
+    "parentTask": "Tâche parente",
     "peopleLoadFailed": "La liste des personnes n’a pas été chargée.",
     "priority": "Priorité",
     "priorityValues": {

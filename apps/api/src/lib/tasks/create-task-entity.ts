@@ -7,7 +7,11 @@ import {
   apiDateSchema,
 } from "@stll/api-contract/api-date";
 import { taskNameSchema } from "@stll/api-contract/domain-schemas";
-import { LIST_ITEM_TYPE } from "@stll/api-contract/entity-options";
+import {
+  isClosedTaskStatus,
+  LIST_ITEM_TYPE,
+  TASK_STATUS,
+} from "@stll/api-contract/entity-options";
 import { pushEach } from "@stll/collections";
 
 import type { SafeDbOrTx } from "@/api/db/safe-db";
@@ -20,6 +24,7 @@ import {
   type WorkObligationSource,
   workspaces,
 } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { createErrorCapture, detached } from "@/api/lib/analytics/capture";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -80,7 +85,9 @@ export const createTaskBodySchema = v.object({
       v.string(),
       v.minLength(1),
       v.maxLength(32),
-      v.description("Task status (e.g. open, in_progress, done)"),
+      v.description(
+        "Task status (e.g. open, in_progress, done); a subtask without one takes its parent's, or open when the parent is closed",
+      ),
     ),
   ),
   priority: v.optional(
@@ -194,6 +201,47 @@ const refusedItemDate = ({ body, listItemType }: RefusedItemDateOptions) => {
   return null;
 };
 
+type ReadParentTaskOptions = {
+  workspaceId: SafeId<"workspace">;
+  parentId: SafeId<"entity"> | undefined;
+};
+
+/** The status a task starts in: a subtask joins its parent's. */
+const readParentTask = async (
+  tx: Transaction,
+  { workspaceId, parentId }: ReadParentTaskOptions,
+) => {
+  if (parentId === undefined) {
+    return { type: "ready", initialStatus: TASK_STATUS.OPEN } as const;
+  }
+  const parent = await tx.query.entities.findFirst({
+    where: { id: { eq: parentId }, workspaceId: { eq: workspaceId } },
+    columns: { kind: true, status: true },
+  });
+  if (!parent) {
+    return {
+      type: "refused",
+      message: "Parent entity not found in this workspace",
+    } as const;
+  }
+  if (parent.kind !== "task") {
+    return {
+      type: "refused",
+      message: `Subtasks must belong to a task, not a ${parent.kind}`,
+    } as const;
+  }
+  const { status } = parent;
+  // New work under a closed task is still to be done.
+  const isInherited =
+    status !== null &&
+    includes(TASK_STATUSES, status) &&
+    !isClosedTaskStatus(status);
+  return {
+    type: "ready",
+    initialStatus: isInherited ? status : TASK_STATUS.OPEN,
+  } as const;
+};
+
 export const createTaskEntityHandler = async function* ({
   ...props
 }: CreateTaskEntityHandlerProps) {
@@ -208,7 +256,7 @@ export const createTaskEntityHandler = async function* ({
     factDetails,
   } = props;
   const agendaKind = body.agendaKind ?? AGENDA_ITEM_KIND.TASK;
-  const taskStatus = body.status ?? "open";
+  const requestedStatus = body.status;
   const taskPriority = body.priority ?? "none";
   const workingTargetDate = body.workingTargetDate ?? body.dueDate ?? null;
   const hardDeadlineDate =
@@ -250,7 +298,10 @@ export const createTaskEntityHandler = async function* ({
       new HandlerError({ status: 400, message: "Invalid agenda item kind" }),
     );
   }
-  if (!includes(TASK_STATUSES, taskStatus)) {
+  if (
+    requestedStatus !== undefined &&
+    !includes(TASK_STATUSES, requestedStatus)
+  ) {
     return Result.err(
       new HandlerError({ status: 400, message: "Invalid task status" }),
     );
@@ -342,29 +393,18 @@ export const createTaskEntityHandler = async function* ({
         };
       }
 
-      if (body.parentId) {
-        const parent = await tx.query.entities.findFirst({
-          where: {
-            id: { eq: body.parentId },
-            workspaceId: { eq: workspaceId },
-          },
-          columns: { kind: true },
-        });
-        if (!parent) {
-          return {
-            ok: false as const,
-            status: 400 as const,
-            message: "Parent entity not found in this workspace",
-          };
-        }
-        if (parent.kind !== "task") {
-          return {
-            ok: false as const,
-            status: 400 as const,
-            message: `Subtasks must belong to a task, not a ${parent.kind}`,
-          };
-        }
+      const parent = await readParentTask(tx, {
+        workspaceId,
+        parentId: body.parentId,
+      });
+      if (parent.type === "refused") {
+        return {
+          ok: false as const,
+          status: 400 as const,
+          message: parent.message,
+        };
       }
+      const taskStatus = requestedStatus ?? parent.initialStatus;
 
       const requestedAssigneeIds =
         body.assigneeIds === undefined ? [] : [...new Set(body.assigneeIds)];

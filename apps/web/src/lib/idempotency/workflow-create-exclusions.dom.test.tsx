@@ -256,6 +256,12 @@ test("kanban keys its task create for replay and writes the subgroup field witho
   expect(button).toBeDefined();
   assert.ok(button);
   fireEvent.click(button);
+  const field = rendered.getByRole("textbox", {
+    name: messages.tasks.newTask,
+  });
+  expect(requests.some((request) => request.method === "PUT")).toBe(false);
+  fireEvent.change(field, { target: { value: "Call the client" } });
+  fireEvent.keyDown(field, { key: "Enter" });
   await waitFor(() =>
     expect(
       requests.some(
@@ -266,11 +272,12 @@ test("kanban keys its task create for replay and writes the subgroup field witho
   );
   const created = requests.find((request) => request.method === "PUT");
   expect(created?.headers.get("Idempotency-Key")).toEqual(expect.any(String));
-  const field = requests.find(
+  expect(await created?.json()).toMatchObject({ name: "Call the client" });
+  const placed = requests.find(
     (request) => new URL(request.url).pathname === `/v1/fields/${workspaceId}`,
   );
-  expect(field?.headers.get("Idempotency-Key")).toBeNull();
-  expect(await field?.json()).toMatchObject({
+  expect(placed?.headers.get("Idempotency-Key")).toBeNull();
+  expect(await placed?.json()).toMatchObject({
     entityId,
     propertyId,
     content: { type: "single-select", value: "Review" },

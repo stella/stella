@@ -26,23 +26,22 @@ import { myWorkKeys } from "@/lib/workspaces/queries/my-work";
 import { taskKeys } from "@/lib/workspaces/queries/tasks";
 import { runWorkspaceMutation } from "@/lib/workspaces/workspace-mutation";
 
-export const SUBTASK_OPERATION = "createSubtask";
+type NewTask = {
+  workspaceId: string;
+  name: string;
+  /** Omitted, a subtask takes its parent's status. */
+  status?: string | undefined;
+  parentId?: string | undefined;
+};
 
-/** Create an untitled task and open it in the inspector for naming. */
-export const useCreateTask = (parent?: {
-  taskId: string;
-  key: readonly string[];
-}) => {
-  const parentId = parent?.taskId;
+/** The one request that creates a task; the matter's task lists refresh with it. */
+const useCreateTaskRequest = () => {
   const queryClient = useQueryClient();
-  const analytics = useAnalytics();
-  const t = useTranslations();
-
-  const createTask = resourceMutation({
+  return resourceMutation({
     mutation: "createTask",
     queryClient,
     mutationFn: async (
-      { workspaceId }: { workspaceId: string },
+      { workspaceId, name, status, parentId }: NewTask,
       replayRequest: IdempotentRequest,
     ) =>
       readQueryResult(
@@ -54,10 +53,11 @@ export const useCreateTask = (parent?: {
                 .tasks({ workspaceId: toSafeId<"workspace">(workspaceId) })
                 .put(
                   {
-                    name: "",
-                    ...(parentId
-                      ? { parentId: toSafeId<"entity">(parentId) }
-                      : {}),
+                    name,
+                    ...(status === undefined ? {} : { status }),
+                    ...(parentId === undefined
+                      ? {}
+                      : { parentId: toSafeId<"entity">(parentId) }),
                   },
                   {
                     headers: {
@@ -75,48 +75,62 @@ export const useCreateTask = (parent?: {
         ),
       ),
   });
+};
+
+const useReportCreateFailure = () => {
+  const analytics = useAnalytics();
+  const t = useTranslations();
+  return (error: Error) => {
+    analytics.captureError(error, {
+      fingerprintKey: "useCreateTask:failure",
+      scope: { type: "handler", handlerId: "useCreateTask:failure" },
+    });
+    notifyUserError(error, t("errors.actionFailed"));
+  };
+};
+
+/**
+ * Create an untitled task and open it in the inspector for naming. For menus,
+ * which have no list to type the name into; a list uses `TaskQuickAdd`.
+ */
+export const useCreateTask = () => {
+  const t = useTranslations();
+  const reportFailure = useReportCreateFailure();
+  const createTask = useCreateTaskRequest();
   return useIdempotentMutation({
-    ...(parent
-      ? { mutationKey: parent.key, idempotencyScope: SUBTASK_OPERATION }
-      : {}),
-    sharedSubmission: parent?.key,
-    retry: (attempt, error) =>
-      parent !== undefined && attempt === 0 && isUnconfirmedWriteError(error),
     mutationFn: async (workspaceId: string, replayRequest) =>
-      await createTask({ workspaceId }, replayRequest),
-    onSuccess: async (data, workspaceId) => {
-      if (parentId) {
-        await queryClient.invalidateQueries({
-          queryKey: taskKeys.detail(workspaceId, parentId),
-        });
-      }
+      await createTask({ workspaceId, name: "" }, replayRequest),
+    onSuccess: (data, workspaceId) => {
       stellaToast.add({
         title: t("success.taskCreated"),
         type: "success",
       });
-      const tabs = useInspectorTabsStore.getState();
-      if (parentId && (tabs.activeId !== parentId || tabs.minimized)) {
-        return;
-      }
-      tabs.openTask({
+      useInspectorTabsStore.getState().openTask({
         taskId: data.entityId,
         workspaceId,
         isNew: true,
       });
     },
-    onError: async (error, workspaceId) => {
-      if (parentId && isUnconfirmedWriteError(error)) {
-        await queryClient.invalidateQueries(
-          { queryKey: taskKeys.detail(workspaceId, parentId) },
-          { cancelRefetch: false },
-        );
-      }
-      analytics.captureError(error, {
-        fingerprintKey: "useCreateTask:failure",
-        scope: { type: "handler", handlerId: "useCreateTask:failure" },
-      });
-      notifyUserError(error, t("errors.actionFailed"));
-    },
+    onError: reportFailure,
+  });
+};
+
+/**
+ * Create a task whose name is already typed. `draftId` names the typed line:
+ * sending the same line again repeats its request, while two lines with the
+ * same words are two tasks.
+ */
+export const useCreateNamedTask = () => {
+  const reportFailure = useReportCreateFailure();
+  const createTask = useCreateTaskRequest();
+  return useIdempotentMutation({
+    idempotencyScope: "createNamedTask",
+    retry: (attempt, error) => attempt === 0 && isUnconfirmedWriteError(error),
+    mutationFn: async (
+      { draftId: _draftId, ...task }: NewTask & { draftId: string },
+      replayRequest,
+    ) => await createTask(task, replayRequest),
+    onError: reportFailure,
   });
 };
 

@@ -60,11 +60,7 @@ export const TaskAddMenuPlayground = () => {
           section={null}
           toggle={finish}
         >
-          <TaskAddMenuView
-            pending={false}
-            onCreate={finish}
-            onPickLink={finish}
-          />
+          <TaskAddMenuView onCreate={finish} onPickLink={finish} />
         </TaskActionRow>
       ))}
     </section>

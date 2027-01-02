@@ -67,6 +67,7 @@ const RENAME_FIELDS: Record<string, RenameField> = {
     sentBy: "components/sidebar-entity-row.tsx",
   },
   "components/workspaces/tasks/task-name-field.tsx": "keeps its text",
+  "components/workspaces/tasks/task-quick-add.tsx": "keeps its text",
   "features/chat/components/chat-title-rename.tsx": {
     hook: "useRenameChatThread",
     sentBy: "features/chat/components/chat-title-rename.tsx",

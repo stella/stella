@@ -31,6 +31,10 @@ import Tooltip from "@/components/tooltip";
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
 import { isTaskStatus } from "@/components/workspaces/tasks/task-detail-constants";
 import {
+  TaskQuickAdd,
+  useTaskQuickAdd,
+} from "@/components/workspaces/tasks/task-quick-add";
+import {
   useTaskStatusAction,
   useTaskStatusChange,
 } from "@/components/workspaces/tasks/task-status-menu";
@@ -40,7 +44,7 @@ import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
 import { useIsPastOrganizationDay } from "@/lib/organization/organization-today";
 import { DAY_AND_MONTH_FORMAT } from "@/lib/relative-time";
-import { useCreateTask } from "@/lib/workspaces/mutations/tasks";
+import { useCreateNamedTask } from "@/lib/workspaces/mutations/tasks";
 
 import { OverviewGroupHeader } from "./overview-view.pending";
 
@@ -81,18 +85,12 @@ export const OverviewAgenda = ({
 }: OverviewAgendaProps) => {
   const t = useTranslations();
   const format = useFormatter();
-  const createTask = useCreateTask();
-  const createTaskOnce = useSingleFlight();
+  const createTask = useCreateNamedTask();
+  const quickAdd = useTaskQuickAdd(
+    async (typed) => await createTask.mutateAsync({ ...typed, workspaceId }),
+  );
   const canCreate = usePermissions({ entity: ["create"] });
   const canUpdate = usePermissions({ entity: ["update"] });
-  const create = () => {
-    detached(
-      createTaskOnce.runSettled((onSettled) => {
-        createTask.mutate(workspaceId, { onSettled });
-      }),
-      "overview-agenda.create-task",
-    );
-  };
   return (
     <EntityActions
       actions={
@@ -101,8 +99,7 @@ export const OverviewAgenda = ({
               {
                 label: t("tasks.newTask"),
                 icon: <EntityKindIcon kind="task" />,
-                disabled: createTaskOnce.pending,
-                onClick: create,
+                onClick: quickAdd.open,
               },
             ]
           : []
@@ -136,9 +133,8 @@ export const OverviewAgenda = ({
           )}
           {canCreate && (
             <Button
-              disabled={createTaskOnce.pending}
-              disabledReason={t("common.creating")}
-              onClick={create}
+              onClick={quickAdd.open}
+              id={quickAdd.triggerId}
               size="sm"
               variant="ghost"
             >
@@ -149,7 +145,12 @@ export const OverviewAgenda = ({
         </ListGroupAction>
       </OverviewGroupHeader>
       <List>
-        {tasks.length === 0 && (
+        <TaskQuickAdd
+          label={t("tasks.newTask")}
+          layout="listItem"
+          quickAdd={quickAdd}
+        />
+        {tasks.length === 0 && !quickAdd.isShown && (
           <ListEmpty>{t("workspaces.overview.noUpcomingTasks")}</ListEmpty>
         )}
         {tasks.map((task, index) => (

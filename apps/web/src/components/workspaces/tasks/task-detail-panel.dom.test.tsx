@@ -12,7 +12,6 @@ import * as v from "valibot";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 import { Temporal } from "@stll/time";
 
-import { isDisabledControl } from "@/__fixtures__/disabled-control";
 import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/", width: 1280 });
@@ -647,6 +646,16 @@ test.each([{ kind: "subtask" }, { kind: "link" }])(
     await act(async () => {
       fireEvent.click(action);
     });
+    if (kind === "subtask") {
+      const field = await screen.findByRole("textbox", {
+        name: messages.tasks.addSubtask,
+      });
+      expect(writes).toEqual([]);
+      fireEvent.change(field, { target: { value: ` ${other.name} ` } });
+      await act(async () => {
+        fireEvent.keyDown(field, { key: "Enter" });
+      });
+    }
     if (kind === "link") {
       const input = await screen.findByRole("combobox", {
         name: messages.tasks.linkEntity,
@@ -667,7 +676,7 @@ test.each([{ kind: "subtask" }, { kind: "link" }])(
     await waitFor(() =>
       expect(writes).toEqual([
         kind === "subtask"
-          ? { name: "", parentId: TASK }
+          ? { name: other.name, parentId: TASK }
           : { sourceEntityId: TASK, targetEntityId: OTHER_TASK },
       ]),
     );
@@ -728,7 +737,7 @@ test.each([{ projected: true }, { projected: false }])(
     await act(async () => {
       fireEvent.click(open);
     });
-    const row = screen.getByRole("button", { name: child.name });
+    const row = screen.getByRole("button", { name: messages.tasks.markDone });
     await act(async () => {
       fireEvent.click(row);
     });
@@ -1049,48 +1058,54 @@ test.each([
   },
 );
 
-test("returning to the parent waits for its pending subtask creation", async () => {
-  const client = signedInClient();
-  const reply = Promise.withResolvers<Response>();
-  let writes = 0;
-  globalThis.fetch = Object.assign(
-    async (input: RequestInfo | URL, init?: RequestInit) => {
-      const request = new Request(input, init);
-      const path = new URL(request.url).pathname;
-      const base = `/v1/tasks/${WORKSPACE}`;
-      if (path === base && request.method === "PUT") {
-        writes += 1;
-        return await reply.promise;
-      }
-      if (path === `${base}/${TASK}`) {
-        return Response.json(taskIn(TASK, "open"));
-      }
-      return await new Promise<Response>(() => {});
-    },
-    { preconnect: () => undefined },
-  );
-  const first = renderPanel(client);
-  const add = await screen.findByRole("button", { name: messages.common.add });
-  await act(async () => {
-    fireEvent.click(add);
-  });
-  const action = await screen.findByRole("menuitem", {
-    name: messages.tasks.addSubtask,
-  });
-  await act(async () => {
-    fireEvent.click(action);
-  });
-  await waitFor(() => expect(writes).toBe(1));
-  first.unmount();
-  renderPanel(client);
-  const returned = await screen.findByRole("button", {
-    name: messages.common.add,
-  });
-  expect(isDisabledControl(returned)).toBe(true);
-  reply.resolve(Response.json({ entityId: OTHER_TASK }));
-  await waitFor(() => expect(client.isMutating()).toBe(0));
-  expect(writes).toBe(1);
-});
+test.each([
+  {
+    parent: { id: TASK, name: "Prepare the hearing", kind: "task" },
+    reference: { type: "available", id: TASK },
+    shown: "Prepare the hearing",
+  },
+  {
+    parent: null,
+    reference: { type: "unavailable" },
+    shown: messages.tasks.noAccess,
+  },
+  { parent: null, reference: null, shown: null },
+])(
+  "a subtask names its parent: $shown",
+  async ({ parent, reference, shown }) => {
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const { pathname } = new URL(new Request(input, init).url);
+        if (pathname === `/v1/tasks/${WORKSPACE}/${OTHER_TASK}`) {
+          return Response.json({
+            ...taskIn(OTHER_TASK, "open"),
+            parentId: parent?.id ?? null,
+            parent,
+            parentReference: reference,
+          });
+        }
+        return await new Promise<Response>(() => {});
+      },
+      { preconnect: () => undefined },
+    );
+    renderPanel(signedInClient(), OTHER_TASK);
+    await screen.findByRole("button", { name: messages.common.details });
+    if (shown === null) {
+      expect(screen.queryByText(messages.tasks.parentTask)).toBeNull();
+      return;
+    }
+    screen.getByText(messages.tasks.parentTask);
+    const value = screen.getByText(shown);
+    if (parent === null) {
+      expect(value.closest("button")).toBeNull();
+      return;
+    }
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: shown }));
+    });
+    expect(useInspectorTabsStore.getState().activeId).toBe(TASK);
+  },
+);
 
 test("renaming an untitled child opens the name without assigning it", async () => {
   const child = {
@@ -1127,7 +1142,7 @@ test("renaming an untitled child opens the name without assigning it", async () 
   });
   await act(async () => {
     fireEvent.click(
-      screen.getByRole("button", { name: messages.common.rename }),
+      screen.getByRole("button", { name: messages.tasks.untitled }),
     );
   });
   parent.unmount();

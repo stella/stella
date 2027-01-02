@@ -7,6 +7,9 @@
  * declared here and nowhere else.
  */
 
+import { panic } from "better-result";
+
+import { isClosedTaskStatus } from "@stll/api-contract/entity-options";
 import { compareByLocale } from "@stll/collation";
 import type {
   KanbanBoardCell,
@@ -38,6 +41,7 @@ import type {
 } from "@/components/workspaces/kanban/kanban-grouping.logic";
 import { getFormattingLocale } from "@/i18n/i18n-store";
 import type { WorkspaceEntity, WorkspaceView } from "@/lib/types";
+import { isPlaybookVerdictProperty } from "@/lib/workspaces/playbook-verdicts";
 
 export {
   isGroupableProperty,
@@ -46,6 +50,47 @@ export {
   workspaceKanbanSchema,
 };
 export type { WorkspaceKanbanGrouping, WorkspaceKanbanSchema };
+
+type GroupTakesNewTaskOptions = {
+  grouping: WorkspaceKanbanGrouping;
+  value: string | null;
+  /** The kinds the view's filters admit; null admits every kind. */
+  viewKinds: readonly WorkspaceEntity["kind"][] | null;
+};
+
+/**
+ * Whether a task typed under this column or lane would stay there: it takes
+ * the group's value, or has none where the group stands for "none".
+ */
+export const groupTakesNewTask = ({
+  grouping,
+  value,
+  viewKinds,
+}: GroupTakesNewTaskOptions): boolean => {
+  if (viewKinds !== null && !viewKinds.includes("task")) {
+    return false;
+  }
+  switch (grouping.type) {
+    case "none":
+      return false;
+    case "built-in":
+      // A task always has a status, and finished work is not where new starts.
+      return grouping.group.id === getInternalPropertyId("status")
+        ? value !== null && !isClosedTaskStatus(value)
+        : grouping.group.id === getInternalPropertyId("kind") &&
+            value === "task";
+    case "property":
+      // One value places it; a multi-select column would need a list of them.
+      return (
+        value === null ||
+        (isKanbanSubgroupProperty(grouping.property) &&
+          !isPlaybookVerdictProperty(grouping.property))
+      );
+    default:
+      grouping satisfies never;
+      return panic(`Unhandled kanban grouping: ${String(grouping)}`);
+  }
+};
 
 /** A subgroup is opt-in and can never repeat the primary grouping. */
 export const resolveWorkspaceKanbanSubgroup = (

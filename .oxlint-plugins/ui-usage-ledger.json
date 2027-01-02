@@ -75,6 +75,7 @@
     "apps/web/src/components/workspaces/matter-metadata-sheet.tsx": 1,
     "apps/web/src/components/workspaces/properties/composer-primitives.tsx": 3,
     "apps/web/src/components/workspaces/table/workspace-table/header-cells.tsx": 1,
+    "apps/web/src/components/workspaces/tasks/parent-task-row.tsx": 1,
     "apps/web/src/components/workspaces/tasks/task-metadata.tsx": 1,
     "apps/web/src/components/workspaces/tasks/task-subtasks.tsx": 1,
     "apps/web/src/features/avt/graph/chronology.tsx": 1,

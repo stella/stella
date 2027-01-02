@@ -632,6 +632,7 @@
     "overdue": "متأخرة",
     "overdueDueDate": "<status>فات الموعد</status> · {date}",
     "owner": "يتولى المهمة",
+    "parentTask": "المهمة الرئيسية",
     "peopleLoadFailed": "لم يتم تحميل قائمة الأشخاص.",
     "priority": "الأولوية",
     "priorityValues": {

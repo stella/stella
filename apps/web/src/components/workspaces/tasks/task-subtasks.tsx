@@ -10,6 +10,8 @@ import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-sto
 
 import { isTaskStatus } from "./task-detail-constants";
 import type { TaskStatus } from "./task-detail-constants";
+import { TaskQuickAdd } from "./task-quick-add";
+import type { useTaskQuickAdd } from "./task-quick-add";
 
 // -- Subtasks section --
 
@@ -18,10 +20,11 @@ export const SubtasksSection = ({
   subtasks,
   editable,
   onToggle,
+  quickAdd,
 }: SubtasksSectionProps) => {
-  const t = useTranslations("common");
+  const t = useTranslations("tasks");
   const openTask = useInspectorTabsStore((state) => state.openTask);
-  if (subtasks.length === 0) {
+  if (subtasks.length === 0 && !quickAdd.isShown) {
     return null;
   }
 
@@ -29,24 +32,20 @@ export const SubtasksSection = ({
     <div className="border-t px-4 py-3">
       <div className="space-y-1">
         {subtasks.map((sub) => (
-          <div className="flex items-center gap-1" key={sub.id}>
-            <SubtaskRow
-              disabled={!editable || sub.readOnly}
-              name={sub.name}
-              onToggle={() => onToggle(sub.id, sub.status)}
-              status={isTaskStatus(sub.status) ? sub.status : null}
-            />
-            {editable && !sub.readOnly && !sub.name?.trim() && (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => openTask({ workspaceId, taskId: sub.id })}
-              >
-                {t("rename")}
-              </Button>
-            )}
-          </div>
+          <SubtaskRow
+            disabled={!editable || sub.readOnly}
+            key={sub.id}
+            name={sub.name}
+            onOpen={() => openTask({ workspaceId, taskId: sub.id })}
+            onToggle={() => onToggle(sub.id, sub.status)}
+            status={isTaskStatus(sub.status) ? sub.status : null}
+          />
         ))}
+        <TaskQuickAdd
+          label={t("addSubtask")}
+          layout="row"
+          quickAdd={quickAdd}
+        />
       </div>
     </div>
   );
@@ -64,43 +63,54 @@ type SubtasksSectionProps = {
   subtasks: Subtask[];
   editable: boolean;
   onToggle: (subtaskId: string, currentStatus: string | null) => void;
+  quickAdd: ReturnType<typeof useTaskQuickAdd>;
 };
 
-// -- Subtask row --
+// -- Subtask row: the circle marks it done, the name opens it --
 
 const SubtaskRow = ({
   name,
   disabled,
   status,
+  onOpen,
   onToggle,
 }: {
   name: string | null;
   status: TaskStatus | null;
   disabled: boolean;
+  onOpen: () => void;
   onToggle: () => void;
 }) => {
   const t = useTranslations("tasks");
   const isDone = status === "done";
   return (
-    <Button
-      disabled={disabled}
-      disabledReason={t("noAccess")}
-      className="block min-w-0 flex-1"
-      onClick={onToggle}
-      variant="plain"
-    >
-      <span className="hover:bg-muted-subtle flex w-full items-center gap-2 rounded-sm px-1 py-0.5 text-sm">
+    <div className="hover:bg-muted-subtle flex items-center gap-1 rounded-sm text-sm">
+      <Button
+        aria-label={t("markDone")}
+        aria-pressed={isDone}
+        disabled={disabled}
+        disabledReason={t("noAccess")}
+        onClick={onToggle}
+        size="icon-xs"
+        variant="ghost"
+      >
         {isDone ? (
           <CheckCircle2Icon className="text-success size-3.5" />
         ) : (
           <CircleIcon className="text-muted-foreground size-3.5" />
         )}
+      </Button>
+      <Button
+        className="min-w-0 flex-1 justify-start"
+        onClick={onOpen}
+        variant="plain"
+      >
         <TruncatedText
           className={cn(isDone && "text-muted-foreground line-through")}
         >
           <TaskName name={name} />
         </TruncatedText>
-      </span>
-    </Button>
+      </Button>
+    </div>
   );
 };
