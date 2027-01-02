@@ -63,6 +63,7 @@ import { detached } from "@/lib/detached";
 
 import { CommentedDocxEditor } from "./commented-docx-editor";
 import type { DocumentCommentHolder } from "./document-comment-mentions";
+import { useIsDocumentBeingLeft } from "./document-leave";
 import {
   editSessionErrorDescriptionKey,
   getDocxEditorBlockingError,
@@ -420,13 +421,9 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     previewFile,
   });
 
-  const {
-    reviewUnavailable,
-    editorKey,
-    noteDocumentLoaded,
-    noteEditorError,
-    shapesAllowed,
-  } = shown;
+  const { editorKey, noteDocumentLoaded, noteEditorError, shapesAllowed } =
+    shown;
+  const isBeingLeft = useIsDocumentBeingLeft(surface);
   const opening = useDocxEditOpening({
     canUnlock,
     collaboration: collaborationRuntime,
@@ -435,6 +432,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     editorRef,
     editSession,
     fieldId,
+    isBeingLeft,
     isEditing,
     isOlderVersion,
     onClose,
@@ -493,7 +491,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
 
   // The final snapshot is taken while the draft closes, so nothing may change
   // the document then, the inspector included.
-  const canEdit = isUnlocked && !autosave.isClosing;
+  const canEdit = isUnlocked && !autosave.isClosing && !isBeingLeft;
   const { handleFinalize, shownDocument, ...leaving } = useDocxSessionEnding({
     copySource: shown.copySource,
     autosave,
@@ -538,7 +536,7 @@ const DocxBrowserEditorContent = (props: DocxBrowserEditorContentProps) => {
     hostKey: docxEditorHostKey({ workspaceId, entityId, fileFieldId: fieldId }),
     isBlocked: blockingError !== null,
     isFinishing: state.status === "saving",
-    unreadable: reviewUnavailable,
+    unreadable: shown.reviewUnavailable,
     leave: handleFinalize,
     opening,
     surface,

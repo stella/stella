@@ -254,6 +254,7 @@ const Editor = ({
     editSession,
     documentLoad: "shown",
     fieldId: "019a0000-0000-7000-8000-000000000006",
+    isBeingLeft: false,
     isEditing: false,
     isOlderVersion: false,
     onClose,
