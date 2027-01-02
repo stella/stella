@@ -42,9 +42,10 @@ import entry40 from "./statement.caseLaw.quoteRecord";
 import entry41 from "./statement.caseLaw.servableCandidateRevisions";
 import entry42 from "./statement.documents.searchHits";
 import entry43 from "./statement.legislation.candidateRows";
-import entry44 from "./statement.legislation.sitemapSnapshot";
-import entry45 from "./statement.timeEntries.approvalQueueCount";
-import entry46 from "./statement.timeEntries.approvalQueuePage";
+import entry44 from "./statement.legislation.citedKeys";
+import entry45 from "./statement.legislation.sitemapSnapshot";
+import entry46 from "./statement.timeEntries.approvalQueueCount";
+import entry47 from "./statement.timeEntries.approvalQueuePage";
 
 export default {
   "request.caseLaw.browseCalendar": entry0,
@@ -91,7 +92,8 @@ export default {
   "statement.caseLaw.servableCandidateRevisions": entry41,
   "statement.documents.searchHits": entry42,
   "statement.legislation.candidateRows": entry43,
-  "statement.legislation.sitemapSnapshot": entry44,
-  "statement.timeEntries.approvalQueueCount": entry45,
-  "statement.timeEntries.approvalQueuePage": entry46,
+  "statement.legislation.citedKeys": entry44,
+  "statement.legislation.sitemapSnapshot": entry45,
+  "statement.timeEntries.approvalQueueCount": entry46,
+  "statement.timeEntries.approvalQueuePage": entry47,
 } as const;

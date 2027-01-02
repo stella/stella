@@ -27,6 +27,7 @@ import {
 const WORKS = 4000;
 const VERSIONS_PER_WORK = 8;
 const CITING_ROWS = 6000;
+const CITATIONS_OF_ONE_NAME = 200;
 const DB_TEST_TIMEOUT_MS = 180_000;
 const sourceId = createSafeId<"legislationSource">();
 
@@ -85,6 +86,19 @@ beforeAll(
         SELECT id FROM legislation_documents ORDER BY id LIMIT ${CITING_ROWS}
       ) AS d
     `);
+    // A name titles write beside many citations.
+    await db.execute(sql`
+      INSERT INTO legislation_work_names
+        (id, document_id, country, official_title, derived_name, derivation,
+         cited_key, match_key)
+      SELECT gen_random_uuid(), d.id, 'CZE', NULL, 'obchodní zákoník',
+        'derived_from_citation', (d.n % ${CITATIONS_OF_ONE_NAME}::int) || ' 1991 sb',
+        'obchodní zákoník'
+      FROM (
+        SELECT id, row_number() OVER (ORDER BY id) AS n
+        FROM legislation_documents ORDER BY id LIMIT ${CITING_ROWS}
+      ) AS d
+    `);
     await db.execute(sql`ANALYZE legislation_documents`);
     await db.execute(sql`ANALYZE legislation_work_names`);
     await db.execute(sql`ANALYZE legislation_sources`);
@@ -137,6 +151,53 @@ test(
   },
   DB_TEST_TIMEOUT_MS,
 );
+
+test.each(["občanský zákoník", "obchodní zákoník"])(
+  "the citations beside %p are grouped before a document is read",
+  async (name) => {
+    const plan = await explain((tx) =>
+      citedKeysQuery(tx, { matchKeys: [name] }),
+    );
+
+    expect(plan).toMatch(NAME_INDEX_SCAN);
+    expect(plan).not.toContain("Seq Scan on legislation_work_names");
+    expect(plan).not.toContain("Seq Scan on legislation_documents");
+    // The groups are filtered by a question asked once for each of them.
+    expect(plan).toMatch(/Group Key: [^\n]+\n\s+Filter: \(SubPlan/u);
+    expect(plan).toMatch(
+      /on legislation_work_names citing\n\s+Index Cond: [^\n]*\(derivation = [^\n]*\(cited_key = /u,
+    );
+  },
+);
+
+test("a name beside more citations than one read takes yields the same ones", async () => {
+  // Whether the groups come from the index or from a hash of the rows, the
+  // read takes the first citations by country and citation.
+  const readCitations = async (hashed: boolean) =>
+    await withPublicLawReaderRole(db, async (roleTx) => {
+      if (hashed) {
+        await roleTx.execute(sql`SET LOCAL enable_indexscan = off`);
+        await roleTx.execute(sql`SET LOCAL enable_indexonlyscan = off`);
+        await roleTx.execute(sql`SET LOCAL enable_sort = off`);
+      }
+      // SAFETY: the role transaction supplies the select surface the reads use.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test handle stands in for a transaction
+      const tx = roleTx as unknown as LegislationReadTransaction;
+      return await citedKeysQuery(tx, { matchKeys: ["obchodní zákoník"] });
+    });
+  const { rows: stored } = await client.query<{ key: string }>(
+    `SELECT DISTINCT country, cited_key AS key FROM legislation_work_names
+       WHERE match_key = 'obchodní zákoník' ORDER BY country, cited_key`,
+  );
+
+  const taken = (await readCitations(false)).map(({ citedKey }) => citedKey);
+
+  expect(taken.length).toBeLessThan(stored.length);
+  expect(taken).toEqual(stored.slice(0, taken.length).map(({ key }) => key));
+  expect((await readCitations(true)).map(({ citedKey }) => citedKey)).toEqual(
+    taken,
+  );
+});
 
 test(
   "the representative read seeks each act's versions by index",

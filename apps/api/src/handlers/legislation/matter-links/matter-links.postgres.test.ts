@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 
+import type { PublicCountryCapability } from "@stll/api-contract/public-country-capability";
 import { compareCodeUnit } from "@stll/collation";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -15,6 +16,7 @@ import { linkProvisionsToMatter } from "@/api/handlers/legislation/matter-links/
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { resolveMatterLinkProvisions } from "@/api/lib/legal-search/legislation-matter-link-provisions";
+import { withEuLegislation } from "@/api/tests/helpers/eu-legislation-capability";
 import {
   testTransaction,
   transactionScopedDb,
@@ -116,15 +118,17 @@ describe.skipIf(!runPostgresTests)("legislation matter links", () => {
           jurisdiction,
         };
 
-  const link = async (
-    items: readonly ReturnType<typeof item>[],
-    workspaceIds = [ids.wsA1],
-  ) => {
-    const provisions = await resolveMatterLinkProvisions({
+  const resolve = async (items: readonly ReturnType<typeof item>[]) =>
+    await resolveMatterLinkProvisions({
       items,
       legislationDb: transactionScopedDb(db),
     });
-    return await createScopedDb(
+
+  const linkProvisions = async (
+    provisions: Awaited<ReturnType<typeof resolve>>,
+    workspaceIds = [ids.wsA1],
+  ) =>
+    await createScopedDb(
       db,
       workspaceIds,
       ids.orgA,
@@ -140,7 +144,11 @@ describe.skipIf(!runPostgresTests)("legislation matter links", () => {
           recordAuditEvent: audit,
         }),
     );
-  };
+
+  const link = async (
+    items: readonly ReturnType<typeof item>[],
+    workspaceIds = [ids.wsA1],
+  ) => await linkProvisions(await resolve(items), workspaceIds);
 
   test("batch preserves a valid provision when another jurisdiction is rejected", async () => {
     await db
@@ -205,6 +213,47 @@ describe.skipIf(!runPostgresTests)("legislation matter links", () => {
       .update(legislationSources)
       .set({ descriptor: null })
       .where(eq(legislationSources.id, sourceId));
+  });
+
+  test("links no law whose country closed after it was found", async () => {
+    const euVersion = createSafeId<"legislationDocument">();
+    const request = {
+      statuteId: "EU/2016/679",
+      provisionId: "par-1",
+      version: "2024-01-01",
+      jurisdiction: "EU",
+    };
+    await db.insert(legislationDocuments).values({
+      id: euVersion,
+      sourceId,
+      eli: request.statuteId,
+      title: "Act of the Union",
+      country: request.jurisdiction,
+      language: "en",
+      versionValidFrom: request.version,
+      documentAst: ast,
+    });
+    const provisions = await withEuLegislation(
+      "admitted",
+      async () => await resolve([request]),
+    );
+    const linkWhile = async (capability: PublicCountryCapability) =>
+      await withEuLegislation(
+        capability,
+        async () => await linkProvisions(provisions),
+      );
+    expect(await linkWhile("pending_public")).toEqual({
+      linked: [],
+      existing: [],
+      rejected: [{ ...request, reason: "not_found" }],
+    });
+    expect((await linkWhile("admitted")).linked).toHaveLength(1);
+    await db
+      .delete(legislationMatterLinks)
+      .where(eq(legislationMatterLinks.documentId, euVersion));
+    await db
+      .delete(legislationDocuments)
+      .where(eq(legislationDocuments.id, euVersion));
   });
 
   test("links the canonical anchor assigned to a repeated legacy anchor", async () => {
