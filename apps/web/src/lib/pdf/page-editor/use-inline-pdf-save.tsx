@@ -12,6 +12,7 @@ import {
 import { createCoalescedDrain } from "@stll/concurrency/coalesced-drain";
 import {
   useDebouncedCallback,
+  useExternalSyncEffect,
   useIsMounted,
   useLatestCallback,
 } from "@stll/ui/effects";
@@ -158,6 +159,21 @@ const matchesLocalCheckpoint = (
       candidate?.length === held.length &&
       candidate.every((value, index) => value === held[index]),
   );
+};
+
+/** Saves again when the browser is back online, while an edit waits for it. */
+const useSaveOnReconnect = (
+  isWaiting: boolean,
+  drain: ReturnType<typeof createCoalescedDrain>,
+) => {
+  useExternalSyncEffect(() => {
+    if (!isWaiting) {
+      return undefined;
+    }
+    const save = () => detached(drain().completion, "pdf.inline-reconnect");
+    window.addEventListener("online", save);
+    return () => window.removeEventListener("online", save);
+  }, [isWaiting, drain]);
 };
 
 export const useInlinePdfSave = ({
@@ -439,6 +455,8 @@ export const useInlinePdfSave = ({
     2000,
     { maxWait: 10_000 },
   );
+  const canRetry = recovery === null && saveBlockedReason === null;
+  useSaveOnReconnect(status === "failed" && canRetry, drain);
   const commit = (bytes: Uint8Array) => {
     if (latest.current === bytes) {
       return;
