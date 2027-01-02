@@ -23,6 +23,7 @@
 @source "../../../decision-reader/src/decision-title.ts";
 @source "../../../decision-reader/src/display-elision-policy.tsx";
 @source "../../../decision-reader/src/document-ast-text.tsx";
+@source "../../../decision-reader/src/drawn-inlines.ts";
 @source "../../../decision-reader/src/lead-sentence.logic.ts";
 @source "../../../decision-reader/src/lead-text.tsx";
 @source "../../../decision-reader/src/printed-wording-date.logic.ts";
