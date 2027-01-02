@@ -18,7 +18,12 @@
   },
   "deletionOutcomes": {
     "deleted": true,
-    "newerDaysKept": true
+    "newerDaysKept": true,
+    "unmergedDaysKept": true
+  },
+  "newerFormatDays": {
+    "update": true,
+    "restart": true
   },
   "recordingStatuses": [
     "off",

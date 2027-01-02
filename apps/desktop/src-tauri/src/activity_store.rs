@@ -28,7 +28,7 @@ use crate::activity::{
   ActivityDeletionError, ActivityDeletionOutcome, ActivityDeletionRecovery,
   ActivityDraftedEntry, ActivityGap, ActivityManualAssignment,
   ActivityOtherHistoryRecovery, ActivityPendingBatch, ActivitySegment,
-  ActivitySettings, format_date, parse_date,
+  ActivitySettings, NewerFormatDay, format_date, parse_date,
 };
 use crate::activity_capture::CaptureOutage;
 use crate::activity_matter_learning::StoredMatterLearning;
@@ -126,7 +126,7 @@ fn merge_by_interval<T: Clone>(
   sidecar: Vec<T>,
   extra_covered: &[(DateTime<Utc>, DateTime<Utc>)],
   bounds: impl Fn(&T) -> (DateTime<Utc>, DateTime<Utc>),
-  with_bounds: impl Fn(&T, DateTime<Utc>, DateTime<Utc>) -> T,
+  piece: impl Fn(&T, DateTime<Utc>, DateTime<Utc>) -> Option<T>,
 ) -> Vec<T> {
   let covered = union_intervals(
     primary
@@ -146,7 +146,7 @@ fn merge_by_interval<T: Clone>(
       continue;
     }
     for (piece_start, piece_end) in subtract_intervals(start, end, &covered) {
-      combined.push(with_bounds(&item, piece_start, piece_end));
+      combined.extend(piece(&item, piece_start, piece_end));
     }
     sidecar_through = end;
   }
@@ -167,17 +167,32 @@ pub(crate) fn merge_segments(
     sidecar,
     &[],
     |segment| (segment.start, segment.end),
-    |segment, start, end| ActivitySegment {
-      start,
-      end,
-      ..segment.clone()
+    |segment, start, end| {
+      Some(ActivitySegment {
+        start,
+        end,
+        ..segment.clone()
+      })
     },
   )
 }
 
-/// Merges `sidecar` gaps into `primary` by interval, also subtracting all
-/// merged segments so a sidecar gap never overlaps a stretch (such as a call)
-/// recorded by the newer release.
+/// What is left of `gap` between `start` and `end`. A gap the merge did not
+/// touch stays as its release kept it; a shortened one follows the usual
+/// length limits.
+fn gap_piece(
+  gap: &ActivityGap,
+  start: DateTime<Utc>,
+  end: DateTime<Utc>,
+) -> Option<ActivityGap> {
+  let piece = ActivityGap { start, end, ..*gap };
+  (piece == *gap || piece.kept()).then_some(piece)
+}
+
+/// Merges `sidecar` gaps into `primary` by interval. All merged segments are
+/// subtracted from both, so no gap overlaps recorded time. `primary` is cut
+/// before the sidecar gaps are laid beside it, so merging again after an
+/// interrupted write gives the same gaps.
 pub(crate) fn merge_gaps(
   primary: Vec<ActivityGap>,
   sidecar: Vec<ActivityGap>,
@@ -187,12 +202,21 @@ pub(crate) fn merge_gaps(
     .iter()
     .map(|segment| (segment.start, segment.end))
     .collect();
+  let recorded = union_intervals(segment_intervals);
+  let primary = primary
+    .iter()
+    .flat_map(|gap| {
+      subtract_intervals(gap.start, gap.end, &recorded)
+        .into_iter()
+        .filter_map(|(start, end)| gap_piece(gap, start, end))
+    })
+    .collect();
   merge_by_interval(
     primary,
     sidecar,
-    &segment_intervals,
+    &recorded,
     |gap| (gap.start, gap.end),
-    |gap, start, end| ActivityGap { start, end, ..*gap },
+    gap_piece,
   )
 }
 
@@ -242,8 +266,8 @@ impl StoredBatches {
 /// Every day as an app's deletion finds it.
 pub struct AppDeletionDays {
   pub readable: Vec<AppDeletionDay>,
-  /// Days a newer release wrote, which the deletion cannot finish.
-  pub newer_format: BTreeSet<NaiveDate>,
+  /// Days the deletion cannot finish, by what they wait for.
+  pub newer_format: BTreeMap<NaiveDate, NewerFormatDay>,
 }
 
 pub struct AppDeletionDay {
@@ -678,19 +702,33 @@ impl ActivityStore {
     .with_associated_data(format!("activity:day-compat:{date}"))
   }
 
-  /// Whether the day is newer-format: either its primary file was written by
-  /// a newer release (by envelope version or unknown payload shape), or its
-  /// primary is readable while a sidecar is still waiting for startup merge.
-  /// A damaged (`Unreadable`) primary is never masked as newer-format.
+  /// What a newer-format day waits for: an update while its primary file was
+  /// written by a newer release (by envelope version or unknown payload
+  /// shape), or a restart while its primary is readable and a sidecar waits
+  /// for the startup merge. `None` is an ordinary day. A damaged
+  /// (`Unreadable`) primary is never masked as newer-format.
+  pub fn newer_format_day(
+    &self,
+    date: NaiveDate,
+  ) -> Result<Option<NewerFormatDay>, EncryptedReadError> {
+    match self.day_file(date).load_checked::<ActivityDayFile>() {
+      Err(EncryptedReadError::Incompatible(_)) => Ok(Some(NewerFormatDay::Update)),
+      Ok(_) => Ok(
+        self
+          .day_compat_file(date)
+          .path()
+          .exists()
+          .then_some(NewerFormatDay::Restart),
+      ),
+      Err(error) => Err(error),
+    }
+  }
+
   pub fn is_newer_format_day(
     &self,
     date: NaiveDate,
   ) -> Result<bool, EncryptedReadError> {
-    match self.day_file(date).load_checked::<ActivityDayFile>() {
-      Err(EncryptedReadError::Incompatible(_)) => Ok(true),
-      Ok(_) => Ok(self.day_compat_file(date).path().exists()),
-      Err(error) => Err(error),
-    }
+    Ok(self.newer_format_day(date)?.is_some())
   }
 
   /// Merges the sidecar day file into the primary day file once the primary
@@ -714,6 +752,11 @@ impl ActivityStore {
     let Some(mut compat) = compat_file.load_checked::<ActivityDayFile>()? else {
       return Ok(false);
     };
+    // Nothing to add: the primary file is not written again.
+    if compat.is_empty() {
+      remove_compat(compat_file.path())?;
+      return Ok(true);
+    }
     let mut primary = match self.day_file(date).load_checked::<ActivityDayFile>() {
       Ok(Some(day)) => day,
       Ok(None) => ActivityDayFile::empty(),
@@ -856,7 +899,7 @@ impl ActivityStore {
     &self,
   ) -> Result<AppDeletionDays, ActivityDeletionError> {
     let mut readable = Vec::new();
-    let mut newer_format = BTreeSet::new();
+    let mut newer_format = BTreeMap::new();
     for date in self
       .day_dates()
       .map_err(ActivityDeletionError::Unavailable)?
@@ -867,8 +910,8 @@ impl ActivityStore {
         Ok(None) | Err(EncryptedReadError::Incompatible(_)) => {}
         Err(error) => return Err(error.into()),
       }
-      if self.is_newer_format_day(date)? {
-        newer_format.insert(date);
+      if let Some(waits_for) = self.newer_format_day(date)? {
+        newer_format.insert(date, waits_for);
       }
       if let Some(mut day) = self.load_day_file_for_read(date)? {
         day.bring_current();
@@ -1339,9 +1382,32 @@ impl ActivityStore {
     Ok(rewritten)
   }
 
+  /// Whether a batch in the primary file keeps an expired day. An open batch
+  /// always does. A closed one does only while a sidecar waits for the merge,
+  /// so both files stay or go together.
+  fn batch_keeps_expired_day(
+    &self,
+    date: NaiveDate,
+  ) -> Result<bool, EncryptedReadError> {
+    let Some(batches) = self
+      .day_file(date)
+      .load_checked::<ActivityDayFile>()?
+      .and_then(|day| day.pending_batch)
+    else {
+      return Ok(false);
+    };
+    let (open, closed) = batches.split();
+    Ok(
+      open.is_some()
+        || (!closed.is_empty() && self.day_compat_file(date).path().exists()),
+    )
+  }
+
   /// Retention preserves unresolved batches and incompatible day files; only
-  /// settled days (and expired sidecars without pending batches) expire.
-  /// Outage time before `earliest` expires with them.
+  /// settled days expire. A sidecar stays as long as a readable primary file
+  /// does, however often the merge fails: until it succeeds, nothing shows
+  /// that the day holds what the sidecar recorded. Outage time before
+  /// `earliest` expires with the days.
   pub fn delete_days_before(&self, earliest: NaiveDate) -> Result<usize, String> {
     match self.erase_outages(
       DateTime::<Utc>::MIN_UTC,
@@ -1358,12 +1424,12 @@ impl ActivityStore {
     for (path, kind) in Self::day_entries_root(&self.root)? {
       match kind {
         DayEntryKind::Primary(date) if date < earliest => {
-          match self.load_pending_checked(date) {
-            Ok(None) => {
+          match self.batch_keeps_expired_day(date) {
+            Ok(false) => {
               remove_file_if_present(self.day_file(date).path())?;
               deleted += 1;
             }
-            Ok(Some(_)) => {}
+            Ok(true) => {}
             Err(
               EncryptedReadError::Unreadable(_) | EncryptedReadError::Incompatible(_),
             ) => unreadable_days += 1,
@@ -1371,8 +1437,27 @@ impl ActivityStore {
           }
         }
         DayEntryKind::Compat(date) if date < earliest => {
-          remove_file_if_present(self.day_compat_file(date).path())?;
-          deleted += 1;
+          match self.batch_keeps_expired_day(date) {
+            // The whole day expires. The primary file goes first, so it never
+            // stays behind without what the sidecar recorded.
+            Ok(false) => {
+              remove_file_if_present(self.day_file(date).path())?;
+              remove_file_if_present(self.day_compat_file(date).path())?;
+              deleted += 1;
+            }
+            // A newer release's file expires its sidecar. So does a damaged
+            // one: its bytes were read and will never open, so no merge can
+            // come, and the sidecar would outlive the retention for good.
+            Err(
+              EncryptedReadError::Unreadable(_) | EncryptedReadError::Incompatible(_),
+            ) => {
+              remove_file_if_present(self.day_compat_file(date).path())?;
+              deleted += 1;
+            }
+            Ok(true) => {}
+            // A read that failed for now decides nothing.
+            Err(EncryptedReadError::Unavailable(message)) => return Err(message),
+          }
         }
         DayEntryKind::Other
           if path.extension().is_some_and(|extension| extension == "tmp") =>
@@ -3589,6 +3674,140 @@ mod tests {
   }
 
   #[test]
+  fn retention_keeps_a_sidecar_while_its_readable_day_holds_a_batch() {
+    for closed in [false, true] {
+      let (store, root) = store();
+      let day = date(1);
+      let batch = pending();
+      store.save_day(day, &[segment("main")]).unwrap();
+      store.save_pending(day, &batch).unwrap();
+      if closed {
+        store.close_batch(day, &batch.idempotency_key).unwrap();
+      }
+      let main_path = store.day_file(day).path().to_path_buf();
+      let main_bytes = fs::read(&main_path).unwrap();
+      let later = ActivitySegment {
+        start: segment("side").end,
+        end: segment("side").end + chrono::Duration::minutes(10),
+        ..segment("side")
+      };
+      let sidecar = store.day_compat_file(day);
+      sidecar
+        .persist(&serde_json::json!({ "segments": [later] }))
+        .unwrap();
+      let side_bytes = fs::read(sidecar.path()).unwrap();
+
+      // The merge at start failed: both files wait for the next one.
+      assert_eq!(store.delete_days_before(date(2)).unwrap(), 0);
+      assert_eq!(fs::read(&main_path).unwrap(), main_bytes);
+      assert_eq!(fs::read(sidecar.path()).unwrap(), side_bytes);
+
+      // Merged, the day follows the rule for a day without a sidecar.
+      assert!(store.merge_compat_day(day).unwrap());
+      assert_eq!(store.load_day(day).unwrap(), [segment("main"), later]);
+      assert_eq!(
+        store.delete_days_before(date(2)).unwrap(),
+        usize::from(closed)
+      );
+      assert_eq!(main_path.exists(), !closed);
+      ActivityStore::remove(&root).unwrap();
+    }
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn a_sidecar_outlives_failed_merges_until_its_day_takes_it_in() {
+    use std::os::unix::fs::PermissionsExt;
+
+    for closed in [false, true] {
+      let (store, root) = store();
+      let day = date(1);
+      let batch = pending();
+      store.save_day(day, &[segment("main")]).unwrap();
+      store.save_pending(day, &batch).unwrap();
+      if closed {
+        store.close_batch(day, &batch.idempotency_key).unwrap();
+      }
+      let later = ActivitySegment {
+        start: segment("side").end,
+        end: segment("side").end + chrono::Duration::minutes(10),
+        ..segment("side")
+      };
+      let sidecar = store.day_compat_file(day);
+      sidecar
+        .persist(&serde_json::json!({ "segments": [later] }))
+        .unwrap();
+      let allow = |mode| {
+        fs::set_permissions(sidecar.path(), fs::Permissions::from_mode(mode)).unwrap();
+      };
+
+      // Every start tries the merge and fails; retention runs each time, for
+      // a day further past its limit.
+      allow(0o000);
+      for earliest in [2, 3, 9, 30] {
+        let started = ActivityStore::new(store.key, root.clone());
+        assert!(started.merge_compat_day(day).is_err());
+        started.merge_readable_compat_days();
+        assert_eq!(started.delete_days_before(date(earliest)).unwrap(), 0);
+        assert!(sidecar.path().exists(), "earliest {earliest}");
+      }
+
+      // The first start that can merge brings the time into the day.
+      allow(0o600);
+      store.merge_readable_compat_days();
+      assert!(!sidecar.path().exists());
+      assert_eq!(store.load_day(day).unwrap(), [segment("main"), later]);
+
+      // From then on the day expires as any other: at once, or with its batch.
+      if !closed {
+        assert_eq!(store.delete_days_before(date(30)).unwrap(), 0);
+        store.cancel_pending(day, &batch.idempotency_key).unwrap();
+      }
+      assert_eq!(store.delete_days_before(date(30)).unwrap(), 1);
+      assert!(store.day_dates().unwrap().is_empty());
+      ActivityStore::remove(&root).unwrap();
+    }
+  }
+
+  #[test]
+  fn retention_expires_a_sidecar_only_after_its_day_was_read() {
+    let (store, root) = store();
+    let day = date(1);
+    let main_path = store.day_file(day).path().to_path_buf();
+    let sidecar = store.day_compat_file(day);
+    let write_sidecar = || {
+      sidecar
+        .persist(&serde_json::json!({ "segments": [segment("side")] }))
+        .unwrap();
+    };
+
+    // A read that fails for now decides nothing (a folder in the file's place
+    // fails every read and is not damage).
+    fs::create_dir_all(&main_path).unwrap();
+    write_sidecar();
+    assert!(matches!(
+      store.load_pending_checked(day),
+      Err(EncryptedReadError::Unavailable(_))
+    ));
+    assert!(store.delete_days_before(date(2)).is_err());
+    assert!(sidecar.path().exists());
+    fs::remove_dir(&main_path).unwrap();
+
+    // No day file, a settled one, or a damaged one: nothing waits for it.
+    assert_eq!(store.delete_days_before(date(2)).unwrap(), 1);
+    assert!(!sidecar.path().exists());
+    store.save_day(day, &[segment("main")]).unwrap();
+    write_sidecar();
+    assert_eq!(store.delete_days_before(date(2)).unwrap(), 2);
+    assert!(!main_path.exists() && !sidecar.path().exists());
+    fs::write(&main_path, b"damaged").unwrap();
+    write_sidecar();
+    assert_eq!(store.delete_days_before(date(2)).unwrap(), 1);
+    assert!(main_path.exists() && !sidecar.path().exists());
+    ActivityStore::remove(&root).unwrap();
+  }
+
+  #[test]
   fn merge_segments_and_gaps_are_idempotent_by_interval() {
     let seg = |app: &str, start_min: i64, end_min: i64| ActivitySegment {
       app_identifier: app.into(),
@@ -3638,15 +3857,86 @@ mod tests {
     );
 
     let primary_gaps = vec![gap(30, 40)];
-    // Sidecar gap 35..50 overlaps primary gap 30..40 and merged segment 30..45,
-    // leaving only 45..50; sidecar gap 100..120 has no overlap.
+    // Merged segment 30..45 takes primary gap 30..40 whole and leaves 45..50 of
+    // sidecar gap 35..50; sidecar gap 100..120 has no overlap.
     let sidecar_gaps = vec![gap(35, 50), gap(100, 120)];
     let merged_gaps = merge_gaps(primary_gaps, sidecar_gaps.clone(), &merged_segments);
-    assert_eq!(merged_gaps, vec![gap(30, 40), gap(45, 50), gap(100, 120)]);
+    assert_eq!(merged_gaps, vec![gap(45, 50), gap(100, 120)]);
     assert_eq!(
       merge_gaps(merged_gaps.clone(), sidecar_gaps, &merged_segments),
       merged_gaps
     );
+  }
+
+  #[test]
+  fn merged_gaps_never_overlap_recorded_time_and_short_remainders_go() {
+    let at = |minute: i64| {
+      Utc.with_ymd_and_hms(2026, 3, 1, 9, 0, 0).unwrap()
+        + chrono::Duration::minutes(minute)
+    };
+    let recorded = |start: i64, end: i64| ActivitySegment {
+      start: at(start),
+      end: at(end),
+      ..segment("word")
+    };
+    let gap = |start: i64, end: i64| ActivityGap {
+      start: at(start),
+      end: at(end),
+      ended_by: crate::activity::GapEnd::Input,
+      display: crate::activity::GapDisplay::Locked,
+    };
+    for (name, primary, sidecar, segments, expected) in [
+      (
+        "recorded time inside a main-file gap",
+        vec![gap(0, 20)],
+        vec![],
+        vec![recorded(5, 10)],
+        vec![gap(0, 5), gap(10, 20)],
+      ),
+      (
+        "a main-file gap cut below the minimum",
+        vec![gap(0, 10)],
+        vec![],
+        vec![recorded(1, 10)],
+        vec![],
+      ),
+      (
+        "a side-file gap cut below the minimum",
+        vec![],
+        vec![gap(0, 10)],
+        vec![recorded(1, 10)],
+        vec![],
+      ),
+      (
+        "a side-file gap cut below the minimum by a main-file gap",
+        vec![gap(3, 20)],
+        vec![gap(0, 10)],
+        vec![],
+        vec![gap(3, 20)],
+      ),
+      (
+        "gaps outside the usual range that nothing touches",
+        vec![gap(0, 2), gap(100, 400)],
+        vec![gap(10, 12)],
+        vec![recorded(2, 10), recorded(12, 100)],
+        vec![gap(0, 2), gap(10, 12), gap(100, 400)],
+      ),
+      (
+        "a side-file gap over a main-file remainder that goes",
+        vec![gap(6, 20)],
+        vec![gap(3, 10)],
+        vec![recorded(10, 20)],
+        vec![gap(3, 10)],
+      ),
+    ] {
+      let merged = merge_gaps(primary, sidecar.clone(), &segments);
+      assert_eq!(merged, expected, "{name}");
+      assert_eq!(
+        merge_gaps(merged, sidecar, &segments),
+        expected,
+        "{name}, merged twice"
+      );
+    }
   }
 
   #[test]
@@ -3774,9 +4064,10 @@ mod tests {
     assert!(store.is_newer_format_day(day).unwrap());
     assert_eq!(fs::read(&main_path).unwrap(), main_bytes);
 
-    // The merge takes nothing from the day, and removes the sidecar.
+    // The merge only removes the empty sidecar: the day is not written again.
     assert!(store.merge_compat_day(day).unwrap());
     assert!(!sidecar.path().exists());
+    assert_eq!(fs::read(&main_path).unwrap(), main_bytes);
     assert_eq!(store.load_day(day).unwrap(), [segment("main")]);
 
     // Deleting the day or everything takes both files.

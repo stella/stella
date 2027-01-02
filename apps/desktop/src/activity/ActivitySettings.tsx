@@ -65,6 +65,7 @@ import {
 import type {
   ActivityAppExclusion,
   ActivityCalendarSource,
+  ActivityDeletionOutcome,
   ActivityDeletionStatus,
   ActivityRetention,
   ActivitySettingsSnapshot,
@@ -146,6 +147,15 @@ const RETENTION_LABEL_KEYS = {
   quarter: "retentionQuarter",
   week: "retentionWeek",
 } as const satisfies Record<ActivityRetention, string>;
+
+/** What a deletion says when a part stayed, by what makes it deletable. */
+const KEPT_PART_KEYS = {
+  newerDaysKept: "newerPartKept",
+  unmergedDaysKept: "unmergedPartKept",
+} as const satisfies Record<
+  Exclude<ActivityDeletionOutcome, "deleted">,
+  keyof DesktopMessages["activity"]
+>;
 
 const BLOCKED_DELETION_NOTICE = {
   available: "pendingActivityProtected",
@@ -1178,8 +1188,8 @@ export const ActivitySettingsPane = () => {
     setNotice(null);
     invoke<unknown>(command, commandArgs)
       .then((outcome) => {
-        if (isActivityDeletionOutcome(outcome) && outcome === "newerDaysKept") {
-          setNotice(t("newerPartKept"));
+        if (isActivityDeletionOutcome(outcome) && outcome !== "deleted") {
+          setNotice(t(KEPT_PART_KEYS[outcome]));
         }
         onSuccess?.();
         return undefined;

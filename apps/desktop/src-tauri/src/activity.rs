@@ -296,7 +296,8 @@ const MIN_GAP: chrono::Duration = chrono::Duration::minutes(5);
 const MAX_GAP: chrono::Duration = chrono::Duration::hours(4);
 
 impl ActivityGap {
-  fn kept(&self) -> bool {
+  /// Whether normal recording keeps a gap this long.
+  pub(crate) fn kept(&self) -> bool {
     let length = self.end - self.start;
     (MIN_GAP..=MAX_GAP).contains(&length)
   }
@@ -513,6 +514,19 @@ pub enum ActivityDeletionOutcome {
   /// Everything readable by this release was deleted; one or more days
   /// written by a newer release stayed untouched.
   NewerDaysKept,
+  /// Everything was deleted except on days whose files this release can read
+  /// but merges only when it starts.
+  UnmergedDaysKept,
+}
+
+/// What brings back the part of a newer-format day that is not shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NewerFormatDay {
+  /// The primary file needs a newer release.
+  Update,
+  /// This release reads the primary file and merges it when it starts.
+  Restart,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -710,9 +724,9 @@ pub struct ActivityDaySnapshot {
   source_app_visuals: Vec<crate::foreground_app_visual::ClipboardSourceAppVisual>,
   /// A day whose file exists but cannot be read.
   unreadable: bool,
-  /// A day whose primary file was written by a newer release; recording
-  /// continues in a sidecar file while the primary file stays untouched.
-  newer_format_day: bool,
+  /// Set while recording continues in a sidecar file and the day's primary
+  /// file stays untouched.
+  newer_format_day: Option<NewerFormatDay>,
   drafted_entries: Vec<ActivityDraftedEntry>,
   manual_assignments: Vec<ActivityManualAssignment>,
   /// The review rows the member skipped.
@@ -2065,7 +2079,7 @@ impl ActivityManager {
     if self.pending_batches.is_empty() {
       Ok(AppDeletionDays {
         readable: Vec::new(),
-        newer_format: BTreeSet::new(),
+        newer_format: BTreeMap::new(),
       })
     } else {
       Err(ActivityDeletionError::PendingBatch)
@@ -2107,7 +2121,7 @@ impl ActivityManager {
       .as_ref()
       .map(|open| (open.partition.date, open.segment.clone()));
     for (date, ids) in skipped {
-      if stored.newer_format.contains(&date) {
+      if stored.newer_format.contains_key(&date) {
         continue;
       }
       let mut segments = self.days.get(&date).cloned().unwrap_or_default();
@@ -2136,8 +2150,15 @@ impl ActivityManager {
     }
     Ok(if stored.newer_format.is_empty() {
       ActivityDeletionOutcome::Deleted
-    } else {
+    } else if stored
+      .newer_format
+      .values()
+      .any(|day| *day == NewerFormatDay::Update)
+    {
+      // An update restarts stella too, so it covers the other days as well.
       ActivityDeletionOutcome::NewerDaysKept
+    } else {
+      ActivityDeletionOutcome::UnmergedDaysKept
     })
   }
 
@@ -3212,13 +3233,17 @@ impl ActivityManager {
     self.reserve_batch_in(&Local, date, pending)
   }
 
-  fn is_newer_format_day(&self, date: NaiveDate) -> bool {
+  fn newer_format_day(&self, date: NaiveDate) -> Option<NewerFormatDay> {
     match &self.persistence {
       ActivityPersistence::Encrypted(store) => {
-        store.is_newer_format_day(date).unwrap_or(false)
+        store.newer_format_day(date).unwrap_or(None)
       }
-      _ => false,
+      _ => None,
     }
+  }
+
+  fn is_newer_format_day(&self, date: NaiveDate) -> bool {
+    self.newer_format_day(date).is_some()
   }
 
   fn reserve_batch_in<T: TimeZone>(
@@ -3863,7 +3888,7 @@ impl ActivityManager {
     details_access: ActivityDetailsAccess,
   ) -> ActivityDaySnapshot {
     let today = local_date(now);
-    let newer_format_day = self.is_newer_format_day(date);
+    let newer_format_day = self.newer_format_day(date);
     let (mut segments, unreadable) = self.day_segments_with_allowed_details(date);
     let browser_apps = self.browser_apps(&segments);
     for segment in segments.iter_mut().filter(|segment| segment.call) {
@@ -3883,11 +3908,12 @@ impl ActivityManager {
       Ok(batches) => (batches, false),
       Err(_) => (vec![], true),
     };
-    let (pending_batch, pending_unreadable, current_day_failure) = if newer_format_day {
-      (None, false, None)
-    } else {
-      self.day_pending(date)
-    };
+    let (pending_batch, pending_unreadable, current_day_failure) =
+      if newer_format_day.is_some() {
+        (None, false, None)
+      } else {
+        self.day_pending(date)
+      };
     let (manual_assignments, assignments_unreadable) =
       match self.assignments_for_day(date) {
         Ok(entries) => (entries, false),
@@ -8487,7 +8513,7 @@ mod tests {
       0,
       ActivityDetailsAccess::Ready,
     );
-    assert!(snapshot.newer_format_day);
+    assert!(snapshot.newer_format_day.is_some());
     assert!(!snapshot.unreadable);
     assert_eq!(snapshot.deletion_status, ActivityDeletionStatus::Available);
     let settings_snapshot = manager.settings_snapshot(
@@ -8586,7 +8612,7 @@ mod tests {
       0,
       ActivityDetailsAccess::Ready,
     );
-    assert!(!merged.newer_format_day);
+    assert_eq!(merged.newer_format_day, None);
     assert_eq!(merged.segments.len(), 2);
     assert_eq!(merged.segments[0].app_identifier, "editor");
     assert_eq!(merged.segments[1].app_identifier, "word");
@@ -8626,7 +8652,7 @@ mod tests {
         0,
         ActivityDetailsAccess::Ready,
       );
-      assert!(snapshot.newer_format_day);
+      assert!(snapshot.newer_format_day.is_some());
       assert!(!snapshot.unreadable);
       assert_eq!(snapshot.segments.len(), 1);
       assert_eq!(snapshot.segments[0].app_identifier, "word");
@@ -8746,7 +8772,7 @@ mod tests {
       0,
       ActivityDetailsAccess::Ready,
     );
-    assert!(!tomorrow_snap.newer_format_day);
+    assert_eq!(tomorrow_snap.newer_format_day, None);
     assert!(!tomorrow_snap.unreadable);
     assert_eq!(tomorrow_snap.segments, tomorrow_segments);
     ActivityStore::remove(&f.root).unwrap();
@@ -8811,7 +8837,7 @@ mod tests {
       0,
       ActivityDetailsAccess::Ready,
     );
-    assert!(live_snap.newer_format_day);
+    assert!(live_snap.newer_format_day.is_some());
     manager.observe(afternoon + chrono::Duration::seconds(20), active("word"));
     manager
       .flush(afternoon + chrono::Duration::seconds(20))
@@ -9004,7 +9030,7 @@ mod tests {
       0,
       ActivityDetailsAccess::Ready,
     );
-    assert!(!day_snap.newer_format_day);
+    assert_eq!(day_snap.newer_format_day, None);
     assert!(day_snap.unreadable);
     assert_eq!(day_snap.deletion_status, ActivityDeletionStatus::Unreadable);
 
@@ -10160,6 +10186,67 @@ mod tests {
   /// day waits for the next start: until then its main file is never taken
   /// for deleted, nor written over.
   #[test]
+  fn a_day_that_only_waits_for_the_merge_asks_for_a_restart() {
+    let (today, _) = deletion_days();
+    let yesterday = today.pred_opt().unwrap();
+    let now = local_day_span(today).0 + chrono::Duration::hours(10);
+    let f = newer_day_fixture("restart", today, false);
+    let mut manager = ActivityManager::new();
+    manager.install(
+      ActivityPersistence::Encrypted(f.store.clone()),
+      recording_settings(),
+      now,
+    );
+    let recorded = ActivitySegment {
+      app_identifier: "mail".into(),
+      app_name: "Mail".into(),
+      window_title: None,
+      document: None,
+      browser_host: None,
+      matter_id: None,
+      call: false,
+      start: local_day_span(yesterday).0 + chrono::Duration::hours(9),
+      end: local_day_span(yesterday).0 + chrono::Duration::hours(10),
+    };
+    f.store.save_day(yesterday, &[recorded]).unwrap();
+    let day_state = |manager: &ActivityManager, date| {
+      let snapshot = manager.day_snapshot(
+        date,
+        now,
+        &ActivityCaller::for_account_test(1, "fixture"),
+        0,
+        ActivityDetailsAccess::Ready,
+      );
+      serde_json::to_value(&snapshot).unwrap()["newerFormatDay"].clone()
+    };
+    assert_eq!(day_state(&manager, yesterday), serde_json::Value::Null);
+    crate::local_store::EncryptedJsonFile::new(
+      [9; 32],
+      f.root
+        .join("days")
+        .join(format!("{}.compat.json.enc", format_date(yesterday))),
+      "activity",
+    )
+    .with_associated_data(format!("activity:day-compat:{}", format_date(yesterday)))
+    .persist(&serde_json::json!({ "segments": [] }))
+    .unwrap();
+    assert_eq!(day_state(&manager, yesterday), "restart");
+    assert_eq!(day_state(&manager, today), "update");
+
+    // An update restarts stella too, so it covers both kinds of day.
+    let mut exclude = || {
+      let outcome = manager
+        .exclude_app("mail", "Mail", ActivityHistoryDisposition::Delete)
+        .unwrap();
+      serde_json::to_value(outcome).unwrap()
+    };
+    assert_eq!(exclude(), "newerDaysKept");
+    std::fs::remove_file(&f.primary_path).unwrap();
+    assert_eq!(exclude(), "unmergedDaysKept");
+    ActivityStore::remove(&f.root).unwrap();
+  }
+
+  #[test]
   fn app_deletion_beside_a_readable_day_waits_for_the_next_merge() {
     let (today, _) = deletion_days();
     let now = local_day_span(today).0 + chrono::Duration::hours(10);
@@ -10202,7 +10289,7 @@ mod tests {
     for _ in 0..2 {
       assert_eq!(
         manager.exclude_app("mail", "Mail", ActivityHistoryDisposition::Delete),
-        Ok(ActivityDeletionOutcome::NewerDaysKept)
+        Ok(ActivityDeletionOutcome::UnmergedDaysKept)
       );
       assert!(store.load_day(today).unwrap().is_empty());
       assert_eq!(std::fs::read(&main_path).unwrap(), main_bytes);
@@ -10791,6 +10878,7 @@ mod tests {
     let deletion_outcomes = [
       ActivityDeletionOutcome::Deleted,
       ActivityDeletionOutcome::NewerDaysKept,
+      ActivityDeletionOutcome::UnmergedDaysKept,
     ]
     .iter()
     .map(|outcome| {
@@ -10814,7 +10902,14 @@ mod tests {
     );
     assert_eq!(
       serde_json::to_value(&snapshot).unwrap()["newerFormatDay"],
-      serde_json::Value::Bool(false)
+      serde_json::Value::Null
+    );
+    assert_eq!(
+      contract["newerFormatDays"],
+      serde_json::json!({
+        (serde_json::to_value(NewerFormatDay::Update).unwrap().as_str().unwrap()): true,
+        (serde_json::to_value(NewerFormatDay::Restart).unwrap().as_str().unwrap()): true,
+      })
     );
     let details_access = ActivityDetailsAccess::ALL
       .iter()

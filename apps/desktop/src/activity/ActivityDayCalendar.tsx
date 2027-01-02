@@ -74,6 +74,7 @@ import type {
   SuggestionSummary,
 } from "./activity-calendar-logic";
 import { calendarDate, MINUTE_MS, timedSegments } from "./activity-logic";
+import { NEWER_DAY_KEYS } from "./activity-newer-day";
 import { outageRanges, STOP_REASON_KEYS } from "./activity-outages";
 import type { OutageRange } from "./activity-outages";
 import { useActivityTime } from "./activity-time";
@@ -728,9 +729,10 @@ export function useActivityDaySession({
   });
   const timeZone = Temporal.Now.timeZoneId();
   // A newer version's day takes no entry here, so nothing opens the form.
-  const entryBlockedReason = snapshot.newerFormatDay
-    ? t("newerFormatDayEntryDisabled")
-    : undefined;
+  const entryBlockedReason =
+    snapshot.newerFormatDay === null
+      ? undefined
+      : t(NEWER_DAY_KEYS[snapshot.newerFormatDay].entryDisabled);
   const editingDisabledReason = getEditingDisabledReason(
     submission,
     snapshot.stoppedReason,
@@ -1350,15 +1352,15 @@ const DayStatus = ({ empty, outages, snapshot }: DayStatusProps) => {
   const longest = outages.at(0);
   return (
     <>
-      {snapshot.newerFormatDay ? (
+      {snapshot.newerFormatDay === null ? null : (
         <p
           className="text-muted-foreground text-sm"
           data-activity-newer-format-day=""
         >
-          {t("newerFormatDay")}
+          {t(NEWER_DAY_KEYS[snapshot.newerFormatDay].notice)}
         </p>
-      ) : null}
-      {empty && !snapshot.newerFormatDay ? (
+      )}
+      {empty && snapshot.newerFormatDay === null ? (
         <p className="text-muted-foreground text-sm">
           {longest === undefined
             ? t(emptyDayMessage(snapshot))

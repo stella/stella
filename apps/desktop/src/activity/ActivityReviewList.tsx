@@ -45,6 +45,7 @@ import {
 } from "./activity-calendar-logic";
 import type { ActivitySuggestion, RangeEdge } from "./activity-calendar-logic";
 import { calendarDate, MINUTE_MS, shiftDate } from "./activity-logic";
+import { NEWER_DAY_KEYS } from "./activity-newer-day";
 import { outageRanges, STOP_REASON_KEYS } from "./activity-outages";
 import { useActivityTime } from "./activity-time";
 import type { ActivityDaySnapshot } from "./activity-types";
@@ -996,14 +997,14 @@ const ReviewNotices = ({
   const { review } = session;
   return (
     <>
-      {snapshot.newerFormatDay ? (
+      {snapshot.newerFormatDay === null ? null : (
         <p
           className="text-muted-foreground text-sm"
           data-activity-newer-format-day=""
         >
-          {t("newerFormatDay")}
+          {t(NEWER_DAY_KEYS[snapshot.newerFormatDay].notice)}
         </p>
-      ) : null}
+      )}
       {snapshot.stoppedReason === null ? null : (
         <ReviewNotice
           action={{ label: t("settings"), onPress: onOpenSettings }}

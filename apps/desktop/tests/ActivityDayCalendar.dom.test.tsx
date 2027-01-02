@@ -89,7 +89,7 @@ const SNAPSHOT = {
   ],
   today: "2026-10-07",
   unreadable: false,
-  newerFormatDay: false,
+  newerFormatDay: null,
   gaps: [],
   outages: { status: "read", outages: [] },
   stoppedReason: null,
@@ -953,10 +953,38 @@ test.each([
   },
 );
 
+test("a day that only waits for a restart says so, in the notice and the reason", async () => {
+  const rendered = await renderDay({
+    ...SNAPSHOT,
+    newerFormatDay: "restart",
+    segments: [
+      {
+        appIdentifier: "com.example.editor",
+        appName: "Example Editor",
+        matterId: MATTER.id,
+        start: "2026-10-07T09:00:00Z",
+        end: "2026-10-07T09:30:00Z",
+      },
+    ],
+  });
+  expect(
+    rendered.container.querySelector("[data-activity-newer-format-day]")
+      ?.textContent,
+  ).toBe(defaultMessages.activity.unmergedDay);
+  const suggestion = rendered.container.querySelector(
+    'button[data-state="suggestion"]',
+  );
+  expect(
+    rendered.container.querySelector(
+      `[id="${suggestion?.getAttribute("aria-describedby") ?? ""}"]`,
+    )?.textContent,
+  ).toBe(defaultMessages.activity.unmergedDayEntryDisabled);
+});
+
 test("a newer-format day shows sidecar segments with one plain notice and disables entering", async () => {
   const snapshot: ActivityDaySnapshot = {
     ...SNAPSHOT,
-    newerFormatDay: true,
+    newerFormatDay: "update",
     segments: [
       {
         appIdentifier: "com.example.editor",
@@ -1080,7 +1108,7 @@ test("a newer-format day shows sidecar segments with one plain notice and disabl
       <ReviewWrapper
         day={{
           ...snapshot,
-          newerFormatDay: false,
+          newerFormatDay: null,
           stoppedReason: "notAvailable",
         }}
       />

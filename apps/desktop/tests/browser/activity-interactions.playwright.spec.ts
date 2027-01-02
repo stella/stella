@@ -73,7 +73,7 @@ const SNAPSHOT = {
   ],
   today: "2026-10-07",
   unreadable: false,
-  newerFormatDay: false,
+  newerFormatDay: null,
   gaps: [],
   outages: { status: "read", outages: [] },
   stoppedReason: null,

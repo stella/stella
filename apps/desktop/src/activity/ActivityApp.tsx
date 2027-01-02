@@ -736,7 +736,7 @@ const ActivityApp = () => {
     snapshot.deletionStatus !== "pending" &&
     snapshot.segments.length === 0 &&
     snapshot.date === snapshot.today &&
-    !snapshot.newerFormatDay
+    snapshot.newerFormatDay === null
   ) {
     return (
       <ActivityShell>
