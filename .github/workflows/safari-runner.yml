@@ -1,0 +1,55 @@
+name: Safari runner
+
+on:
+  push:
+    branches: [test/safari-runner]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: safari-runner
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  probe:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 5
+        with:
+          persist-credentials: false
+
+      - name: Trust a certificate made for this job
+        run: |
+          mkdir -p "$RUNNER_TEMP/tls"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=127.0.0.1" \
+            -addext "subjectAltName=IP:127.0.0.1,DNS:localhost" \
+            -addext "extendedKeyUsage=serverAuth" \
+            -keyout "$RUNNER_TEMP/tls/key.pem" -out "$RUNNER_TEMP/tls/cert.pem"
+          sudo security add-trusted-cert -d -r trustRoot "$RUNNER_TEMP/tls/cert.pem"
+
+      - name: Allow the driver
+        run: sudo safaridriver --enable
+
+      - name: Probe
+        timeout-minutes: 8
+        env:
+          TLS_DIR: ${{ runner.temp }}/tls
+          OUT_DIR: ${{ runner.temp }}/out
+        run: node scripts/safari-runner/probe.mjs
+
+      - name: Keep the pictures
+        if: always()
+        timeout-minutes: 3
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: safari-probe
+          path: ${{ runner.temp }}/out
+          retention-days: 1

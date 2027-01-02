@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Safari print test</title>
+    <style>
+      body {
+        font: 16px/1.5 system-ui;
+        max-width: 46rem;
+        margin: 3rem auto;
+        padding: 0 1rem;
+      }
+      button {
+        font: inherit;
+        padding: 0.6rem 1rem;
+        margin: 0.3rem 0;
+        display: block;
+      }
+      pre {
+        font:
+          14px/1.5 ui-monospace,
+          monospace;
+        background: #f3f3f3;
+        padding: 1rem;
+        min-height: 12rem;
+        white-space: pre-wrap;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>When does Safari print, and what does it report?</h1>
+    <button data-wait="0">1. Print inside the click</button>
+    <button data-wait="1000">2. Print one second later</button>
+    <button data-wait="6000">3. Print six seconds later</button>
+    <pre id="log" role="log"></pre>
+    <script>
+      const log = document.querySelector("#log");
+      let start = performance.now();
+      const say = (text) => {
+        log.textContent += `${((performance.now() - start) / 1000).toFixed(2).padStart(6)} s  ${text}\n`;
+      };
+      const watch = (target, name) => {
+        for (const type of ["beforeprint", "afterprint"])
+          target.addEventListener(type, () => say(`${type} on the ${name}`));
+      };
+      watch(window, "page");
+      log.textContent = navigator.userAgent + "\n";
+      const build = () => {
+        const frame = document.createElement("iframe");
+        frame.setAttribute("aria-hidden", "true");
+        frame.style.cssText =
+          "position:fixed;width:0;height:0;border:0;opacity:0";
+        document.body.append(frame);
+        frame.contentDocument.body.textContent =
+          "Test page from a hidden frame.";
+        watch(frame.contentWindow, "frame");
+        return frame;
+      };
+      let ready = build();
+      for (const button of document.querySelectorAll("button"))
+        button.addEventListener("click", () => {
+          const wait = Number(button.dataset.wait);
+          const frame = ready;
+          ready = build();
+          start = performance.now();
+          log.textContent += `\n${button.textContent}\n`;
+          const go = () => {
+            say("print() called");
+            setTimeout(() => say("3 seconds are over"), 3000);
+            frame.contentWindow.focus();
+            try {
+              frame.contentWindow.print();
+              say("print() returned");
+            } catch (error) {
+              say(`print() failed: ${error}`);
+            }
+          };
+          if (wait === 0) go();
+          else setTimeout(go, wait);
+        });
+    </script>
+  </body>
+</html>
