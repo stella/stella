@@ -12,21 +12,14 @@ import {
 import { RUNTIME_MODE } from "@stll/runtime-mode";
 import { Temporal } from "@stll/time";
 
-import { createDatabaseLoadVerdictReader } from "@/api/db/backfill-runtime";
-import type { IngestionScopedDb } from "@/api/db/safe-db-types";
 import { sleepUnlessStopped } from "@/api/handlers/case-law/ingestion/bulk-load/chunk-governor";
 import { CASE_LAW_INGESTION_BATCH_LIMITS } from "@/api/handlers/case-law/ingestion/pipeline/batch-types";
-import {
-  createRdsFreeStorageReader,
-  type RdsFreeStorageReading,
-} from "@/api/lib/db/ebs-balance-reader";
+import type { RdsFreeStorageReading } from "@/api/lib/db/ebs-balance-reader";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import {
   DatabaseLoginPostureError,
   databaseLoginPostureResult,
 } from "@/api/lib/db/rls-role-posture";
-import { logger } from "@/api/lib/observability/logger";
-import { schedulerBackfillConfig } from "@/api/lib/scheduler/backfill-config";
 
 export const GIBIBYTE_BYTES = 1024 * 1024 * 1024;
 
@@ -365,45 +358,10 @@ export const freeStorageFloorHaltMessage = (
   }
 };
 
-/**
- * Build a fail-closed, one-minute-cached free-storage floor from configured
- * GiB and RDS instance identifier. If no instance identifier is configured,
- * every check returns `unavailable: "unconfigured"` rather than bypassing it.
- */
-export const createCaseLawFreeStorageFloorFromEnv = ({
-  minFreeGib,
-  instanceIdentifier,
-  clock,
-}: {
-  minFreeGib: number;
-  instanceIdentifier: string | undefined;
-  clock?: () => number;
-}): CaseLawFreeStorageFloor => {
-  const minFreeBytes = Math.ceil(minFreeGib * GIBIBYTE_BYTES);
-  const trimmed = instanceIdentifier?.trim() ?? "";
-  if (trimmed === "") {
-    return createCachedCaseLawFreeStorageFloor({
-      minFreeBytes,
-      ...(clock === undefined ? {} : { clock }),
-      readFreeStorage: async () =>
-        await Promise.resolve({
-          type: "unavailable",
-          reason: "unconfigured",
-        }),
-    });
-  }
-  const read = createRdsFreeStorageReader(trimmed, undefined, clock);
-  return createCachedCaseLawFreeStorageFloor({
-    minFreeBytes,
-    ...(clock === undefined ? {} : { clock }),
-    readFreeStorage: async () => await read(),
-  });
-};
-
 const GOVERNOR_MIN_BATCH_SIZE = 10;
 const GOVERNOR_INITIAL_BATCH_SIZE = 100;
 
-export type CaseLawLoadGovernorStep =
+type CaseLawLoadGovernorStep =
   | { type: "run"; batchSize: number; sleepMs: number; verdict: Verdict }
   | { type: "hold"; verdict: Verdict }
   | { type: "aborted" };
@@ -517,24 +475,4 @@ export const createCaseLawLoadGovernor = ({
       }
     },
   };
-};
-
-/** Build the manual-mode load governor against `case_law_decisions` indicators. */
-export const createCaseLawLoadGovernorFromDb = (
-  scopedDb: IngestionScopedDb,
-): CaseLawLoadGovernor => {
-  const config = schedulerBackfillConfig();
-  const clock = () => Temporal.Now.instant().epochMilliseconds;
-  const readVerdict = createDatabaseLoadVerdictReader({
-    db: { transaction: scopedDb },
-    tableName: "case_law_decisions",
-    config,
-    clock,
-    warn: logger.warn,
-  });
-  return createCaseLawLoadGovernor({
-    readVerdict: async () => await readVerdict(),
-    config,
-    clock,
-  });
 };

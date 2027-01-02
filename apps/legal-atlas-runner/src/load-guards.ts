@@ -77,7 +77,7 @@ export const parseOnlySources = (
   return Result.ok(seen);
 };
 
-export const parseCaseLawLoadRunId = (raw: string): Result<string, string> => {
+const parseCaseLawLoadRunId = (raw: string): Result<string, string> => {
   if (raw.trim() === "") {
     return Result.err("Load run id must not be empty");
   }
@@ -89,9 +89,7 @@ export const parseCaseLawLoadRunId = (raw: string): Result<string, string> => {
   return Result.ok(raw);
 };
 
-export const parsePositiveStorageFloorGib = (
-  raw: string,
-): Result<number, string> => {
+const parsePositiveStorageFloorGib = (raw: string): Result<number, string> => {
   if (raw.trim() === "") {
     return Result.err("Free storage floor (GiB) must not be empty");
   }
@@ -104,7 +102,7 @@ export const parsePositiveStorageFloorGib = (
   return Result.ok(parsed.value);
 };
 
-export const parseExpectedLogin = (raw: string): Result<string, string> => {
+const parseExpectedLogin = (raw: string): Result<string, string> => {
   const trimmed = raw.trim();
   if (trimmed === "") {
     return Result.err("CASE_LAW_LOAD_LOGIN must not be empty");

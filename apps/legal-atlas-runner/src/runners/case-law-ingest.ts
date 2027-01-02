@@ -52,12 +52,12 @@ import {
   registerSharedPublisherGate,
   startDocumentFetchBudget,
 } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
+import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
+import { verifyCaseLawLoadDatabaseLoginPosture } from "@/api/handlers/case-law/ingestion/pipeline/load-safety";
 import {
   createCaseLawFreeStorageFloorFromEnv,
   createCaseLawLoadGovernorFromDb,
-  runIngestionPipeline,
-  verifyCaseLawLoadDatabaseLoginPosture,
-} from "@/api/handlers/case-law/ingestion/pipeline";
+} from "@/api/handlers/case-law/ingestion/pipeline/load-safety-runtime";
 import {
   createReconciliationTurnHealth,
   expireReconciliationContinuations,

@@ -35,8 +35,7 @@ export type ManualWorkOutcome =
         | typeof INGESTION_PAUSE_REASON.LOAD_GOVERNOR_YIELD;
     };
 
-export type ManualLoginCheckResult =
-  { ok: true } | { ok: false; message: string };
+type ManualLoginCheckResult = { ok: true } | { ok: false; message: string };
 
 type RunManualSelectionWithGuardsOptions = {
   adapterKey: AdapterKey;

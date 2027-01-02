@@ -43,12 +43,12 @@ import {
   type CaseLawLoadGovernor,
   checkCaseLawFreeStorageFloor,
   createCachedCaseLawFreeStorageFloor,
-  createCaseLawFreeStorageFloorFromEnv,
   createCaseLawLoadGovernor,
   FREE_STORAGE_CACHE_MAX_AGE_MS,
   GIBIBYTE_BYTES,
   verifyCaseLawLoadDatabaseLoginPosture,
 } from "@/api/handlers/case-law/ingestion/pipeline/load-safety";
+import { createCaseLawFreeStorageFloorFromEnv } from "@/api/handlers/case-law/ingestion/pipeline/load-safety-runtime";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import {
   absentDecisionTextFields,
