@@ -9,7 +9,7 @@ FROM node:26.15.1-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c
 
 # Pin the harness CLI. Bump deliberately; the pinned-content CI check and the
 # engine both assume a known codex surface.
-ARG CODEX_VERSION=0.177.4
+ARG CODEX_VERSION=0.180.0
 
 # hadolint ignore=DL3008
 RUN apt-get update \

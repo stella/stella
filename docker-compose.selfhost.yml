@@ -94,7 +94,7 @@ services:
     cpus: ${STELLA_FILE_DERIVATIVE_WORKER_CPUS:-1.0}
 
   gotenberg:
-    image: gotenberg/gotenberg:9.16.0@sha256:bb1516dc41ef6cfdea4a38101db56613d21238c6e7bd4cc0066c054a83634c1d
+    image: gotenberg/gotenberg:9.17.1@sha256:8772395cc48750c25e42b6b7bc0285bc0b10778a559f55b20d8590c33c6c9277
     environment:
       API_ENABLE_BASIC_AUTH: "true"
       API_DISABLE_DOWNLOAD_FROM: "true"
