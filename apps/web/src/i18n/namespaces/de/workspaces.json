@@ -1614,6 +1614,17 @@
       "passwordLabel": "PDF-Passwort eingeben",
       "placeSignatureFirst": "Platzieren Sie zuerst die Unterschrift auf der Seite.",
       "previousPage": "Vorherige Seite",
+      "reader": {
+        "largerText": "Größere Schrift",
+        "noReadableText": "Auf dieser Seite ist kein lesbarer Text vorhanden",
+        "originalPage": "Originalseite anzeigen",
+        "readingMode": "Lesemodus",
+        "readingSettings": "Leseeinstellungen",
+        "sansSerif": "Serifenlose Schrift",
+        "sepia": "Sepiaton",
+        "serif": "Serifenschrift",
+        "smallerText": "Kleinere Schrift"
+      },
       "selection": {
         "pageLocator": "S. {page}",
         "pageRangeLocator": "S. {start}–{end}"

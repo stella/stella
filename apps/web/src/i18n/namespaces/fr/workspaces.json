@@ -1614,6 +1614,17 @@
       "passwordLabel": "Saisir le mot de passe du PDF",
       "placeSignatureFirst": "Placez d’abord la signature sur la page.",
       "previousPage": "Page précédente",
+      "reader": {
+        "largerText": "Texte plus grand",
+        "noReadableText": "Aucun texte lisible sur cette page",
+        "originalPage": "Afficher la page originale",
+        "readingMode": "Mode lecture",
+        "readingSettings": "Paramètres de lecture",
+        "sansSerif": "Sans empattement",
+        "sepia": "Sépia",
+        "serif": "Avec empattements",
+        "smallerText": "Texte plus petit"
+      },
       "selection": {
         "pageLocator": "p. {page}",
         "pageRangeLocator": "p. {start}-{end}"

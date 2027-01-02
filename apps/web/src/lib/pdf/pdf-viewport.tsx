@@ -63,6 +63,7 @@ type PDFViewportProps = {
   searchRevealKey?: number | undefined;
   onSearchMatchSummaryChange?:
     ((summary: SearchMatchSummary) => void) | undefined;
+  renderReading?: ((pdf: PDFDocument) => ReactNode) | undefined;
   renderPage: (props: PDFPageProps) => ReactNode;
 };
 
@@ -85,6 +86,7 @@ export const PDFViewport = ({
   pageSource,
   buffer,
   password: initialPassword,
+  renderReading,
   ...contentProps
 }: PDFViewportProps) => {
   const recovery = usePDFRecovery();
@@ -107,6 +109,9 @@ export const PDFViewport = ({
   });
 
   if (Result.isOk(result)) {
+    if (renderReading) {
+      return <>{renderReading(result.value)}</>;
+    }
     return (
       <PDFViewerContent
         {...contentProps}

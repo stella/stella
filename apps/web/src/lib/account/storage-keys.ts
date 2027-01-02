@@ -10,3 +10,4 @@ export const MATTER_SKILL_PINS_PREFIX = "stella.chat.matter-skill-pins:";
 export const READER_PROVISION_MODE_STORAGE_KEY = "reader_provision_mode";
 export const MCP_OAUTH_REQUEST_STORAGE_KEY = "stll.mcp-oauth.request";
 export const SKILL_REVIEW_STORAGE_PREFIX = "stella.skill-review.";
+export const PDF_READING_STYLE_STORAGE_KEY = "stella.pdf.reading-style";

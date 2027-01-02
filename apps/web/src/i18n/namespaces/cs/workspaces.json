@@ -1614,6 +1614,17 @@
       "passwordLabel": "Zadejte heslo PDF",
       "placeSignatureFirst": "Nejprve umístěte podpis na stránku.",
       "previousPage": "Předchozí strana",
+      "reader": {
+        "largerText": "Větší text",
+        "noReadableText": "Na této straně není čitelný text",
+        "originalPage": "Zobrazit původní stranu",
+        "readingMode": "Režim čtení",
+        "readingSettings": "Nastavení čtení",
+        "sansSerif": "Bezpatkové",
+        "sepia": "Sépiové",
+        "serif": "Patkové",
+        "smallerText": "Menší text"
+      },
       "selection": {
         "pageLocator": "s. {page}",
         "pageRangeLocator": "s. {start}–{end}"

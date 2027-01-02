@@ -1614,6 +1614,17 @@
       "passwordLabel": "أدخل كلمة مرور ملف PDF",
       "placeSignatureFirst": "ضع التوقيع على الصفحة أولًا.",
       "previousPage": "الصفحة السابقة",
+      "reader": {
+        "largerText": "نص أكبر",
+        "noReadableText": "لا يوجد نص مقروء في هذه الصفحة",
+        "originalPage": "عرض الصفحة الأصلية",
+        "readingMode": "وضع القراءة",
+        "readingSettings": "إعدادات القراءة",
+        "sansSerif": "بخط بلا زوائد",
+        "sepia": "بني داكن",
+        "serif": "بخط ذي زوائد",
+        "smallerText": "نص أصغر"
+      },
       "selection": {
         "pageLocator": "ص. {page}",
         "pageRangeLocator": "ص. {start}–{end}"

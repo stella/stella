@@ -3,6 +3,7 @@ import { getRouteApi, useNavigate } from "@tanstack/react-router";
 
 import { useExternalSyncEffect } from "@stll/ui/effects";
 
+import { framePart } from "@/components/frame-part";
 import { PdfSignPlacementLayer } from "@/components/inspector/pdf-sign-placement-viewer";
 import { DocumentMarkPageLayer } from "@/components/pdf/annotations/document-marks-layer";
 import { CreatingBBoxes } from "@/components/pdf/creating-citations";
@@ -25,6 +26,7 @@ import { getPDFWheelZoomScaleOffset } from "@/lib/pdf/pdf-zoom.logic";
 import { entityOptions } from "@/lib/workspaces/queries/entities";
 
 import { type InlinePdfBindings, InlinePdfViewer } from "./inline-pdf-viewer";
+import type { ReadingStyle } from "./reading-style";
 import "@/components/pdf/peek/peek-docx.css";
 import { useWorkspaceStore } from "@/lib/workspaces/store";
 
@@ -32,9 +34,17 @@ const routeApi = getRouteApi(
   "/_protected/workspaces/$workspaceId/$viewId/document",
 );
 
+const ReadingView = framePart(
+  async () => await import("./reading-view"),
+  "inline",
+  () => <DefaultPendingComponent />,
+);
+
 const FullscreenPdfViewer = ({
+  reading,
   inlineEditor,
 }: {
+  reading?: { style: ReadingStyle; close: () => void } | undefined;
   inlineEditor?: InlinePdfBindings | undefined;
 }) => {
   const workspaceId = routeApi.useParams({
@@ -92,6 +102,7 @@ const FullscreenPdfViewer = ({
     detached(
       navigate({
         replace: true,
+        resetScroll: false,
         search: (prev) => ({
           ...prev,
           pdfPage: page,
@@ -129,6 +140,25 @@ const FullscreenPdfViewer = ({
       onWheelZoom={handleWheelZoom}
       page={pageNumber}
       scaleOffset={scaleOffset}
+      renderReading={
+        reading
+          ? (pdf) => (
+              <ReadingView
+                key={fieldId}
+                pdf={pdf}
+                style={reading.style}
+                page={Math.min(pageNumber, pdf.pageCount)}
+                onPageChanged={handlePageChanged}
+                onOriginal={(page) => {
+                  if (page !== pageNumber) {
+                    handlePageChanged(page);
+                  }
+                  reading.close();
+                }}
+              />
+            )
+          : undefined
+      }
       renderPage={(props) => (
         <PDFPage
           {...props}

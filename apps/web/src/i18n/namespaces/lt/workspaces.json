@@ -1614,6 +1614,17 @@
       "passwordLabel": "Įveskite PDF slaptažodį",
       "placeSignatureFirst": "Pirmiausia padėkite parašą puslapyje.",
       "previousPage": "Ankstesnis puslapis",
+      "reader": {
+        "largerText": "Didesnis tekstas",
+        "noReadableText": "Šiame puslapyje nėra įskaitomo teksto",
+        "originalPage": "Rodyti originalų puslapį",
+        "readingMode": "Skaitymo režimas",
+        "readingSettings": "Skaitymo nustatymai",
+        "sansSerif": "Šriftas be užraitų",
+        "sepia": "Sepija",
+        "serif": "Šriftas su užraitais",
+        "smallerText": "Mažesnis tekstas"
+      },
       "selection": {
         "pageLocator": "p. {page}",
         "pageRangeLocator": "p. {start}–{end}"

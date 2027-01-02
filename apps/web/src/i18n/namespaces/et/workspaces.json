@@ -1614,6 +1614,17 @@
       "passwordLabel": "Sisestage PDF-i parool",
       "placeSignatureFirst": "Paigutage esmalt allkiri lehele.",
       "previousPage": "Eelmine leht",
+      "reader": {
+        "largerText": "Suurem tekst",
+        "noReadableText": "Sellel lehel pole loetavat teksti",
+        "originalPage": "Kuva algne leht",
+        "readingMode": "Lugemisrežiim",
+        "readingSettings": "Lugemise seaded",
+        "sansSerif": "Sans-serif",
+        "sepia": "Seepia",
+        "serif": "Seriifkiri",
+        "smallerText": "Väiksem tekst"
+      },
       "selection": {
         "pageLocator": "lk {page}",
         "pageRangeLocator": "lk {start}–{end}"

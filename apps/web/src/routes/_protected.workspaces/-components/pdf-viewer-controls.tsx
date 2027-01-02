@@ -5,7 +5,9 @@ import { getRouteApi, useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { useExternalSyncEffect } from "@stll/ui/effects";
 import {
+  BookTextIcon,
   ChevronDownIcon,
   ChevronUpIcon,
   EditPagesIcon,
@@ -25,6 +27,10 @@ import type {
   PdfSignTarget,
 } from "@/components/inspector/pdf-sign-action";
 import { PdfPageField } from "@/components/pdf/pdf-viewer.pending";
+import {
+  ReadingSettings,
+  type ReadingSettingsProps,
+} from "@/components/pdf/reading-settings";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
@@ -42,6 +48,8 @@ const routeApi = getRouteApi(
 type PdfViewerControlsFile = { fileName: string; mimeType: string };
 
 type PdfViewerControlsProps = {
+  reading: ReadingSettingsProps | undefined;
+  toggleReading: (() => void) | undefined;
   workspaceId: string;
   fieldId: string;
   /**
@@ -63,6 +71,8 @@ type PdfViewerControlsProps = {
 };
 
 export const PdfViewerControls = ({
+  reading,
+  toggleReading,
   workspaceId,
   fieldId,
   file,
@@ -98,6 +108,7 @@ export const PdfViewerControls = ({
     detached(
       navigate({
         replace: true,
+        resetScroll: false,
         search: (prev) => ({
           ...prev,
           pdfPage: pageNumber,
@@ -120,15 +131,58 @@ export const PdfViewerControls = ({
     );
   };
 
+  useExternalSyncEffect(() => {
+    if (!toggleReading) {
+      return undefined;
+    }
+    const shortcut = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.repeat ||
+        (event.target instanceof Element &&
+          event.target.closest(
+            'input,textarea,[contenteditable="true"],[role="dialog"],[role="menu"]',
+          ))
+      ) {
+        return;
+      }
+      if (
+        (event.key === "Escape" && reading) ||
+        (event.code === "KeyR" &&
+          event.altKey &&
+          (event.metaKey || event.ctrlKey) &&
+          !event.shiftKey)
+      ) {
+        event.preventDefault();
+        toggleReading();
+      }
+    };
+    document.addEventListener("keydown", shortcut);
+    return () => document.removeEventListener("keydown", shortcut);
+  }, [reading, toggleReading]);
+
   const primaryControls = (
     <div className="flex items-center gap-1">
-      <DocumentZoomControls
-        pdfColorControl={
-          canAdjustPDFColor
-            ? { colorMode: pdfColorMode, onColorModeChange: setPDFColorMode }
-            : undefined
-        }
-      />
+      {toggleReading && (
+        <ToolbarIconAction
+          density="toolbar"
+          aria-pressed={Boolean(reading)}
+          icon={<BookTextIcon className="size-4" />}
+          label={t("workspaces.pdf.reader.readingMode")}
+          onClick={toggleReading}
+        />
+      )}
+      {reading ? (
+        <ReadingSettings value={reading.value} setValue={reading.setValue} />
+      ) : (
+        <DocumentZoomControls
+          pdfColorControl={
+            canAdjustPDFColor
+              ? { colorMode: pdfColorMode, onColorModeChange: setPDFColorMode }
+              : undefined
+          }
+        />
+      )}
       <Separator className="mx-1 h-4" orientation="vertical" />
       <Button
         aria-label={t("workspaces.pdf.previousPage")}
@@ -198,7 +252,7 @@ export const PdfViewerControls = ({
 
   const fileActions = (
     <div className="flex items-center">
-      {onEditContent && (
+      {!reading && onEditContent && (
         <ToolbarIconAction
           density="toolbar"
           icon={<PencilIcon className="size-3.5" />}
@@ -206,7 +260,7 @@ export const PdfViewerControls = ({
           onClick={onEditContent}
         />
       )}
-      {onEditPages && (
+      {!reading && onEditPages && (
         <ToolbarIconAction
           density="toolbar"
           disabled={totalPages === 0}
@@ -215,7 +269,7 @@ export const PdfViewerControls = ({
           onClick={onEditPages}
         />
       )}
-      {pdfSignTarget !== null && pdfSignTarget !== undefined && (
+      {!reading && pdfSignTarget !== null && pdfSignTarget !== undefined && (
         <PdfSignControl
           prepareField={pdfDownloadField}
           flow={pdfSignFlow}
