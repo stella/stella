@@ -9,6 +9,7 @@
     "agreement": "Umowa dostawy",
     "chatgptBody": "Wyszukaj orzecznictwo dotyczące klauzuli o doręczeniach w umowie i przeczytaj orzeczenia.",
     "claudeBody": "Sprawdź nadchodzące terminy i znajdź dokumenty potrzebne do dotrzymania każdego z nich.",
+    "clause": "Pkt {number}",
     "close": "Zamknij",
     "codeBody": "Wyszukaj wytyczne organów nadzoru i pogrupuj je według organu, który je wydał.",
     "codePrompt": "Znajdź wytyczne dotyczące przechowywania dokumentacji pracowniczej.",
@@ -26,8 +27,9 @@
     "distribution": "Umowa dystrybucyjna",
     "explore": "Poznaj CLI i MCP",
     "grouped": "Pogrupowano według organu",
-    "how": "Jak połączyć",
+    "how": "Pobierz i skonfiguruj",
     "inside": "AI w aplikacji stella",
+    "install": "stella desktop to aplikacja pomocnicza na komputery Mac i komputery z systemem Windows. Pobierz ją i zainstaluj, aby korzystać z subskrypcji ChatGPT lub Claude w aplikacji stella.",
     "intro": "Korzystaj z subskrypcji w aplikacji stella desktop lub połącz aplikację stella ze swoim narzędziem AI. Pracuj z plikami, terminami i szablonami sprawy oraz z orzecznictwem, przepisami i danymi z rejestrów przedsiębiorców.",
     "next": "Następna aplikacja",
     "outside": "stella w Twoich narzędziach AI",
@@ -343,7 +345,7 @@
       "template": "Umowę zawierają {buyer} i {supplier}.",
       "termination": "Każda ze stron może pisemnie wypowiedzieć umowę z zachowaniem terminu {days} dni.",
       "thirtyDays": "30 dni",
-      "trackedChanges": "Śledzone zmiany · § 4.2",
+      "trackedChanges": "Śledzone zmiany · Pkt 4.2",
       "tuesday": "Wtorek"
     },
     "security": "Bezpieczeństwo"

@@ -7,7 +7,7 @@ import { resolveSceneWindowLabels } from "../data/product-story";
 import type { TranslationKey } from "../i18n/utils";
 import { defaultLocale, isLocale } from "../i18n/config";
 import { getTranslations, requireLinkedSegment } from "../i18n/utils";
-import { CliMcpPreview } from "./react/previews/CliMcpPreview";
+import { CliMcpPreview, MacTrafficLights } from "./react/previews/CliMcpPreview";
 import ThemeImage from "./ThemeImage.astro";
 
 const rawLocale = Astro.currentLocale ?? defaultLocale;
@@ -220,17 +220,7 @@ const proofItems = [
               {chapter.id === "data" && (
                   <div class="story-shot-main mac-window">
                     <div class="mac-titlebar relative flex shrink-0 items-center">
-                      <div aria-hidden="true" class="mac-traffic-lights">
-                        <span class="mac-traffic-light" style="background: var(--mac-close)">
-                          <span class="mac-traffic-glyph">×</span>
-                        </span>
-                        <span class="mac-traffic-light" style="background: var(--mac-minimize)">
-                          <span class="mac-traffic-glyph mac-traffic-minus">−</span>
-                        </span>
-                        <span class="mac-traffic-light" style="background: var(--mac-maximize)">
-                          <span class="mac-traffic-glyph">+</span>
-                        </span>
-                      </div>
+                      <MacTrafficLights />
                       <div class="mac-titlebar-label">{t("story.dataEyebrow")}</div>
                     </div>
                     <div class="story-shot-body">
@@ -425,14 +415,6 @@ const proofItems = [
      window the workspace/agent chapters show at rest. */
   .story-shot-main.mac-window::after {
     opacity: 0;
-  }
-
-  .mac-traffic-lights {
-    align-items: center;
-    display: flex;
-    gap: clamp(0.28rem, 0.48vw, 0.48rem);
-    position: relative;
-    z-index: 1;
   }
 
   .mac-titlebar-label {

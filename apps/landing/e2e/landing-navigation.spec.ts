@@ -259,7 +259,9 @@ for (const viewport of CARD_FIT_VIEWPORTS) {
   });
 }
 
-test("only the selected hero companion animates", async ({ page }) => {
+test("hero replies stay still while editor and terminal animate on selection", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/", { waitUntil: "domcontentloaded" });
@@ -267,13 +269,19 @@ test("only the selected hero companion animates", async ({ page }) => {
   await story.scrollIntoViewIfNeeded();
   const editor = story.locator(".cli-response");
   const command = story.locator(".cli-command-character").first();
-  const reply = story.locator(".cli-client .story-step").last();
+  const reply = story.locator(".cli-client [data-cli-reply]");
   const result = story.locator(".cli-chatgpt [data-cli-reply]");
   await expect(story.locator(".cli-main-window video")).toHaveCount(1);
   await expect(editor.locator("video")).toHaveCount(0);
   await expect(command).toHaveCSS("animation-name", "none");
   await expect(reply).toHaveCSS("opacity", "1");
   await expect(result).toHaveCSS("animation-name", "none");
+  await expect(result).toContainText("Clause 12.4");
+  const lights = story.locator(".cli-chatgpt [data-traffic-lights]");
+  await lights.hover();
+  await expect(lights.locator("svg").last()).toHaveCSS("opacity", "1");
+  await result.hover();
+  await expect(lights.locator("svg").last()).toHaveCSS("opacity", "0");
   await editor.hover();
   await expect(editor.locator("video")).toHaveCount(1);
   await story.locator(".cli-window a").focus();
@@ -281,9 +289,14 @@ test("only the selected hero companion animates", async ({ page }) => {
   await expect(command).toHaveCSS("animation-name", "cli-character-enter");
   await story.locator(".cli-client a").focus();
   await expect(command).toHaveCSS("animation-name", "none");
-  await expect(reply).toHaveCSS("animation-name", "cli-result-enter");
+  await expect(reply).toHaveCSS("animation-name", "none");
   await story.locator(".cli-chatgpt a").focus();
-  await expect(result).toHaveCSS("animation-name", "cli-result-enter");
+  await expect(result).toHaveCSS("animation-name", "none");
+  for (const card of [reply, result, reply, result]) {
+    await card.hover();
+    await expect(card).toHaveCSS("animation-name", "none");
+    await expect(card).toHaveCSS("opacity", "1");
+  }
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(result).toHaveCSS("animation-name", "none");
   await editor.locator("a").focus();
@@ -438,7 +451,23 @@ for (const { path, width } of [
       await setup.press("Enter");
       const dialog = section.getByRole("dialog");
       await expect(dialog).toBeVisible();
-      if (app !== "desktop") {
+      if (app === "desktop") {
+        for (const [platform, file] of [
+          ["macOS", "Stella-macos-universal.dmg"],
+          ["Windows x64", "Stella-windows-x64-setup.exe"],
+          ["Windows ARM64", "Stella-windows-arm64-setup.exe"],
+        ] as const) {
+          await expect(
+            dialog.getByRole("link", { name: platform }),
+          ).toHaveAttribute(
+            "href",
+            `https://github.com/stella/stella/releases/latest/download/${file}`,
+          );
+        }
+        expect(
+          await dialog.evaluate((el) => el.scrollWidth - el.clientWidth),
+        ).toBe(0);
+      } else {
         await expect(dialog.locator("code")).toContainText(
           "https://api.stll.app/mcp",
         );
