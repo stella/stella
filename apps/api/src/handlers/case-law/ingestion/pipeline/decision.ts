@@ -923,14 +923,15 @@ const settleOnExistingDecision = async (
   if (
     existing !== undefined &&
     existing.textWithdrawnToken !== null &&
-    existing.metadata?.["italianArchive"] !== undefined
+    (existing.metadata?.["italianArchive"] !== undefined ||
+      prepared.result.metadata["italianArchive"] !== undefined)
   ) {
     // An archive snapshot carries no explicit instruction to end withdrawal.
     return COMPLETE_WITHOUT_DECISION_WRITE;
   }
   const delivery = compareItalianDelivery(
     existing?.metadata?.["italianArchive"],
-    prepared.result.metadata?.["italianArchive"],
+    prepared.result.metadata["italianArchive"],
   );
   if (delivery === "refuse") {
     logger.warn("case_law.ingestion.italian_archive_order_refused", {

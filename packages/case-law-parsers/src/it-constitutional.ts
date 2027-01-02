@@ -850,7 +850,7 @@ const transitionBonus = (
   if (
     curr.length === prev.length + 1 &&
     prev.every((v, idx) => curr[idx] === v) &&
-    curr[curr.length - 1] === 1
+    curr.at(-1) === 1
   ) {
     return 5;
   }
@@ -860,7 +860,7 @@ const transitionBonus = (
       .slice(0, -1)
       .every((v, idx) => (prev[idx] ?? 0) === v);
     const lastPrev = prev[curr.length - 1] ?? 0;
-    const lastCurr = curr[curr.length - 1] ?? 0;
+    const lastCurr = curr.at(-1) ?? 0;
     if (prefixMatch && lastCurr === lastPrev + 1) {
       return 5;
     }
@@ -875,12 +875,12 @@ const transitionBonus = (
   if (
     curr.length === prev.length + 1 &&
     prev.every((v, idx) => curr[idx] === v) &&
-    curr[curr.length - 1] === 2
+    curr.at(-1) === 2
   ) {
     return -1;
   }
   // Allow jump from e.g. 2 -> 2.1.1 or 1.2 -> 2.1
-  if (curr.length >= 2 && c0 === p0 + 1 && curr[curr.length - 1] === 1) {
+  if (curr.length >= 2 && c0 === p0 + 1 && curr.at(-1) === 1) {
     return 1;
   }
   // Allow rare larger forward jump (e.g. missing numbers in original XML, such as 1993:243:S 1 -> 7)

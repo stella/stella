@@ -26,6 +26,17 @@ const archiveSchema = v.object({
   source: v.object({ retrieval: v.nullish(italianRetrievalSchema) }),
 });
 
+// Keep only the validated delivery record. The rest of the archive
+// metadata can contain text and must not survive a withdrawal.
+export const italianWithdrawalArchive = (archive: unknown) => {
+  const parsed = v.safeParse(archiveSchema, archive);
+  if (!parsed.success) {
+    return undefined;
+  }
+  const retrieval = parsed.output.source.retrieval;
+  return retrieval?.modifiedAt ? { source: { retrieval } } : undefined;
+};
+
 // Each ZIP has its own publisher clock. A later fetch, or a later date
 // on just one ZIP, cannot establish that the other ZIP is current.
 export const compareItalianDelivery = (stored: unknown, incoming: unknown) => {

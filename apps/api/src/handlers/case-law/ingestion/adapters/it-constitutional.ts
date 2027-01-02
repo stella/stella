@@ -631,56 +631,54 @@ const extractItalianOutcome = (holdingText: string): string | undefined => {
         outcomes.add(result);
       }
     }
-    if (!match) {
-      continue;
-    }
+    // Only the main verb of an operative clause supplies an outcome.
     if (
-      /\b(?:cui|che|quando|se|quale|giudice|disposizione|legge) (?:non )?$/u.test(
+      match &&
+      !/\b(?:cui|che|quando|se|quale|giudice|disposizione|legge) (?:non )?$/u.test(
         clause.slice(0, match.index),
       )
     ) {
-      continue;
-    }
-    const verb = match[1];
-    let object = clause.slice(heads.lastIndex).trim();
-    sharedDeclaration =
-      verb === "dichiara" && /^:?\s*(?:\d+|[a-z])\) /u.test(object);
-    if (sharedDeclaration) {
-      object = object.replace(/^[^)]*\) /u, "");
-    }
-    if (verb === "dichiara") {
-      const result = operativeObject(object);
-      if (result) {
-        outcomes.add(result);
+      const verb = match[1];
+      let object = clause.slice(heads.lastIndex).trim();
+      sharedDeclaration =
+        verb === "dichiara" && /^:?\s*(?:\d+|[a-z])\) /u.test(object);
+      if (sharedDeclaration) {
+        object = object.replace(/^[^)]*\) /u, "");
       }
-      if (
-        (result === "spetta" || result === "non spetta") &&
-        /\be (?:per l'effetto |conseguentemente )?annulla\b/u.test(object)
-      ) {
+      if (verb === "dichiara") {
+        const result = operativeObject(object);
+        if (result) {
+          outcomes.add(result);
+        }
+        if (
+          (result === "spetta" || result === "non spetta") &&
+          /\be (?:per l'effetto |conseguentemente )?annulla\b/u.test(object)
+        ) {
+          outcomes.add("annullamento");
+        }
+      } else if (verb === "annulla") {
         outcomes.add("annullamento");
-      }
-    } else if (verb === "annulla") {
-      outcomes.add("annullamento");
-    } else if (verb === "respinge" || verb === "rigetta") {
-      if (
-        /^(?:, pertanto, in riferimento [^;]{1,100}, )?(?:il ricorso|i ricorsi|la domanda)\b/u.test(
+      } else if (verb === "respinge" || verb === "rigetta") {
+        if (
+          /^(?:, pertanto, in riferimento [^;]{1,100}, )?(?:il ricorso|i ricorsi|la domanda)\b/u.test(
+            object,
+          )
+        ) {
+          outcomes.add("rigetto");
+        }
+      } else if (
+        (verb === "restituisce" && /^gli atti\b/u.test(object)) ||
+        /^(?:la restituzione (?:degli atti|a[^;]{0,140} degli atti)|che gli atti siano restituiti)\b/u.test(
           object,
         )
       ) {
-        outcomes.add("rigetto");
+        outcomes.add("restituzione degli atti");
+      } else if (
+        !/^(?:il rinvio|la sospensione)\b/u.test(object) &&
+        isGrantedCorrection(clause)
+      ) {
+        outcomes.add("correzione di errore materiale");
       }
-    } else if (
-      (verb === "restituisce" && /^gli atti\b/u.test(object)) ||
-      /^(?:la restituzione (?:degli atti|a[^;]{0,140} degli atti)|che gli atti siano restituiti)\b/u.test(
-        object,
-      )
-    ) {
-      outcomes.add("restituzione degli atti");
-    } else if (
-      !/^(?:il rinvio|la sospensione)\b/u.test(object) &&
-      isGrantedCorrection(clause)
-    ) {
-      outcomes.add("correzione di errore materiale");
     }
   }
   return outcomes.size ? [...outcomes].join("; ") : undefined;

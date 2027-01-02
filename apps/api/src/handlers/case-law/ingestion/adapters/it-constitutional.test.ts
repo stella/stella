@@ -272,7 +272,7 @@ const printedPoints = (lines: string[]) =>
     massimeXml: "",
   })
     .unwrap()
-    .documentAst.blocks.filter((b) => b.anchorId?.startsWith("diritto-punto-"))
+    .documentAst.blocks.filter((b) => b.anchorId.startsWith("diritto-punto-"))
     .map((b) => b.anchorId);
 
 test("reasons can start above five or at a printed subpoint after the opening", () => {

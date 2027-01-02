@@ -702,7 +702,7 @@ const italianDeliveryFence = (
   write: DecisionRowWrite,
   existing: ExistingDecision,
 ) =>
-  write.result.metadata?.["italianArchive"] !== undefined
+  write.result.metadata["italianArchive"] !== undefined
     ? sql`${caseLawDecisions.metadata} IS NOT DISTINCT FROM ${JSON.stringify(existing.metadata)}::text::jsonb`
     : undefined;
 
