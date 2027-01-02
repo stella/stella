@@ -4,7 +4,12 @@ import { and, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { rootDb } from "@/api/db/root";
 import { extractionRuns } from "@/api/db/schema";
 import type { ExtractionRunScope } from "@/api/db/schema";
+import { setSharedLockTimeout } from "@/api/db/shared-pool-timeouts";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  lockWorkspaceLifecycle,
+  withAggregateTransaction,
+} from "@/api/lib/db/aggregate-lock";
 import { readExtractionRunPhase } from "@/api/lib/extraction-runs/phase";
 import type { ExtractionRunPhase } from "@/api/lib/extraction-runs/phase";
 import { createWaitingStartStore } from "@/api/lib/extraction-runs/waiting-starts";
@@ -15,6 +20,9 @@ const ACTIVE_EXTRACTION_RUN_STATUSES = [
   "running",
   "finalizing",
 ] as const;
+
+/** Past it the start fails and lets go of the matter; nothing is recorded. */
+const RECORD_RUN_LOCK_WAIT_MS = 5000;
 
 export type ExtractionRunDb = typeof rootDb;
 
@@ -130,7 +138,9 @@ export const createExtractionRunStore = (db: ExtractionRunDb) => {
 
     /**
      * Record the run, or find how far it got when a waiting start is tried again:
-     * the phase says whether it may be planned.
+     * the phase says whether it may be planned. Recorded under the matter's key:
+     * who changes a column with its cells sees the run, or the run, which reads
+     * the columns only after this, sees the change.
      */
     create: async ({
       id,
@@ -139,10 +149,14 @@ export const createExtractionRunStore = (db: ExtractionRunDb) => {
       scope,
       workspaceId,
     }: CreateExtractionRunOptions): Promise<ExtractionRunPhase> => {
-      await db
-        .insert(extractionRuns)
-        .values({ id, organizationId, requestedBy, scope, workspaceId })
-        .onConflictDoNothing();
+      await withAggregateTransaction(db, async (tx) => {
+        await setSharedLockTimeout(tx, RECORD_RUN_LOCK_WAIT_MS);
+        await lockWorkspaceLifecycle(tx, workspaceId);
+        await tx
+          .insert(extractionRuns)
+          .values({ id, organizationId, requestedBy, scope, workspaceId })
+          .onConflictDoNothing();
+      });
       const phase = await readExtractionRunPhase(db, {
         id,
         organizationId,
