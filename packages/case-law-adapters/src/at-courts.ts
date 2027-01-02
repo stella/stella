@@ -1,5 +1,4 @@
-// parser-output-unchanged: Scope live replacement-character checks to document XML and headnotes after plain-text decoding; stored payloads read as before.
-// parser-output-unchanged: Live reads retry undecoded documents and headnotes. Stored RIS envelopes use the same parser as before.
+// parser-output-unchanged: Live reads retry headnote answers that are not the publisher's. Stored RIS envelopes use the same parser as before.
 // parser-output-unchanged: An unread item states the page reader's typed cause; built decisions and stored payloads are unchanged.
 // parser-output-unchanged: Stored-raw replay reads saved RIS envelopes through assembleAtRisDecision without changing fetched decisions.
 // parser-output-unchanged: The crawl consumes a transient identity reason. Listing metadata and parsed documents stay unchanged.
@@ -45,7 +44,6 @@ import {
 import {
   absentDecisionTextFields,
   checkedDecisionMetadata,
-  DECISION_TEXT_FIELD,
   sourceTextField,
   TEXT_ABSENCE_REASON,
 } from "@stll/case-law-ingestion-core/decision-text";
@@ -119,9 +117,7 @@ import { atRisSourceSurfaces } from "./at-ris-source-surfaces";
 import {
   AT_RIS_DOCUMENT_ORIGINS,
   type AtRisReadText,
-  hasRisReplacementCharacter,
   readAtRisText,
-  UNDECODED_RIS_DOCUMENT,
 } from "./at-ris-throttle";
 import {
   adapterErrorTag as errorTag,
@@ -1461,23 +1457,10 @@ const buildDecision = async ({
         );
     }
   }
-  return assembleRisDecision(source, item, {
+  return assembleAtRisDecision(source, item, {
     documentXml: xml,
     headnoteListing,
     headnotesReadOutcome,
-    onUndecodedDocument: () => {
-      if (unreadItems === undefined) {
-        throw new AdapterFetchError({
-          message: `RIS detail request failed: ${UNDECODED_RIS_DOCUMENT}`,
-          adapterKey: source.key,
-          cursor,
-        });
-      }
-      return hold(unreadItems, {
-        type: "unavailable",
-        cause: { kind: "publisher-page", reason: "unexpected-format" },
-      });
-    },
   });
 };
 
@@ -1982,64 +1965,12 @@ const documentAbsenceReason = (
 export const assembleAtRisDecision = (
   source: AtRisSourceDefinition,
   item: RisListingItem,
-  payloads: AtRisDecisionPayloads,
-): IngestionResult => assembleRisDecision(source, item, payloads);
-
-type ParsedRisDecision = Extract<
-  ReturnType<typeof parseRisDecisionXml>,
-  { status: "ok" }
->["value"];
-
-/** Only what came from the document XML, never fields copied from the listing. */
-const hasUndecodedParsedXml = (parsed: ParsedRisDecision): boolean =>
-  hasRisReplacementCharacter([
-    parsed.documentAst.blocks,
-    parsed.fulltext,
-    parsed.sections,
-    parsed.embeddedFiles,
-    parsed.unknownElements,
-  ]);
-
-/**
- * XML-derived text fields, XML-derived metadata and headnotes after
- * `plainTextIngestionResult` runs HTML entity decoding, excluding any field
- * copied from the main listing.
- */
-const hasUndecodedAssembledFields = (
-  source: AtRisSourceDefinition,
-  sections: RisDocumentSections,
-  assembled: IngestionResult,
-): boolean => {
-  const xmlValues = atRisStoredValues(profileOf(source), {
-    branch: undefined,
-    sections,
-  });
-  return hasRisReplacementCharacter([
-    Object.values(DECISION_TEXT_FIELD).flatMap((key) =>
-      xmlValues.textFields[key] === undefined
-        ? []
-        : [assembled.textFields[key]],
-    ),
-    Object.keys(xmlValues.metadataValues).map((key) => assembled.metadata[key]),
-    assembled.metadata["headnotes"],
-  ]);
-};
-
-type RisAssemblyOptions = AtRisDecisionPayloads & {
-  /** Only a live read can ask the publisher for a fresh copy. */
-  readonly onUndecodedDocument?: () => IngestionResult;
-};
-
-const assembleRisDecision = (
-  source: AtRisSourceDefinition,
-  item: RisListingItem,
   {
     documentXml,
     headnoteListing,
     headnotesReadOutcome,
     readOutcome,
-    onUndecodedDocument,
-  }: RisAssemblyOptions,
+  }: AtRisDecisionPayloads,
 ): IngestionResult => {
   const identity = identityOf(source, item);
   const { sourceDocumentId, sourceDocumentIdRepairAliases } = identity;
@@ -2087,13 +2018,6 @@ const assembleRisDecision = (
     sourceUrl: data.sourceUrl,
     xml: documentXml,
   });
-  if (
-    onUndecodedDocument !== undefined &&
-    parseResult.isOk() &&
-    hasUndecodedParsedXml(parseResult.value)
-  ) {
-    return onUndecodedDocument();
-  }
   const resolved = resolveRisIdentityDecision({
     source,
     identity,
@@ -2167,7 +2091,7 @@ const assembleRisDecision = (
   }
 
   const raw = storedRaw({ item, documentXml, headnoteListing });
-  const assembled = plainTextIngestionResult(
+  return plainTextIngestionResult(
     {
       sourceDocumentId,
       sourceDocumentIdRepairAliases,
@@ -2208,13 +2132,6 @@ const assembleRisDecision = (
     },
     AT_RIS_HEADNOTE_METADATA_URL_SCHEMA,
   );
-  if (
-    onUndecodedDocument !== undefined &&
-    hasUndecodedAssembledFields(source, parsed.sections, assembled)
-  ) {
-    return onUndecodedDocument();
-  }
-  return assembled;
 };
 
 type FetchListingOptions = {

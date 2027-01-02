@@ -5,10 +5,7 @@ import { fileURLToPath } from "node:url";
 import { AT_ASYLGH_SOURCE } from "@stll/case-law-adapters/at-asylgh";
 import { AT_BKS_SOURCE } from "@stll/case-law-adapters/at-bks";
 import { AT_BVWG_SOURCE } from "@stll/case-law-adapters/at-bvwg";
-import {
-  AT_COURTS_SOURCE,
-  createAtRisSourceAdapter,
-} from "@stll/case-law-adapters/at-courts";
+import { createAtRisSourceAdapter } from "@stll/case-law-adapters/at-courts";
 import { AT_LVWG_SOURCE } from "@stll/case-law-adapters/at-lvwg";
 import { readAtRisText } from "@stll/case-law-adapters/at-ris-throttle";
 import { AT_UBAS_SOURCE } from "@stll/case-law-adapters/at-ubas";
@@ -834,25 +831,13 @@ describe("a RIS document page served damaged", () => {
     ).unwrap();
   };
 
-  it.each([
-    "&#xFFFD;",
-    "&#xfffd;",
-    "&#XFFFD;",
-    "&#x000FfFd;",
-    "&#65533;",
-    "&#065533;",
-    "&#0;",
-    "&#xD800;",
-    "&#x110000;",
-  ])(
-    "holds a document when %s decodes to a replacement character",
-    async (reference) => {
-      const result = await crawlText(`Der Kl${reference}ger`);
-      expect(result.decisions).toHaveLength(0);
-      expect(planUnreadItems(result.unreadItems, {})).toMatchObject({
-        holding: 1,
-        streaks: { [id]: 1 },
-      });
+  it.each(["\uFFFD", "&#xFFFD;", "&#65533;"])(
+    "keeps a replacement character the publisher printed (%s)",
+    async (printed) => {
+      const result = await crawlText(`Der Kl${printed}ger`);
+      expect(result.unreadItems).toBeUndefined();
+      expect(result.decisions.at(0)?.isListingOnly).not.toBe(true);
+      expect(result.decisions.at(0)?.fulltext).toContain("Der Kl\uFFFDger");
     },
   );
 
@@ -861,36 +846,25 @@ describe("a RIS document page served damaged", () => {
     expect(result.decisions.at(0)?.fulltext).toContain("Kl&#xFFFD;ger");
   });
 
-  it.each(["\uFFFD", "\\uFFFD"])(
-    "holds a decision for an undecoded headnote (%s)",
-    async (character) => {
-      const headnotes = (await listing().text()).replace(
-        court,
-        () => character,
-      );
-      const result = await crawlText("Der Kläger", new Response(headnotes));
-      expect(result.decisions).toHaveLength(0);
-      expect(planUnreadItems(result.unreadItems, {})).toMatchObject({
-        holding: 1,
-        streaks: { [id]: 1 },
-      });
-      expect(result.unreadItems?.at(0)?.listing.sourceRaw).not.toContain(
-        character,
-      );
-      const kept =
-        planUnreadItems(result.unreadItems, {
-          [id]: UNAVAILABLE_CYCLES_BEFORE_MARKING - 1,
-        }).terminal.at(0) ?? panic("Expected the listing-only row");
-      expect(kept.metadata).toMatchObject({
-        [READ_OUTCOME_METADATA_KEY]: {
-          type: "unavailable",
-          scope: "document",
-          cause: { kind: "publisher-page", reason: "unexpected-format" },
-          consecutiveCycles: UNAVAILABLE_CYCLES_BEFORE_MARKING,
-        },
-      });
-    },
-  );
+  it("keeps a replacement character printed in a headnote answer and holds one in another encoding", async () => {
+    const headnotes = (await listing().text()).replace(
+      court,
+      () => "Bundes\uFFFDgericht",
+    );
+    const printed = await crawlText("Der Kläger", new Response(headnotes));
+    expect(printed.unreadItems).toBeUndefined();
+    expect(printed.decisions.at(0)?.isListingOnly).not.toBe(true);
+
+    const undecoded = await crawlText(
+      "Der Kläger",
+      new Response(inLatin1(headnotes.replace("\uFFFD", "ä"))),
+    );
+    expect(undecoded.decisions).toHaveLength(0);
+    expect(planUnreadItems(undecoded.unreadItems, {})).toMatchObject({
+      holding: 1,
+      streaks: { [id]: 1 },
+    });
+  });
 
   it("rejects a non-JSON headnote response instead of storing empty headnotes", async () => {
     expect(await readHeadnotes(new Response("{not json"))).toMatchObject({
@@ -1109,340 +1083,6 @@ describe("a RIS document page served damaged", () => {
     },
   );
 
-  it.each([
-    {
-      label: "VfGH leitsatz abstract (&amp;#xFFFD;)",
-      source: AT_VFGH_SOURCE,
-      id: "JFT_20260115_G00042_00",
-      caseNumber: "G 42/2026",
-      court: "Verfassungsgerichtshof (VfGH)",
-      courtField: "Gericht" as const,
-      decisionDate: "2026-01-15",
-      section:
-        '<absatz typ="erltext" ct="leitsatz">Printed &amp;#xFFFD; text</absatz>',
-    },
-    {
-      label: "VfGH leitsatz abstract (&amp;amp;#65533;)",
-      source: AT_VFGH_SOURCE,
-      id: "JFT_20260115_G00042_00",
-      caseNumber: "G 42/2026",
-      court: "Verfassungsgerichtshof (VfGH)",
-      courtField: "Gericht" as const,
-      decisionDate: "2026-01-15",
-      section:
-        '<absatz typ="erltext" ct="leitsatz">Printed &amp;amp;#65533; text</absatz>',
-    },
-    {
-      label: "VfGH leitsatz abstract (&amp;#0;)",
-      source: AT_VFGH_SOURCE,
-      id: "JFT_20260115_G00042_00",
-      caseNumber: "G 42/2026",
-      court: "Verfassungsgerichtshof (VfGH)",
-      courtField: "Gericht" as const,
-      decisionDate: "2026-01-15",
-      section:
-        '<absatz typ="erltext" ct="leitsatz">Printed &amp;#0; text</absatz>',
-    },
-    {
-      label: "VfGH leitsatz abstract (&amp;#xD800;)",
-      source: AT_VFGH_SOURCE,
-      id: "JFT_20260115_G00042_00",
-      caseNumber: "G 42/2026",
-      court: "Verfassungsgerichtshof (VfGH)",
-      courtField: "Gericht" as const,
-      decisionDate: "2026-01-15",
-      section:
-        '<absatz typ="erltext" ct="leitsatz">Printed &amp;#xD800; text</absatz>',
-    },
-    {
-      label: "VfGH leitsatz abstract (&amp;#x110000;)",
-      source: AT_VFGH_SOURCE,
-      id: "JFT_20260115_G00042_00",
-      caseNumber: "G 42/2026",
-      court: "Verfassungsgerichtshof (VfGH)",
-      courtField: "Gericht" as const,
-      decisionDate: "2026-01-15",
-      section:
-        '<absatz typ="erltext" ct="leitsatz">Printed &amp;#x110000; text</absatz>',
-    },
-    {
-      label: "VwGH betreff summary",
-      source: AT_VWGH_SOURCE,
-      id: "JWT_2026010012_20260115X00",
-      caseNumber: "Ra 2026/01/0012",
-      court: "Verwaltungsgerichtshof (VwGH)",
-      courtField: "Gericht" as const,
-      decisionDate: "2026-01-15",
-      section:
-        '<absatz typ="erltext" ct="betreff">Betreff &amp;#xFFFD; text</absatz>',
-    },
-    {
-      label: "Justiz rechtssatz legalSentence",
-      source: AT_COURTS_SOURCE,
-      id: "JJT_20260115_OGH0002_0010OB00001_26X0000_000",
-      caseNumber: "1 Ob 1/26x",
-      court: "OGH",
-      courtField: "Gericht" as const,
-      decisionDate: "2026-01-15",
-      section:
-        '<absatz typ="erltext" ct="rechtssatz">Satz &amp;#xFFFD; text</absatz>',
-    },
-    {
-      label: "Umse kurzbezeichnung metadata",
-      source: AT_UMSE_SOURCE,
-      id: "UMSET_20131202_US_4B_2013_8_00",
-      caseNumber: "US 4B/2013/8",
-      court: "Umweltsenat",
-      courtField: "EntscheidendeBehoerde" as const,
-      decisionDate: "2013-12-02",
-      section:
-        '<absatz typ="erltext" ct="kurzbezeichnung">Kurz &amp;#xFFFD; Name</absatz>',
-    },
-  ])(
-    "holds a live decision when plain-text decoding turns an XML section into a replacement character ($label)",
-    async ({
-      source,
-      id: docId,
-      caseNumber: cn,
-      court: ct,
-      courtField: cf,
-      decisionDate: dd,
-      section,
-    }) => {
-      const page = (
-        await xmlFixture({
-          caseNumber: cn,
-          court: ct,
-          courtField: cf,
-          decisionDate: dd,
-        })
-      ).replace("</nutzdaten>", () => `${section}</nutzdaten>`);
-      const docListing = () =>
-        listingResponse({
-          application: source.application,
-          caseNumber: cn,
-          court: ct,
-          courtField: cf,
-          decisionDate: dd,
-          id: docId,
-        });
-      const adapter = createAtRisSourceAdapter(source, {
-        sleep: async () => {},
-      });
-      const result = (
-        await withTestFetch(
-          serving(page, emptyHeadnoteListing(source.application), docListing),
-          async () => await adapter.fetchPage(null, {}),
-        )
-      ).unwrap();
-      expect(result.decisions).toHaveLength(0);
-      expect(planUnreadItems(result.unreadItems, {})).toMatchObject({
-        holding: 1,
-        streaks: { [docId]: 1 },
-      });
-    },
-  );
-
-  it.each([
-    "&#xFFFD;",
-    "&#65533;",
-    "&#0;",
-    "&#xD800;",
-    "&#x110000;",
-    "&amp;#xFFFD;",
-  ])(
-    "holds a live decision when a headnote HTML character reference (%s) decodes to a replacement character",
-    async (reference) => {
-      const headnotes = Response.json({
-        OgdSearchResult: {
-          OgdDocumentResults: {
-            Hits: { "@pageNumber": "1", "@pageSize": "100", "#text": "1" },
-            OgdDocumentReference: {
-              Data: {
-                Metadaten: {
-                  Technisch: {
-                    ID: "BVWGR_20260115_W221_2345678_1_00",
-                    Applikation: AT_BVWG_SOURCE.application,
-                    Organ: court,
-                  },
-                  Allgemein: {
-                    DokumentUrl:
-                      "https://www.ris.bka.gv.at/Dokument.wxe?Abfrage=Bvwg&Dokumentnummer=BVWGR_20260115_W221_2345678_1_00",
-                  },
-                  Judikatur: {
-                    Dokumenttyp: "Rechtssatz",
-                    Geschaeftszahl: { item: `W221/${reference}2026` },
-                    Entscheidungsdatum: decisionDate,
-                    EntscheidungstextUrl: `https://www.ris.bka.gv.at/Dokument.wxe?Abfrage=Bvwg&Dokumentnummer=${id}`,
-                  },
-                },
-              },
-            },
-          },
-        },
-      });
-      const result = await crawlText("Der Kläger", headnotes);
-      expect(result.decisions).toHaveLength(0);
-      expect(planUnreadItems(result.unreadItems, {})).toMatchObject({
-        holding: 1,
-        streaks: { [id]: 1 },
-      });
-      expect(result.unreadItems?.at(0)?.listing.sourceRaw).not.toContain(
-        reference,
-      );
-      const kept =
-        planUnreadItems(result.unreadItems, {
-          [id]: UNAVAILABLE_CYCLES_BEFORE_MARKING - 1,
-        }).terminal.at(0) ?? panic("Expected the listing-only row");
-      expect(kept.metadata).toMatchObject({
-        [READ_OUTCOME_METADATA_KEY]: {
-          type: "unavailable",
-          scope: "document",
-          cause: { kind: "publisher-page", reason: "unexpected-format" },
-          consecutiveCycles: UNAVAILABLE_CYCLES_BEFORE_MARKING,
-        },
-      });
-    },
-  );
-
-  it("fails the reconciliation read when plain-text decoding turns an XML section or headnote into a replacement character", async () => {
-    const vfgh = {
-      id: "JFT_20260115_G00042_00",
-      caseNumber: "G 42/2026",
-      court: "Verfassungsgerichtshof (VfGH)",
-      courtField: "Gericht" as const,
-      decisionDate: "2026-01-15",
-    };
-    const vfghListing = () =>
-      listingResponse({
-        application: AT_VFGH_SOURCE.application,
-        ...vfgh,
-      });
-    const badSectionXml = (await xmlFixture(vfgh)).replace(
-      "</nutzdaten>",
-      '<absatz typ="erltext" ct="leitsatz">Leitsatz &amp;#xFFFD; text</absatz></nutzdaten>',
-    );
-    const vfghReconciliation = requireReconciliation(
-      createAtRisSourceAdapter(AT_VFGH_SOURCE, { sleep: async () => {} }),
-    );
-    const sectionRead = withTestFetch(
-      serving(
-        badSectionXml,
-        emptyHeadnoteListing(AT_VFGH_SOURCE.application),
-        vfghListing,
-      ),
-      async () => {
-        const listed = await vfghReconciliation.listSlicePage({
-          slice: "2026-01",
-          page: 0,
-        });
-        return await vfghReconciliation.buildDecision(
-          listed.items.at(0)?.payload ?? panic("Expected the listed decision"),
-        );
-      },
-    );
-    expect(await rejectionOf(sectionRead)).toMatchObject({
-      message: `RIS detail request failed: ${UNDECODED}`,
-    });
-
-    const cleanXml = await xmlFixture(vfgh);
-    const badHeadnote = Response.json({
-      OgdSearchResult: {
-        OgdDocumentResults: {
-          Hits: { "@pageNumber": "1", "@pageSize": "100", "#text": "1" },
-          OgdDocumentReference: {
-            Data: {
-              Metadaten: {
-                Technisch: {
-                  ID: "JFR_20260115_G00042_01",
-                  Applikation: AT_VFGH_SOURCE.application,
-                  Organ: vfgh.court,
-                },
-                Allgemein: {
-                  DokumentUrl:
-                    "https://www.ris.bka.gv.at/Dokument.wxe?Abfrage=Vfgh&Dokumentnummer=JFR_20260115_G00042_01",
-                },
-                Judikatur: {
-                  Dokumenttyp: "Rechtssatz",
-                  Geschaeftszahl: { item: "G42/&#xFFFD;2026" },
-                  Entscheidungsdatum: vfgh.decisionDate,
-                  EntscheidungstextUrl: `https://www.ris.bka.gv.at/Dokument.wxe?Abfrage=Vfgh&Dokumentnummer=${vfgh.id}`,
-                },
-              },
-            },
-          },
-        },
-      },
-    });
-    const headnoteRead = withTestFetch(
-      serving(cleanXml, badHeadnote, vfghListing),
-      async () => {
-        const listed = await vfghReconciliation.listSlicePage({
-          slice: "2026-01",
-          page: 0,
-        });
-        return await vfghReconciliation.buildDecision(
-          listed.items.at(0)?.payload ?? panic("Expected the listed decision"),
-        );
-      },
-    );
-    expect(await rejectionOf(headnoteRead)).toMatchObject({
-      message: `RIS detail request failed: ${UNDECODED}`,
-    });
-  });
-
-  it("holds an undecoded identity section on an enforcing source instead of marking identity mismatch", async () => {
-    const docId = "JJT_20260115_OGH0002_0010OB00001_26X0000_000";
-    const cn = "1 Ob 1/26x";
-    const ct = "OGH";
-    const dd = "2026-01-15";
-    const page = (
-      await xmlFixture({
-        caseNumber: cn,
-        court: ct,
-        courtField: "Gericht",
-        decisionDate: dd,
-      })
-    ).replace(
-      `<absatz typ="erltext" ct="gz" halign="j">${cn}</absatz>`,
-      '<absatz typ="erltext" ct="gz" halign="j">1 Ob &#xFFFD;/26x</absatz>',
-    );
-    const adapter = createAtRisSourceAdapter(AT_COURTS_SOURCE, {
-      sleep: async () => {},
-    });
-    const result = (
-      await withTestFetch(
-        serving(page, emptyHeadnoteListing(AT_COURTS_SOURCE.application), () =>
-          listingResponse({
-            application: AT_COURTS_SOURCE.application,
-            caseNumber: cn,
-            court: ct,
-            courtField: "Gericht",
-            decisionDate: dd,
-            id: docId,
-          }),
-        ),
-        async () => await adapter.fetchPage(null, {}),
-      )
-    ).unwrap();
-    expect(result.decisions).toHaveLength(0);
-    expect(planUnreadItems(result.unreadItems, {})).toMatchObject({
-      holding: 1,
-      streaks: { [docId]: 1 },
-    });
-  });
-
-  it("holds a live document when an embedded binary src decodes to a replacement character", async () => {
-    const result = await crawlText(
-      `<binary><src>/Dokumente/Bvwg/${id}/&#xFFFD;.png</src></binary>Der Kläger`,
-    );
-    expect(result.decisions).toHaveLength(0);
-    expect(planUnreadItems(result.unreadItems, {})).toMatchObject({
-      holding: 1,
-      streaks: { [id]: 1 },
-    });
-  });
-
   it.each(printedPages)("reads %s whole and never in part", async (name) => {
     const page = await Bun.file(new URL(name, fixtures)).text();
     expect(await readPage(page)).toEqual({ type: "present", value: page });
@@ -1454,15 +1094,15 @@ describe("a RIS document page served damaged", () => {
   });
 
   it.each(printedPages)(
-    "never reads %s with a character it could not decode",
+    "reads %s with a printed replacement character, never in another encoding",
     async (name) => {
       const page = await Bun.file(new URL(name, fixtures)).text();
       const middle = Math.floor(page.length / 2);
-      expect(
-        await readPage(
-          `${page.slice(0, middle)}\uFFFD${page.slice(middle + 1)}`,
-        ),
-      ).toMatchObject(unreadBecause(UNDECODED));
+      const printed = `${page.slice(0, middle)}\uFFFD${page.slice(middle + 1)}`;
+      expect(await readPage(printed)).toEqual({
+        type: "present",
+        value: printed,
+      });
       expect(page).toMatch(/[ÄÖÜäöüß]/u);
       expect(await readPage(inLatin1(page))).toMatchObject(
         unreadBecause(UNDECODED),
@@ -1473,14 +1113,6 @@ describe("a RIS document page served damaged", () => {
   it.each([
     { damage: "cut", damaged: (page: string) => cutAt(page, 0.6) },
     { damage: "in another encoding", damaged: inLatin1 },
-    {
-      damage: "with an undecoded link address",
-      damaged: (page: string) =>
-        page.replace(
-          "Der Kläger",
-          '<link href="https://www.ris.bka.gv.at/&#xFFFD;">Der Kläger</link>',
-        ),
-    },
   ])(
     "keeps the listed decision of a page served $damage to be asked again and then reads it whole",
     async ({ damaged }) => {
@@ -1567,15 +1199,6 @@ describe("a RIS document page served damaged", () => {
       reason: INCOMPLETE,
     },
     { damage: "in another encoding", damaged: inLatin1, reason: UNDECODED },
-    {
-      damage: "with an undecoded section",
-      damaged: (page: string) =>
-        page.replace(
-          "</nutzdaten>",
-          '<absatz typ="erltext" ct="leitsatz">Rechtssatz &#65533;</absatz></nutzdaten>',
-        ),
-      reason: UNDECODED,
-    },
   ])(
     "fails the reconciliation read of a page served $damage",
     async ({ damaged, reason }) => {

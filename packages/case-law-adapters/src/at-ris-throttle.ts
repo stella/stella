@@ -1,11 +1,11 @@
-// parser-output-unchanged: Check decoded live headnotes before accepting their original response. Stored payloads are unchanged.
-// parser-output-unchanged: a live document page holding a replacement character fails the read; other pages and stored payloads read as before.
+// parser-output-unchanged: a live document page or headnote answer that is not UTF-8 fails the read; other pages and stored payloads read as before.
 // parser-output-unchanged: a live document page without its closing root tag fails the read; whole pages and stored payloads read as before.
 // parser-output-unchanged: RIS listing transport preserves response evidence alongside the original text.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: pure helper and publisher-gate hook imports moved to @stll/case-law-ingestion-core; parser output unchanged.
 // parser-output-unchanged: typed publisher read wrapper preserves the RIS origin/path policy and served response text.
 import { panic, Result } from "better-result";
+import { isUtf8 } from "node:buffer";
 
 import {
   type ReadOutcome,
@@ -19,8 +19,9 @@ import {
   settleCheckedPublisherPage,
 } from "./publisher-page";
 import {
+  decodePublisherUtf8,
   type PublisherReadInit,
-  readCheckedDocumentText,
+  readCheckedDocumentBytes,
   readPageResponseText,
   readPublisher,
 } from "./publisher-read";
@@ -61,14 +62,16 @@ const RIS_HOST_POLICY = {
  */
 const RIS_DOCUMENT_END = "</risdok>";
 
-/** Include nested values such as link addresses, even when their labels read cleanly. */
-export const hasRisReplacementCharacter = (value: unknown): boolean => {
-  const text = typeof value === "object" ? JSON.stringify(value) : value;
-  return typeof text === "string" && text.includes("\uFFFD");
-};
-
-export const UNDECODED_RIS_DOCUMENT =
-  "RIS document page holds characters that were not decoded";
+/**
+ * RIS serves UTF-8. Bytes that are not came in another encoding or damaged,
+ * and asking again can mend them. A replacement character inside valid UTF-8
+ * is what the publisher printed: asking again returns it again, so it is kept.
+ */
+const undecodedPage = (page: string) =>
+  ({
+    type: "expected-content-missing",
+    message: `RIS ${page} holds characters that were not decoded`,
+  }) as const;
 
 const RIS_PATH_PREFIXES = ["/ris/api/v2.6/Judikatur", "/Dokumente/"] as const;
 
@@ -92,26 +95,16 @@ export const readAtRisText: AtRisReadText = async (url, init) => {
   }
   const response = await readPublisher(target, { ...init, redirect: "error" });
   if (init.refusalScope !== "source") {
-    return await readCheckedDocumentText(response, {
+    const checked = await readCheckedDocumentBytes(response, {
       adapterKey: init.adapterKey,
       signal: init.signal,
       refusalScope: init.refusalScope,
-      inspect: (body) => {
+      inspect: (bytes) => {
+        const body = decodePublisherUtf8(bytes);
         if (init.fetchStage === "listing") {
-          const checked = inspectPublisherJson(
-            body,
-            hasRisReplacementCharacter,
-          );
-          if (checked.isErr()) {
-            return Result.err(checked.error);
-          }
-          return checked.value
-            ? Result.err({
-                type: "expected-content-missing",
-                message:
-                  "RIS headnote listing holds characters that were not decoded",
-              })
-            : Result.ok(body);
+          return isUtf8(bytes)
+            ? inspectPublisherJson(body, () => bytes)
+            : Result.err(undecodedPage("headnote listing"));
         }
         const trimmed = body.trimStart();
         const withoutXmlDecl = trimmed.replace(/^<\?xml\b[^?]*\?>\s*/iu, "");
@@ -125,23 +118,21 @@ export const readAtRisText: AtRisReadText = async (url, init) => {
         if (!startsAsXml) {
           return Result.err({ type: "expected-content-missing" });
         }
-        // Asked first: a cut inside a character also leaves a replacement one.
+        // Asked first: a cut inside a character also leaves invalid UTF-8.
         if (!body.trimEnd().endsWith(RIS_DOCUMENT_END)) {
           return Result.err({
             type: "expected-content-missing",
             message: "RIS document page ends before its closing root tag",
           });
         }
-        // Short pages, comments and unused attributes never reach the parsed text.
-        if (hasRisReplacementCharacter(body)) {
-          return Result.err({
-            type: "expected-content-missing",
-            message: UNDECODED_RIS_DOCUMENT,
-          });
-        }
-        return Result.ok(body);
+        return isUtf8(bytes)
+          ? Result.ok(bytes)
+          : Result.err(undecodedPage("document page"));
       },
     });
+    return checked.type === "present"
+      ? { type: "present", value: decodePublisherUtf8(checked.value) }
+      : checked;
   }
   if (response.type !== "present") {
     return response;
