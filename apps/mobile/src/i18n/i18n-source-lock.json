@@ -1458,6 +1458,8 @@
   "timers.unavailable": "Time tracking is not turned on for your organization.",
   "updates.ready": "An update is ready",
   "updates.restart": "Restart",
+  "updates.restartDictationMessage": "The dictation is not finished or saved yet. To keep it, finish it first.",
+  "updates.restartDictationTitle": "Restart and delete the unsaved dictation?",
   "writes.consentNeeded": "To make changes from the app, stella needs your permission. Sign in again to give it.",
   "writes.signInAgain": "Sign in again"
 }

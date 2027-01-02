@@ -1696,7 +1696,9 @@
   },
   "updates": {
     "ready": "An update is ready",
-    "restart": "Restart"
+    "restart": "Restart",
+    "restartDictationMessage": "The dictation is not finished or saved yet. To keep it, finish it first.",
+    "restartDictationTitle": "Restart and delete the unsaved dictation?"
   },
   "writes": {
     "consentNeeded": "To make changes from the app, stella needs your permission. Sign in again to give it.",

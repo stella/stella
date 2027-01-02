@@ -1696,7 +1696,9 @@
   },
   "updates": {
     "ready": "Aktualizacja jest gotowa",
-    "restart": "Uruchom ponownie"
+    "restart": "Uruchom ponownie",
+    "restartDictationMessage": "Dyktowanie nie jest jeszcze zakończone lub zapisane. Aby je zachować, najpierw je zakończ.",
+    "restartDictationTitle": "Uruchomić ponownie i usunąć niezapisane dyktowanie?"
   },
   "writes": {
     "consentNeeded": "Aby wprowadzać zmiany z aplikacji, stella potrzebuje Twojej zgody. Zaloguj się ponownie, aby jej udzielić.",

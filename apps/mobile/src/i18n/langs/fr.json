@@ -1696,7 +1696,9 @@
   },
   "updates": {
     "ready": "Une mise à jour est prête",
-    "restart": "Redémarrer"
+    "restart": "Redémarrer",
+    "restartDictationMessage": "La dictée n’est pas encore terminée ou enregistrée. Pour la conserver, terminez-la d’abord.",
+    "restartDictationTitle": "Redémarrer et supprimer la dictée non enregistrée ?"
   },
   "writes": {
     "consentNeeded": "Pour modifier depuis l’app, stella a besoin de votre autorisation. Reconnectez-vous pour la donner.",

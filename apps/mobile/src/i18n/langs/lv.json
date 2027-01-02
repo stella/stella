@@ -1696,7 +1696,9 @@
   },
   "updates": {
     "ready": "Atjauninājums ir gatavs",
-    "restart": "Restartēt"
+    "restart": "Restartēt",
+    "restartDictationMessage": "Diktāts vēl nav pabeigts vai saglabāts. Lai to saglabātu, vispirms to pabeidziet.",
+    "restartDictationTitle": "Restartēt un dzēst nesaglabāto diktātu?"
   },
   "writes": {
     "consentNeeded": "Lai lietotnē veiktu izmaiņas, stella nepieciešama jūsu atļauja. Piesakieties vēlreiz, lai to piešķirtu.",

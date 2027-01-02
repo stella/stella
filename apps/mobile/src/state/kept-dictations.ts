@@ -254,6 +254,12 @@ export const createKeptDictations = (deps: KeptDictationsDeps) => {
       };
     },
 
+    /**
+     * How many dictations a restart of the app would lose: those in hand, and
+     * one opened from the kept ones with changes its file does not hold.
+     */
+    unsaved: () => store.inHand.size,
+
     /** What signing out now would delete, once the phone's files are read. */
     held: async (): Promise<HeldDictations> =>
       (await allRead(store)) ? heldBy(store) : "unknown",

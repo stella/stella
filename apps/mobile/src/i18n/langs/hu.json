@@ -1696,7 +1696,9 @@
   },
   "updates": {
     "ready": "Frissítés áll rendelkezésre",
-    "restart": "Újraindítás"
+    "restart": "Újraindítás",
+    "restartDictationMessage": "A diktálás még nincs befejezve vagy elmentve. Ha meg szeretné tartani, előbb fejezze be.",
+    "restartDictationTitle": "Újraindítja, és törli a nem mentett diktálást?"
   },
   "writes": {
     "consentNeeded": "Ahhoz, hogy az alkalmazásból módosíthasson, a stella alkalmazásnak szüksége van az engedélyére. Jelentkezzen be újra a megadásához.",

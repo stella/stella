@@ -1696,7 +1696,9 @@
   },
   "updates": {
     "ready": "Un aggiornamento è pronto",
-    "restart": "Riavvia"
+    "restart": "Riavvia",
+    "restartDictationMessage": "La dettatura non è ancora terminata o salvata. Per conservarla, prima terminala.",
+    "restartDictationTitle": "Riavviare ed eliminare la dettatura non salvata?"
   },
   "writes": {
     "consentNeeded": "Per apportare modifiche dall’app, stella ha bisogno del tuo permesso. Accedi di nuovo per concederlo.",

@@ -1696,7 +1696,9 @@
   },
   "updates": {
     "ready": "Uma atualização está pronta",
-    "restart": "Reiniciar"
+    "restart": "Reiniciar",
+    "restartDictationMessage": "O ditado ainda não foi concluído ou salvo. Para mantê-lo, conclua-o primeiro.",
+    "restartDictationTitle": "Reiniciar e excluir o ditado não salvo?"
   },
   "writes": {
     "consentNeeded": "Para fazer alterações pelo app, a stella precisa da sua permissão. Entre novamente para concedê-la.",
