@@ -1376,6 +1376,20 @@
     "title": "entities.summaries.list"
   },
   {
+    "access": "read",
+    "command": ["capability", "entities", "versions-changes-get"],
+    "description": "Return the changed paragraphs of one section of a document version, by the section's index in the version's change overview.",
+    "name": "capability:entities.versions.changes.get",
+    "title": "entities.versions.changes.get"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "entities", "versions-changes-search"],
+    "description": "Search all text a document version changed, old and new, and return the sections and repeated replacements that hold the words.",
+    "name": "capability:entities.versions.changes.search",
+    "title": "entities.versions.changes.search"
+  },
+  {
     "access": "destructive",
     "command": ["capability", "entities", "versions-delete"],
     "description": "Tombstone one version of a document: it disappears from listings, downloads, and restores, but the row and its stored file are retained for chain of custody. Deleting the current version promotes the next surviving one; the last remaining version, a read-only document, and a version still being processed are refused.",
@@ -1427,7 +1441,7 @@
   {
     "access": "write",
     "command": ["capability", "entities", "versions-summarize"],
-    "description": "Summarize in prose what changed between one document version and its predecessor, over the same server-resolved text diff entities.versions.diff returns. Returns summary null for identical versions, skipping the model call entirely. Consumes AI usage.",
+    "description": "Summarize in prose what changed between one document version and its predecessor, footnotes and endnotes included, over the same server-resolved text diff entities.versions.diff returns. Returns summary null for identical versions, skipping the model call entirely. Consumes AI usage.",
     "name": "capability:entities.versions.summarize",
     "title": "entities.versions.summarize"
   },
