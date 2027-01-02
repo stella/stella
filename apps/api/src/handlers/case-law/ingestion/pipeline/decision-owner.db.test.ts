@@ -3120,7 +3120,8 @@ test.each(["old first", "new first"])(
         },
       });
       expect((await read(delivery(3, 3, true))).fulltext).toBe(hidden.fulltext);
-      expect(advanced.sourceRawS3Key).toBeTruthy();
+      const originalKey =
+        advanced.sourceRawS3Key ?? panic("Missing original archive object");
       const withdrawn = (
         await withdrawCaseLawDecisionDocument({
           scopedDb,
@@ -3189,7 +3190,7 @@ test.each(["old first", "new first"])(
           bound: { type: "all" },
           pageSize: 10,
           readStoredRaw: async (key) => {
-            expect(key).toBe(advanced.sourceRawS3Key);
+            expect(key).toBe(originalKey);
             return await Promise.resolve(
               new TextEncoder().encode(newer.sourceRaw),
             );
