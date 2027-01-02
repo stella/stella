@@ -382,6 +382,15 @@ describe("nestsWithin", () => {
     expect(nestsWithin(value, 2)).toBe(false);
   });
 
+  test.each([
+    { name: "a map's value", value: new Map([["key", { leaf: 1 }]]) },
+    { name: "a map's key", value: new Map([[{ leaf: 1 }, "value"]]) },
+    { name: "a set", value: new Set([{ leaf: 1 }]) },
+  ])("looks inside $name", ({ value }) => {
+    expect(nestsWithin(value, 2)).toBe(true);
+    expect(nestsWithin(value, 1)).toBe(false);
+  });
+
   test("ends on a cycle", () => {
     const value: { self?: unknown } = {};
     value.self = value;
@@ -402,9 +411,7 @@ describe("boundedJsonBytes", () => {
       fc.dictionary(
         fc.string({ unit: fc.constantFrom("k", "ř"), size: "xsmall" }),
         tie("value"),
-        {
-          size: "xsmall",
-        },
+        { size: "xsmall" },
       ),
     ),
   })).value;

@@ -121,6 +121,15 @@ export const boundedJsonBytes = (
  */
 export const SSR_DEHYDRATED_DEPTH_MAX = 48;
 
+/** What the serializer descends into, one level below `value`. */
+const entriesOf = (value: object): Iterable<unknown> => {
+  if (value instanceof Map) {
+    const map: ReadonlyMap<unknown, unknown> = value;
+    return [...map.keys(), ...map.values()];
+  }
+  return value instanceof Set ? value : Object.values(value);
+};
+
 /**
  * Whether no value in `value` sits more than `maxDepth` levels below it. An
  * object reached twice is walked again only from a deeper place, so shared
@@ -141,7 +150,7 @@ export const nestsWithin = (value: unknown, maxDepth: number): boolean => {
       continue;
     }
     deepest.set(next.value, depth);
-    for (const entry of Object.values(next.value)) {
+    for (const entry of entriesOf(next.value)) {
       stack.push({ value: entry, depth: depth + 1 });
     }
   }
@@ -167,11 +176,12 @@ export const createDehydrationDepthBound = ({
 }: DehydrationDepthBoundOptions) => {
   let reported = false;
   return (query: Query): boolean => {
-    if (!shouldDehydrateServerQuery(query)) {
+    // Size first: a capped render then walks only data that fits its cap.
+    if (!shouldDehydrate(query)) {
       return false;
     }
     if (nestsWithin(query.state.data, maxDepth)) {
-      return shouldDehydrate(query);
+      return true;
     }
     if (!reported) {
       reported = true;
