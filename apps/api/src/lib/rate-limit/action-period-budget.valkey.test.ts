@@ -27,6 +27,7 @@ import {
   ACTION_SERVICE_DEADLINE_EXPIRED,
   PER_KIND_PERIOD_SCOPE,
   resolveActionPeriodBudget,
+  RETURN_PERIOD_SCRIPT,
   staleActionPeriodTime,
 } from "./action-period-budget";
 
@@ -77,38 +78,276 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
   });
 } else {
   describe("periodic action admission (valkey)", () => {
-    test("an action nothing took goes back to the period, once, and leaves the others", async () => {
-      const busy = new Error("no place");
-      await withStore(async ({ client, organizationId }) => {
-        const attempt = async (phase: string, outcome: "ran" | "refused") =>
-          await withActionAdmission({
-            organizationId,
-            userId,
-            enabled: true,
-            policy,
-            periodPolicy: { ...periodPolicy, limit: 2 },
-            serviceBudgetsEnabled: false,
-            costRecorder: null,
-            periodIdentity: {
-              actionKind: "documents.describe",
-              logicalPhaseId: phase,
-            },
-            redis: client,
-            notStarted: (error) => error === busy,
-            run: async () =>
-              outcome === "ran"
-                ? await Promise.resolve(outcome)
-                : await Promise.reject(busy),
+    test.each(["an admission of its own", "the admission around it"])(
+      "an action nothing took goes back to the period, once, and leaves the others, under %s",
+      async (ownership) => {
+        const busy = new Error("no place");
+        await withStore(async ({ client, organizationId }) => {
+          const attempt = async (phase: string, outcome: "ran" | "refused") => {
+            const start = async () =>
+              await withActionAdmission({
+                organizationId,
+                userId,
+                enabled: true,
+                policy,
+                periodPolicy: { ...periodPolicy, limit: 2 },
+                serviceBudgetsEnabled: false,
+                costRecorder: null,
+                execution: "queued-kickoff",
+                periodIdentity: {
+                  actionKind: "workflow.start",
+                  logicalPhaseId: phase,
+                },
+                redis: client,
+                notStarted: (error) => error === busy,
+                run: async () =>
+                  outcome === "ran"
+                    ? await Promise.resolve(outcome)
+                    : await Promise.reject(busy),
+              });
+            return ownership === "an admission of its own"
+              ? await start()
+              : (
+                  await withActionAdmission({
+                    organizationId,
+                    userId,
+                    enabled: true,
+                    policy,
+                    mode: "concurrency-only",
+                    redis: client,
+                    run: start,
+                  })
+                ).unwrap();
+          };
+          expect(await attempt("first", "ran")).toEqual(Result.ok("ran"));
+          // More refusals than the period has places left; the last is of
+          // the action that ran, which stays counted.
+          for (const phase of ["a", "b", "c", "first"]) {
+            expect(await attempt(phase, "refused")).toEqual(Result.err(busy));
+          }
+          expect(await attempt("second", "ran")).toEqual(Result.ok("ran"));
+          const refused = await attempt("third", "ran");
+          expect(Result.isError(refused) && refused.error).toMatchObject({
+            reason: "period_exhausted",
           });
-        expect(await attempt("first", "ran")).toEqual(Result.ok("ran"));
-        // More refusals than the period has places left.
-        for (const phase of ["a", "b", "c"]) {
-          expect(await attempt(phase, "refused")).toEqual(Result.err(busy));
-        }
-        expect(await attempt("second", "ran")).toEqual(Result.ok("ran"));
-        const refused = await attempt("third", "ran");
-        expect(Result.isError(refused) && refused.error).toMatchObject({
-          reason: "period_exhausted",
+        });
+      },
+    );
+
+    describe("a start inside another admission", () => {
+      const busy = new Error("no place");
+      const START = {
+        actionKind: "workflow.start",
+        logicalPhaseId: "start",
+      } as const satisfies AdmittedActionIdentity;
+      const TOOL_CALL = { ...START, logicalPhaseId: "tool call" };
+      type Store = Parameters<Parameters<typeof withStore>[0]>[0];
+      type StartOptions = {
+        /** What the admission around the start counts; by default another action. */
+        around?: AdmittedActionIdentity;
+        run: () => Promise<unknown>;
+        client?: AdmissionRedisClient;
+      };
+
+      const startInside = async (
+        { client: store, organizationId }: Store,
+        { around = TOOL_CALL, client = store, run }: StartOptions,
+      ) => {
+        const shared = {
+          organizationId,
+          userId,
+          enabled: true,
+          policy,
+          periodPolicy,
+          serviceBudgetsEnabled: false,
+          costRecorder: null,
+          redis: client,
+        };
+        const outcome = await withActionAdmission({
+          ...shared,
+          periodIdentity: around,
+          run: async () =>
+            await withActionAdmission({
+              ...shared,
+              execution: "queued-kickoff",
+              periodIdentity: START,
+              notStarted: (error) => error === busy,
+              run,
+            }),
+        });
+        return outcome.unwrap();
+      };
+
+      const periodOf = async ({ client, organizationId }: Store) => {
+        const clock = await client.send("TIME", []);
+        const budget = resolveActionPeriodBudget({
+          organizationId,
+          identity: START,
+          policy: periodPolicy,
+          scope: PER_KIND_PERIOD_SCOPE,
+          nowMs: Array.isArray(clock)
+            ? Number(clock.at(0)) * 1000
+            : panic("The store has no clock"),
+        }).unwrap();
+        return budget?.key ?? panic("The period is not counted");
+      };
+
+      const counted = async (store: Store) =>
+        await store.client.send("HGET", [await periodOf(store), "count"]);
+
+      test("gives back the one action it counted", async () => {
+        await withStore(async (store) => {
+          const during: unknown[] = [];
+          expect(
+            await startInside(store, {
+              run: async () => {
+                during.push(await counted(store));
+                throw busy;
+              },
+            }),
+          ).toEqual(Result.err(busy));
+          expect(during).toEqual(["2"]);
+          expect(await counted(store)).toBe("1");
+        });
+      });
+
+      test("leaves an action that the admission around it counted", async () => {
+        await withStore(async (store) => {
+          expect(
+            await startInside(store, {
+              around: START,
+              run: async () => await Promise.reject(busy),
+            }),
+          ).toEqual(Result.err(busy));
+          expect(await counted(store)).toBe("1");
+        });
+      });
+
+      test.each([
+        ["went ahead", async () => await Promise.resolve("ran")],
+        [
+          "failed at work",
+          async () => await Promise.reject(new Error("broken")),
+        ],
+      ])("keeps the action of a start that %s", async (_name, run) => {
+        await withStore(async (store) => {
+          await startInside(store, { run });
+          expect(await counted(store)).toBe("2");
+        });
+      });
+
+      test("counts once when it runs after a wait, and when it is repeated", async () => {
+        await withStore(async (store) => {
+          const ran = async () => await Promise.resolve("ran");
+          const putBack = async () => await Promise.reject(busy);
+          const counts: unknown[] = [];
+          // Once it ran, a repeat that is put back gives nothing back.
+          for (const run of [putBack, putBack, ran, ran, putBack, ran]) {
+            await startInside(store, { run });
+            counts.push(await counted(store));
+          }
+          expect(counts).toEqual(["1", "1", "2", "2", "2", "2"]);
+        });
+      });
+
+      test("keeps the action of a repeat when the first try gives it back late", async () => {
+        await withStore(async (store) => {
+          const late: (() => Promise<unknown>)[] = [];
+          await startInside(store, {
+            client: {
+              send: async (...call): Promise<unknown> => {
+                const [, args] = call;
+                if (args.at(0) === RETURN_PERIOD_SCRIPT) {
+                  late.push(async () => await store.client.send(...call));
+                  throw new Error("The store does not answer");
+                }
+                return await store.client.send(...call);
+              },
+            },
+            run: async () => await Promise.reject(busy),
+          });
+          await startInside(store, {
+            run: async () => await Promise.resolve("ran"),
+          });
+          expect(await counted(store)).toBe("2");
+          expect(late).toHaveLength(1);
+          await late.at(0)?.();
+          expect(await counted(store)).toBe("2");
+        });
+      });
+
+      test("counts a repeat anew in the next period", async () => {
+        await withStore(async (store) => {
+          const ran = async () => await Promise.resolve("ran");
+          await startInside(store, { run: ran });
+          expect(await counted(store)).toBe("2");
+          // The end of a period removes its count; what comes next starts anew.
+          await store.client.send("DEL", [await periodOf(store)]);
+          const counts: unknown[] = [];
+          for (const run of [async () => await Promise.reject(busy), ran]) {
+            await startInside(store, { run });
+            counts.push(await counted(store));
+          }
+          expect(counts).toEqual(["1", "2"]);
+        });
+      });
+
+      test("gives nothing to a period that did not count it", async () => {
+        await withStore(async (store) => {
+          // The end of a period removes its count; what comes next starts anew.
+          const endPeriod = async () =>
+            await store.client.send("DEL", [await periodOf(store)]);
+          await startInside(store, {
+            run: async () => {
+              await endPeriod();
+              throw busy;
+            },
+          });
+          expect(await counted(store)).toBeNull();
+
+          await startInside(store, {
+            run: async () => {
+              await endPeriod();
+              await withActionAdmission({
+                organizationId: store.organizationId,
+                userId,
+                scope: "independent",
+                enabled: true,
+                policy,
+                periodPolicy,
+                serviceBudgetsEnabled: false,
+                costRecorder: null,
+                periodIdentity: { ...START, logicalPhaseId: "next" },
+                redis: store.client,
+                run: async () => await Promise.resolve("ran"),
+              });
+              throw busy;
+            },
+          });
+          expect(await counted(store)).toBe("1");
+        });
+      });
+
+      test("answers as before when the action cannot be given back", async () => {
+        await withStore(async (store) => {
+          let returns = 0;
+          const outcome = await startInside(store, {
+            client: {
+              send: async (...call): Promise<unknown> => {
+                const [, args] = call;
+                if (args.at(0) === RETURN_PERIOD_SCRIPT) {
+                  returns += 1;
+                  throw new Error("The store does not answer");
+                }
+                return await store.client.send(...call);
+              },
+            },
+            run: async () => await Promise.reject(busy),
+          });
+          expect(returns).toBe(1);
+          // The caller knows the start by this error and keeps it waiting.
+          expect(outcome).toEqual(Result.err(busy));
+          expect(await counted(store)).toBe("2");
         });
       });
     });

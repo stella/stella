@@ -224,6 +224,8 @@ type AdmissionScope = {
   leaseId: string;
   organizationBudgetOptions: ResolveAdmissionBudgetOptions;
   queuedIdentity: AdmittedActionIdentity | undefined;
+  /** The period in which `control` had the action counted. */
+  countedIn: ActionPeriodBudget | null;
 };
 
 const admissionScope = contextStore<AdmissionScope>(
@@ -843,7 +845,11 @@ const createPeriodReservationScope = ({
       return reply;
     }
     const refusal = acquisitionRefusal(reply.value);
-    return refusal === null ? Result.ok(undefined) : Result.err(refusal);
+    if (refusal !== null) {
+      return Result.err(refusal);
+    }
+    executionScope.countedIn = reply.value.window;
+    return Result.ok(undefined);
   };
   let reservation:
     | {
@@ -889,6 +895,7 @@ const createPeriodReservationScope = ({
     leaseId,
     organizationBudgetOptions,
     queuedIdentity,
+    countedIn: null,
   };
   return executionScope;
 };
@@ -913,6 +920,7 @@ type InheritedQueuedAdmissionOptions<T> = {
   userId: SafeId<"user">;
   periodIdentity: AdmittedActionIdentity | undefined;
   periodReservation: ActionAdmissionOptions["periodReservation"];
+  notStarted: ActionAdmissionOptions["notStarted"];
   redis: RedisCommands | undefined;
   redisReady: AdmissionRedisReady;
   run: ActionAdmissionOptions<T>["run"];
@@ -925,6 +933,7 @@ const runInheritedQueuedAdmission = async <T>({
   userId,
   periodIdentity,
   periodReservation,
+  notStarted,
   redis,
   redisReady,
   run,
@@ -958,7 +967,7 @@ const runInheritedQueuedAdmission = async <T>({
     queuedIdentity: periodIdentity,
   });
   try {
-    return await admissionScope.run(nested, async () => {
+    const outcome = await admissionScope.run(nested, async () => {
       inherited.signal.throwIfAborted();
       if (periodReservation !== "on-acceptance") {
         const reserved = await nested.control.reservePeriod(
@@ -973,6 +982,15 @@ const runInheritedQueuedAdmission = async <T>({
         catch: (error: unknown) => error,
       });
     });
+    const window = nested.countedIn;
+    if (
+      window !== null &&
+      Result.isError(outcome) &&
+      notStarted?.(outcome.error) === true
+    ) {
+      await returnPeriod({ window, redis, redisReady });
+    }
+    return outcome;
   } finally {
     nested.status = "settled";
   }
@@ -1039,6 +1057,7 @@ const withEnabledActionAdmission = async <T>({
         userId,
         periodIdentity,
         periodReservation,
+        notStarted,
         redis,
         redisReady,
         run,
