@@ -9,6 +9,11 @@ defaults:
 # dispatches the private publisher and watches the resulting run.
 
 on:
+  workflow_call:
+    inputs:
+      source_run_id:
+        required: true
+        type: string
   workflow_dispatch:
     inputs:
       source_sha:
@@ -60,12 +65,14 @@ jobs:
           permission-contents: read
 
       - name: Dispatch and watch private publisher
+        timeout-minutes: 14
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           PRIVATE_WORKFLOWS_REPO: ${{ github.repository_owner }}/private-workflows
           SOURCE_REF: ${{ github.ref }}
           SOURCE_REPOSITORY: ${{ github.repository }}
-          SOURCE_SHA: ${{ inputs.source_sha }}
+          SOURCE_SHA: ${{ inputs.source_sha || github.sha }}
+          SOURCE_RUN: ${{ inputs.source_run_id }}
           AWS_ROLE_ARN_DEPLOY: ${{ secrets.AWS_ROLE_ARN_DEPLOY }}
           DOWNLOADS_BUCKET: ${{ vars.DOWNLOADS_BUCKET }}
         run: |
@@ -73,7 +80,12 @@ jobs:
           echo "::add-mask::$DOWNLOADS_BUCKET"
           dispatched_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           expected_title="Publish product media ${SOURCE_SHA}"
-          gh workflow run publish-product-media.yml \
+          extra=()
+          if [[ -n "$SOURCE_RUN" ]]; then
+            extra+=(--field "source_run_id=$SOURCE_RUN")
+            expected_title="$expected_title run $SOURCE_RUN"
+          fi
+          bash "$GH_RETRY_SCRIPT" workflow run publish-product-media.yml "${extra[@]}" \
             --repo "$PRIVATE_WORKFLOWS_REPO" \
             --field source_repository="$SOURCE_REPOSITORY" \
             --field source_ref="$SOURCE_REF" \

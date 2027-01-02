@@ -18,6 +18,7 @@ import {
   assertRecordingSourceMatches,
   assetObjectKey,
   assetUrl,
+  changedRecordingAssets,
   CHANGELOG_MEDIA_PUBLIC_DIR,
   checkProductMedia,
   hashProductRecordingArtifacts,
@@ -92,6 +93,18 @@ const failureMessage = async (operation: Promise<void>): Promise<string> =>
     .catch((error: unknown) => (error instanceof Error ? error.message : ""));
 
 describe("product media manifest", () => {
+  test("only stages new immutable recording objects", () => {
+    expect(changedRecordingAssets(MANIFEST, MANIFEST)).toEqual([]);
+    const revised = { ...VIDEO, sha256: "f".repeat(64) };
+    expect(
+      changedRecordingAssets(MANIFEST, {
+        ...MANIFEST,
+        assets: [revised, POSTER],
+        changelogAssets: [],
+      }),
+    ).toEqual([revised]);
+  });
+
   test("derives immutable object keys and URLs from content hashes", () => {
     const manifest = validateProductMediaManifest(MANIFEST);
     expect(assetObjectKey(VIDEO)).toBe(

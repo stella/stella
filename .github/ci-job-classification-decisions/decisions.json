@@ -479,6 +479,22 @@
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."
   },
+  "candidate:.github/workflows/marketing-recordings-capture.yml/capture": {
+    "kind": "ordinary",
+    "qualifier": "Records the seeded app and compares clips in an isolated job with read-only permissions."
+  },
+  "candidate:.github/workflows/marketing-recordings-nightly.yml/capture": {
+    "kind": "ordinary",
+    "qualifier": "Invokes the read-only recorder and comparison."
+  },
+  "candidate:.github/workflows/marketing-recordings-nightly.yml/propose": {
+    "kind": "priority",
+    "qualifier": "Publishes the recording manifests as a signed pull request for review."
+  },
+  "candidate:.github/workflows/marketing-recordings-nightly.yml/stage": {
+    "kind": "priority",
+    "qualifier": "Publishes changed immutable product recordings for preview."
+  },
   "candidate:.github/workflows/marketing-screenshots-capture.yml/capture": {
     "kind": "ordinary",
     "qualifier": "Checks; no publication, tag creation, or deployment."

@@ -18,6 +18,7 @@ import {
   type Verdict,
   watchedPathsHashAtHead,
 } from "./check-marketing-recordings";
+import { recordingChanged } from "./marketing-recording-proposal";
 import {
   parseVerificationOptions,
   partitionAttestableKeys,
@@ -450,4 +451,27 @@ test("maintenance automation cannot select the rendered CLI boundary", () => {
       source.replaceAll("marketing:provenance", "marketing:stale"),
     ),
   ).toBe(false);
+});
+
+describe("nightly recording comparison", () => {
+  const panel = new Uint8Array(10_000).fill(200);
+  const document = new Uint8Array(10_000).fill(45);
+  test("ignores encoder noise, a pointer and a one-sample timing shift", () => {
+    const pointer = new Uint8Array(10_000).fill(201).fill(0, 0, 10);
+    expect(
+      recordingChanged([panel, panel, document], [pointer, document, document]),
+    ).toBe(false);
+  });
+  test("detects changed opening frames, missing actions and added scenes", () => {
+    expect(recordingChanged([panel, document], [document, document])).toBe(
+      true,
+    );
+    expect(
+      recordingChanged([panel, document, panel], [panel, panel, panel]),
+    ).toBe(true);
+    expect(
+      recordingChanged([panel, panel, panel], [panel, document, panel]),
+    ).toBe(true);
+    expect(recordingChanged([panel], [panel, panel, panel, panel])).toBe(true);
+  });
 });

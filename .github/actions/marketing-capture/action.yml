@@ -1,5 +1,5 @@
-name: Capture marketing screenshots
-description: Seed the app on the CI runner and either compare or rewrite the committed product screenshots
+name: Capture marketing media
+description: Seed the app on the CI runner to compare or rewrite product screenshots or record product videos
 
 # The one body behind both directions of the baselines. `check` and `update`
 # are separate jobs in marketing-screenshots.yml because only `update` may
@@ -19,7 +19,7 @@ description: Seed the app on the CI runner and either compare or rewrite the com
 
 inputs:
   mode:
-    description: check compares committed baselines; update rewrites them in the workspace
+    description: check compares committed baselines; update rewrites them; record captures all product videos
     required: true
   web-build-artifact:
     description: Name of a production web build artifact published earlier in this run; empty builds the web app here
@@ -46,9 +46,9 @@ runs:
         MODE: ${{ inputs.mode }}
       run: |
         case "$MODE" in
-          check|update) ;;
+          check|update|record) ;;
           *)
-            echo "::error::Unknown marketing screenshot mode: $MODE"
+            echo "::error::Unknown marketing capture mode: $MODE"
             exit 1
             ;;
         esac
@@ -201,7 +201,27 @@ runs:
         STELLA_LOCAL_DEV: "1"
       run: bun --filter @stll/api db:seed-marketing-locales
 
+    - name: Record all product scenes
+      if: inputs.mode == 'record'
+      shell: bash
+      env:
+        MARKETING_COMMIT: ${{ github.sha }}
+      run: |
+        # Keep changelog assets, but never let a missing take inherit a
+        # previously pinned recording or its source metadata.
+        bash scripts/retry.sh bun run marketing:media:sync
+        mv apps/landing/src/media/products "$RUNNER_TEMP/previous-recordings"
+        mv apps/landing/public/media/products/recordings-manifest.json "$RUNNER_TEMP/previous-recordings.json"
+        bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" \
+          bash -euc '
+            export PATH="$GITHUB_WORKSPACE/.playwright/codecs/bin:$PATH"
+            ffprobe -version
+            ffmpeg -v error -f lavfi -i color=size=32x32 -frames:v 1 -c:v libx264 -f null -
+            bun --filter @stll/web capture:product-story
+          '
+
     - name: Capture marketing screenshots
+      if: inputs.mode != 'record'
       shell: bash
       env:
         MODE: ${{ inputs.mode }}

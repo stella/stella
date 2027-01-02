@@ -44,6 +44,7 @@ export type ManualRecordingVerification = {
 
 export type RecordingManifestEntryWithVerification = RecordingManifestEntry & {
   manualVerification?: ManualRecordingVerification;
+  recordingInputsHash?: string;
 };
 
 export type Verdict = {
@@ -91,26 +92,29 @@ const isManifestEntry = (
   typeof value["recordedAtCommit"] === "string" &&
   Array.isArray(value["watchedPaths"]) &&
   value["watchedPaths"].every((path) => typeof path === "string") &&
+  (value["recordingInputsHash"] === undefined ||
+    (typeof value["recordingInputsHash"] === "string" &&
+      SHA_256_PATTERN.test(value["recordingInputsHash"]))) &&
   (value["manualVerification"] === undefined ||
     isManualVerification(value["manualVerification"]));
 
-export const readManifestEntries =
-  (): RecordingManifestEntryWithVerification[] => {
-    const manifestPath = nodePath.join(ROOT_DIR, RECORDINGS_MANIFEST_PATH);
-    if (!existsSync(manifestPath)) {
-      return [];
+export const readManifestEntries = (
+  manifestPath = nodePath.join(ROOT_DIR, RECORDINGS_MANIFEST_PATH),
+): RecordingManifestEntryWithVerification[] => {
+  if (!existsSync(manifestPath)) {
+    return [];
+  }
+  const parsed: unknown = JSON.parse(readFileSync(manifestPath, "utf-8"));
+  if (!isRecord(parsed) || !Array.isArray(parsed["entries"])) {
+    panic(`${RECORDINGS_MANIFEST_PATH} must contain an entries array`);
+  }
+  return parsed["entries"].map((entry, index) => {
+    if (!isManifestEntry(entry)) {
+      panic(`${RECORDINGS_MANIFEST_PATH} entry ${index} is malformed`);
     }
-    const parsed: unknown = JSON.parse(readFileSync(manifestPath, "utf-8"));
-    if (!isRecord(parsed) || !Array.isArray(parsed["entries"])) {
-      panic(`${RECORDINGS_MANIFEST_PATH} must contain an entries array`);
-    }
-    return parsed["entries"].map((entry, index) => {
-      if (!isManifestEntry(entry)) {
-        panic(`${RECORDINGS_MANIFEST_PATH} entry ${index} is malformed`);
-      }
-      return entry;
-    });
-  };
+    return entry;
+  });
+};
 
 const git = (args: readonly string[]): string =>
   execFileSync("git", [...args], {

@@ -26,7 +26,15 @@ export type CaptureViewport = { height: number; width: number };
 // documents" flow inside the Meridian workspace: expanding the panel,
 // picking the matter's own Supplier_Agreement.docx, and the AI-drafted
 // field values actually appearing. Product-page-only, like "review-citation".
+export const WORKSPACE_SCENES = [
+  "workspace-overview",
+  "workspace-documents",
+  "workspace-tasks",
+  "workspace-correspondence",
+] as const;
+
 export type StoryCaptureId =
+  | (typeof WORKSPACE_SCENES)[number]
   | "agent"
   | "cli"
   | "editor"
@@ -102,7 +110,21 @@ const COMMON_WATCHED_PATHS = [
 // (broader-but-true) rather than individual files. Not tracked: rendering
 // changes that arrive through dependency upgrades (notably @stll/folio-react
 // for the editor scene) — judge those manually when bumping.
+const WORKSPACE_PATHS = [
+  "apps/web/e2e/marketing/workspace-story.ts",
+  "apps/web/src/routes/_protected.workspaces/$workspaceId",
+  "apps/web/src/components/workspaces",
+  "apps/web/src/components/inspector",
+];
+
 const SCENE_WATCHED_PATHS: Record<StoryCaptureId, readonly string[]> = {
+  "workspace-overview": WORKSPACE_PATHS,
+  "workspace-documents": WORKSPACE_PATHS,
+  "workspace-tasks": WORKSPACE_PATHS,
+  "workspace-correspondence": [
+    ...WORKSPACE_PATHS,
+    "apps/web/e2e/helpers/mail.ts",
+  ],
   // Files view of the seeded Export Review workspace.
   workspace: ["apps/web/src/routes/_protected.workspaces/$workspaceId"],
   // Table view of the same workspace.
@@ -187,6 +209,7 @@ export const captureDefinitions: readonly CaptureDefinition[] = [
   // Product-page section only (templates.ts section 2): no hero/companion
   // variant.
   toDefinition("template-fill", "template-fill", WIDE_VIEWPORT),
+  ...WORKSPACE_SCENES.map((id) => toDefinition(id, id, WIDE_VIEWPORT)),
 ];
 
 export const RECORDINGS_MANIFEST_PATH =
