@@ -263,22 +263,26 @@ jobs:
         run: bun scripts/safari-runner/rows.mjs
 
       - name: Run the steps of a candidate in Chrome
-        if: env.PART == 'chrome'
+        if: env.PART == 'chrome' || env.PART == 'chrome-layer'
         timeout-minutes: 20
         env:
           OUT_DIR: ${{ runner.temp }}/out
         run: |
-          mkdir -p "$OUT_DIR" "$RUNNER_TEMP/plain"
-          unzip -q "$RUNNER_TEMP/web.zip" -d "$RUNNER_TEMP/plain"
-          mv "$RUNNER_TEMP/plain" apps/web/dist-plain
+          mkdir -p "$OUT_DIR" apps/web/dist-plain apps/web/dist-before
+          unzip -q "$RUNNER_TEMP/web.zip" -d apps/web/dist-plain
+          unzip -q "$RUNNER_TEMP/second.zip" -d apps/web/dist-before
+          projects=(--project rows --project core)
+          if [[ "$PART" == chrome-layer ]]; then projects=(--project candidate --project before); fi
           (
             cd apps/web
             NODE_ENV=production PORT=3020 nohup bun dist-plain/runtime.js > "$RUNNER_TEMP/plain.log" 2>&1 &
+            NODE_ENV=production PORT=3030 nohup bun dist-before/runtime.js > "$RUNNER_TEMP/before.log" 2>&1 &
           )
           bash scripts/safari-runner/wait-for.sh http 3020 /health
+          bash scripts/safari-runner/wait-for.sh http 3030 /health
           cd apps/web
           E2E_EXPECT_DEV_ROUTES=false E2E_OUTPUT_DIR="$RUNNER_TEMP/chrome" \
-            bun --bun playwright test --config ../../scripts/safari-runner/chrome-rows.config.ts > "$OUT_DIR/chrome.txt" 2>&1 \
+            bun --bun playwright test --config ../../scripts/safari-runner/chrome-rows.config.ts "${projects[@]}" > "$OUT_DIR/chrome.txt" 2>&1 \
             || { grep -E "passed|failed" "$OUT_DIR/chrome.txt"; exit 1; }
           grep -E "passed" "$OUT_DIR/chrome.txt"
 

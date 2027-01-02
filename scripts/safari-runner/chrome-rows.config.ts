@@ -3,13 +3,14 @@ import { defineConfig } from "@playwright/test";
 
 import base from "../../apps/web/e2e/playwright.config";
 
-const chrome = {
+const chromeOn = (port: number) => ({
   channel: "chrome",
   launchOptions: {
-    args: ["--host-resolver-rules=MAP localhost:3000 127.0.0.1:3020"],
+    args: [`--host-resolver-rules=MAP localhost:3000 127.0.0.1:${port}`],
   },
   viewport: { width: 1440, height: 900 },
-};
+});
+const chrome = chromeOn(3020);
 
 export default defineConfig({
   ...base,
@@ -30,6 +31,18 @@ export default defineConfig({
       testDir: "../../apps/web/e2e/core",
       testMatch: "pdf-content-edit.spec.ts",
       use: chrome,
+    },
+    {
+      name: "candidate",
+      testDir: ".",
+      testMatch: "chrome-layer.spec.ts",
+      use: chrome,
+    },
+    {
+      name: "before",
+      testDir: ".",
+      testMatch: "chrome-layer.spec.ts",
+      use: chromeOn(3030),
     },
   ],
 });
