@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
 
+import { adapterHasStoredRawReader } from "@stll/case-law-ingestion-core/adapter-manifest";
 import {
   ADAPTER_KEYS,
   type AdapterKey,
@@ -985,10 +986,9 @@ export const runSelectedCaseLawSources = async (
           ...selection.reconciliation,
           ...selection.publisherTotals,
         ].map(({ adapterKey }) => adapterKey);
-  const withoutReader = [...new Set(selected)].filter((key) => {
-    const hasReader = getAdapter(key)?.reparseStoredRaw !== undefined;
-    return !hasReader;
-  });
+  const withoutReader = [...new Set(selected)].filter(
+    (key) => !adapterHasStoredRawReader(key),
+  );
   if (withoutReader.length > 0) {
     return panic(withoutReader.map(storedRawReaderRefusal).join("\n"));
   }
