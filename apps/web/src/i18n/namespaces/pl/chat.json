@@ -669,8 +669,6 @@
       "permissionPlan": "Planowanie",
       "permissionPlanDescription": "Najpierw czyta i planuje; pyta przed każdą zmianą, dopóki nie zatwierdzisz planu.",
       "permissionSandboxed": "Działa w piaskownicy; pyta, zanim zmieni coś na Twoim komputerze.",
-      "permissionScaleHigh": "Samodzielnie",
-      "permissionScaleLow": "Ostrożnie",
       "permissionUnavailable": "Niedostępne na tym komputerze",
       "permissions": "Uprawnienia",
       "refusalConflictingRunMode": "To żądanie ma działać jednocześnie w chmurze i na Twoim komputerze. Wybierz jedno w menu Uruchom na.",
@@ -929,6 +927,7 @@
     "richContentTitle": "Treść interaktywna",
     "richContentUnavailable": "Nie można bezpiecznie wyświetlić tej treści.",
     "runOn": {
+      "browserScope": "Dotyczy karty przeglądarki, którą udostępniasz AI.",
       "checkFailed": "Nie udało się sprawdzić Twojego komputera",
       "chipLabel": "Gdzie działa: {place}",
       "cloud": "Chmura",
@@ -937,7 +936,7 @@
       "cloudPermissionAutoDescription": "Klika także samodzielnie; pyta przed pisaniem poza polem wyszukiwania.",
       "cloudPermissionFullAutoDescription": "Klika i pisze samodzielnie. Zawsze logujesz się samodzielnie.",
       "cloudPermissionPlanDescription": "Otwiera i czyta strony; nigdy nie klika ani nie pisze.",
-      "cloudPermissionsHint": "Określa, co czat robi w Twojej przeglądarce bez pytania.",
+      "connectAgent": "Podłącz kolejne narzędzie AI",
       "hintAntigravity": "Zainstaluj Antigravity 1.5 lub nowszy, a następnie zaloguj się w nim",
       "hintCheck": "Sprawdź go w stella desktop",
       "hintInstall": "Zainstaluj go w stella desktop",
@@ -948,7 +947,9 @@
       "localFolderPlace": "Twój komputer, {harness}, {folder}",
       "localFolderSelection": "Twój komputer · {harness} · {folder}",
       "localPlace": "Twój komputer, {harness}",
+      "localScope": "Dotyczy pracy z plikami i wykonywania poleceń na Twoim komputerze.",
       "localSelection": "Twój komputer · {harness}",
+      "organizationKey": "Klucz API organizacji",
       "placeState": "{place}. {state}",
       "startedInCloud": "Nowy czat uruchomiono w chmurze, ponieważ {harness} na Twoim komputerze jest niedostępny ({state})",
       "startedInCloudCheckFailed": "Nowy czat uruchomiono w chmurze, ponieważ nie udało się sprawdzić Twojego komputera",
@@ -956,9 +957,9 @@
       "stepsInstall": "Otwieranie stella desktop. Jeśli aplikacja się nie otworzy, otwórz ją na swoim komputerze i w sekcji Ustawienia › Ogólne wybierz Zainstaluj przy {harness}.",
       "stepsSignInClaudeCode": "Otwieranie stella desktop, aby się zalogować. Jeśli aplikacja się nie otworzy, otwórz ją i wybierz Ustawienia › Ogólne › Zaloguj się przez Claude.",
       "stepsSignInCodex": "Otwieranie stella desktop, aby się zalogować. Jeśli aplikacja się nie otworzy, otwórz ją i wybierz Ustawienia › Ogólne › Kontynuuj z ChatGPT.",
+      "usageBilling": "Twoja organizacja płaci za korzystanie z AI.",
       "where": "Gdzie działa",
-      "yourComputer": "Twój komputer",
-      "yourComputerDescription": "Korzysta z Codex lub Claude Code na Twoim komputerze w ramach Twojej własnej subskrypcji. Może odczytywać i zmieniać pliki w folderze tego czatu; uprawnienia określają, co może zrobić bez pytania."
+      "yourComputer": "Twój komputer"
     },
     "selectExportContent": "Wybierz, co uwzględnić w eksporcie.",
     "selection": {

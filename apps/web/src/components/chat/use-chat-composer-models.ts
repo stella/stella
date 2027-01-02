@@ -182,6 +182,7 @@ type ThreadStart =
       type: "decided";
       runTarget: ChatRunTarget;
       runTargetSource: ChatRunTargetSource;
+      permissions: "initial" | "preserve";
       /** The member's last choice on a computer, to say why it was not taken. */
       remembered: ChatLocalRunTarget | null;
     }
@@ -242,13 +243,16 @@ const decidedStart = ({
   lastRunOn,
   runTarget,
   runTargetSource,
+  permissions,
 }: Pick<StoredChatModels, "lastRunOn"> & {
   runTarget: ChatRunTarget;
   runTargetSource: ChatRunTargetSource;
+  permissions: "initial" | "preserve";
 }): ThreadStart => ({
   type: "decided",
   runTarget,
   runTargetSource,
+  permissions,
   remembered:
     lastRunOn?.kind === CHAT_RUN_TARGET_KIND.local
       ? { ...lastRunOn, approvals: DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE }
@@ -272,7 +276,12 @@ const startAfterRead = ({
   if (start.type === "decided") {
     return start;
   }
-  return decidedStart({ lastRunOn, runTarget, runTargetSource });
+  return decidedStart({
+    lastRunOn,
+    runTarget,
+    runTargetSource,
+    permissions: "initial",
+  });
 };
 
 /** The member's last choice, when the server started the chat in the cloud. */
@@ -338,6 +347,9 @@ const targetOf = (
   stored: StoredChatModels | undefined,
 ): ChatRunTarget =>
   owner.desired()?.runTarget ?? storedTargetOf(options, stored);
+
+const permissionsFor = (start: ThreadStart, desired: ComposerChoice | null) =>
+  desired === null && start.type === "decided" ? start.permissions : "preserve";
 
 /** Whether that place is known, rather than the cloud standing in for it. */
 const isPlaceRead = ({
@@ -474,7 +486,7 @@ const startAsRead = ({
     place !== undefined &&
     read?.runTargetSource !== CHAT_RUN_TARGET_SOURCE.chat
   ) {
-    return decidedStart(place);
+    return decidedStart({ ...place, permissions: "preserve" });
   }
   if (read === undefined) {
     return start;
@@ -522,23 +534,41 @@ const chatSendWait = ({
   threadRef,
 }: ChatSendWaitOptions) => {
   const { owner } = thread;
-  const readRunTarget = (): ChatRunTarget => {
+  const runners = localRunnersOptions(activeOrganizationId);
+  const targetWithLimits = (
+    limits: ChatLocalRunReadiness | undefined,
+  ): ChatRunTarget => {
     if (runOn === "cloud_only") {
       return CHAT_CLOUD_RUN_TARGET;
     }
     const read = queryClient.getQueryData(queryKey);
+    const start = thread.startFor(read);
+    const permissions = permissionsFor(start, owner.desired());
     return effectiveRunTarget(
       targetOf(
         {
           owner,
-          start: thread.startFor(read),
+          start,
           anonymized: getChatSendMode(threadRef) === CHAT_SEND_MODE.anonymized,
         },
         read,
       ),
-      queryClient.getQueryData(
-        localRunnersOptions(activeOrganizationId).queryKey,
-      ),
+      limits,
+      permissions,
+    );
+  };
+  const initialPermissions = () =>
+    runOn !== "cloud_only" &&
+    permissionsFor(
+      thread.startFor(queryClient.getQueryData(queryKey)),
+      owner.desired(),
+    ) === "initial";
+  const readRunTarget = () => {
+    const readiness = queryClient.getQueryState(runners.queryKey);
+    return targetWithLimits(
+      initialPermissions() && readiness?.status === "error"
+        ? undefined
+        : readiness?.data,
     );
   };
   const isStartKnown = () => {
@@ -579,6 +609,27 @@ const chatSendWait = ({
     });
     return await thread.reading;
   };
+  const targetForSend = async () => {
+    const readiness = queryClient.getQueryState(runners.queryKey);
+    if (
+      !initialPermissions() ||
+      (readiness !== undefined && readiness.status !== "pending")
+    ) {
+      return readRunTarget();
+    }
+    // Join the initial limits read even if the composer has since unmounted.
+    // Without a result the server's Ask start remains in force.
+    const waited = await withinStartWait(
+      Result.tryPromise(
+        async () => await queryClient.query({ ...runners, retry: false }),
+      ),
+    );
+    return targetWithLimits(
+      waited === "timed_out" || Result.isError(waited)
+        ? undefined
+        : waited.value,
+    );
+  };
   /** See `ChatComposerModels.awaitRunTarget`. */
   const awaitRunTarget: ChatComposerModels["awaitRunTarget"] = async (
     isAvailable,
@@ -594,7 +645,7 @@ const chatSendWait = ({
       if (Result.isError(await owner.settled())) {
         return null;
       }
-      const target = readRunTarget();
+      const target = await targetForSend();
       if (!(await isAvailable(target))) {
         return null;
       }
@@ -711,6 +762,7 @@ export const useChatComposerModels = ({
     runOn === "cloud_only"
       ? undefined
       : targetOf({ owner, start, anonymized }, stored),
+    runOn === "cloud_only" ? "preserve" : permissionsFor(start, desired),
   );
   const placeOfChoice = isPlaceRead({ desired, start, stored })
     ? choiceTarget
@@ -786,8 +838,14 @@ export const useChatComposerModels = ({
   const pick = (change: Partial<ComposerChoice>) => {
     const current = queryClient.getQueryData(queryKey);
     if (current !== undefined) {
+      // A model write stores the whole choice, including the permission
+      // level shown after the organization and computer limits were applied.
       owner.pick(
-        choiceOf(current, { start: thread.startFor(current), anonymized }),
+        {
+          model: current.model,
+          reasoningEffort: current.reasoningEffort,
+          runTarget: getRunTarget(),
+        },
         change,
       );
       return;

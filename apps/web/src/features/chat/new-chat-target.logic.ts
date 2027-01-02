@@ -4,6 +4,12 @@ import {
   type ChatRunTargetSource,
   newChatStartTarget,
 } from "@stll/api-contract/chat-run-target";
+import type { DesktopRunnerApprovalMode } from "@stll/api-contract/desktop-runner";
+
+export const AUTOMATIC_APPROVALS = {
+  cloud: "full_auto",
+  local: "auto",
+} as const satisfies Record<ChatRunTarget["kind"], DesktopRunnerApprovalMode>;
 
 type NewChatRunTargetOptions = {
   runTarget: ChatRunTarget;

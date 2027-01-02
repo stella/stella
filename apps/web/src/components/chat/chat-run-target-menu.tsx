@@ -1,4 +1,4 @@
-import { type ComponentType, useState } from "react";
+import { useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
@@ -17,6 +17,8 @@ import {
   CHAT_CLOUD_RUN_TARGET,
   CHAT_RUN_TARGET_KIND,
   type ChatLocalRunHarness,
+  type ChatLocalRunReadiness,
+  type ChatLocalRunTarget,
   type ChatRunTarget,
   type DesktopSetUpHarness,
   isDesktopSetUpHarness,
@@ -28,13 +30,11 @@ import {
 } from "@stll/api-contract/desktop-runner";
 import { BidiText } from "@stll/ui/bidi-text";
 import {
-  ChevronRightIcon,
-  ClipboardListIcon,
+  ChevronDownIcon,
   CloudIcon,
+  KeyRoundIcon,
   LaptopIcon,
-  MessageCircleQuestionIcon,
-  ShieldCheckIcon,
-  ZapIcon,
+  PlusIcon,
 } from "@stll/ui/icons";
 import {
   MenuGroup,
@@ -56,8 +56,8 @@ import {
   defaultHarnessModel,
   LOCAL_RUN_PERMISSION_KEYS,
   localRunMaxApprovals,
+  localRunModelLabel,
   localRunTargetFor,
-  type PermissionAvailability,
   type PermissionView,
   permissionView,
   runFolderValue,
@@ -65,7 +65,9 @@ import {
   sameRunTarget,
   withRunFolder,
 } from "@/components/chat/chat-run-target-menu.logic";
+import { useOrganizationModelKey } from "@/components/require-ai-key";
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
+import { AUTOMATIC_APPROVALS } from "@/features/chat/new-chat-target.logic";
 import { localRunnersOptions } from "@/features/chat/queries";
 import { useDesktopLaunch } from "@/features/chat/use-desktop-launch";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -98,15 +100,6 @@ const FOLDER_PROBLEM_KEY = {
   computer_offline: "chat.localRun.stateOffline",
   unlinked: "chat.localRun.folderStateUnlinked",
 } as const satisfies Record<LocalRunFolderProblem, TranslationKey>;
-
-/** Why a permission mode cannot be chosen, in its description's place. */
-const UNAVAILABLE_PERMISSION_KEY = {
-  computer: "chat.localRun.permissionUnavailable",
-  organization: "chat.localRun.permissionAboveLimit",
-} as const satisfies Record<
-  Exclude<PermissionAvailability, "available">,
-  TranslationKey
->;
 
 /** How a harness that runs in one mode behaves, said once in its place. */
 const FIXED_PERMISSION_KEY = {
@@ -432,13 +425,136 @@ type ChatRunTargetMenuProps = {
   startedInCloud: ChatCloudStart | null;
 };
 
-/**
- * The where chip's menu: the cloud or the member's computer, side by side;
- * on the computer, how much the agent may do before it asks, then each
- * coding agent on it and whether it can take a turn (a ready one is picked
- * with its recommended model; one that is not says what to do), and the
- * folder its turns work in. The model is the model chip's.
- */
+/** The shell owns the member's availability read. Never infer billing from a model name. */
+const CloudAccount = ({ organizationId }: { organizationId: string }) => {
+  const t = useTranslations();
+  if (!useOrganizationModelKey(organizationId)) {
+    return (
+      <p className="text-muted-foreground text-2xs px-2 py-1.5">
+        {t("chat.runOn.cloudDescription")}
+      </p>
+    );
+  }
+  return (
+    <div className="flex items-center gap-2 px-2 py-1">
+      <KeyRoundIcon aria-hidden="true" className="size-4 shrink-0" />
+      <PlaceLabel
+        title={t("chat.runOn.organizationKey")}
+        description={t("chat.runOn.usageBilling")}
+      />
+    </div>
+  );
+};
+
+type PlaceChoiceProps = {
+  chosen: ChatRunTarget | null;
+  offerComputer: boolean;
+  showSetup: boolean;
+  organizationId: string;
+  maxApprovals: DesktopRunnerApprovalMode;
+  choose: (target: ChatRunTarget) => void;
+  showComputer: () => void;
+};
+
+const PlaceChoice = ({
+  chosen,
+  offerComputer,
+  showSetup,
+  organizationId,
+  maxApprovals,
+  choose,
+  showComputer,
+}: PlaceChoiceProps) => {
+  const t = useTranslations();
+  const selected = chosen ?? CHAT_CLOUD_RUN_TARGET;
+  const onComputer = selected.kind === "local";
+  return (
+    <MenuRadioGroup value={chosen?.kind ?? null}>
+      {offerComputer && (
+        <>
+          <MenuGroupLabel>{t("chat.runOn.where")}</MenuGroupLabel>
+          <div className={cn(SEGMENTS_CLASS_NAME, "grid-cols-2")}>
+            <MenuRadioItem
+              appearance="segment"
+              closeOnClick
+              onClick={() =>
+                choose(
+                  cloudRunTargetWithin(
+                    onComputer &&
+                      selected.approvals === AUTOMATIC_APPROVALS.local
+                      ? AUTOMATIC_APPROVALS.cloud
+                      : selected.approvals,
+                    maxApprovals,
+                  ),
+                )
+              }
+              value={CHAT_RUN_TARGET_KIND.cloud}
+            >
+              <CloudIcon aria-hidden="true" />
+              {t("chat.runOn.cloud")}
+            </MenuRadioItem>
+            <MenuRadioItem
+              appearance="segment"
+              closeOnClick={false}
+              onClick={showComputer}
+              value={CHAT_RUN_TARGET_KIND.local}
+            >
+              <LaptopIcon aria-hidden="true" />
+              {t("chat.runOn.yourComputer")}
+            </MenuRadioItem>
+          </div>
+        </>
+      )}
+      {chosen?.kind === CHAT_RUN_TARGET_KIND.cloud && !showSetup && (
+        <CloudAccount organizationId={organizationId} />
+      )}
+    </MenuRadioGroup>
+  );
+};
+
+type AgentList = "current" | "ready" | "setup";
+
+type AgentChoicesOptions = {
+  options: readonly ChatLocalHarnessOption[];
+  selected: ChatRunTarget;
+  agentList: AgentList;
+};
+
+const agentChoices = ({
+  options,
+  selected,
+  agentList,
+}: AgentChoicesOptions) => {
+  const onComputer = selected.kind === "local";
+  const showSetup = agentList === "setup";
+  const ready = options.find(
+    (option): option is ReadyHarnessOption => option.state === "ready",
+  );
+
+  const collapsed =
+    onComputer &&
+    agentList === "current" &&
+    options.some(
+      (option) =>
+        option.state === "ready" && option.harness === selected.harness,
+    ) &&
+    options.some(
+      (option) =>
+        option.state === "ready" && option.harness !== selected.harness,
+    );
+  const hiddenSetup = (option: ChatLocalHarnessOption) =>
+    ready !== undefined &&
+    !showSetup &&
+    option.state !== "ready" &&
+    (!onComputer || selected.harness !== option.harness);
+  const visible = options.filter(
+    (option) =>
+      !hiddenSetup(option) &&
+      (!collapsed || option.harness === selected.harness),
+  );
+  return { ready, collapsed, visible, canConnect: options.some(hiddenSetup) };
+};
+
 export const ChatRunTargetMenu = ({
   activeOrganizationId,
   enabled,
@@ -449,6 +565,8 @@ export const ChatRunTargetMenu = ({
   const t = useTranslations();
   // What a pick starts from, not where the chat runs, while that is unread.
   const selected = chosen ?? CHAT_CLOUD_RUN_TARGET;
+  const [agentList, setAgentList] = useState<AgentList>("current");
+  const showSetup = agentList === "setup";
   const hint = useHarnessHint();
   const cloudStartLabel = useCloudStartLabel();
   const runnersView = queryView(
@@ -472,12 +590,20 @@ export const ChatRunTargetMenu = ({
   };
   const maxApprovals = localRunMaxApprovals(readiness);
   const permissions =
-    chosen === null ? null : permissionView(chosen, options, maxApprovals);
+    chosen === null || (showSetup && chosen.kind === "cloud")
+      ? null
+      : permissionView(chosen, options, maxApprovals);
   const permissionKeys =
     selected.kind === CHAT_RUN_TARGET_KIND.cloud
       ? CLOUD_PERMISSION_KEYS
       : LOCAL_RUN_PERMISSION_KEYS;
   const onComputer = selected.kind === CHAT_RUN_TARGET_KIND.local;
+  const { ready, collapsed, visible, canConnect } = agentChoices({
+    options,
+    selected,
+    agentList,
+  });
+  const showAgents = onComputer || chosen === null || showSetup;
   // Moving to the computer picks its first ready agent on its recommended
   // model and keeps the menu open, so the member can change the agent, the
   // folder or the permissions next. With no agent ready, the agents' rows
@@ -486,10 +612,9 @@ export const ChatRunTargetMenu = ({
     if (onComputer) {
       return;
     }
-    const ready = options.find(
-      (option): option is ReadyHarnessOption => option.state === "ready",
-    );
-    if (ready !== undefined) {
+    if (ready === undefined) {
+      setAgentList("setup");
+    } else {
       choose(
         localRunTargetFor({
           selected,
@@ -511,39 +636,135 @@ export const ChatRunTargetMenu = ({
           <MenuSeparator />
         </>
       )}
-      <MenuRadioGroup value={chosen?.kind ?? null}>
-        {/* The label names its group, so it lives inside it. */}
-        <MenuGroupLabel>{t("chat.runOn.where")}</MenuGroupLabel>
-        <div className={cn(SEGMENTS_CLASS_NAME, "grid-cols-2")}>
-          <MenuRadioItem
-            appearance="segment"
-            closeOnClick
-            onClick={() =>
-              choose(cloudRunTargetWithin(selected.approvals, maxApprovals))
-            }
-            value={CHAT_RUN_TARGET_KIND.cloud}
+      <PlaceChoice
+        chosen={chosen}
+        offerComputer={
+          readiness?.status === "enabled" ||
+          runnersView.type === "error" ||
+          chosen?.kind !== "cloud"
+        }
+        showSetup={showSetup}
+        organizationId={activeOrganizationId}
+        maxApprovals={maxApprovals}
+        choose={choose}
+        showComputer={showComputer}
+      />
+      {((showAgents && options.length > 0) || runnersView.type === "error") && (
+        <>
+          <MenuSeparator />
+          <MenuRadioGroup
+            value={chosen === null ? null : runOnPlaceValue(chosen)}
           >
-            <CloudIcon aria-hidden="true" />
-            {t("chat.runOn.cloud")}
-          </MenuRadioItem>
-          <MenuRadioItem
-            appearance="segment"
-            closeOnClick={false}
-            onClick={showComputer}
-            value={CHAT_RUN_TARGET_KIND.local}
-          >
-            <LaptopIcon aria-hidden="true" />
-            {t("chat.runOn.yourComputer")}
-          </MenuRadioItem>
-        </div>
-        {chosen !== null && (
-          <p className="text-muted-foreground text-2xs px-2 pt-1.5 pb-1 text-pretty">
-            {onComputer
-              ? t("chat.runOn.yourComputerDescription")
-              : t("chat.runOn.cloudDescription")}
-          </p>
-        )}
-      </MenuRadioGroup>
+            <MenuGroupLabel>
+              {t("settings.account.betaLocalAgents")}
+            </MenuGroupLabel>
+            {runnersView.type === "error" && (
+              <ReadinessRetry retry={runnersView.retry} />
+            )}
+            {showAgents &&
+              visible.map((option) => {
+                const name = CHAT_LOCAL_HARNESS_NAMES[option.harness];
+                if (option.state === "offline") {
+                  return (
+                    <OfflineHarnessItem
+                      activeOrganizationId={activeOrganizationId}
+                      harness={option.harness}
+                      hint={hint(option) ?? ""}
+                      key={option.harness}
+                      name={name}
+                    />
+                  );
+                }
+                if (
+                  option.state === "limit_until" ||
+                  option.state === "organization_off"
+                ) {
+                  // Nothing on this computer changes it: a usage limit lifts
+                  // on its own, and the organization decides the other.
+                  return (
+                    <MenuItem disabled key={option.harness}>
+                      <PlaceLabel
+                        description={hint(option) ?? ""}
+                        title={name}
+                      />
+                    </MenuItem>
+                  );
+                }
+                if (option.state !== "ready") {
+                  const { harness } = option;
+                  if (!isDesktopSetUpHarness(harness)) {
+                    // Set up outside stella desktop: there is nothing to open.
+                    return (
+                      <MenuItem disabled key={harness}>
+                        <span className="flex min-w-0 items-start gap-2">
+                          <LocalHarnessIcon
+                            className="mt-1 size-4 shrink-0"
+                            harness={harness}
+                          />
+                          <PlaceLabel
+                            description={hint(option) ?? ""}
+                            title={name}
+                          />
+                        </span>
+                      </MenuItem>
+                    );
+                  }
+                  return (
+                    <DesktopSetupHarnessItem
+                      hint={hint(option) ?? ""}
+                      key={option.harness}
+                      name={name}
+                      option={{ harness, state: option.state }}
+                    />
+                  );
+                }
+                // The agent keeps the chat's model when it is the one chosen.
+                const target =
+                  selected.kind === "local" &&
+                  selected.harness === option.harness
+                    ? selected
+                    : localRunTargetFor({
+                        selected,
+                        option,
+                        model: defaultHarnessModel(option).id,
+                        maxApprovals,
+                      });
+                return (
+                  <MenuRadioItem
+                    aria-label={name}
+                    aria-expanded={collapsed ? false : undefined}
+                    closeOnClick={!collapsed}
+                    key={option.harness}
+                    onClick={() =>
+                      collapsed ? setAgentList("ready") : choose(target)
+                    }
+                    value={runOnPlaceValue(target)}
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <LocalHarnessIcon
+                        className="size-4 shrink-0"
+                        harness={option.harness}
+                      />
+                      <span className="min-w-0 flex-1">
+                        <PlaceLabel
+                          title={name}
+                          description={t("onboarding.aiSubscription")}
+                        />
+                      </span>
+                      <TruncatedText
+                        render={<BidiText as="span" />}
+                        className="text-muted-foreground text-xs"
+                      >
+                        {localRunModelLabel(readiness, target) ?? target.model}
+                      </TruncatedText>
+                      {collapsed && <ChevronDownIcon aria-hidden="true" />}
+                    </span>
+                  </MenuRadioItem>
+                );
+              })}
+          </MenuRadioGroup>
+        </>
+      )}
       {permissions?.type === "fixed" && (
         <>
           <MenuSeparator />
@@ -559,8 +780,8 @@ export const ChatRunTargetMenu = ({
         <PermissionChoice
           hint={
             selected.kind === CHAT_RUN_TARGET_KIND.cloud
-              ? t("chat.runOn.cloudPermissionsHint")
-              : null
+              ? t("chat.runOn.browserScope")
+              : t("chat.runOn.localScope")
           }
           keys={permissionKeys}
           modes={permissions.modes}
@@ -568,127 +789,59 @@ export const ChatRunTargetMenu = ({
           selected={selected.approvals}
         />
       )}
-      {(options.length > 0 || runnersView.type === "error") && (
-        <>
-          <MenuSeparator />
-          <MenuRadioGroup
-            value={chosen === null ? null : runOnPlaceValue(chosen)}
-          >
-            <MenuGroupLabel>
-              {t("settings.account.betaLocalAgents")}
-            </MenuGroupLabel>
-            {runnersView.type === "error" && (
-              <ReadinessRetry retry={runnersView.retry} />
-            )}
-            {options.map((option) => {
-              const name = CHAT_LOCAL_HARNESS_NAMES[option.harness];
-              if (option.state === "offline") {
-                return (
-                  <OfflineHarnessItem
-                    activeOrganizationId={activeOrganizationId}
-                    harness={option.harness}
-                    hint={hint(option) ?? ""}
-                    key={option.harness}
-                    name={name}
-                  />
-                );
-              }
-              if (
-                option.state === "limit_until" ||
-                option.state === "organization_off"
-              ) {
-                // Nothing on this computer changes it: a usage limit lifts
-                // on its own, and the organization decides the other.
-                return (
-                  <MenuItem disabled key={option.harness}>
-                    <PlaceLabel description={hint(option) ?? ""} title={name} />
-                  </MenuItem>
-                );
-              }
-              if (option.state !== "ready") {
-                const { harness } = option;
-                if (!isDesktopSetUpHarness(harness)) {
-                  // Set up outside stella desktop: there is nothing to open.
-                  return (
-                    <MenuItem disabled key={harness}>
-                      <span className="flex min-w-0 items-start gap-2">
-                        <LocalHarnessIcon
-                          className="mt-1 size-4 shrink-0"
-                          harness={harness}
-                        />
-                        <PlaceLabel
-                          description={hint(option) ?? ""}
-                          title={name}
-                        />
-                      </span>
-                    </MenuItem>
-                  );
-                }
-                return (
-                  <DesktopSetupHarnessItem
-                    hint={hint(option) ?? ""}
-                    key={option.harness}
-                    name={name}
-                    option={{ harness, state: option.state }}
-                  />
-                );
-              }
-              // The agent keeps the chat's model when it is the one chosen.
-              const target =
-                selected.kind === "local" && selected.harness === option.harness
-                  ? selected
-                  : localRunTargetFor({
-                      selected,
-                      option,
-                      model: defaultHarnessModel(option).id,
-                      maxApprovals,
-                    });
-              return (
-                <MenuRadioItem
-                  closeOnClick
-                  key={option.harness}
-                  onClick={() => choose(target)}
-                  value={runOnPlaceValue(target)}
-                >
-                  <span className="flex min-w-0 items-center gap-2">
-                    <LocalHarnessIcon
-                      className="size-4 shrink-0"
-                      harness={option.harness}
-                    />
-                    <TruncatedText render={<BidiText as="span" />}>
-                      {name}
-                    </TruncatedText>
-                  </span>
-                </MenuRadioItem>
-              );
-            })}
-          </MenuRadioGroup>
-        </>
+      {showAgents && canConnect && (
+        <MenuItem closeOnClick={false} onClick={() => setAgentList("setup")}>
+          <PlusIcon aria-hidden="true" />
+          {t("chat.runOn.connectAgent")}
+        </MenuItem>
       )}
-      {selected.kind === "local" && (
-        <>
-          <MenuSeparator />
-          <MenuRadioGroup value={runFolderValue(selected)}>
-            <MenuGroupLabel>{t("common.folder")}</MenuGroupLabel>
-            <MenuRadioItem
-              onClick={() => choose(withRunFolder(selected, undefined))}
-              value={CHAT_OWN_FOLDER_VALUE}
-            >
-              {t("chat.localRun.folderOwn")}
-            </MenuRadioItem>
-            {chatLocalFolderOptions(readiness).map((option) => (
-              <LinkedFolderItem
-                key={`${option.folder.desktopId}:${option.folder.linkId}`}
-                onChoose={() => choose(withRunFolder(selected, option.folder))}
-                option={option}
-              />
-            ))}
-            <p className="text-muted-foreground text-2xs px-2 pb-1.5 text-pretty">
-              {t("chat.localRun.folderHint")}
-            </p>
-          </MenuRadioGroup>
-        </>
+      {onComputer && (
+        <FolderChoice
+          readiness={readiness}
+          selected={selected}
+          choose={choose}
+        />
       )}
+    </>
+  );
+};
+
+const FolderChoice = ({
+  readiness,
+  selected,
+  choose,
+}: {
+  readiness: ChatLocalRunReadiness | undefined;
+  selected: ChatLocalRunTarget;
+  choose: (target: ChatLocalRunTarget) => void;
+}) => {
+  const t = useTranslations();
+  const folders = chatLocalFolderOptions(readiness);
+  if (folders.length === 0 && selected.folder === undefined) {
+    return null;
+  }
+  return (
+    <>
+      <MenuSeparator />
+      <MenuRadioGroup value={runFolderValue(selected)}>
+        <MenuGroupLabel>{t("common.folder")}</MenuGroupLabel>
+        <MenuRadioItem
+          onClick={() => choose(withRunFolder(selected, undefined))}
+          value={CHAT_OWN_FOLDER_VALUE}
+        >
+          {t("chat.localRun.folderOwn")}
+        </MenuRadioItem>
+        {folders.map((option) => (
+          <LinkedFolderItem
+            key={`${option.folder.desktopId}:${option.folder.linkId}`}
+            onChoose={() => choose(withRunFolder(selected, option.folder))}
+            option={option}
+          />
+        ))}
+        <p className="text-muted-foreground text-2xs px-2 pb-1.5 text-pretty">
+          {t("chat.localRun.folderHint")}
+        </p>
+      </MenuRadioGroup>
     </>
   );
 };
@@ -698,23 +851,6 @@ type ReadyHarnessOption = Extract<ChatLocalHarnessOption, { state: "ready" }>;
 /** A row of choices laid out as one segmented control. */
 const SEGMENTS_CLASS_NAME = "bg-muted mx-2 grid gap-1 rounded-md p-1";
 
-/** Each permission mode's mark in the row, from the most cautious. */
-const PERMISSION_ICON = {
-  plan: ClipboardListIcon,
-  ask: MessageCircleQuestionIcon,
-  auto: ShieldCheckIcon,
-  full_auto: ZapIcon,
-} as const satisfies Record<
-  DesktopRunnerApprovalMode,
-  ComponentType<{ className?: string }>
->;
-
-/**
- * How much the agent may do before it asks: the modes in one row from the
- * most cautious to the most independent, with the chosen mode's name and
- * what it lets the agent do under the row. A mode that cannot be chosen says
- * why in its name and once under the row. A pick keeps the menu open.
- */
 const PermissionChoice = ({
   hint,
   keys,
@@ -722,84 +858,51 @@ const PermissionChoice = ({
   selected,
   onChoose,
 }: {
-  /** What the levels decide, said under the group's label; `null` for none. */
-  hint: string | null;
+  hint: string;
   keys: typeof LOCAL_RUN_PERMISSION_KEYS | typeof CLOUD_PERMISSION_KEYS;
   modes: Extract<PermissionView, { type: "choice" }>["modes"];
   selected: DesktopRunnerApprovalMode;
   onChoose: (mode: DesktopRunnerApprovalMode) => void;
 }) => {
   const t = useTranslations();
-  const named = modes.map(({ mode, availability }) => {
-    const label = t(keys[mode].label);
-    return {
-      mode,
-      available: availability === "available",
-      name:
-        availability === "available"
-          ? label
-          : t("chat.localRun.selectionStateLabel", {
-              selection: label,
-              state: t(UNAVAILABLE_PERMISSION_KEY[availability]),
-            }),
-    };
-  });
   return (
     <>
       <MenuSeparator />
       <MenuRadioGroup value={selected}>
         <MenuGroupLabel>{t("chat.localRun.permissions")}</MenuGroupLabel>
-        {hint !== null && (
-          <p className="text-muted-foreground text-2xs px-2 pb-1.5 text-pretty">
-            {hint}
-          </p>
-        )}
-        <div className={cn(SEGMENTS_CLASS_NAME, "grid-cols-4")}>
-          {named.map(({ mode, available, name }) => {
-            const Icon = PERMISSION_ICON[mode];
-            return (
-              <MenuRadioItem
-                aria-label={name}
-                appearance="segment"
-                closeOnClick={false}
-                disabled={!available}
-                key={mode}
-                onClick={() => onChoose(mode)}
-                value={mode}
-              >
-                <Icon aria-hidden="true" />
-              </MenuRadioItem>
-            );
-          })}
-        </div>
-        {/* The row's order, from asking most to asking least. */}
-        <div
-          aria-hidden="true"
-          className="text-muted-foreground text-2xs flex items-center gap-2 px-3 pt-1"
-        >
-          <span>{t("chat.localRun.permissionScaleLow")}</span>
-          <span className="flex flex-1 items-center">
-            <span className="bg-border h-px flex-1" />
-            <ChevronRightIcon className="text-border -ms-1.5 size-3 rtl:rotate-180" />
-          </span>
-          <span>{t("chat.localRun.permissionScaleHigh")}</span>
-        </div>
-        <p className="flex flex-col px-2 pt-1.5 pb-1">
-          <span>{t(keys[selected].label)}</span>
-          <span className="text-muted-foreground text-2xs text-pretty">
-            {t(keys[selected].description)}
-          </span>
+        <p className="text-muted-foreground text-2xs px-2 pb-1.5 text-pretty">
+          {hint}
         </p>
-        {named
-          .filter(({ available }) => !available)
-          .map(({ mode, name }) => (
-            <p
-              className="text-muted-foreground text-2xs px-2 pb-1 text-pretty"
+        {modes.map(({ mode, availability }) => {
+          const label = t(keys[mode].label);
+          const restricted = availability !== "available";
+          const reason =
+            availability === "computer"
+              ? t("chat.localRun.permissionUnavailable")
+              : t("chat.localRun.permissionAboveLimit");
+          return (
+            <MenuRadioItem
+              aria-label={
+                restricted
+                  ? t("chat.localRun.selectionStateLabel", {
+                      selection: label,
+                      state: reason,
+                    })
+                  : label
+              }
+              closeOnClick={false}
+              disabled={restricted}
               key={mode}
+              onClick={() => onChoose(mode)}
+              value={mode}
             >
-              {name}
-            </p>
-          ))}
+              <PlaceLabel
+                title={label}
+                description={restricted ? reason : t(keys[mode].description)}
+              />
+            </MenuRadioItem>
+          );
+        })}
       </MenuRadioGroup>
     </>
   );

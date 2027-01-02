@@ -669,8 +669,6 @@
       "permissionPlan": "Plāns",
       "permissionPlanDescription": "Vispirms lasa un plāno; pirms katras izmaiņas jautā, kamēr neapstiprināsiet plānu.",
       "permissionSandboxed": "Darbojas izolētā vidē; pirms kaut ko maina jūsu datorā, pajautā.",
-      "permissionScaleHigh": "Patstāvīgi",
-      "permissionScaleLow": "Piesardzīgi",
       "permissionUnavailable": "Šajā datorā nav pieejams",
       "permissions": "Atļaujas",
       "refusalConflictingRunMode": "Šis pieprasījums vienlaikus prasa darboties mākonī un jūsu datorā. Izvēlieties vienu izvēlnē Palaist.",
@@ -929,6 +927,7 @@
     "richContentTitle": "Interaktīvs saturs",
     "richContentUnavailable": "Šo saturu nevar droši parādīt.",
     "runOn": {
+      "browserScope": "Attiecas uz pārlūka cilni, kuru kopīgojat ar AI.",
       "checkFailed": "Neizdevās pārbaudīt jūsu datoru",
       "chipLabel": "Darbojas: {place}",
       "cloud": "Mākonis",
@@ -937,7 +936,7 @@
       "cloudPermissionAutoDescription": "Klikšķina arī pats; pirms rakstīšanas ārpus meklēšanas lauka pajautā.",
       "cloudPermissionFullAutoDescription": "Klikšķina un raksta pats. Pierakstāties vienmēr jūs paši.",
       "cloudPermissionPlanDescription": "Atver un lasa tīmekļa vietnes; nekad neklikšķina un neraksta.",
-      "cloudPermissionsHint": "Nosaka, ko tērzēšana jūsu pārlūkā dara, nejautājot.",
+      "connectAgent": "Pievienot citu AI",
       "hintAntigravity": "Instalējiet Antigravity 1.5 vai jaunāku versiju un pierakstieties tajā",
       "hintCheck": "Pārbaudiet to lietotnē stella desktop",
       "hintInstall": "Instalējiet to no stella desktop",
@@ -948,7 +947,9 @@
       "localFolderPlace": "Jūsu dators, {harness}, {folder}",
       "localFolderSelection": "Jūsu dators · {harness} · {folder}",
       "localPlace": "Jūsu dators, {harness}",
+      "localScope": "Attiecas uz darbu ar failiem un komandu izpildi jūsu datorā.",
       "localSelection": "Jūsu dators · {harness}",
+      "organizationKey": "Organizācijas API atslēga",
       "placeState": "{place}. {state}",
       "startedInCloud": "Šī jaunā tērzēšana sākās mākonī, jo {harness} jūsu datorā nav pieejams ({state})",
       "startedInCloudCheckFailed": "Šī jaunā tērzēšana sākās mākonī, jo neizdevās pārbaudīt jūsu datoru",
@@ -956,9 +957,9 @@
       "stepsInstall": "Notiek stella desktop atvēršana. Ja lietotne neatveras, atveriet to savā datorā un sadaļā Iestatījumi › Vispārīgi pie {harness} izvēlieties Instalēt.",
       "stepsSignInClaudeCode": "Notiek stella desktop atvēršana, lai pierakstītos. Ja lietotne neatveras, atveriet to un izvēlieties Iestatījumi › Vispārīgi › Pierakstīties ar Claude.",
       "stepsSignInCodex": "Notiek stella desktop atvēršana, lai pierakstītos. Ja lietotne neatveras, atveriet to un izvēlieties Iestatījumi › Vispārīgi › Turpināt ar ChatGPT.",
+      "usageBilling": "Par AI izmantošanu maksā jūsu organizācija.",
       "where": "Darbojas",
-      "yourComputer": "Jūsu dators",
-      "yourComputerDescription": "Izmanto Codex vai Claude Code jūsu datorā ar jūsu pašu abonementu. Tas var lasīt un mainīt failus šīs tērzēšanas mapē; atļaujas nosaka, ko tas drīkst darīt bez jautāšanas."
+      "yourComputer": "Jūsu dators"
     },
     "selectExportContent": "Atlasiet, ko iekļaut eksportā.",
     "selection": {

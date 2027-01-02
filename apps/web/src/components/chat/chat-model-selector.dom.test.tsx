@@ -38,6 +38,8 @@ const { localAgentsSettings } =
   await import("@/__fixtures__/local-agents-settings");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
+const { aiAvailabilityOptions } =
+  await import("@/lib/organization/ai-config-queries");
 const { organizationSettingsOptions } =
   await import("@/queries/organization-settings");
 
@@ -232,7 +234,7 @@ const renderChips = (
       </IntlProvider>
     </QueryClientProvider>,
   );
-  return { chosen };
+  return { chosen, queryClient };
 };
 
 const openMenu = async (label: string) => {
@@ -382,6 +384,37 @@ test("the model chip names the reasoning effort once one is chosen", async () =>
   ).toBeTruthy();
 });
 
+test("the cloud account identifies organization-funded usage only when configured", async () => {
+  const { queryClient } = renderChips({
+    kind: "cloud",
+    approvals: "full_auto",
+  });
+  queryClient.setQueryData(
+    aiAvailabilityOptions({
+      organizationId: ORGANIZATION_ID,
+      userId: MEMBER.id,
+    }).queryKey,
+    {
+      available: true,
+      unavailableReason: null,
+      providerConfiguration: "allowed",
+      deferredServiceTierAvailable: false,
+      instanceProvisioned: false,
+      mockAnswers: false,
+      computer: { status: "none" },
+      computerActionKinds: [],
+      orgConfigured: true,
+    },
+  );
+  const places = await openMenu(CLOUD_PLACE);
+  expect(
+    within(places).getByText(messages.chat.runOn.organizationKey),
+  ).toBeTruthy();
+  expect(
+    within(places).getByText(messages.chat.runOn.usageBilling),
+  ).toBeTruthy();
+});
+
 test("the where chip switches the place, and the model chip lists that place's models", async () => {
   const { chosen } = renderChips({ kind: "cloud", approvals: "ask" });
   expect(await screen.findByRole("button", { name: AUTO_LABEL })).toBeTruthy();
@@ -390,10 +423,12 @@ test("the where chip switches the place, and the model chip lists that place's m
   expect(
     within(places).getByText(messages.chat.runOn.cloudDescription),
   ).toBeTruthy();
-  // Only the chosen place says what it is.
   expect(
-    within(places).queryByText(messages.chat.runOn.yourComputerDescription),
+    within(places).queryByText(messages.chat.runOn.organizationKey),
   ).toBeNull();
+  // Only the chosen place says what it is.
+  expect(within(places).queryByText(messages.chat.runOn.localScope)).toBeNull();
+  await choose(places, messages.chat.runOn.yourComputer);
   await choose(places, "Codex");
   expect(chosen).toEqual([LOCAL_TARGET]);
   // Picking a place closes the menu.
@@ -435,6 +470,11 @@ test("the computer's agents say whether they can take a turn, and what to do whe
     },
   );
   const places = await openMenu(CLOUD_PLACE);
+  await choose(places, messages.chat.runOn.yourComputer);
+  expect(within(places).queryByText("Claude Code")).toBeNull();
+  await act(async () => {
+    fireEvent.click(within(places).getByText(messages.chat.runOn.connectAgent));
+  });
   const claude = within(places)
     .getAllByRole("menuitem")
     .find((item) => item.textContent.startsWith("Claude Code"));
@@ -452,7 +492,7 @@ test("the computer's agents say whether they can take a turn, and what to do whe
   expect(open).toHaveBeenCalledWith(
     "stella://settings/agents?harness=claude-code",
   );
-  expect(chosen).toEqual([]);
+  expect(chosen).toEqual([LOCAL_TARGET]);
 });
 
 test("a chat on a computer that is offline says so on the where chip", async () => {
@@ -502,7 +542,9 @@ test("an agent starts on the model it marks as its default, offered first", asyn
       })),
     },
   );
-  await choose(await openMenu(CLOUD_PLACE), "Codex");
+  const places = await openMenu(CLOUD_PLACE);
+  await choose(places, messages.chat.runOn.yourComputer);
+  await choose(places, "Codex");
   expect(chosen).toEqual([{ ...LOCAL_TARGET, model: "gpt-6.1-sol" }]);
   await waitForMenuClosed();
   // The default is the agent's Recommended model, as stella's are listed;
@@ -568,13 +610,17 @@ test("Codex recommends offered Astra and Sol together without switching the curr
   expect(chosen).toEqual([]);
 });
 
-test("a member who may not run turns on a computer sees the model chip alone", async () => {
-  renderChips(
+test("a member without computer access can still choose browser permissions", async () => {
+  const { chosen } = renderChips(
     { kind: "cloud", approvals: "ask" },
     { status: "hidden", maxApprovals: "full_auto" },
   );
   expect(await screen.findByRole("button", { name: AUTO_LABEL })).toBeTruthy();
   expect(screen.queryByRole("button", { name: CLOUD_PLACE })).toBeNull();
+  const menu = await openMenu(messages.chat.localRun.permissions);
+  expect(within(menu).queryByText(messages.chat.runOn.yourComputer)).toBeNull();
+  await choose(menu, "Auto");
+  expect(chosen).toEqual([{ kind: "cloud", approvals: "full_auto" }]);
 });
 
 /** Reading the member's computers answers with a server error. */

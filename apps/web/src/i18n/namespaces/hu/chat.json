@@ -669,8 +669,6 @@
       "permissionPlan": "Terv",
       "permissionPlanDescription": "Először olvas és tervez; minden módosítás előtt rákérdez, amíg jóvá nem hagyja a tervet.",
       "permissionSandboxed": "Elkülönített környezetben fut; mielőtt bármit módosítana a számítógépén, rákérdez.",
-      "permissionScaleHigh": "Önállóan",
-      "permissionScaleLow": "Óvatosan",
       "permissionUnavailable": "Ezen a számítógépen nem érhető el",
       "permissions": "Engedélyek",
       "refusalConflictingRunMode": "Ez a kérés egyszerre futna a felhőben és a számítógépén. Válasszon egyet a Futtatás itt menüben.",
@@ -929,6 +927,7 @@
     "richContentTitle": "Interaktív tartalom",
     "richContentUnavailable": "Ez a tartalom nem jeleníthető meg biztonságosan.",
     "runOn": {
+      "browserScope": "Arra a böngészőlapra vonatkozik, amelyet megoszt az AI-val.",
       "checkFailed": "Nem sikerült ellenőrizni a számítógépét",
       "chipLabel": "Futás helye: {place}",
       "cloud": "Felhő",
@@ -937,7 +936,7 @@
       "cloudPermissionAutoDescription": "Önállóan is kattint; keresőmezőn kívüli gépelés előtt rákérdez.",
       "cloudPermissionFullAutoDescription": "Önállóan kattint és gépel. Bejelentkezni mindig Ön jelentkezik be.",
       "cloudPermissionPlanDescription": "Megnyitja és elolvassa a webhelyeket; soha nem kattint és nem gépel.",
-      "cloudPermissionsHint": "Meghatározza, mit tesz a csevegés a böngészőjében kérdezés nélkül.",
+      "connectAgent": "Másik AI csatlakoztatása",
       "hintAntigravity": "Telepítse az Antigravity 1.5-ös vagy újabb verzióját, majd jelentkezzen be benne",
       "hintCheck": "Ellenőrizze a stella desktopban",
       "hintInstall": "Telepítse a stella desktopból",
@@ -948,7 +947,9 @@
       "localFolderPlace": "Az Ön számítógépe, {harness}, {folder}",
       "localFolderSelection": "Az Ön számítógépe · {harness} · {folder}",
       "localPlace": "Az Ön számítógépe, {harness}",
+      "localScope": "A számítógépén lévő fájlokra és az ott futtatott parancsokra vonatkozik.",
       "localSelection": "Az Ön számítógépe · {harness}",
+      "organizationKey": "A szervezet API-kulcsa",
       "placeState": "{place}. {state}",
       "startedInCloud": "Ez az új csevegés a felhőben indult, mert a(z) {harness} nem érhető el a számítógépén ({state})",
       "startedInCloudCheckFailed": "Ez az új csevegés a felhőben indult, mert nem sikerült ellenőrizni a számítógépét",
@@ -956,9 +957,9 @@
       "stepsInstall": "A stella desktop megnyílik. Ha nem nyílik meg, nyissa meg a számítógépén, és a Beállítások › Általános részen válassza a Telepítés gombot ennél a programnál: {harness}.",
       "stepsSignInClaudeCode": "A stella desktop megnyílik a bejelentkezéshez. Ha nem nyílik meg, nyissa meg, és válassza a Beállítások › Általános › Bejelentkezés Claude-dal lehetőséget.",
       "stepsSignInCodex": "A stella desktop megnyílik a bejelentkezéshez. Ha nem nyílik meg, nyissa meg, és válassza a Beállítások › Általános › Folytatás a ChatGPT-vel lehetőséget.",
+      "usageBilling": "Az AI használatáért a szervezete fizet.",
       "where": "Futás helye",
-      "yourComputer": "Az Ön számítógépe",
-      "yourComputerDescription": "A Codexet vagy a Claude Code-ot használja az Ön számítógépén, a saját előfizetésével. Olvashatja és módosíthatja a csevegés mappájában lévő fájlokat; az engedélyek határozzák meg, mit tehet rákérdezés nélkül."
+      "yourComputer": "Az Ön számítógépe"
     },
     "selectExportContent": "Válassza ki, mit tartalmazzon az exportálás.",
     "selection": {

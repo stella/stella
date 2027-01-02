@@ -669,8 +669,6 @@
       "permissionPlan": "Plan",
       "permissionPlanDescription": "Reads and plans first; asks before any change until you approve the plan.",
       "permissionSandboxed": "Runs in a sandbox; asks before changing your computer.",
-      "permissionScaleHigh": "Independent",
-      "permissionScaleLow": "Cautious",
       "permissionUnavailable": "Not available on this computer",
       "permissions": "Permissions",
       "refusalConflictingRunMode": "This request asks to run both in the cloud and on your computer. Choose one under Run on.",
@@ -929,6 +927,7 @@
     "richContentTitle": "Interactive content",
     "richContentUnavailable": "This content cannot be displayed safely.",
     "runOn": {
+      "browserScope": "Applies to the browser tab you share with AI.",
       "checkFailed": "Couldn't check your computer",
       "chipLabel": "Runs on: {place}",
       "cloud": "Cloud",
@@ -937,7 +936,7 @@
       "cloudPermissionAutoDescription": "Also clicks on its own; asks before typing outside a search field.",
       "cloudPermissionFullAutoDescription": "Clicks and types on its own. You always sign in yourself.",
       "cloudPermissionPlanDescription": "Opens and reads websites; never clicks or types.",
-      "cloudPermissionsHint": "Decides what chat does in your browser without asking.",
+      "connectAgent": "Connect another AI",
       "hintAntigravity": "Install Antigravity 1.5 or later, then sign in from it",
       "hintCheck": "Check it in stella desktop",
       "hintInstall": "Install it from stella desktop",
@@ -948,7 +947,9 @@
       "localFolderPlace": "Your computer, {harness}, {folder}",
       "localFolderSelection": "Your computer · {harness} · {folder}",
       "localPlace": "Your computer, {harness}",
+      "localScope": "Applies to files and commands on your computer.",
       "localSelection": "Your computer · {harness}",
+      "organizationKey": "Organization API key",
       "placeState": "{place}. {state}",
       "startedInCloud": "This new chat started in the cloud because {harness} on your computer is unavailable ({state})",
       "startedInCloudCheckFailed": "This new chat started in the cloud because your computer could not be checked",
@@ -956,9 +957,9 @@
       "stepsInstall": "Opening stella desktop. If it does not open, open it on your computer and, under Settings › General, choose Install for {harness}.",
       "stepsSignInClaudeCode": "Opening stella desktop to sign in. If it does not open, open it and choose Settings › General › Sign in with Claude.",
       "stepsSignInCodex": "Opening stella desktop to sign in. If it does not open, open it and choose Settings › General › Continue with ChatGPT.",
+      "usageBilling": "Your organization pays for AI usage.",
       "where": "Runs on",
-      "yourComputer": "Your computer",
-      "yourComputerDescription": "Uses Codex or Claude Code on your computer with your own subscription. It can read and change files in this chat's folder; its permissions decide what it does without asking."
+      "yourComputer": "Your computer"
     },
     "selectExportContent": "Select what to include in the export.",
     "selection": {

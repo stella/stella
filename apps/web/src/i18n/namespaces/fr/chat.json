@@ -669,8 +669,6 @@
       "permissionPlan": "Planifier",
       "permissionPlanDescription": "Lit et planifie d’abord ; demande avant chaque modification tant que vous n’avez pas approuvé le plan.",
       "permissionSandboxed": "S’exécute dans un bac à sable ; demande avant de modifier votre ordinateur.",
-      "permissionScaleHigh": "Autonome",
-      "permissionScaleLow": "Prudent",
       "permissionUnavailable": "Indisponible sur cet ordinateur",
       "permissions": "Autorisations",
       "refusalConflictingRunMode": "Cette demande doit s’exécuter à la fois dans le cloud et sur votre ordinateur. Choisissez-en un sous Exécuter sur.",
@@ -929,6 +927,7 @@
     "richContentTitle": "Contenu interactif",
     "richContentUnavailable": "Ce contenu ne peut pas être affiché en toute sécurité.",
     "runOn": {
+      "browserScope": "S’applique à l’onglet du navigateur que vous partagez avec l’IA.",
       "checkFailed": "Impossible de vérifier votre ordinateur",
       "chipLabel": "Exécution : {place}",
       "cloud": "Cloud",
@@ -937,7 +936,7 @@
       "cloudPermissionAutoDescription": "Clique aussi de lui-même ; demande avant de saisir du texte ailleurs que dans un champ de recherche.",
       "cloudPermissionFullAutoDescription": "Clique et saisit du texte de lui-même. Vous vous connectez toujours vous-même.",
       "cloudPermissionPlanDescription": "Ouvre et lit les sites web ; ne clique et ne saisit jamais rien.",
-      "cloudPermissionsHint": "Détermine ce que la conversation peut faire dans votre navigateur sans demander.",
+      "connectAgent": "Connecter une autre IA",
       "hintAntigravity": "Installez Antigravity 1.5 ou une version ultérieure, puis connectez-vous depuis celui-ci",
       "hintCheck": "Vérifiez-le dans stella desktop",
       "hintInstall": "Installez-le depuis stella desktop",
@@ -948,7 +947,9 @@
       "localFolderPlace": "Votre ordinateur, {harness}, {folder}",
       "localFolderSelection": "Votre ordinateur · {harness} · {folder}",
       "localPlace": "Votre ordinateur, {harness}",
+      "localScope": "S’applique aux fichiers et aux commandes sur votre ordinateur.",
       "localSelection": "Votre ordinateur · {harness}",
+      "organizationKey": "Clé API de l’organisation",
       "placeState": "{place}. {state}",
       "startedInCloud": "Cette nouvelle conversation a démarré dans le cloud, car {harness} n’est pas disponible sur votre ordinateur ({state})",
       "startedInCloudCheckFailed": "Cette nouvelle conversation a démarré dans le cloud, car votre ordinateur n’a pas pu être vérifié",
@@ -956,9 +957,9 @@
       "stepsInstall": "Ouverture de stella desktop. S’il ne s’ouvre pas, ouvrez-le sur votre ordinateur et, dans Paramètres › Général, choisissez Installer pour {harness}.",
       "stepsSignInClaudeCode": "Ouverture de stella desktop pour vous connecter. S’il ne s’ouvre pas, ouvrez-le et choisissez Paramètres › Général › Se connecter avec Claude.",
       "stepsSignInCodex": "Ouverture de stella desktop pour vous connecter. S’il ne s’ouvre pas, ouvrez-le et choisissez Paramètres › Général › Continuer avec ChatGPT.",
+      "usageBilling": "Votre organisation prend en charge les frais d’utilisation de l’IA.",
       "where": "Exécution",
-      "yourComputer": "Votre ordinateur",
-      "yourComputerDescription": "Utilise Codex ou Claude Code sur votre ordinateur avec votre propre abonnement. Il peut lire et modifier les fichiers du dossier de cette conversation ; ses autorisations fixent ce qu’il peut faire sans demander."
+      "yourComputer": "Votre ordinateur"
     },
     "selectExportContent": "Sélectionnez les éléments à inclure dans l’exportation.",
     "selection": {
