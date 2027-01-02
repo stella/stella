@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 
 import { waitForExternalState } from "@stll/property-testing/external-state";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import { safeDbFromScoped } from "@/api/db/safe-db";
@@ -16,6 +17,12 @@ import { createMembershipSafeDb, markRlsDatabase } from "@/api/db/scoped";
 import type { Transaction } from "@/api/db/types";
 import { addWorkspaceMemberHandler } from "@/api/handlers/workspaces/members/add";
 import { createSafeId } from "@/api/lib/branded-types";
+import {
+  lockWorkspaceLifecycle,
+  withAggregateParentBatch,
+  withAggregateSavepoint,
+} from "@/api/lib/db/aggregate-lock";
+import { lockForWrite } from "@/api/lib/db/lock-for-write";
 import { holdMemberAccessOnTx } from "@/api/lib/db/member-access-hold";
 import type { MemberAccessHold } from "@/api/lib/db/member-access-hold";
 import { hasCurrentTimerMatterAccess } from "@/api/lib/time-entry-timer-access";
@@ -181,6 +188,15 @@ const ACCESS_READERS = {
     );
   },
 } as const;
+
+type Hold = (tx: Transaction) => Promise<MemberAccessHold>;
+
+const holdShared = async (tx: Transaction, seeded: Seeded) =>
+  await holdMemberAccessOnTx(tx, {
+    organizationId: seeded.organizationId,
+    userId: seeded.userId,
+    workspaceIds: [seeded.workspaceId],
+  });
 
 if (!databaseUrl || !runPostgresTests) {
   describe.skip("member access hold (postgres)", () => {
@@ -578,5 +594,90 @@ if (!databaseUrl || !runPostgresTests) {
         }
       });
     });
+
+    test.each([
+      [
+        "in the transaction itself",
+        async (tx: Transaction, run: Hold) => await run(tx),
+      ],
+      [
+        "in a savepoint",
+        async (tx: Transaction, run: Hold) =>
+          await withAggregateSavepoint(tx, run),
+      ],
+    ])(
+      "a shared matter hold taken %s leaves the organization free to lock",
+      async (_place, hold) => {
+        await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+          const { db } = openClient({ max: 1 });
+          const seeded = await seedAdminClientMatter(db, "unassigned");
+          try {
+            const organizations = await db.transaction(async (driverTx) => {
+              const tx = testTransaction(driverTx);
+              expect(
+                await hold(
+                  tx,
+                  async (holdTx) => await holdShared(holdTx, seeded),
+                ),
+              ).toEqual({
+                type: "held",
+                workspaceIds: [seeded.workspaceId],
+              });
+              return await lockForWrite(tx, {
+                organizationIds: [seeded.organizationId],
+              });
+            });
+            expect(organizations.organizationIds).toContain(
+              seeded.organizationId,
+            );
+          } finally {
+            await seeded.cleanUp();
+          }
+        });
+      },
+    );
+
+    test.each([
+      [
+        "a stronger row lock",
+        async (tx: Transaction, seeded: Seeded) => {
+          await withAggregateParentBatch({
+            tx,
+            organizationIds: [],
+            workspaceIds: [seeded.workspaceId],
+            mode: "update",
+          });
+        },
+        "Take the strongest aggregate row mode first; use NOWAIT for upgrades",
+      ],
+      [
+        "the matter key",
+        async (tx: Transaction, seeded: Seeded) => {
+          await lockWorkspaceLifecycle(tx, seeded.workspaceId);
+        },
+        "Take the matter key before the matter row",
+      ],
+    ])(
+      "a shared matter hold refuses %s after it",
+      async (_lock, take, message) => {
+        await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+          const { db } = openClient({ max: 1 });
+          const seeded = await seedAdminClientMatter(db, "unassigned");
+          try {
+            expect(
+              await rejectionOf(
+                db.transaction(async (driverTx) => {
+                  const tx = testTransaction(driverTx);
+                  await holdShared(tx, seeded);
+                  await take(tx, seeded);
+                }),
+              ),
+            ).toMatchObject({ message });
+          } finally {
+            await seeded.cleanUp();
+          }
+        });
+      },
+    );
   });
 }

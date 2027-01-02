@@ -581,9 +581,9 @@ const createDocument = async ({
     const creating = transactionResult(transact, async (tx) => {
       // Only a rolled back attempt is repeated, and its rows went with it.
       transactionState.durableReferencePrepared = false;
-      // Delayed actors must lock their current authority before the
-      // workspace cap/lifecycle row. This preserves the canonical member →
-      // assignment → workspace lock order used by role and access changes.
+      // Delayed actors lock their current authority first. It takes the
+      // member, the matter and then the assignment, the order role and access
+      // changes use.
       await authorizeBufferWrite(authority, tx, "update");
       // See `lockWorkspacesForEntityCap` for the canonical lock
       // order every entity-creating path follows (issue #1139).

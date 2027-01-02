@@ -561,6 +561,11 @@ const settlePushed = async ({
   start,
 }: SettleOptions): Promise<Result<PushOutcome, SafeDbError>> =>
   await writer.safeDb(async (tx): Promise<PushOutcome> => {
+    // The matter before the attempt and the link, as a deletion takes them.
+    await lockForWrite(tx, {
+      organizationIds: [],
+      workspaceIds: [writer.workspaceId],
+    });
     const committed = await settleUpdateAttempt({
       tx,
       attemptId,

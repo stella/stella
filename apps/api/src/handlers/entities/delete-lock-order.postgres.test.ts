@@ -6,7 +6,10 @@ import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 
-import { SHAREPOINT_FILE_LINK_MODE } from "@stll/api-contract/sharepoint";
+import {
+  SHAREPOINT_FILE_LINK_MODE,
+  SHAREPOINT_FILE_LINK_STATUS,
+} from "@stll/api-contract/sharepoint";
 import { createTestClock } from "@stll/test-kit";
 
 import { user } from "@/api/db/auth-schema";
@@ -15,6 +18,7 @@ import {
   entities,
   entityVersions,
   folioCollabRooms,
+  sharepointFileLinks,
   workspaces,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
@@ -22,7 +26,14 @@ import { deleteEntitiesHandler } from "@/api/handlers/entities/delete";
 import { renameEntityHandler } from "@/api/handlers/entities/rename-operation";
 import { importSharepointFile } from "@/api/handlers/sharepoint/import-file";
 import { createLinkedFile } from "@/api/handlers/sharepoint/sync/create-link";
+import {
+  pushLinkedDocument,
+  readPushableLink,
+  recognisePushConservatively,
+  syncedPushableLink,
+} from "@/api/handlers/sharepoint/sync/push-link";
 import createTaskComment from "@/api/handlers/tasks/comments/create";
+import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
   createPdfSigningToken,
@@ -58,12 +69,27 @@ type WriterOptions = {
   db: GatedTestDb;
   f: SeededDocumentMatter;
   graph: ReturnType<typeof createFakeGraph>;
+  recordAuditEvent: AuditRecorder;
   safeDb: SafeDb;
 };
 
+/** When the deletion starts, which decides which of the writer's steps meets it. */
+const DELETION_START = {
+  /** Before the writer: its first step waits for the deletion. */
+  beforeWrite: "before_write",
+  /** While the file is sent: the step that settles it waits for the deletion. */
+  whileSending: "while_sending",
+  /** While the writer records its audit event: the deletion waits for it. */
+  whileRecording: "while_recording",
+} as const;
+
 type Writer = {
   writes: string;
-  prepare?: (options: Omit<WriterOptions, "safeDb">) => Promise<void>;
+  /** Before the writer when omitted. */
+  deletionStarts?: (typeof DELETION_START)[keyof typeof DELETION_START];
+  prepare?: (
+    options: Omit<WriterOptions, "recordAuditEvent" | "safeDb">,
+  ) => Promise<void>;
   write: (options: WriterOptions) => Promise<unknown>;
   /** The writer's answer once the document is gone. */
   answer: unknown;
@@ -71,6 +97,104 @@ type Writer = {
 
 const scopeOf = (db: GatedTestDb, f: SeededDocumentMatter) =>
   [markRlsDatabase(db), [f.workspaceId], f.organizationId, f.userId] as const;
+
+const LINK_TAGS = { eTag: '"{A1},1"', cTag: '"c:{A1},1"' };
+
+/** Links the document to a file SharePoint holds, in the state given. */
+const linkDocument = async (
+  { db, f, graph }: Omit<WriterOptions, "recordAuditEvent" | "safeDb">,
+  state: Partial<typeof sharepointFileLinks.$inferInsert> = {},
+) => {
+  graph.put(DRIVE_ID, ITEM_ID, LINK_TAGS);
+  await db.insert(sharepointFileLinks).values({
+    id: createSafeId<"sharepointFileLink">(),
+    entityId: f.entityId,
+    organizationId: f.organizationId,
+    workspaceId: f.workspaceId,
+    driveId: DRIVE_ID,
+    itemId: ITEM_ID,
+    mode: SHAREPOINT_FILE_LINK_MODE.synced,
+    syncUserId: f.userId,
+    nextCheckAt: new Date(createTestClock().now()),
+    webUrl: "https://contoso.sharepoint.com/lease.txt",
+    remoteEtag: LINK_TAGS.eTag,
+    remoteCtag: LINK_TAGS.cTag,
+    remoteContentHash: "b".repeat(64),
+    ...state,
+  });
+};
+
+/** Links the document to a file someone changed since. */
+const linkChangedDocument = async (
+  options: Parameters<typeof linkDocument>[0],
+) => {
+  await linkDocument(options);
+  options.graph.put(DRIVE_ID, ITEM_ID, {
+    eTag: '"{A1},2"',
+    cTag: '"c:{A1},2"',
+  });
+};
+
+const pushDocument = async ({ f, recordAuditEvent, safeDb }: WriterOptions) => {
+  const found = (
+    await safeDb(
+      async (tx) =>
+        await readPushableLink(tx, {
+          workspaceId: f.workspaceId,
+          entityId: f.entityId,
+        }),
+    )
+  ).unwrap();
+  return await pushLinkedDocument({
+    graphAccess: testGraphAccess(SHAREPOINT_TEST_ACCESS_TOKEN),
+    link:
+      (found && syncedPushableLink(found)) ??
+      panic("The document needs a synced link"),
+    version: {
+      id: f.currentVersionId,
+      bytes: new TextEncoder().encode("Lease agreement"),
+    },
+    now: new Date(createTestClock().now()),
+    signal: null,
+    recognise: recognisePushConservatively,
+    writer: {
+      safeDb,
+      organizationId: f.organizationId,
+      workspaceId: f.workspaceId,
+      userId: f.userId,
+      recordAuditEvent,
+    },
+  });
+};
+
+const createDocumentFile = async ({
+  f,
+  recordAuditEvent,
+  safeDb,
+}: WriterOptions) =>
+  await createLinkedFile({
+    graphAccess: testGraphAccess(SHAREPOINT_TEST_ACCESS_TOKEN),
+    accessWarning: { type: "clear" },
+    writer: {
+      safeDb,
+      organizationId: f.organizationId,
+      workspaceId: f.workspaceId,
+      userId: f.userId,
+      recordAuditEvent,
+    },
+    entityId: f.entityId,
+    version: {
+      id: f.currentVersionId,
+      bytes: new TextEncoder().encode("Lease agreement"),
+    },
+    destination: {
+      driveId: DRIVE_ID,
+      parentItemId: FOLDER_ID,
+      fileName: "Lease agreement.docx",
+    },
+    now: new Date(createTestClock().now()),
+    signal: null,
+  });
 
 const WRITERS: Writer[] = [
   {
@@ -196,31 +320,68 @@ const WRITERS: Writer[] = [
     prepare: async ({ graph }) => {
       graph.putFolder(DRIVE_ID, FOLDER_ID);
     },
-    write: async ({ f, safeDb }) =>
-      await createLinkedFile({
-        graphAccess: testGraphAccess(SHAREPOINT_TEST_ACCESS_TOKEN),
-        accessWarning: { type: "clear" },
-        writer: {
-          safeDb,
-          organizationId: f.organizationId,
-          workspaceId: f.workspaceId,
-          userId: f.userId,
-          recordAuditEvent: discardAuditEvent,
-        },
-        entityId: f.entityId,
-        version: {
-          id: f.currentVersionId,
-          bytes: new TextEncoder().encode("Lease agreement"),
-        },
-        destination: {
-          driveId: DRIVE_ID,
-          parentItemId: FOLDER_ID,
-          fileName: "Lease agreement.docx",
-        },
-        now: new Date(createTestClock().now()),
-        signal: null,
-      }),
+    write: createDocumentFile,
     answer: Result.ok({ type: "superseded" }),
+  },
+  {
+    writes: "the link of a file SharePoint just stored",
+    deletionStarts: DELETION_START.whileSending,
+    prepare: async ({ graph }) => {
+      graph.putFolder(DRIVE_ID, FOLDER_ID);
+    },
+    write: createDocumentFile,
+    answer: Result.ok({ type: "superseded" }),
+  },
+  {
+    writes: "the start of a SharePoint update",
+    prepare: linkDocument,
+    write: pushDocument,
+    answer: Result.ok({ type: "superseded" }),
+  },
+  {
+    writes: "the refusal of a SharePoint update",
+    deletionStarts: DELETION_START.whileSending,
+    prepare: linkChangedDocument,
+    write: pushDocument,
+    answer: Result.ok({ type: "superseded" }),
+  },
+  {
+    writes: "the refusal of a SharePoint update it waits for",
+    deletionStarts: DELETION_START.whileRecording,
+    prepare: linkChangedDocument,
+    write: pushDocument,
+    answer: Result.ok(
+      expect.objectContaining({
+        type: "refused",
+        refusal: { kind: "remote_changed" },
+      }),
+    ),
+  },
+  {
+    writes: "the outcome of a SharePoint update",
+    deletionStarts: DELETION_START.whileSending,
+    prepare: linkDocument,
+    write: pushDocument,
+    answer: Result.ok({ type: "superseded" }),
+  },
+  {
+    writes: "the outcome of a SharePoint update it waits for",
+    deletionStarts: DELETION_START.whileRecording,
+    prepare: linkDocument,
+    write: pushDocument,
+    answer: Result.ok({ type: "pushed" }),
+  },
+  {
+    writes: "the release of a blocked SharePoint link it waits for",
+    deletionStarts: DELETION_START.whileRecording,
+    prepare: async (options) => {
+      await linkDocument(options, {
+        status: SHAREPOINT_FILE_LINK_STATUS.pushBlocked,
+        syncedVersionId: options.f.currentVersionId,
+      });
+    },
+    write: pushDocument,
+    answer: Result.ok({ type: "in_sync" }),
   },
 ];
 
@@ -229,7 +390,12 @@ describe.skipIf(!enabled)(
   () => {
     test.each(WRITERS)(
       "deleting the document and writing $writes both finish",
-      async ({ prepare, write, answer }) => {
+      async ({
+        prepare,
+        write,
+        answer,
+        deletionStarts = DELETION_START.beforeWrite,
+      }) => {
         await withGatedTestClients(
           databaseUrl ?? panic("Postgres tests need DATABASE_URL"),
           async ({ openClient }) => {
@@ -283,41 +449,83 @@ describe.skipIf(!enabled)(
                 }),
               );
               await gateHeld.promise;
-              const deleting = Result.gen(() =>
-                deleteEntitiesHandler({
-                  body: { entityIds: [f.entityId] },
-                  deletedByUserId: f.userId,
-                  enqueueCleanup: async () => undefined,
-                  flushSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
-                  organizationId: f.organizationId,
-                  recordAuditEvent: discardAuditEvent,
-                  safeDb: createSafeDb(...scopeOf(deletion.db, f)),
-                  workspaceId: f.workspaceId,
-                }),
+              const deletionWaits = Promise.withResolvers<undefined>();
+              const deletions: Promise<Result<unknown, unknown>>[] = [];
+              const startDeletion = async (holdingPid: number) => {
+                const deleting = Result.gen(() =>
+                  deleteEntitiesHandler({
+                    body: { entityIds: [f.entityId] },
+                    deletedByUserId: f.userId,
+                    enqueueCleanup: async () => undefined,
+                    flushSearchRepairs: async () => ({
+                      failed: 0,
+                      repaired: 0,
+                    }),
+                    organizationId: f.organizationId,
+                    recordAuditEvent: discardAuditEvent,
+                    safeDb: createSafeDb(...scopeOf(deletion.db, f)),
+                    workspaceId: f.workspaceId,
+                  }),
+                );
+                work.push(deleting);
+                deletions.push(deleting);
+                await waitForBlockedPid(observer.sql, {
+                  waitingPid: deletionPid,
+                  holdingPid,
+                });
+                deletionWaits.resolve(undefined);
+              };
+              const startDeletionOnce = async (holdingPid: number) => {
+                if (deletions.length === 0) {
+                  await startDeletion(holdingPid);
+                }
+              };
+              if (deletionStarts === DELETION_START.beforeWrite) {
+                await startDeletionOnce(gatePid);
+              }
+              if (deletionStarts === DELETION_START.whileRecording) {
+                release.resolve(undefined);
+              }
+              const send: typeof fetch = Object.assign(
+                async (...request: Parameters<typeof fetch>) => {
+                  if (
+                    deletionStarts === DELETION_START.whileSending &&
+                    (request[1]?.method ?? "GET") !== "GET"
+                  ) {
+                    await startDeletionOnce(gatePid);
+                  }
+                  return await graph.fetch(...request);
+                },
+                { preconnect: fetch.preconnect },
               );
-              work.push(deleting);
-              await waitForBlockedPid(observer.sql, {
-                waitingPid: deletionPid,
-                holdingPid: gatePid,
-              });
               const writing = withOutboundTestFetch(
-                graph.fetch,
+                send,
                 async () =>
                   await write({
                     db: writer.db,
                     f,
                     graph,
+                    recordAuditEvent: async () => {
+                      if (deletionStarts === DELETION_START.whileRecording) {
+                        await startDeletionOnce(writerPid);
+                      }
+                    },
                     safeDb: createSafeDb(...scopeOf(writer.db, f)),
                   }),
               );
               work.push(writing);
-              await waitForBlockedPid(observer.sql, {
-                waitingPid: writerPid,
-                holdingPid: deletionPid,
-              });
-              release.resolve(undefined);
+              if (deletionStarts !== DELETION_START.whileRecording) {
+                await Promise.race([deletionWaits.promise, writing]);
+                await waitForBlockedPid(observer.sql, {
+                  waitingPid: writerPid,
+                  holdingPid: deletionPid,
+                });
+                release.resolve(undefined);
+              }
 
-              const [deleted, written] = await Promise.all([deleting, writing]);
+              const written = await writing;
+              const deleted =
+                (await deletions.at(0)) ?? panic("The deletion never started");
               expect(Result.isError(deleted) ? deleted.error : "deleted").toBe(
                 "deleted",
               );

@@ -1556,8 +1556,9 @@ export const withAggregateSavepoint = async <Tx extends object, T>(
     for (const reservation of committed.reservations.values()) {
       retainReservation(parent, reservation);
     }
+    // Only the reservations above carry an order; a shared access hold has none.
     for (const lock of committed.held.values()) {
-      retainLock(parent, lock);
+      retainHeldLock(parent, lock);
     }
     for (const [logical, physical] of committed.aliases) {
       parent.aliases.set(logical, physical);

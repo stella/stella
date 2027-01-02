@@ -56,8 +56,9 @@ export type MemberAccessHold =
  * Locks the organization member and requested matter assignments `FOR SHARE`.
  * An unassigned matter the member's role reaches through its visibility holds
  * its matter row. Work that writes to a matter names the `matterMode` it needs,
- * and the rows are then taken between the member and the assignments. The final reach decision uses a later statement and only identities
- * covered by those locks, so it sees changes committed before acquisition.
+ * and the rows are then taken between the member and the assignments. The final
+ * reach decision uses a later statement and only identities covered by those
+ * locks, so it sees changes committed before acquisition.
  *
  * Reads the rows directly rather than through the RLS access view, so the
  * answer is the same on a membership-scoped handle and on a handle pinned to
