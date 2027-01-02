@@ -1,7 +1,8 @@
 import { Result } from "better-result";
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, spyOn, test } from "bun:test";
 import * as v from "valibot";
 
+import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
 import {
   DESKTOP_DICTATION_CLEANUP_LIMITS,
   desktopDictationCleanupResponseSchema,
@@ -25,6 +26,7 @@ import {
   buildVocabularyIndex,
   selectVocabulary,
 } from "@/api/lib/dictation/vocabulary-index";
+import { logger } from "@/api/lib/observability/logger";
 import {
   DICTATING_ORGANIZATION_ID as ORGANIZATION_ID,
   DICTATING_USER_ID as USER_ID,
@@ -231,6 +233,38 @@ test("an answer that lost most of the dictation is refused rather than typed", a
     }),
   });
   expect(response.status).toBe(502);
+});
+
+test("a refused answer is named as invalid model output and graded as anticipated", async () => {
+  const errorLog = spyOn(logger, "error");
+  const warnLog = spyOn(logger, "warn");
+  try {
+    const { response } = await exercise({
+      input: { transcript: "first second third fourth fifth sixth" },
+      answer: () => ({
+        segments: [{ type: "text", text: "First.", bold: false }],
+      }),
+    });
+    expect(response.status).toBe(502);
+    expect(await response.json()).toMatchObject({
+      code: AI_FAILURE_CODES.output_invalid,
+    });
+    expect(errorLog).not.toHaveBeenCalled();
+    expect(warnLog).toHaveBeenCalledWith(
+      "tanstack_ai.generation.failed",
+      expect.objectContaining({ "ai.error_kind": "output_invalid" }),
+    );
+    expect(warnLog).toHaveBeenCalledWith(
+      "request.failed",
+      expect.objectContaining({
+        "failure.grade": "anticipated",
+        "failure.reason": "model_output_invalid",
+      }),
+    );
+  } finally {
+    errorLog.mockRestore();
+    warnLog.mockRestore();
+  }
 });
 
 test("a line break or carriage return inside text never reaches the desktop", async () => {

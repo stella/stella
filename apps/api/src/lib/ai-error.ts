@@ -125,13 +125,15 @@ const MODEL_REFUSAL_CODE = "refusal";
  * provider, names why it stopped, by the kind each names: the computer a local
  * turn ran on (`local-run-chunks.ts`), the harness on it (every kind
  * `@stll/agent-engine` stream chunks map a harness failure to), or the turn's
- * delivery log (`ChatDeliveryError`).
+ * delivery log (`ChatDeliveryError`). A caller that refuses a parsed answer
+ * names that the same way.
  */
 const RUNTIME_KIND_BY_CODE: ReadonlyMap<string, AIErrorKind> = new Map([
   ...HARNESS_FAILURE_KINDS.map((kind): [string, AIErrorKind] => [
     AI_FAILURE_CODES[kind],
     kind,
   ]),
+  [AI_FAILURE_CODES.output_invalid, "output_invalid"],
   [AI_FAILURE_CODES.local_runner_unavailable, "local_runner_unavailable"],
   [AI_FAILURE_CODES.local_runner_lost, "local_runner_lost"],
   [AI_FAILURE_CODES.local_runner_turn_too_large, "local_runner_turn_too_large"],

@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import type * as v from "valibot";
 
 import type { ReasoningEffort } from "@stll/ai-catalog";
+import { AI_FAILURE_CODES } from "@stll/api-contract/ai-errors";
 import type { DesktopFeatureId } from "@stll/api-contract/desktop-feature-access";
 import { classifyFailure } from "@stll/errors";
 
@@ -197,20 +198,20 @@ export const generateDictationAnswer = async <
         classifyFailure(
           new HandlerError({
             status: 502,
-            code: "internal_error",
+            code: AI_FAILURE_CODES.output_invalid,
             message: `${failureName} answer refused: ${accepted.error}`,
           }),
-          "response_invalid",
+          "model_output_invalid",
         ),
       );
       return Result.err(
         classifyFailure(
           new HandlerError({
             status: 502,
-            code: "internal_error",
+            code: AI_FAILURE_CODES.output_invalid,
             message: `${failureName} failed validation`,
           }),
-          "response_invalid",
+          "model_output_invalid",
         ),
       );
     }
