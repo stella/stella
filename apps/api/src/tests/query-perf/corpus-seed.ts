@@ -187,6 +187,10 @@ const LEGISLATION_WORKS = 20_000;
 const LEGISLATION_VERSIONS_PER_WORK = 5;
 /** One page of candidates, as the corpus index returns them. */
 export const LEGISLATION_CANDIDATE_COUNT = 300;
+/** A name many acts print, beside more citations than one lookup takes. */
+export const LEGISLATION_COMMON_NAME = "fixture code";
+const LEGISLATION_COMMON_NAME_ROWS = 20_000;
+const LEGISLATION_COMMON_NAME_CITATIONS = 200;
 /** More Works than one shard lists, so the sitemap splits them by bucket. */
 export const LEGISLATION_SITEMAP_SHARDS = STATUTE_SITEMAP_BUCKET_COUNT;
 
@@ -749,6 +753,15 @@ const seedProjectionLane = async (
       await seedLegislationChunk(tx, chunk);
     });
   }
+  // One row for every fifth version, so the name's rows lie across the acts.
+  await database.execute(sql`INSERT INTO legislation_work_names
+      (id, document_id, country, derived_name, derivation, cited_key, match_key)
+    SELECT ${sql.raw(uuidOf("00a6", "i"))},
+      ${sql.raw(uuidOf("00a2", `(i * ${LEGISLATION_VERSIONS_PER_WORK})`))},
+      'CZE', ${LEGISLATION_COMMON_NAME}, 'derived_from_citation',
+      ((i * 61) % ${LEGISLATION_COMMON_NAME_CITATIONS}::integer)::text || ' 2000 sb',
+      ${LEGISLATION_COMMON_NAME}
+    FROM generate_series(1, ${LEGISLATION_COMMON_NAME_ROWS}::integer) AS i`);
   lap("legislation documents");
   await rebuildIndexes(database);
   lap("secondary index rebuild");

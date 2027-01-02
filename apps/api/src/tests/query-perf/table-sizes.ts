@@ -37,6 +37,7 @@ export const QUERY_PERF_TABLE_SIZES = {
   entity_versions: "large",
   legislation_documents: "large",
   legislation_sources: "small",
+  legislation_work_names: "large",
   search_documents: "large",
   workspace_members: "large",
   workspaces: "large",

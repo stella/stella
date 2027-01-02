@@ -169,6 +169,8 @@ const DEFINERS = [
   // The decision gate page routes and agent tools share: each caller names
   // the surface it reads for.
   "apps/api/src/lib/case-law/public-subject.ts",
+  // Sets every list for a test that opens or closes one jurisdiction.
+  "apps/api/src/tests/helpers/eu-legislation-capability.ts",
 ] as const;
 
 /**
@@ -221,6 +223,10 @@ const SQL_HELPER_DEFINERS = [
   "apps/api/src/handlers/case-law/provisions/previews-for-decision.ts",
   // Resolves against the country list its caller's surface resolved to.
   "apps/api/src/lib/legal-search/legislation-works-at-date.ts",
+  // Test helpers: one passes on the surface the tool under test names, one
+  // walks every surface.
+  "apps/api/src/tests/helpers/legislation-mcp-context.ts",
+  "apps/api/src/tests/helpers/eu-legislation-capability.ts",
 ] as const;
 
 const SQL_HELPER_NAME =
