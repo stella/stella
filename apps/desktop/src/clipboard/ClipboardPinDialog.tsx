@@ -145,8 +145,9 @@ const usePinSync = (onClose: () => void) => {
   const [phase, setPhase] = useState<Phase>({ status: "checking" });
   useMountEffect(() => {
     let active = true;
+    const isActive = () => active;
     const fail = (message: Extract<Phase, { status: "error" }>["message"]) => {
-      if (active) {
+      if (isActive()) {
         active = false;
         setPhase({ status: "error", message });
       }
@@ -156,7 +157,7 @@ const usePinSync = (onClose: () => void) => {
       const account = await Result.tryPromise(async () =>
         invoke<DesktopAccountSnapshot>("account_get_state"),
       );
-      if (!active) {
+      if (!isActive()) {
         return;
       }
       if (Result.isError(account)) {
@@ -181,7 +182,7 @@ const usePinSync = (onClose: () => void) => {
       const update = async (
         settings?: PinSettings & { previousGroupIds: string[] },
       ) => {
-        if (!active || saving) {
+        if (!isActive() || saving) {
           return;
         }
         const request = ++generation;
@@ -199,7 +200,7 @@ const usePinSync = (onClose: () => void) => {
               })
             : invoke<PinSync>("clipboard_pin_sync_status", target),
         );
-        if (!active || generation !== request) {
+        if (!isActive() || generation !== request) {
           return;
         }
         saving = false;
@@ -239,7 +240,7 @@ const usePinSync = (onClose: () => void) => {
     const stopAccount = subscribeDesktopEvent({
       event: "desktop-account-changed",
       handler: () => {
-        if (active) {
+        if (isActive()) {
           active = false;
           onClose();
         }
