@@ -155,18 +155,22 @@ export const HELP = `(() => {
   const windowOf = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, "contentWindow");
   Object.defineProperty(HTMLIFrameElement.prototype, "contentWindow", { ...windowOf, get() {
     const own = windowOf.get.call(this);
-    if (own && this.src.startsWith("blob:") && !own.safariRunnerPrint) {
-      const print = own.print;
-      own.safariRunnerPrint = true;
-      own.print = () => {
-        tell({ print: "called", ready: own.document?.readyState, kind: own.document?.contentType, active: navigator.userActivation?.isActive });
-        try { print.call(own); tell({ print: "returned" }); } catch (error) { tell({ print: String(error) }); throw error; }
-      };
-      tell({ frame: "window asked for", wrapped: own.print !== print });
-      for (const type of ["beforeprint", "afterprint"]) own.addEventListener(type, () => tell({ print: type }));
-    }
-    return own;
+    if (!own || !this.src.startsWith("blob:")) return own;
+    // The app uses two things of this window; each is noted as it happens.
+    const step = (name, run) => {
+      try { const value = run(); tell({ [name]: "done", value: String(value) }); return value; }
+      catch (error) { tell({ [name]: "throws " + error }); throw error; }
+    };
+    tell({ frame: "window asked for", active: navigator.userActivation?.isActive });
+    try { step("its document", () => own.document.contentType); } catch {}
+    return {
+      addEventListener: (type, run, options) => step("addEventListener", () => own.addEventListener(type, (event) => { tell({ print: type }); run(event); }, options)),
+      print: () => step("print()", () => own.print()),
+    };
   } });
+  addEventListener("error", (event) => tell({ error: event.message }));
+  addEventListener("unhandledrejection", (event) => tell({ error: String(event.reason).slice(0, 200) }));
+  addEventListener("securitypolicyviolation", (event) => tell({ refused: event.effectiveDirective, what: event.blockedURI.slice(0, 60) }));
   new MutationObserver((changes) => {
     for (const { addedNodes } of changes) for (const node of addedNodes) if (node instanceof HTMLIFrameElement) {
       tell({ frame: "added", hidden: node.style.display });

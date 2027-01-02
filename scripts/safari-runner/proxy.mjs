@@ -82,12 +82,24 @@ const withReason = (source) =>
 const forward = (door, ownPort) => (request, response) => {
   // A page at the web app's address, the only one the API signs people in from.
   if (door === "web" && request.url === "/safari-runner/open") {
-    response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-    response.end(
-      existsSync(process.env.OPEN_PAGE)
-        ? readFileSync(process.env.OPEN_PAGE)
-        : "<!doctype html><title>Empty</title>",
-    );
+    const page = existsSync(process.env.OPEN_PAGE)
+      ? readFileSync(process.env.OPEN_PAGE, "utf8")
+      : "<!doctype html><title>Empty</title>";
+    // The page's first line names which of the app's headers it wants.
+    const wanted = /^<!--headers ([^>]*)-->/u.exec(page)?.[1] ?? "";
+    response.writeHead(200, {
+      "content-type": "text/html; charset=utf-8",
+      ...(wanted.includes("isolation") && {
+        "cross-origin-opener-policy": "same-origin",
+        "cross-origin-embedder-policy": "credentialless",
+      }),
+      // The app's policy, but for the scripts, which are the page's own.
+      ...(wanted.includes("policy") && {
+        "content-security-policy":
+          "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; frame-src 'self' blob:; media-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+      }),
+    });
+    response.end(page.replace(/^<!--headers [^>]*-->/u, ""));
     return;
   }
   if (door === "web" && request.url === "/safari-runner/note") {
