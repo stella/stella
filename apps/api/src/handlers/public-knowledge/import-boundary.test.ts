@@ -55,6 +55,9 @@ const allowedModules = new Set([
   "lib/file-scan/document-parsers.ts",
   "lib/file-scan/magic.ts",
   "lib/file-scan/media-type.ts",
+  "lib/file-scan/pdf-names.ts",
+  "lib/file-scan/pdf-objects.ts",
+  "lib/file-scan/pdf-tokens.ts",
   "lib/file-scan/pipeline.ts",
   "lib/file-scan/rejection.ts",
   "lib/file-scan/scan-upload.ts",
@@ -78,6 +81,8 @@ const allowedModules = new Set([
 
 const allowedExternal = new Set([
   "@stll/agent-input",
+  // Reads a number from its text; no storage or data access.
+  "@stll/agent-input/numeric-token",
   "@stll/api-contract",
   // The warning text the scan records for content it could not read, and the
   // pure reading of it back; no storage or data access.
@@ -87,6 +92,8 @@ const allowedExternal = new Set([
   "@stll/collation",
   // Array operations only, with no runtime imports or data access.
   "@stll/collections",
+  // Lets other work run during a long scan; no storage or data access.
+  "@stll/concurrency/event-loop",
   // Reads only the supplied ZIP and XML parts. Its imports are pinned below.
   "@stll/docx-authoring/grouped-shapes",
   "@stll/docx-core/zip",

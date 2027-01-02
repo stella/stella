@@ -337,7 +337,7 @@ const scanStream = async ({
     : INSPECTED;
 };
 
-function* sliced(data: Uint8Array): Generator<Buffer> {
+export function* sliced(data: Uint8Array): Generator<Buffer> {
   for (let at = 0; at < data.length; at += INFLATE_INPUT_BYTES) {
     yield Buffer.from(data.subarray(at, at + INFLATE_INPUT_BYTES));
   }
@@ -351,7 +351,7 @@ const entryContent = (
     : Readable.from(sliced(entry.data)).pipe(createInflateRaw());
 
 // zlib reports damaged input with a `Z_*` code.
-const isInflateError = (cause: unknown): boolean =>
+export const isInflateError = (cause: unknown): boolean =>
   isRecord(cause) &&
   typeof cause["code"] === "string" &&
   cause["code"].startsWith("Z_");

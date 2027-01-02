@@ -5,11 +5,12 @@ import {
   type PatternOccurrence,
   type WindowedRuleSet,
 } from "@/api/lib/file-scan/archive";
+import { pdfNamesInPlace } from "@/api/lib/file-scan/pdf-names";
+import { pdfNameOffsets } from "@/api/lib/file-scan/pdf-tokens";
 import type { Match, Scanner } from "@/api/lib/file-scan/scanner";
 
 export const MAX_MATCH_BYTES = 4096;
 
-const PDF_DELIMITERS = " \t\r\n\v\f\0/<>()[]{}%";
 type Pattern = string | RegExp | { pdfName: string };
 type Signature = {
   name: string;
@@ -31,16 +32,9 @@ function* spans(text: string, pattern: Pattern, start = 0) {
   if ("pdfName" in pattern) {
     // Match a whole PDF name, including its delimiter in archive evidence.
     const { pdfName } = pattern;
-    for (
-      let offset = text.indexOf(pdfName, start);
-      offset !== -1;
-      offset = text.indexOf(pdfName, offset + 1)
-    ) {
-      const delimiter = text.at(offset + pdfName.length);
-      if (delimiter !== undefined && PDF_DELIMITERS.includes(delimiter)) {
-        yield { offset, length: pdfName.length + 1 };
-        return;
-      }
+    const first = pdfNameOffsets(text, pdfName, start).next();
+    if (!first.done) {
+      yield { offset: first.value, length: pdfName.length + 1 };
     }
     return;
   }
@@ -508,17 +502,52 @@ const evaluate = (rule: Signature, text: string): Match | null =>
       }
     : null;
 
+/** The named rules' matches in `text`. */
+export const evaluateSignatures = (
+  names: readonly string[],
+  text: string,
+): Match[] =>
+  names.flatMap((name) => {
+    const rule = byName.get(name) ?? panic(`Unknown signature ${name}`);
+    const match = evaluate(rule, text);
+    return match === null ? [] : [match];
+  });
+
+/** The names a rule looks for, when it is about names alone. */
+const pdfNamesOf = ({ patterns }: Signature) =>
+  Object.values(patterns).flatMap((pattern) =>
+    typeof pattern === "object" && "pdfName" in pattern
+      ? [pattern.pdfName]
+      : [],
+  );
+const PDF_NAMES = [...new Set(signatures.flatMap(pdfNamesOf))];
+const PDF_NAME_RULES = signatures
+  .filter((rule) => pdfNamesOf(rule).length > 0)
+  .map(({ name }) => name);
+
 export const signatureScanner: Scanner = {
   async scan(bytes) {
     const text = byteString(bytes);
     const matches: Match[] = [];
+    let matchesNames = false;
     for (const rule of signatures) {
       const match = evaluate(rule, text);
-      if (match !== null) {
+      if (match === null) {
+        continue;
+      }
+      if (pdfNamesOf(rule).length > 0) {
+        matchesNames = true;
+      } else {
         matches.push(match);
       }
     }
-    return await Promise.resolve(matches);
+    if (!matchesNames) {
+      return matches;
+    }
+    // The bytes of a name may also stand in a link or a title.
+    const names = await pdfNamesInPlace(text, PDF_NAMES);
+    const evidence = `%PDF-\n${[...names].join("\n")}\n`;
+    return [...matches, ...evaluateSignatures(PDF_NAME_RULES, evidence)];
   },
 };
 
