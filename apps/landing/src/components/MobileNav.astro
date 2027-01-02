@@ -1,6 +1,5 @@
 ---
 import LanguageSwitcher from "./LanguageSwitcher.astro";
-import ThemeToggle from "./ThemeToggle.astro";
 import MainNav from "./MainNav.astro";
 import { defaultLocale, isLocale } from "../i18n/config";
 import { getTranslations } from "../i18n/utils";
@@ -27,7 +26,6 @@ const t = getTranslations(locale);
   >
     <MainNav mobile />
     <div class="mt-4 flex min-h-11 items-center gap-2 border-t pt-4" style="border-color: var(--border)">
-      <ThemeToggle />
       <LanguageSwitcher />
     </div>
   </div>

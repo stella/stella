@@ -2,6 +2,7 @@
   "appearance": {
     "dark": "Sötét",
     "light": "Világos",
+    "system": "Rendszer",
     "toggle": "Téma váltása"
   },
   "apps": {

@@ -1,6 +1,7 @@
 {
   "appearance.dark": "Dark",
   "appearance.light": "Light",
+  "appearance.system": "System",
   "appearance.toggle": "Toggle theme",
   "apps.agreement": "Supply agreement",
   "apps.chatgptBody": "Find case law on the notice clause in your agreement and read the rulings.",

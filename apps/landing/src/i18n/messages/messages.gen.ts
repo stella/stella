@@ -5,6 +5,7 @@ type Messages = {
   "appearance": {
     "dark": "Dark";
     "light": "Light";
+    "system": "System";
     "toggle": "Toggle theme";
   };
   "apps": {

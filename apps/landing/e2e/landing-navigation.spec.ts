@@ -400,3 +400,36 @@ test("setup snippets copy after visiting the product page and returning", async 
     await command.getAttribute("data-copy-snippet"),
   );
 });
+
+test("footer theme follows the system until a visitor chooses an override", async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  const root = page.locator("html");
+  const theme = page.locator("footer [data-footer-theme]");
+  const selected = theme.locator("input:checked");
+  await expect(
+    page.locator("header [data-theme-toggle], header [data-footer-theme]"),
+  ).toHaveCount(0);
+  await expect(selected).toHaveValue("system");
+  await expect(root).toHaveClass(/\bdark\b/u);
+  await theme.getByText("Dark", { exact: true }).click();
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(selected).toHaveValue("dark");
+  await expect(root).toHaveClass(/\bdark\b/u);
+  await selected.press("ArrowLeft");
+  await expect(selected).toHaveValue("light");
+  await expect(root).not.toHaveClass(/\bdark\b/u);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.locator('footer a[href="/product/templates/"]').click();
+  await expect(page).toHaveURL(/\/product\/templates\//u);
+  await expect(selected).toHaveValue("light");
+  await expect(root).not.toHaveClass(/\bdark\b/u);
+  await theme.getByText("System", { exact: true }).click();
+  await expect(root).toHaveClass(/\bdark\b/u);
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(root).not.toHaveClass(/\bdark\b/u);
+  await expect(selected).toHaveValue("system");
+});

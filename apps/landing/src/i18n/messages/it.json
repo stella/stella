@@ -2,6 +2,7 @@
   "appearance": {
     "dark": "Scuro",
     "light": "Chiaro",
+    "system": "Sistema",
     "toggle": "Cambia tema"
   },
   "apps": {
