@@ -530,6 +530,8 @@ type RepeatedCopyControlProps = {
   /** Reads what to copy from the page once the button is pressed. */
   contentOf: (button: HTMLElement) => CopyContent | null;
   label: string;
+  /** What this one copies, which tells it apart from the others. */
+  name: string | undefined;
 };
 
 /** A Copy that a long document repeats beside each of its tables. */
@@ -537,6 +539,7 @@ export const RepeatedCopyControl = ({
   className,
   contentOf,
   label,
+  name,
 }: RepeatedCopyControlProps) => {
   const control = useCopyControl({ confirmation: "in-place" });
   return (
@@ -544,6 +547,7 @@ export const RepeatedCopyControl = ({
       className={className}
       copied={control.copied}
       label={useCopyControlLabel(control, label)}
+      name={name}
       onPress={(button) => {
         const content = contentOf(button);
         if (content !== null) {
