@@ -353,6 +353,7 @@ if (!databaseUrl || !runPostgresTests) {
     };
     const end = async ({ store }: Scene, holdsMatter = false) => {
       await store.endAbandoned({
+        announce: () => undefined,
         before: new Date("2020-01-02T00:00:00.000Z"),
         holdsMatter: async () => await Promise.resolve(holdsMatter),
         limit: 10,
@@ -421,7 +422,9 @@ if (!databaseUrl || !runPostgresTests) {
   test.each([
     ["before its run is recorded", "keep", "already-running", 1],
     // Its caller answers the refusal itself, so it must not run later as well.
-    ["before its run is recorded", "refuse", "failed", 0],
+    ["before its run is recorded", "refuse", "refused", 0],
+    // It is kept already, and waiting for the matter uses up none of its tries.
+    ["when it comes back", "refuse", "refused", 0],
     // Its run may be at work by then, so keeping the start would do it twice.
     ["once its run is recorded", "keep", "failed", 0],
   ] as const)(
@@ -432,10 +435,11 @@ if (!databaseUrl || !runPostgresTests) {
           scene;
         const isRecorded = moment === "once its run is recorded";
         const claims = new Set<string>();
+        let counted = 0;
         const matter = await holdMatter(scene);
         const gaveUp = Promise.withResolvers<undefined>();
         // A start to keep waits for the matter's row: it is kept once the
-        // matter is free, however long after the run could not be recorded.
+        // matter is free.
         const freeOnceKeepingWaits = async () => {
           if (keptStarts === 0) {
             return;
@@ -463,17 +467,29 @@ if (!databaseUrl || !runPostgresTests) {
                     }
                   },
                 },
-            kickoff: async ({ run }) => {
-              const started = await run(
-                new AbortController().signal,
-                async () => {},
-              );
+            // Counts like the admission: an action nothing took goes back.
+            kickoff: async ({ notStarted, run }) => {
+              const ran = await Result.tryPromise({
+                try: async () =>
+                  await run(new AbortController().signal, async () => {}),
+                catch: (cause) => cause,
+              });
+              if (ran.isOk() || notStarted?.(ran.error) !== true) {
+                counted += 1;
+              }
+              if (ran.isErr()) {
+                throw ran.error;
+              }
+              const started = ran.value;
               if (isRecorded) {
                 await scene.record();
               }
               return started;
             },
             propertyIds: [columnId],
+            ...(moment === "when it comes back" && {
+              runId: createSafeId<"extractionRun">(),
+            }),
             runStateStore: asTestRaw<
               NonNullable<Parameters<typeof startWorkflow>[0]["runStateStore"]>
             >({
@@ -501,6 +517,7 @@ if (!databaseUrl || !runPostgresTests) {
           await matter.release();
         }
         expect(claims.size).toBe(0);
+        expect(counted).toBe(isRecorded ? 1 : 0);
         expect(await countRuns(scene)).toBe(0);
         const kept = await client.db
           .select({

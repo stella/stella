@@ -14,6 +14,7 @@ export const TAGGED_FAILURE_REASON = {
   DatabasePasswordError: "pg_auth_failed",
   DatabaseSecretError: "tagged_failure",
   TextGapsRefusedError: "tagged_failure",
+  MatterHeldError: "conflict",
   WaitingStartAbandonedError: "tagged_failure",
   InstallChannelError: "tagged_failure",
   NativeUpdateError: "tagged_failure",

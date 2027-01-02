@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import { Queue } from "bullmq";
 import type { Job } from "bullmq";
 import { sleep } from "bun";
@@ -595,9 +595,16 @@ type PlanAndEnqueueWorkflowOptions = Omit<
   claim: "one-off" | "kept" | "held";
   releaseClaim: () => Promise<void>;
   releaseClaimAndFail: (cause: unknown) => Promise<StartWorkflowResult>;
-  /** Only while no run is recorded: a start kept later than that runs twice. */
-  settleUnrecorded: (cause: unknown) => Promise<StartWorkflowResult>;
 };
+
+/**
+ * A long change holds the matter, so the run was not recorded. Only then: a
+ * start kept once its run is recorded would run twice.
+ */
+class MatterHeldError extends TaggedError("MatterHeldError")<{
+  message: string;
+  cause: unknown;
+}> {}
 
 const normalizeRecoveryAttempt = (attempt: 1 | undefined): 0 | 1 =>
   attempt === 1 ? 1 : 0;
@@ -788,7 +795,6 @@ const planAndEnqueueWorkflow = async (
     claim,
     releaseClaim,
     releaseClaimAndFail,
-    settleUnrecorded,
     recoveryAttempt,
   }: PlanAndEnqueueWorkflowOptions,
   signal?: AbortSignal,
@@ -819,10 +825,17 @@ const planAndEnqueueWorkflow = async (
           propertyIds: inputPropertyIds,
         }),
       }),
-    catch: (cause) => cause,
+    catch: (cause) =>
+      isPgError(cause, PG_ERROR.LOCK_NOT_AVAILABLE)
+        ? new MatterHeldError({ message: "The matter is being changed", cause })
+        : cause,
   });
   if (Result.isError(runCreated)) {
-    return await settleUnrecorded(runCreated.error);
+    if (MatterHeldError.is(runCreated.error)) {
+      // Out of the kickoff, which gives the action back.
+      throw runCreated.error;
+    }
+    return await releaseClaimAndFail(runCreated.error);
   }
   // Only a kept start comes back to a run that exists.
   const settled = await settledStart({
@@ -1077,8 +1090,10 @@ export const startWorkflow = async ({
       status: kept.value === "kept" ? "already-running" : "waiting-list-full",
     };
   };
+  const settleBusy = async (): Promise<StartWorkflowResult> =>
+    whenBusy === "refuse" ? { status: "refused" } : await keepForLater();
   if (!claimed && !isHeld) {
-    return whenBusy === "refuse" ? { status: "refused" } : await keepForLater();
+    return await settleBusy();
   }
 
   // Recording a claimed run can fail before planning starts. Release only
@@ -1115,20 +1130,6 @@ export const startWorkflow = async ({
     }
     return { status: "failed" };
   };
-  const settleUnrecorded = async (
-    cause: unknown,
-  ): Promise<StartWorkflowResult> => {
-    // A long change holds the matter, which is in the way like another run.
-    if (
-      runId === undefined &&
-      whenBusy === "keep" &&
-      isPgError(cause, PG_ERROR.LOCK_NOT_AVAILABLE)
-    ) {
-      await releaseClaim();
-      return await keepForLater();
-    }
-    return await releaseClaimAndFail(cause);
-  };
 
   const firstClaim = runId === undefined ? "one-off" : "kept";
   const claim = isHeld ? "held" : firstClaim;
@@ -1146,7 +1147,6 @@ export const startWorkflow = async ({
         claim,
         releaseClaim,
         releaseClaimAndFail,
-        settleUnrecorded,
         ...(inputEntityIds !== undefined && { entityIds: inputEntityIds }),
         ...(inputOrder !== undefined && { entityIdsOrder: inputOrder }),
         ...(inputPropertyIds !== undefined && {
@@ -1165,12 +1165,20 @@ export const startWorkflow = async ({
         organizationStateDb: scopedDb,
         actionKind: QUEUED_ACTION_KIND.extraction,
         logicalPhaseId: requestId,
+        notStarted: (error) => MatterHeldError.is(error),
         run: planAndEnqueue,
       }),
     catch: (cause) => cause,
   });
   if (Result.isOk(started)) {
     return started.value;
+  }
+  if (MatterHeldError.is(started.error)) {
+    // In the way like another run; a run that was held stays so.
+    if (!isHeld) {
+      await releaseClaim();
+    }
+    return await settleBusy();
   }
   return await releaseClaimAndFail(started.error);
 };
@@ -1421,6 +1429,7 @@ export const reconcileOrphanedWorkflows = async (
     await startWaitingWorkflows(matter, extractionRuns);
   }
   await extractionRuns.endAbandoned({
+    announce: broadcastWorkflowStatus,
     before: new Date(
       Temporal.Now.instant().subtract(ABANDONED_RUN_AGE).epochMilliseconds,
     ),

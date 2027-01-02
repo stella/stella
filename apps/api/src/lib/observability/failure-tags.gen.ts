@@ -432,6 +432,7 @@ export const FAILURE_TAGS = [
   "ManualEntitlementRefusedError",
   "MarkdownBookError",
   "MarkedPdfWriteError",
+  "MatterHeldError",
   "MboxParseError",
   "McpAuthenticationError",
   "McpClientError",

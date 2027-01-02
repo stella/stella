@@ -65,6 +65,8 @@ type EndAbandonedExtractionRunsOptions = {
   before: Date;
   /** Whether the run still holds its matter; failing to tell ends nothing. */
   holdsMatter: (run: ExtractionRunKey) => Promise<boolean>;
+  /** The run has ended, for whoever still watches it. */
+  announce: (workspaceId: SafeId<"workspace">) => void;
   limit: number;
 };
 
@@ -123,7 +125,7 @@ const runKeyPredicate = ({
  */
 const endAbandonedRuns = async (
   db: ExtractionRunDb,
-  { before, holdsMatter, limit }: EndAbandonedExtractionRunsOptions,
+  { announce, before, holdsMatter, limit }: EndAbandonedExtractionRunsOptions,
 ): Promise<void> => {
   const isAbandoned = and(
     inArray(extractionRuns.status, ACTIVE_EXTRACTION_RUN_STATUSES),
@@ -164,7 +166,7 @@ const endAbandonedRuns = async (
       continue;
     }
     // db-await-in-loop: one short transaction for each of a bounded few.
-    await withAggregateTransaction(db, async (tx) => {
+    const ended = await withAggregateTransaction(db, async (tx) => {
       const { status } = await withAggregateLock({
         aggregate: "extractionRun",
         id: run.id,
@@ -173,19 +175,23 @@ const endAbandonedRuns = async (
       });
       // A worker is claiming cells for it this very moment.
       if (status !== "locked") {
-        return;
+        return [];
       }
       // Looks again: no worker can claim a cell for the run from here on.
       // audit: skip - the run's own bookkeeping; the start was recorded.
-      await tx
+      return await tx
         .update(extractionRuns)
         .set({
           errorCode: "ExtractionRunAbandoned",
           finishedAt: new Date(),
           status: "failed",
         })
-        .where(and(runKeyPredicate(run), isAbandoned));
+        .where(and(runKeyPredicate(run), isAbandoned))
+        .returning({ id: extractionRuns.id });
     });
+    if (ended.length > 0) {
+      announce(run.workspaceId);
+    }
   }
 };
 

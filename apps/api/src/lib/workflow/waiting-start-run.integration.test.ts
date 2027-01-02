@@ -1250,6 +1250,7 @@ describe("a run untouched for hours", () => {
   /** The last step of a pass alone, for a matter that no run holds. */
   const end = async () => {
     await extractionRuns.endAbandoned({
+      announce: () => undefined,
       before: new Date("2100-01-01T00:00:00.000Z"),
       holdsMatter: async () => await Promise.resolve(false),
       limit: 1,

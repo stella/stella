@@ -414,8 +414,12 @@ describe("extraction run store contract", () => {
       workspaceId: otherWorkspaceId,
     });
     await untouchedSince(otherWorkspaceId, new Date(old.getTime() + 1000));
+    const told: string[] = [];
     const endOne = async () => {
       await store.endAbandoned({
+        announce: (matter) => {
+          told.push(matter);
+        },
         before: new Date("2026-01-02T00:00:00.000Z"),
         holdsMatter: async () => await Promise.resolve(false),
         limit: 1,
@@ -432,6 +436,8 @@ describe("extraction run store contract", () => {
     await endOne();
     await endOne();
     expect(await readRun(later.id)).toMatchObject({ status: "failed" });
+    // Each matter whose run ended, and nobody when none did.
+    expect(told).toEqual([workspaceId, otherWorkspaceId]);
     expect(await readRun(completed.id)).toMatchObject({ status: "completed" });
     expect(await readRun(recent.id)).toMatchObject({ status: "planning" });
   });
