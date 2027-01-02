@@ -204,7 +204,6 @@
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/existing-file-organizer-dialog.tsx#deleteEmptyFolders DELETE /v1/entities/:": 1,
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/existing-file-organizer-dialog.tsx#ensureFolders PUT /v1/entities/:": 1,
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/hooks/use-retry-cell.ts#useRetryCell POST /v1/workspaces/:/cell-retry": 1,
-  "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-view.tsx#KanbanView/handleCreate PUT /v1/tasks/:": 1,
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-view.tsx#KanbanView/patchTaskStatus PATCH /v1/tasks/:": 1,
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/request-manual-ocr.ts#requestManualOcr POST /v1/entities/:/entity/:/ocr": 1,
   "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/row-actions.tsx#RowActions/handleDuplicate POST /v1/entities/:/duplicate": 1,
