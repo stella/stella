@@ -470,6 +470,60 @@ END $probe$`;
     );
   });
 
+  test.each([
+    ['reach = "may_read_rows"', 'reach = "catalog_only"'],
+    ["[LOCK_TAKING]: text,", "[LOCK_TAKING]: text, extra,"],
+    ['reach: "catalog_only",', "reach: supplied,"],
+    ['reach: "catalog_only",', 'extra: "catalog_only",'],
+    ['reach: "catalog_only",', 'reach: "catalog_only", extra,'],
+    [
+      'lockQueue: "beside_writers",',
+      'lockQueue: "beside_writers", reach: "catalog_only",',
+    ],
+    ["    reach,\n    text:", '    reach: "catalog_only",\n    text:'],
+    [
+      '[createPolicyText(policy)], "catalog_only"',
+      "[createPolicyText(policy)], supplied",
+    ],
+    [
+      '[createPolicyText(policy)], "catalog_only"',
+      '[createPolicyText(policy)], "catalog_only", extra',
+    ],
+    ["onLockLostUnbegun: () => {", "other: () => {"],
+    ["onLockLostUnbegun: () => undefined", "other: () => undefined"],
+    ["onLockLostUnbegun: () => {", "onLockLostUnbegun: () => { other();"],
+    ["const run: GatedTableSession", "const other: GatedTableSession"],
+    ["    run,\n  };", "    run: other,\n  };"],
+    [
+      "await connection.execute(statement[LOCK_TAKING]);",
+      "read(statement[LOCK_TAKING]);",
+    ],
+  ])("rejects a change to the checked DDL shape: %s to %s", (before, after) => {
+    const source = ownerSource.replace(before, () => after);
+    expect(source).not.toBe(ownerSource);
+    expect(censusOnlineDdlSource(source).length).toBeGreaterThan(0);
+  });
+
+  test("a run outside sessionOn cannot read the brand", () => {
+    const source = `${ownerSource}\nconst run = async (statement) => { await connection.execute(statement[LOCK_TAKING]); };`;
+    expect(censusOnlineDdlSource(source).join("\n")).toMatch(
+      /LOCK_TAKING may only define the brand/iu,
+    );
+  });
+
+  test.each([
+    ["addCheckNotValidText(constraint)", "suppliedSql", "lockTaking"],
+    ["[createPolicyText(policy)]", "[suppliedSql]", "accessExclusive"],
+  ])("catalog-only SQL must resolve in %s", (before, after, builder) => {
+    const source = ownerSource.replace(before, () => after);
+    expect(source).not.toBe(ownerSource);
+    const errors = censusOnlineDdlSource(source);
+    const diagnostic = errors.find((error) =>
+      error.startsWith(`${builder} SQL argument`),
+    );
+    expect(diagnostic).toContain("unresolved SQL variant");
+  });
+
   test("table sessions cannot be constructed outside the approved gates", () => {
     const source = `${ownerSource}\nconst fixture = sessionOn({ connection, target, lockRetry, onRetry: () => undefined }).run(async () => {});`;
     expect(censusOnlineDdlSource(source).join("\n")).toMatch(
