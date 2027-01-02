@@ -392,28 +392,37 @@ if (!databaseUrl || !runPostgresTests) {
           return panic("Only the lock was wanted");
         });
         const undone = rejectionOf(stopped);
-        const pid = await held.promise;
-        const ending = end(scene);
-        expect(await waitUntilBlockingAny(client.sql, pid)).toBe(true);
-        const endingPid =
-          (
-            await client.db.execute<{ pid: number }>(
-              sql`SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND ${pid}::int = ANY(pg_blocking_pids(pid))`,
-            )
-          ).at(0)?.pid ?? panic("Nobody ends the run");
-        const claim = await claimCell(scene, runId);
+        const attempts: Promise<unknown>[] = [undone];
         try {
-          expect(await waitUntilBlockingAny(client.sql, endingPid)).toBe(true);
-          release.resolve(undefined);
-          const [rejection] = await Promise.all([undone, ending]);
-          expect(rejection).toMatchObject({
-            message: "Only the lock was wanted",
-          });
-          expect(await claim.goesOn).toBe(false);
-          expect(await status()).toBe("failed");
+          const pid = await held.promise;
+          const ending = end(scene);
+          attempts.push(ending);
+          expect(await waitUntilBlockingAny(client.sql, pid)).toBe(true);
+          const endingPid =
+            (
+              await client.db.execute<{ pid: number }>(
+                sql`SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND ${pid}::int = ANY(pg_blocking_pids(pid))`,
+              )
+            ).at(0)?.pid ?? panic("Nobody ends the run");
+          const claim = await claimCell(scene, runId);
+          try {
+            expect(await waitUntilBlockingAny(client.sql, endingPid)).toBe(
+              true,
+            );
+            release.resolve(undefined);
+            const [rejection] = await Promise.all([undone, ending]);
+            expect(rejection).toMatchObject({
+              message: "Only the lock was wanted",
+            });
+            expect(await claim.goesOn).toBe(false);
+            expect(await status()).toBe("failed");
+          } finally {
+            release.resolve(undefined);
+            await claim.release();
+          }
         } finally {
           release.resolve(undefined);
-          await claim.release();
+          await Promise.allSettled(attempts);
         }
       });
     });
