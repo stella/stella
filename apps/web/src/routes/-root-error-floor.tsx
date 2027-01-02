@@ -24,7 +24,7 @@ const reportRootError = (error: unknown): void => {
         fingerprintKey: "RootErrorFloor:failure",
         scope: { type: "handler", handlerId: "root-error-floor.failure" },
       });
-    });
+    }).unwrapOr(undefined);
   });
 };
 
