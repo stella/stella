@@ -59,7 +59,8 @@ const StepProgress = ({ title }: { title: string | undefined }) => {
   }
   return createPortal(
     <div
-      role="status"
+      aria-live="polite"
+      role={title ? "status" : undefined}
       className="pointer-events-none fixed inset-x-0 top-2 z-50 mx-auto w-fit"
       style={
         target ? undefined : { top: "calc(var(--safe-area-top, 0px) + 0.5rem)" }

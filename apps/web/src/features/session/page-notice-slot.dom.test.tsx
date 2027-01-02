@@ -88,7 +88,7 @@ test("a slow step leaves the page and its current banner in place", () => {
     </PageNoticeSlot>,
   );
   const banner = screen.getByText(SHEET.content);
-  const status = screen.getByRole("status");
+  expect(screen.queryByRole("status")).toBeNull();
   act(() =>
     pageNotices.setState({
       step: { title: "Loading", description: undefined },
@@ -96,9 +96,12 @@ test("a slow step leaves the page and its current banner in place", () => {
   );
   expect(screen.getByText(SHEET.content)).toBe(banner);
   expect(screen.queryByRole("alert")).toBeNull();
+  const status = screen.getByRole("status");
   expect(status.textContent).toBe("Loading");
   expect(status.closest(".fixed")).not.toBeNull();
   act(() => pageNotices.setState({ step: null }));
+  expect(screen.queryByRole("status")).toBeNull();
+  expect(status.isConnected).toBe(true);
   expect(status.textContent).toBe("");
   expect(screen.getByText(SHEET.content)).toBe(banner);
 });
