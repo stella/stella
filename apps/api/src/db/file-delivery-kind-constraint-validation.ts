@@ -19,6 +19,7 @@ export const FILE_DELIVERY_KIND_CONSTRAINT = {
 export const FILE_DELIVERY_KIND_CONSTRAINT_VALIDATION = {
   name: FILE_DELIVERY_KIND_CONSTRAINT.constraintName,
   introducedBy: FILE_DELIVERY_KIND_CONSTRAINT.introducedBy,
+  needsIndexes: [],
   readCompletion: async (connection) =>
     await readConstraintCompletion({
       connection,

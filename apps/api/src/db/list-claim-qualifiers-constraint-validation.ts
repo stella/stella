@@ -18,6 +18,7 @@ export const LIST_CLAIM_QUALIFIERS_CONSTRAINTS = [
 export const LIST_CLAIM_QUALIFIERS_CONSTRAINT_VALIDATION = {
   introducedBy: "20261110120000_legal_list_claim_qualifiers",
   name: CONSTRAINT_NAME,
+  needsIndexes: [],
   readCompletion: async (connection) =>
     await readConstraintCompletion({
       connection,

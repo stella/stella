@@ -13,6 +13,7 @@ export const INVOICE_PAYMENT_INSTRUCTION_CONSTRAINT = {
 export const INVOICE_PAYMENT_INSTRUCTION_CONSTRAINT_VALIDATION = {
   name: INVOICE_PAYMENT_INSTRUCTION_CONSTRAINT.constraintName,
   introducedBy: INVOICE_PAYMENT_INSTRUCTION_CONSTRAINT.introducedBy,
+  needsIndexes: [],
   readCompletion: async (connection) =>
     await readConstraintCompletion({
       connection,

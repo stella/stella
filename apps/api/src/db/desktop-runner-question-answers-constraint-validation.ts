@@ -37,6 +37,7 @@ export const DESKTOP_RUNNER_QUESTION_ANSWERS_CONSTRAINT_VALIDATIONS =
       ({
         name: constraint.constraintName,
         introducedBy: constraint.introducedBy,
+        needsIndexes: [],
         readCompletion: async (connection) =>
           await readConstraintCompletion({
             connection,

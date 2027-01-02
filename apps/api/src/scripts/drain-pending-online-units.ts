@@ -25,6 +25,8 @@ import type {
   PendingOnlineUnitOutcome,
 } from "../db/online-migrations";
 import { drainPendingOnlineUnits } from "../db/pending-online-drain";
+import { createPendingOnlineStops } from "../db/pending-online-stops";
+import { readOnlineIndexConfig } from "../env-online-index";
 import { createRdsFreeStorageReader } from "../lib/db/ebs-balance-reader";
 import {
   requireEbsConfiguration,
@@ -35,14 +37,22 @@ import { APP_COMMIT_SHA } from "../lib/version";
 // Builds every pending online entry a `migrate --online=finalized` run left,
 // one unit per session, through the same health gate as the deploy.
 const SELECTOR_PREFIX = "--maintenance-unit=";
+const WITHIN_PREFIX = "--within-seconds=";
 const argument = process.argv[2];
-const usage = `Usage: db:drain-pending-online [${SELECTOR_PREFIX}<unit>]
+const usage = `Usage: db:drain-pending-online [${SELECTOR_PREFIX}<unit> | ${WITHIN_PREFIX}<seconds>]
 
 Without an argument, builds every pending online unit and waits out each
 deferral until nothing is pending. A repair blocked on rows or a key only an
 operator corrects, or held by an admission signal whose owning scheduler job
-a running scheduler will not run, is set aside while the rest build; the
-drain then exits 1, naming each one.
+a running scheduler will not run, is set aside while the rest build; so is a
+unit whose work started and was stopped five times, over every run since it
+last completed, and a unit that needs one set aside. Each is named in an
+online.pending_unit_blocked line at that moment. The drain then exits 1, and
+the next drain tries each once more.
+
+With ${WITHIN_PREFIX}<seconds>, does the same, but ends as soon as nothing can
+start before that many seconds after its own start: each unit left is named
+the same way and the drain exits 1. A unit being built is not interrupted.
 
 Maintenance units: ${ONLINE_MAINTENANCE_UNIT_NAMES.join(", ")}.
 
@@ -76,7 +86,11 @@ const readConfiguration = async () => {
   }
   return {
     ...databaseAccess(url),
-    indexGate: { ebs: ebs.value, hold: createOnlineIndexHold() },
+    indexGate: {
+      ebs: ebs.value,
+      hold: createOnlineIndexHold(),
+      config: readOnlineIndexConfig(),
+    },
   };
 };
 
@@ -122,6 +136,22 @@ const selectedMaintenanceUnit = (
   return ONLINE_MAINTENANCE_UNIT_NAMES.includes(name)
     ? name
     : panic(`Unknown maintenance unit ${JSON.stringify(name)}\n\n${usage}`);
+};
+
+/**
+ * When the drain has to end, in milliseconds since this process started, or
+ * undefined without an argument that says so.
+ */
+const drainEndBy = (value: string | undefined): number | undefined => {
+  if (value === undefined) {
+    return undefined;
+  }
+  const seconds = value.startsWith(WITHIN_PREFIX)
+    ? value.slice(WITHIN_PREFIX.length)
+    : "";
+  return /^[1-9]\d{0,6}$/u.test(seconds)
+    ? Number(seconds) * 1000
+    : panic(usage);
 };
 
 const runMaintenance = async (unit: string) => {
@@ -180,20 +210,22 @@ await runScriptWithErrorOutput(async () => {
     await runMaintenance(unit);
     return;
   }
-  if (argument !== undefined) {
-    panic(usage);
-  }
+  const endBy = drainEndBy(argument);
   const { pool, ...options } = await readConfiguration();
   const emit = (outcome: PendingOnlineUnitOutcome) => {
     process.stdout.write(
       `${JSON.stringify({ event: "online.pending_unit", ...outcome })}\n`,
     );
   };
-  const runUnit = async (skip?: ReadonlySet<string>) =>
+  const runUnit = async (
+    skip?: ReadonlySet<string>,
+    proven?: ReadonlySet<string>,
+  ) =>
     await runNextPendingOnlineUnit(pool, {
       ...options,
       repairs: ONLINE_MIGRATION_REPAIRS,
       skip,
+      proven,
     });
   // An owner waiting on something that ends without an operator (a timed
   // pause, a powered-down deployment), or one whose row could not be read,
@@ -223,19 +255,23 @@ await runScriptWithErrorOutput(async () => {
   const { units, blocked } = await drainPendingOnlineUnits({
     runUnit,
     sleep: Bun.sleep,
+    now: () => performance.now(),
+    busyWindows: options.indexGate.config.health.busyWindows,
+    endBy,
+    stops: createPendingOnlineStops({ pool }),
     emit,
+    // Written at once: the units after it can take hours.
+    onSetAside: ({ step, outcome }) => {
+      process.stdout.write(
+        `${JSON.stringify({ event: "online.pending_unit_blocked", step, ...outcome })}\n`,
+      );
+    },
     ownerStopped,
   });
-  // A blocked, unread or owner-stopped unit fails the drain, so its alert
-  // reaches an operator; each line names the unit and why it was set aside.
-  for (const { step, outcome } of blocked) {
-    process.stdout.write(
-      `${JSON.stringify({ event: "online.pending_unit_blocked", step, ...outcome })}\n`,
-    );
-  }
   process.stdout.write(
     `${JSON.stringify({ event: "online.pending_drained", units, blocked: blocked.length })}\n`,
   );
+  // A unit set aside for the run fails the drain, so it reaches an operator.
   if (blocked.length > 0) {
     process.exitCode = 1;
   }

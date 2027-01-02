@@ -21,6 +21,7 @@ import { createTestPglite } from "@/api/tests/pglite-test-db";
 import { BackfillHeldError } from "./backfill-runtime";
 import { createCaseLawUohsInstanceBackfill } from "./case-law-uohs-instance-backfill";
 import type { OnlineMigrationConnection } from "./online-migration-connection";
+import { watchWalkedCheckpoints } from "./walked-checkpoints";
 
 const NORMAL = { kind: "normal", signals: [] } satisfies Verdict;
 const STOP = { kind: "stop", signals: [] } satisfies Verdict;
@@ -127,6 +128,44 @@ test("a repair never started reads its owed rows", async () => {
   expect(await backfill(NORMAL).readCompletion(connection)).toMatchObject({
     type: "incomplete",
   });
+});
+
+test("a held walk moved its checkpoint only when a batch of it was kept", async () => {
+  await reset(5);
+  /** One walk, held once `admitted` verdicts let it run. */
+  const walk = async (admitted: number, offsetMs: number) => {
+    let asked = 0;
+    const repair = createCaseLawUohsInstanceBackfill({
+      readVerdict: async () => {
+        asked += 1;
+        return asked > admitted ? STOP : NORMAL;
+      },
+      clock: () => testClock.now() + offsetMs,
+      sleep: async () => {},
+      log: () => undefined,
+      batchSize: 2,
+    });
+    const checkpoints = await watchWalkedCheckpoints(connectionOf(client));
+    // Another session's checkpoint moves meanwhile.
+    await client.query(
+      `INSERT INTO database_backfill_states (name, cursor, batch)
+       VALUES ('another-walk', $1, '{}'::jsonb)
+       ON CONFLICT (name) DO UPDATE SET cursor = excluded.cursor`,
+      [`at ${String(offsetMs)}`],
+    );
+    const attempt = await Result.tryPromise({
+      try: async () => await repair.repair(checkpoints.connection),
+      catch: (cause: unknown) => cause,
+    });
+    expect(attempt.isErr() ? attempt.error : attempt.value).toBeInstanceOf(
+      BackfillHeldError,
+    );
+    return await checkpoints.haveMoved();
+  };
+  expect(await walk(0, 0)).toBe(false);
+  expect(await walk(1, LATER)).toBe(true);
+  expect(await walk(0, 2 * LATER)).toBe(false);
+  expect(await walk(1, 3 * LATER)).toBe(true);
 });
 
 /** A runtime decision that ran a batch: its size and the size it keeps. */

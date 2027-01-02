@@ -41,6 +41,8 @@ const UNMARKED_DUPLICATE = `NOT i.number_duplicate AND ${issued("i")} AND EXISTS
 export const INVOICE_NUMBER_DUPLICATE_REPAIR = {
   introducedBy: "20261228215535_invoice_number_per_seller",
   name: REPAIR_NAME,
+  // Each invoice looks up the earlier ones of its number through this index.
+  needsIndexes: ["invoices_seller_number_idx"],
   ...pendingWhileAny(
     `SELECT i.id FROM public.invoices i WHERE ${UNMARKED_DUPLICATE}`,
     "Issued invoices repeat a number of their seller unmarked",

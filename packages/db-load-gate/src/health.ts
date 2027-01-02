@@ -166,6 +166,30 @@ export const validateConfig = (config: HealthConfig) => {
   }
 };
 
+const DAY_MINUTES = 24 * 60;
+
+/** The longest of the windows, one past midnight included; zero without any. */
+export const longestBusyWindowMs = (
+  windows: HealthConfig["busyWindows"],
+): number => {
+  let longest = 0;
+  for (const { start, end } of windows) {
+    const minutes = minuteOfDay(end) - minuteOfDay(start);
+    longest = Math.max(
+      longest,
+      (minutes > 0 ? minutes : minutes + DAY_MINUTES) * 60_000,
+    );
+  }
+  return longest;
+};
+
+const minuteOfDay = (clockTime: string): number => {
+  const [hour, minute] = clockTime.split(":").map(Number);
+  return hour === undefined || minute === undefined
+    ? panic(`Invalid busy window time: ${clockTime}`)
+    : hour * 60 + minute;
+};
+
 const severity = {
   not_configured: 0,
   normal: 0,

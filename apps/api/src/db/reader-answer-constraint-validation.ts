@@ -13,6 +13,7 @@ export const READER_ANSWER_CONSTRAINTS = [
 export const READER_ANSWER_CONSTRAINT_VALIDATION = {
   introducedBy: "20261028130100_reader_answer_admission_outcomes",
   name: CONSTRAINT_NAME,
+  needsIndexes: [],
   readCompletion: async (connection) =>
     await readConstraintCompletion({
       connection,

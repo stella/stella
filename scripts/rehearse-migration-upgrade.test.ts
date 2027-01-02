@@ -317,9 +317,18 @@ test("the upgrade follows a deploy's order: finalized migrate, the promoted rele
   const migrateRuns = events.flatMap((event, index) =>
     event.startsWith("bun run src/db/migrate.ts") ? [{ event, index }] : [],
   );
-  const drain = events.indexOf(
-    "bun run src/scripts/drain-pending-online-units.ts",
+  const drain = events.findIndex((event) =>
+    event.startsWith("bun run src/scripts/drain-pending-online-units.ts"),
   );
+  // The drain ends by itself, naming what it waits for, before its budget
+  // kills it.
+  const drainBudget = Number(
+    /^timeout --foreground (\d+) bun$/u.exec(events[drain - 1] ?? "")?.[1],
+  );
+  const drainWithin = Number(
+    /--within-seconds=(\d+)$/u.exec(events[drain] ?? "")?.[1],
+  );
+  expect(drainBudget - drainWithin).toBe(30);
   const [finalizedUpgrade, fullRerun] = migrateRuns;
   expect(migrateRuns).toHaveLength(2);
   expect(finalizedUpgrade?.event).toBe(

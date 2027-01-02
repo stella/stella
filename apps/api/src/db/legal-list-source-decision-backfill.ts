@@ -30,6 +30,7 @@ const DECISION_SQL = sqlCaseExpression({
 export const LEGAL_LIST_SOURCE_DECISION_BACKFILL = {
   introducedBy: "20261030093000_legal_list_item_source_decisions",
   name: "legal-list-source-decisions",
+  needsIndexes: [],
   readCompletion: async (connection) => {
     const pending = await connection.query(
       `SELECT source.id ${PENDING_DECISIONS} LIMIT 1`,

@@ -28,6 +28,7 @@ export const CASE_LAW_REPLAY_FAILURE_CODE_CONSTRAINT_VALIDATIONS =
       ({
         name: constraint.constraintName,
         introducedBy: constraint.introducedBy,
+        needsIndexes: [],
         readCompletion: async (connection) =>
           await readConstraintCompletion({
             connection,

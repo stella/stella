@@ -13,6 +13,7 @@ export const CASE_LAW_IDENTIFIER_RETRY_CONSTRAINTS = [
 export const CASE_LAW_IDENTIFIER_RETRY_CONSTRAINT_VALIDATION = {
   introducedBy: "20261030012354_decision_identifier_reconciliation",
   name: CONSTRAINT_NAME,
+  needsIndexes: [],
   readCompletion: async (connection) =>
     await readConstraintCompletion({
       connection,

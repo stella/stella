@@ -17,6 +17,7 @@ export const CASE_LAW_SOURCE_READ_STATE_CONSTRAINT = {
 export const CASE_LAW_SOURCE_READ_STATE_CONSTRAINT_VALIDATION = {
   name: CASE_LAW_SOURCE_READ_STATE_CONSTRAINT.constraintName,
   introducedBy: CASE_LAW_SOURCE_READ_STATE_CONSTRAINT.introducedBy,
+  needsIndexes: [],
   readCompletion: async (connection) =>
     await readConstraintCompletion({
       connection,

@@ -2,10 +2,12 @@ import { Result } from "better-result";
 import { SQL } from "bun";
 import { describe, expect, expectTypeOf, test } from "bun:test";
 import { getTableName } from "drizzle-orm";
+import { fileURLToPath } from "node:url";
 
 import { defaultConfig, initialBatchState } from "@stll/db-load-gate/health";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import { ISSUED_INVOICE_SETTLEMENT_SNAPSHOT_BACKFILL } from "@/api/lib/billing/settlement-account-backfill";
 import { PREVIOUS_FALLBACK_DECISION_INDEX } from "@/api/lib/case-law/fallback-decision-identity-constants";
 import { PROVISION_STATE_BACKFILL_STEPS } from "@/api/lib/case-law/provision-state-backfill/backfill";
 
@@ -46,17 +48,21 @@ import {
 import type { MigrationTimingRecord } from "./migration-timing";
 import type { OnlineIndexDeclaration, TenantKey } from "./online-ddl";
 import {
+  createUngatedTableGateForTests,
   declaresOnlineBuild,
   OnlineConstraintViolatedError,
 } from "./online-ddl";
 import { createOnlineIndexHold } from "./online-index-gate";
 import type { OnlineIndexGateOptions } from "./online-index-gate";
+import { neededRepairNames } from "./online-migration-connection";
 import type {
   OnlineMigrationConnection,
   OnlineMigrationPool,
   OnlineRepair,
   OnlineRepairCompletion,
+  OnlineRepairNeeds,
 } from "./online-migration-connection";
+import { REQUIRED_REPAIRS } from "./online-migration-registry";
 import { assertOnlineRepairRehearsalCoverage } from "./online-migration-rehearsal-guard";
 import type { OnlineRepairRehearsalRecord } from "./online-migration-rehearsal-guard";
 import {
@@ -1331,6 +1337,651 @@ describe("online migrations", () => {
       });
     });
 
+    test("answers a repair as waiting while an index it needs is set aside", async () => {
+      const [skillKey] = LIBRARY_USAGE_ORGANIZATION_KEY_REPAIRS;
+      const index = ONLINE_MIGRATION_INDEXES.find(
+        ({ name }) => name === skillKey?.needsIndexes.at(0),
+      );
+      if (skillKey === undefined || index === undefined) {
+        throw new TypeError("Expected a key repair that names its index");
+      }
+      const { name, introducedBy } = index;
+      let reads = 0;
+      const repair = {
+        ...skillKey,
+        readCompletion: async () => {
+          reads += 1;
+          return await Promise.resolve(
+            reads <= 2
+              ? ({ type: "incomplete", reason: "fixture" } as const)
+              : ({ type: "complete" } as const),
+          );
+        },
+        repair: async () =>
+          await Promise.resolve({ type: "complete" } as const),
+      } satisfies OnlineRepair;
+      const skipIndex = new Set([
+        pendingOnlineUnitKey({ kind: "index", name }),
+      ]);
+      const run = async (skip: ReadonlySet<string>) =>
+        await runNextPendingOnlineUnit(createHarness().pool, {
+          indexGate: healthyIndexGate,
+          timing: { clock: () => 0, emit: () => undefined },
+          repairs: [repair],
+          reserveObserver: reserveHealthyObserver,
+          skip,
+        });
+      expect(await run(skipIndex)).toEqual({
+        type: "waiting",
+        step: {
+          kind: "repair",
+          name: skillKey.name,
+          introducedBy: skillKey.introducedBy,
+        },
+        needs: { kind: "index", name, introducedBy },
+        proven: [],
+      });
+      expect(reads).toBe(1);
+      expect(await run(new Set())).toMatchObject({
+        type: "ran",
+        step: { kind: "repair", name: skillKey.name },
+        outcome: { type: "complete" },
+      });
+      // Once it is complete it waits for nothing, so it is not named.
+      expect(await run(skipIndex)).toEqual({
+        type: "idle",
+        proven: [pendingOnlineUnitKey({ kind: "repair", name: skillKey.name })],
+      });
+    });
+
+    test("a repair waits for an ANALYZE only when an index it needs has an expression", async () => {
+      const [skillKey] = LIBRARY_USAGE_ORGANIZATION_KEY_REPAIRS;
+      if (skillKey === undefined) {
+        throw new TypeError("Expected a key repair");
+      }
+      const outcomeOf = async (
+        index: (typeof ONLINE_MIGRATION_INDEXES)[number],
+      ) => {
+        let isRepaired = false;
+        return await runNextPendingOnlineUnit(createHarness().pool, {
+          indexGate: healthyIndexGate,
+          timing: { clock: () => 0, emit: () => undefined },
+          repairs: [
+            {
+              ...skillKey,
+              needsIndexes: [index.name],
+              readCompletion: async () =>
+                await Promise.resolve(
+                  isRepaired
+                    ? ({ type: "complete" } as const)
+                    : ({ type: "incomplete", reason: "fixture" } as const),
+                ),
+              repair: async () => {
+                isRepaired = true;
+                return await Promise.resolve({ type: "complete" } as const);
+              },
+            },
+          ],
+          reserveObserver: reserveHealthyObserver,
+          skip: new Set([
+            pendingOnlineUnitKey({
+              kind: "statistics",
+              name: index.tableName,
+            }),
+          ]),
+        });
+      };
+      const columns = ONLINE_MIGRATION_INDEXES.find(
+        ({ name }) => name === skillKey.needsIndexes.at(0),
+      );
+      const expression = ONLINE_MIGRATION_INDEXES.find(({ definitionBody }) =>
+        definitionBody.includes("USING btree (lower("),
+      );
+      if (columns === undefined || expression === undefined) {
+        throw new TypeError("Expected an index of each kind");
+      }
+      expect(await outcomeOf(expression)).toMatchObject({
+        type: "waiting",
+        needs: { kind: "statistics", name: expression.tableName },
+      });
+      expect(await outcomeOf(columns)).toMatchObject({
+        type: "ran",
+        step: { kind: "repair", name: skillKey.name },
+        outcome: { type: "complete" },
+      });
+    });
+
+    test("a stopped ANALYZE of the census is charged to its table, not to the repair being walked", async () => {
+      const [repair] = LIBRARY_USAGE_ORGANIZATION_KEY_REPAIRS;
+      if (repair === undefined) {
+        throw new TypeError("Expected a pending repair");
+      }
+      const harness = createHarness({
+        expressionIndexesWithoutStatistics: [
+          { name: "names_lower_idx", tableName: "names" },
+        ],
+      });
+      let repairs = 0;
+      expect(
+        await runNextPendingOnlineUnit(
+          {
+            reserve: async () => {
+              const connection = await harness.pool.reserve();
+              return {
+                ...connection,
+                execute: async (statement: string) => {
+                  await connection.execute(statement);
+                  if (statement === 'ANALYZE public."names"') {
+                    throw new SQL.PostgresError("fixture lock timeout", {
+                      code: "ERR_POSTGRES_SERVER_ERROR",
+                      errno: PG_ERROR.LOCK_NOT_AVAILABLE,
+                      detail: "",
+                      hint: "",
+                      severity: "ERROR",
+                    });
+                  }
+                },
+              };
+            },
+          },
+          {
+            indexGate: healthyIndexGate,
+            timing: { clock: () => 0, emit: () => undefined },
+            repairs: [
+              {
+                ...repair,
+                readCompletion: async () =>
+                  await Promise.resolve({
+                    type: "incomplete",
+                    reason: "fixture",
+                  }),
+                repair: async () => {
+                  repairs += 1;
+                  return await Promise.resolve({ type: "complete" } as const);
+                },
+              },
+            ],
+            reserveObserver: reserveHealthyObserver,
+          },
+        ),
+      ).toMatchObject({
+        type: "ran",
+        step: { kind: "repair", name: repair.name },
+        outcome: {
+          type: "deferred",
+          attempt: "statistics_stopped",
+          tableName: "names",
+        },
+      });
+      expect(repairs).toBe(0);
+    });
+
+    test("a walk leaves out the ANALYZE of a table the caller skips", async () => {
+      const first = pendingIndexes.find(declaresOnlineBuild);
+      if (!first) {
+        throw new TypeError("Expected a pending index");
+      }
+      const analyzes = async (skip: readonly string[]) => {
+        const harness = createHarness({
+          missingIndexes: [first.name],
+          expressionIndexesWithoutStatistics: [
+            { name: "names_lower_idx", tableName: "names" },
+          ],
+        });
+        await runNextPendingOnlineUnit(harness.pool, {
+          indexGate: healthyIndexGate,
+          timing: { clock: () => 0, emit: () => undefined },
+          repairs: [],
+          reserveObserver: reserveHealthyObserver,
+          skip: new Set(skip),
+        });
+        return harness.statements.filter(
+          (statement) => statement === 'ANALYZE public."names"',
+        ).length;
+      };
+      expect(await analyzes([])).toBe(1);
+      expect(await analyzes(["statistics:names"])).toBe(0);
+    });
+
+    test("an index is built, or rebuilt, without the ANALYZE of a table the caller skips", async () => {
+      const index = pendingIndexes.find(declaresOnlineBuild);
+      if (!index) {
+        throw new TypeError("Expected a pending index");
+      }
+      const statisticsKey = `statistics:${index.tableName}`;
+      for (const state of [
+        { missingIndexes: [index.name] },
+        // Invalid to the choice, the gate and the work; valid once rebuilt.
+        { indexStates: { [index.name]: [false, false, false, true] } },
+      ]) {
+        for (const skip of [[], [statisticsKey]]) {
+          const harness = createHarness({
+            ...state,
+            buildsExpressionIndexes: true,
+          });
+          expect(
+            await runNextPendingOnlineUnit(harness.pool, {
+              indexGate: healthyIndexGate,
+              timing: { clock: () => 0, emit: () => undefined },
+              repairs: [],
+              reserveObserver: reserveHealthyObserver,
+              skip: new Set(skip),
+            }),
+          ).toMatchObject({
+            type: "ran",
+            step: { kind: "index", name: index.name },
+            outcome: { type: "complete" },
+          });
+          expect(builds(harness.statements)).toHaveLength(1);
+          expect(
+            harness.statements.filter((statement) =>
+              statement.startsWith("ANALYZE "),
+            ),
+          ).toHaveLength(skip.length === 0 ? 1 : 0);
+        }
+      }
+    });
+
+    test("an index the busy window keeps from starting says so, one the load does not", async () => {
+      const index = pendingIndexes.find(declaresOnlineBuild);
+      if (!index) {
+        throw new TypeError("Expected a pending index");
+      }
+      const outcomeOf = async (indexGate: OnlineIndexGateOptions) => {
+        const ran = await runNextPendingOnlineUnit(
+          createHarness({ missingIndexes: [index.name] }).pool,
+          {
+            indexGate,
+            timing: { clock: () => 0, emit: () => undefined },
+            repairs: [],
+            reserveObserver: reserveHealthyObserver,
+          },
+        );
+        return ran.type === "ran" ? ran.outcome : ran;
+      };
+      const waiting = {
+        type: "deferred",
+        step: index.name,
+        attempt: "not_started",
+        retryAfterMs: healthyIndexGate.config.retryMs,
+      } as const;
+      const busyWindows = [{ start: "11:00", end: "13:00", timeZone: "UTC" }];
+      const inWindow = {
+        ...healthyIndexGate.config,
+        health: { ...healthyIndexGate.config.health, busyWindows },
+      };
+      expect(
+        await outcomeOf({ ...healthyIndexGate, config: inWindow }),
+      ).toEqual({ ...waiting, inBusyWindow: true });
+      // The window would hold it whatever the disk balance says.
+      expect(await outcomeOf({ ...heldIndexGate, config: inWindow })).toEqual({
+        ...waiting,
+        inBusyWindow: true,
+      });
+      expect(await outcomeOf(heldIndexGate)).toEqual(waiting);
+    });
+
+    test("a held repair says that its checkpoint moved only when its own cursor did", async () => {
+      const pendingRepair = ONLINE_MIGRATION_REPAIRS.find(
+        ({ name }) =>
+          onlineStepLifecycle("repair", name) === ONLINE_SCOPE.pending,
+      );
+      if (!pendingRepair) {
+        throw new TypeError("Expected a pending repair");
+      }
+      const harness = createHarness();
+      const checkpoint = `${pendingRepair.name}-pages`;
+      /** One walk that stores these cursors under these names, then is held. */
+      const walk = async (
+        cursors: readonly { name: string; cursor: string | null }[],
+        other: readonly { name: string; cursor: string | null }[] = [],
+      ) => {
+        const store = async (
+          connection: OnlineMigrationConnection,
+          rows: readonly { name: string; cursor: string | null }[],
+        ) => {
+          for (const { name, cursor } of rows) {
+            await connection.query(
+              "UPDATE public.database_backfill_states SET cursor = $2, batch = $3::text::jsonb WHERE name = $1",
+              [name, cursor, "{}"],
+            );
+          }
+        };
+        const completions: OnlineRepairCompletion[] = [
+          { type: "incomplete", reason: "fixture rows remain" },
+          {
+            type: "pending",
+            reason: "fixture hold",
+            cursor: null,
+            holdUntil: null,
+            heldSince: null,
+          },
+        ];
+        const outcome = await runNextPendingOnlineUnit(harness.pool, {
+          indexGate: healthyIndexGate,
+          timing: { clock: () => 0, emit: () => undefined },
+          repairs: [
+            {
+              ...pendingRepair,
+              readCompletion: async () =>
+                await Promise.resolve(
+                  completions.shift() ?? { type: "complete" },
+                ),
+              repair: async (connection) => {
+                await store(connection, cursors);
+                await store(await harness.pool.reserve(), other);
+                throw new BackfillHeldError({
+                  message: "Backfill fixture deferred (held)",
+                  holdUntil: null,
+                  heldSince: null,
+                  heldBy: [],
+                });
+              },
+            },
+          ],
+          reserveObserver: reserveHealthyObserver,
+          log: () => undefined,
+        });
+        expect(outcome).toMatchObject({ outcome: { type: "held" } });
+        return outcome.type === "ran" && outcome.checkpointMoved === true;
+      };
+      expect(await walk([])).toBe(false);
+      expect(await walk([{ name: checkpoint, cursor: "10" }])).toBe(true);
+      // It ran again and stored the same cursor.
+      expect(await walk([{ name: checkpoint, cursor: "10" }])).toBe(false);
+      // It walked everything again and ended where it began.
+      expect(
+        await walk([
+          { name: checkpoint, cursor: "20" },
+          { name: checkpoint, cursor: "10" },
+        ]),
+      ).toBe(false);
+      // Another session's walk moved, this one did not.
+      expect(
+        await walk(
+          [{ name: checkpoint, cursor: "10" }],
+          [{ name: "another-walk", cursor: "7" }],
+        ),
+      ).toBe(false);
+      expect(await walk([{ name: checkpoint, cursor: null }])).toBe(true);
+    });
+
+    test("every index a repair names exists, once, and is built before a repair another index requires", async () => {
+      const order = ONLINE_MIGRATION_INDEXES.map(({ name }) => name);
+      const registered = new Set([
+        ...order,
+        ...ONLINE_MIGRATION_INDEX_CUTOVERS.map(({ final }) => final.name),
+      ]);
+      const byMigration = new Set<string>();
+      for (const { name, needsIndexes } of ONLINE_MIGRATION_REPAIRS) {
+        for (const index of needsIndexes) {
+          if (!registered.has(index)) {
+            byMigration.add(index);
+          }
+        }
+        expect(new Set(needsIndexes).size, name).toBe(needsIndexes.length);
+      }
+      // What no online step builds, an ordinary migration must have built: a
+      // primary key with its table, any other index by name.
+      const unbuilt = new Set(
+        [...byMigration].filter((index) => !index.endsWith("_pkey")),
+      );
+      for await (const path of new Bun.Glob("*/migration.sql").scan({
+        cwd: fileURLToPath(new URL("../../drizzle", import.meta.url)),
+        absolute: true,
+      })) {
+        const sql = await Bun.file(path).text();
+        for (const index of unbuilt) {
+          if (sql.includes(`"${index}"`)) {
+            unbuilt.delete(index);
+          }
+        }
+      }
+      expect([...unbuilt]).toEqual([]);
+      const late = [...REQUIRED_REPAIRS].flatMap(([index, { needsIndexes }]) =>
+        needsIndexes.filter(
+          (need) => order.indexOf(need) > order.indexOf(index),
+        ),
+      );
+      expect(late).toEqual([]);
+    });
+
+    /** SQL reduced to what two spellings of one predicate share. */
+    const bareSql = (sql: string) =>
+      sql
+        .toLowerCase()
+        .replaceAll(/"|\bpublic\./gu, "")
+        .replaceAll(/\b[a-z_]+\.(?=[a-z_])/gu, "")
+        .replaceAll(/[\s()]+/gu, " ")
+        .trim();
+
+    // What a completion read shows: a partial index whose whole predicate a
+    // statement repeats, over that index's table, was made for it. It shows
+    // neither a plain index a lookup reads nor what only a batch reads.
+    test("a repair names every partial index its completion read repeats the predicate of", async () => {
+      const partial = ONLINE_MIGRATION_INDEXES.flatMap((index) => {
+        const predicate = declaresOnlineBuild(index)
+          ? / WHERE (.+)$/su.exec(index.createSql)?.[1]
+          : undefined;
+        return predicate === undefined
+          ? []
+          : [
+              {
+                name: index.name,
+                table: bareSql(index.tableName),
+                terms: bareSql(predicate).split(" and "),
+              },
+            ];
+      });
+      const seen = new Map<string, readonly string[]>();
+      for (const repair of ONLINE_MIGRATION_REPAIRS) {
+        const statements: string[] = [];
+        const record = async (statement: string) => {
+          statements.push(bareSql(statement));
+          return await Promise.resolve([]);
+        };
+        // A repair that refuses an empty answer has shown its statement.
+        await Result.tryPromise({
+          try: async () =>
+            await repair.readCompletion({
+              query: record,
+              execute: async (statement) => {
+                await record(statement);
+              },
+              release: () => undefined,
+            }),
+          catch: (cause: unknown) => cause,
+        });
+        const needed = partial
+          .filter(
+            ({ name, table, terms }) =>
+              // An index that waits for this repair cannot serve it.
+              REQUIRED_REPAIRS.get(name)?.name !== repair.name &&
+              statements.some(
+                (statement) =>
+                  ` ${statement} `.includes(` ${table} `) &&
+                  terms.every((term) => ` ${statement} `.includes(` ${term} `)),
+              ),
+          )
+          .map(({ name }) => name);
+        if (needed.length > 0) {
+          seen.set(repair.name, needed);
+        }
+      }
+      const unnamed = ONLINE_MIGRATION_REPAIRS.flatMap(
+        ({ name, needsIndexes }) =>
+          (seen.get(name) ?? [])
+            .filter((index) => !needsIndexes.includes(index))
+            .map((index) => `${name}: ${index}`),
+      );
+      // Predicates a repair repeats while it reads the table another way.
+      expect(unnamed.toSorted()).toEqual([
+        // The matter key's index; the grant repair walks the primary key.
+        "agent-skill-default-grants: agent_skills_bound_workspace_idx",
+        // The people's feed; an editor is found by item, through an index an
+        // ordinary migration built.
+        ...[
+          "agent-skills",
+          "clauses",
+          "playbook-definitions",
+          "style-sets",
+          "templates",
+        ].map(
+          (table) =>
+            `library-last-editor-${table}: audit_logs_org_people_created_id_idx`,
+        ),
+      ]);
+      expect([...seen.keys()]).toContain("library-usage-all-time-uncounted");
+      expect(seen.size).toBeGreaterThan(5);
+    });
+
+    test("a repair that walks an index names it", () => {
+      expect(
+        ONLINE_MIGRATION_REPAIRS.filter(isPendingRowRepair).filter(
+          ({ needsIndexes, pendingRowWalk: { pageIndex, probeIndex } }) =>
+            [pageIndex, probeIndex].some(
+              (index) => index !== null && !needsIndexes.includes(index),
+            ),
+        ),
+      ).toEqual([]);
+    });
+
+    test("every repair another one names exists and comes before it, so none wait in a circle", () => {
+      // An empty list is refused by the type; independence must carry a reason.
+      expectTypeOf<readonly []>().not.toExtend<OnlineRepairNeeds>();
+      expectTypeOf<{
+        readonly none: string;
+      }>().toExtend<OnlineRepairNeeds>();
+      expectTypeOf<
+        readonly [string, ...string[]]
+      >().toExtend<OnlineRepairNeeds>();
+
+      const order = ONLINE_MIGRATION_REPAIRS.map(({ name }) => name);
+      const isFinalized = (name: string) =>
+        onlineStepLifecycle("repair", name) === ONLINE_SCOPE.finalized;
+      for (const { name, needsRepairs } of ONLINE_MIGRATION_REPAIRS) {
+        if (needsRepairs === undefined) {
+          continue;
+        }
+        if ("none" in needsRepairs) {
+          expect(needsRepairs.none.trim().length, name).toBeGreaterThan(0);
+        } else {
+          expect(needsRepairs.length, name).toBeGreaterThan(0);
+        }
+      }
+      const named = ONLINE_MIGRATION_REPAIRS.flatMap(({ name, needsRepairs }) =>
+        neededRepairNames(needsRepairs).map((needs) => ({ name, needs })),
+      );
+      expect(named.length).toBeGreaterThan(0);
+      for (const { name, needs } of named) {
+        expect(order, name).toContain(needs);
+        expect(order.indexOf(needs), name).toBeLessThan(order.indexOf(name));
+        // `migrate --online=finalized` leaves a pending one out.
+        expect(!isFinalized(name) || isFinalized(needs), name).toBe(true);
+      }
+      expect(new Set(named.map((pair) => JSON.stringify(pair))).size).toBe(
+        named.length,
+      );
+      // An index has its repair run before the repairs registered earlier.
+      expect(
+        [...REQUIRED_REPAIRS.values()].flatMap(({ needsRepairs }) =>
+          neededRepairNames(needsRepairs),
+        ),
+      ).toEqual([]);
+    });
+
+    /**
+     * Whether a repair only validates registered constraints, by what it runs
+     * against a database where none is validated: its validations, and reads
+     * of the catalog. One that reads a row, or a checkpoint, works on data and
+     * is stopped there.
+     */
+    const onlyValidates = async (repair: OnlineRepair): Promise<boolean> => {
+      const harness = createHarness({
+        unvalidatedConstraints: ONLINE_CONSTRAINT_VALIDATIONS.map(
+          ({ constraintName }) => constraintName,
+        ),
+      });
+      const validations = new Set(
+        ONLINE_CONSTRAINT_VALIDATIONS.map(
+          ({ tableName, constraintName }) =>
+            `ALTER TABLE public."${tableName}" VALIDATE CONSTRAINT "${constraintName}"`,
+        ),
+      );
+      let validated = 0;
+      const admit = (statement: string) => {
+        if (validations.has(statement)) {
+          validated += 1;
+        } else if (!isCatalogStatement(statement)) {
+          throw new TypeError("It works on data");
+        }
+      };
+      const base = await harness.pool.reserve();
+      const connection: OnlineMigrationConnection = {
+        ...base,
+        execute: async (statement) => {
+          admit(statement);
+          await base.execute(statement);
+        },
+        query: async (statement, parameters) => {
+          admit(statement);
+          return await base.query(statement, parameters);
+        },
+      };
+      const ran = await Result.tryPromise({
+        try: async () => {
+          await repair.readCompletion(connection);
+          await repair.repair(
+            connection,
+            createUngatedTableGateForTests(connection),
+          );
+        },
+        catch: (cause: unknown) => cause,
+      });
+      return ran.isOk() && validated > 0;
+    };
+
+    test("a data repair after another one of its migration states which repairs it needs", async () => {
+      const byMigration = new Map<string, OnlineRepair[]>();
+      let validations = 0;
+      for (const repair of ONLINE_MIGRATION_REPAIRS) {
+        if (
+          typeof repair.introducedBy !== "string" ||
+          onlineStepLifecycle("repair", repair.name) !== ONLINE_SCOPE.pending
+        ) {
+          continue;
+        }
+        if (await onlyValidates(repair)) {
+          validations += 1;
+          continue;
+        }
+        byMigration.set(repair.introducedBy, [
+          ...(byMigration.get(repair.introducedBy) ?? []),
+          repair,
+        ]);
+      }
+      expect(validations).toBeGreaterThan(100);
+      const later = [...byMigration.values()].flatMap((repairs) =>
+        repairs.slice(1),
+      );
+      expect(later.map(({ name }) => name)).toContain(
+        ISSUED_INVOICE_SETTLEMENT_SNAPSHOT_BACKFILL.name,
+      );
+      // State `needsRepairs`: a non-empty list of earlier repairs whose rows
+      // it reads, or `{ none }` with the reason when independent.
+      expect(
+        later
+          .filter(
+            ({ needsRepairs }) =>
+              needsRepairs === undefined ||
+              ("none" in needsRepairs
+                ? needsRepairs.none.trim().length === 0
+                : needsRepairs.length === 0),
+          )
+          .map(({ name }) => name),
+      ).toEqual([]);
+    });
+
     test("reports a repair its health verdict holds as held, not complete", async () => {
       const pendingRepair = ONLINE_MIGRATION_REPAIRS.find(
         ({ name }) =>
@@ -1673,13 +2324,25 @@ describe("online migrations", () => {
             await Promise.resolve({ type: "complete" } as const),
         } satisfies OnlineRepair;
         const outcomes: string[] = [];
+        let clock = 0;
         expect(
           await drainPendingOnlineUnits({
-            runUnit: async (skip) =>
-              await run(harness, [slow, later], { skip }),
-            sleep: async () => {
+            runUnit: async (skip, proven) =>
+              await run(harness, [slow, later], { skip, proven }),
+            now: () => clock,
+            busyWindows: [],
+            sleep: async (milliseconds) => {
+              clock += milliseconds;
               await Promise.resolve();
             },
+            stops: {
+              counted: async () => await Promise.resolve([]),
+              record: async () =>
+                await Promise.reject(new Error("No unit is stopped here")),
+              clear: async () =>
+                await Promise.reject(new Error("No unit has a count here")),
+            },
+            onSetAside: () => undefined,
             ownerStopped: async () => await Promise.resolve(undefined),
             emit: (outcome) => {
               outcomes.push(
@@ -1959,6 +2622,7 @@ describe("online migrations", () => {
       const repair = {
         name: repairStep.name,
         introducedBy: repairStep.introducedBy,
+        needsIndexes: [],
         readCompletion: async () => {
           calls.reads += 1;
           return await Promise.resolve(completion);
@@ -2120,6 +2784,7 @@ describe("online migrations", () => {
         Result.ok({
           type: "deferred",
           step: repairStep.name,
+          attempt: "not_started",
           retryAfterMs: healthyIndexGate.config.retryMs,
           reason: "fixture hold",
         }),
@@ -2206,12 +2871,67 @@ describe("online migrations", () => {
       expect(outcome).toEqual({
         type: "waiting",
         step: indexStep,
-        repair: repairStep,
+        needs: repairStep,
         proven: [],
       });
       // Not read either: a failed read would replace why it was set aside.
       expect(calls).toEqual({ reads: 0, repairs: 0 });
       expect(builds).toEqual([]);
+    });
+
+    test("a required repair waits for an index it needs, as any other does", async () => {
+      const entry = [...REQUIRED_REPAIRS].find(
+        ([, { needsIndexes }]) => needsIndexes.length > 0,
+      );
+      const [waitingName, required] = entry ?? [];
+      const waitingIndex = ONLINE_MIGRATION_INDEXES.find(
+        ({ name }) => name === waitingName,
+      );
+      const needed = ONLINE_MIGRATION_INDEXES.find(
+        ({ name }) => name === required?.needsIndexes.at(0),
+      );
+      if (
+        required === undefined ||
+        waitingIndex === undefined ||
+        needed === undefined
+      ) {
+        throw new TypeError("Expected a required repair that needs an index");
+      }
+      const unitOf = (
+        kind: "index" | "repair",
+        { name, introducedBy }: Pick<OnlineRepair, "name" | "introducedBy">,
+      ) => ({ kind, name, introducedBy }) as const;
+      const { calls, repair } = fixture();
+      const outcome = await runNextPendingOnlineUnit(
+        createHarness({ missingIndexes: [needed.name, waitingIndex.name] })
+          .pool,
+        {
+          indexGate: healthyIndexGate,
+          timing: { clock: () => 0, emit: () => undefined },
+          repairs: [],
+          requiredRepairs: new Map([
+            [
+              waitingIndex.name,
+              {
+                ...required,
+                readCompletion: repair.readCompletion,
+                repair: repair.repair,
+              },
+            ],
+          ]),
+          reserveObserver: reserveHealthyObserver,
+          log: () => undefined,
+          skip: new Set([pendingOnlineUnitKey(unitOf("index", needed))]),
+        },
+      );
+      expect(outcome).toEqual({
+        type: "waiting",
+        step: unitOf("repair", required),
+        needs: unitOf("index", needed),
+        heldBack: unitOf("index", waitingIndex),
+        proven: [],
+      });
+      expect(calls.repairs).toBe(0);
     });
 
     test("a legacy index stays while the index that replaces it is set aside", async () => {
@@ -2249,7 +2969,11 @@ describe("online migrations", () => {
         await nextUnit([
           pendingOnlineUnitKey({ kind: "index", name: replacing }),
         ]),
-      ).toEqual({ type: "idle", proven: [] });
+      ).toMatchObject({
+        type: "waiting",
+        step: { kind: "replacement_drop", name: replacement.legacyName },
+        needs: { kind: "index", name: replacing },
+      });
     });
   });
 
@@ -2387,6 +3111,7 @@ describe("online migrations", () => {
     expect(held).toEqual({
       type: "deferred",
       step: REPORT_EXPORT_INDEX,
+      attempt: "not_started",
       retryAfterMs: healthyIndexGate.config.retryMs,
     });
     expect(waits).toEqual([]);
@@ -2458,6 +3183,7 @@ describe("online migrations", () => {
         ).toEqual({
           type: "deferred",
           step: staged.name,
+          attempt: "not_started",
           retryAfterMs: heldIndexGate.config.retryMs,
         });
         expect(waits).toEqual([]);
@@ -2863,6 +3589,7 @@ describe("online migrations", () => {
     expect(outcome).toEqual({
       type: "deferred",
       step: firstLegacy,
+      attempt: "not_started",
       retryAfterMs: heldIndexGate.config.retryMs,
     });
     expect(records.at(-1)).toEqual({
@@ -2925,6 +3652,7 @@ describe("online migrations", () => {
       ).toEqual({
         type: "deferred",
         step: name,
+        attempt: "not_started",
         retryAfterMs: heldIndexGate.config.retryMs,
       });
       expect(records.at(-1)).toEqual({
@@ -3245,6 +3973,7 @@ describe("online migrations", () => {
     const repair = {
       introducedBy: "20261001123000_database_backfill_state",
       name: "probe-repair",
+      needsIndexes: [],
       readCompletion: async () =>
         completions.shift() ?? {
           type: "incomplete",
@@ -3327,6 +4056,7 @@ describe("online migrations", () => {
         {
           introducedBy: "20261001123000_database_backfill_state",
           name: "unpersisted-hold",
+          needsIndexes: [],
           readCompletion: async () => ({
             type: "incomplete",
             reason: "not attempted",
@@ -3357,6 +4087,7 @@ describe("online migrations", () => {
         {
           introducedBy: "20261001123000_database_backfill_state",
           name: "failed-repair",
+          needsIndexes: [],
           readCompletion: async () => ({
             type: "incomplete",
             reason: "not attempted",
@@ -3438,6 +4169,7 @@ describe("online migrations", () => {
         name: "regression-fixture",
         // Older than any migration a record could have been taken at.
         introducedBy: "20200101000000_regression_fixture",
+        needsIndexes: [],
         readCompletion: async () =>
           await Promise.resolve(completions.shift() ?? { type: "complete" }),
         repair: async () =>
@@ -3491,6 +4223,7 @@ describe("online migrations", () => {
       const repair = {
         name: "regression-fixture",
         introducedBy: "20200101000000_regression_fixture",
+        needsIndexes: [],
         readCompletion: async () =>
           await Promise.resolve(completions.shift() ?? { type: "complete" }),
         repair: async () =>
@@ -3525,6 +4258,7 @@ describe("online migrations", () => {
     ): OnlineRepair => ({
       name: "regression-fixture",
       introducedBy: "20260101000000_regression_fixture",
+      needsIndexes: [],
       readCompletion: async () => {
         const next = completions.shift() ?? { type: "complete" };
         if (next === "timeout") {
@@ -3574,6 +4308,7 @@ describe("online migrations", () => {
     const complete = (name: string): OnlineRepair => ({
       name,
       introducedBy: "20260101000000_regression_fixture",
+      needsIndexes: [],
       readCompletion: async () =>
         await Promise.resolve({ type: "complete" } as const),
       repair: async () => await Promise.resolve({ type: "complete" } as const),
@@ -3589,6 +4324,7 @@ describe("online migrations", () => {
         await Promise.resolve({
           type: "deferred",
           step: "deferring-fixture",
+          attempt: "not_started",
           retryAfterMs: 1,
         } as const),
     } satisfies OnlineRepair;
@@ -3665,6 +4401,7 @@ describe("online migrations", () => {
     const repair = {
       name: "regression-fixture",
       introducedBy: "20260101000000_regression_fixture",
+      needsIndexes: [],
       readCompletion: async () => {
         reads.push(`read ${String(reads.length + 1)}`);
         if (reads.length === 1) {
@@ -3722,6 +4459,7 @@ describe("online migrations", () => {
     const repair = {
       name: "regression-fixture",
       introducedBy: "20260101000000_regression_fixture",
+      needsIndexes: [],
       readCompletion: async () => {
         reads += 1;
         return await Promise.reject(statementTimeout());
@@ -3739,6 +4477,7 @@ describe("online migrations", () => {
     ).toEqual({
       type: "deferred",
       step: repair.name,
+      attempt: "not_started",
       retryAfterMs: heldIndexGate.config.retryMs,
       reason: "the disk balance holds a completion read past its budget",
     });
@@ -3763,6 +4502,7 @@ describe("online migrations", () => {
     const repair = {
       name: "regression-fixture",
       introducedBy: "20260101000000_regression_fixture",
+      needsIndexes: [],
       readCompletion: async () => {
         reads.push(reads.length === 0 ? "bounded" : "unbounded");
         if (reads.length === 1) {
@@ -3884,6 +4624,8 @@ type HarnessOptions = {
     name: string;
     tableName: string;
   }[];
+  /** Whether the declared indexes index an expression of a filled table. */
+  buildsExpressionIndexes?: boolean;
   /** Another session (a migrate run) holds the online lock. */
   onlineLockHeld?: boolean;
   /** The finalized repairs earlier migrate runs recorded as read complete. */
@@ -3958,6 +4700,7 @@ const createHarness = ({
   ),
   onlineLockHeld = false,
   expressionIndexesWithoutStatistics = [],
+  buildsExpressionIndexes = false,
   settledRepairs,
   settledCursor = settledRepairs === undefined
     ? undefined
@@ -4032,7 +4775,7 @@ const createHarness = ({
   };
   const answerStatisticsRead = (query: string): unknown[] | undefined => {
     if (query.includes('AS "hasExpressions"')) {
-      return [{ hasExpressions: false }];
+      return [{ hasExpressions: buildsExpressionIndexes, hasPages: true }];
     }
     if (query.includes('AS "tableName"') && query.includes("pg_stats")) {
       return [...expressionIndexesWithoutStatistics];
@@ -4280,6 +5023,14 @@ const createHarness = ({
           ) {
             return [{ installed: false }];
           }
+          if (
+            query === "SELECT name, cursor FROM public.database_backfill_states"
+          ) {
+            return [...backfillStates].map(([name, { cursor }]) => ({
+              name,
+              cursor,
+            }));
+          }
           if (query.includes("database_backfill_states")) {
             // Every watermarked backfill has been seen complete once, so its
             // probe reads only the rows changed since.
@@ -4437,6 +5188,7 @@ describe("online repair observations", () => {
         return {
           name: initial,
           introducedBy: "20260101000000_rehearsal_fixture",
+          needsIndexes: [],
           readCompletion: async (): Promise<OnlineRepairCompletion> => {
             if (
               initial === "complete" ||
@@ -4485,6 +5237,7 @@ describe("online repair observations", () => {
     const repair = {
       name: "resume",
       introducedBy: "20260101000000_rehearsal_fixture",
+      needsIndexes: [],
       readCompletion: async (): Promise<OnlineRepairCompletion> =>
         attempts >= 2
           ? { type: "complete" }
@@ -4492,13 +5245,19 @@ describe("online repair observations", () => {
       repair: async () => {
         attempts += 1;
         return attempts === 1
-          ? ({ type: "deferred", step: "resume", retryAfterMs: 1 } as const)
+          ? ({
+              type: "deferred",
+              step: "resume",
+              attempt: "not_started",
+              retryAfterMs: 1,
+            } as const)
           : ({ type: "complete" } as const);
       },
     } satisfies OnlineRepair;
     const later = {
       name: "later",
       introducedBy: "20260101000000_rehearsal_fixture",
+      needsIndexes: [],
       readCompletion: async () => ({ type: "complete" }) as const,
       repair: async () => ({ type: "complete" }) as const,
     } satisfies OnlineRepair;
@@ -4535,6 +5294,7 @@ describe("online repair observations", () => {
     const repair = {
       name: "broken",
       introducedBy: "20260101000000_rehearsal_fixture",
+      needsIndexes: [],
       readCompletion: async () =>
         ({ type: "incomplete", reason: "rows left" }) as const,
       repair: async () => ({ type: "complete" }) as const,
@@ -4562,6 +5322,7 @@ describe("online repair observations", () => {
     const repair = {
       name: "unreadable",
       introducedBy: "20260101000000_rehearsal_fixture",
+      needsIndexes: [],
       readCompletion: async () => {
         throw failure;
       },

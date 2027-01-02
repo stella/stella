@@ -42,6 +42,7 @@ export const LEGISLATION_APPLICABILITY_AND_TAKEN_DOWN_CONSTRAINT_VALIDATIONS =
       ({
         introducedBy: INTRODUCED_BY,
         name: repairName,
+        needsIndexes: [],
         readCompletion: async (connection) =>
           await readConstraintCompletion({
             connection,

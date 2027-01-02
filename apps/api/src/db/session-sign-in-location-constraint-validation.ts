@@ -12,6 +12,7 @@ export const SESSION_SIGN_IN_LOCATION_CONSTRAINT = {
 export const SESSION_SIGN_IN_LOCATION_CONSTRAINT_VALIDATION = {
   name: SESSION_SIGN_IN_LOCATION_CONSTRAINT.constraintName,
   introducedBy: SESSION_SIGN_IN_LOCATION_CONSTRAINT.introducedBy,
+  needsIndexes: [],
   readCompletion: async (connection) =>
     await readConstraintCompletion({
       connection,

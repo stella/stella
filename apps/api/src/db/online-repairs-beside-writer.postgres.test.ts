@@ -3675,6 +3675,7 @@ const withRepeatedRecord = async (
           const required: OnlineRepair = {
             name: "fixture-repeated-records",
             introducedBy: "20261003122600_fixture",
+            needsIndexes: [],
             readCompletion: async (connection) =>
               (
                 await connection.query(
@@ -3799,7 +3800,12 @@ describe.skipIf(!enabled)("an index that waits for a repair", () => {
           repair: async (...args) => {
             repairs += 1;
             return repairs === 1
-              ? { type: "deferred", step: "fixture", retryAfterMs: 7 }
+              ? {
+                  type: "deferred",
+                  step: "fixture",
+                  attempt: "not_started",
+                  retryAfterMs: 7,
+                }
               : await settleRepeatedRecord(...args);
           },
           sleep: async (milliseconds) => {

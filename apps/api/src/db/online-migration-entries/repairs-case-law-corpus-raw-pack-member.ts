@@ -15,6 +15,7 @@ export default {
     {
       name: rawPackKindConstraint.constraintName,
       introducedBy: RAW_PACK_KIND_MIGRATION,
+      needsIndexes: [],
       readCompletion: async (connection) =>
         await readConstraintCompletion({
           connection,

@@ -139,6 +139,7 @@ const caseLawSitemapEnrollment = ({
   ({
     introducedBy,
     name,
+    needsIndexes: [],
     readCompletion: async (connection) =>
       await readCompletion(connection, name, reason),
     repair: async (connection) => {

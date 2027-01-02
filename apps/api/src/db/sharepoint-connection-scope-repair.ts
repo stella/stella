@@ -247,6 +247,10 @@ export const createSharepointConnectionScopeRepair = (
 ): MigrationOwnedOnlineRepair => ({
   introducedBy: "20261209163024_legal_list_claim_review_reason_cutoff",
   name: REPAIR_NAME,
+  needsIndexes: [],
+  needsRepairs: {
+    none: "The migration's other repair works on court decisions alone.",
+  },
   readCompletion: async (connection) =>
     await readConstraintCompletion({
       connection,

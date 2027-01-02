@@ -18,6 +18,7 @@ export const SELLER_PROFILE_LOGO_CONSTRAINTS = [
 export const SELLER_PROFILE_LOGO_CONSTRAINT_VALIDATION = {
   introducedBy: "20261208082052_seller_profile_logo",
   name: CONSTRAINT_NAME,
+  needsIndexes: [],
   readCompletion: async (connection) =>
     await readConstraintCompletion({
       connection,

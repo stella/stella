@@ -82,6 +82,7 @@ export const DELETED_ACCOUNT_ROW_REPAIR = {
     owner: "src/db/deleted-account-row-repair.ts",
   },
   name: REPAIR_NAME,
+  needsIndexes: [],
   readCompletion,
   repair: async (connection: OnlineMigrationConnection) => {
     await repair(connection);

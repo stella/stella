@@ -290,6 +290,7 @@ export const createEntityFeatureGateRepair = ({
 }: EntityFeatureGateRepairOptions): MigrationOwnedOnlineRepair => ({
   introducedBy: "20261009112500_entity_feature_row_gates",
   name: REPAIR_NAME,
+  needsIndexes: [],
   readCompletion: async (connection) => {
     const installed = (
       await connection.query(

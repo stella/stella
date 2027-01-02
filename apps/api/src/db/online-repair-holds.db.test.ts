@@ -394,6 +394,7 @@ describe.skipIf(!enabled)(
                   {
                     introducedBy: cutover.introducedBy,
                     name: "later-repair",
+                    needsIndexes: [],
                     readCompletion: async () => {
                       repairs += 1;
                       return { type: "complete" };
@@ -408,6 +409,7 @@ describe.skipIf(!enabled)(
             expect(outcome).toEqual({
               type: "deferred",
               step: staged.name,
+              attempt: reason === "wait" ? "not_started" : "stopped",
               retryAfterMs: config.retryMs,
             });
             expect(await readFinal()).toEqual(before);
@@ -598,6 +600,7 @@ const lockWaitRepair = (
 ): MigrationOwnedOnlineRepair => ({
   introducedBy: "20261001123000_database_backfill_state",
   name: LOCK_WAIT_REPAIR,
+  needsIndexes: [],
   readCompletion: async (connection) => {
     const row = (
       await connection.query(
@@ -842,6 +845,7 @@ describe.skipIf(!enabled)("a repair probe on PostgreSQL 18", () => {
       const repair = {
         name: "probe-budget-fixture",
         introducedBy: LEDGER_NEWEST,
+        needsIndexes: [],
         readCompletion: async (connection) => {
           reads += 1;
           budgets.push(
@@ -894,6 +898,7 @@ describe.skipIf(!enabled)(
         name,
         // Older than every migration the other repairs name: merged late.
         introducedBy: "20200101000000_merged_late",
+        needsIndexes: [],
         readCompletion: async () =>
           await Promise.resolve(completions.shift() ?? { type: "complete" }),
         repair,
@@ -925,6 +930,7 @@ describe.skipIf(!enabled)(
             await Promise.resolve({
               type: "deferred",
               step: "late-repair",
+              attempt: "not_started",
               retryAfterMs: 1,
             }),
         );

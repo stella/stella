@@ -995,6 +995,35 @@ const provesDeclaredFunction = (context: SourceContext): boolean => {
   );
 };
 
+// Only the run method returned from sessionOn receives branded statements.
+const sessionRun = (
+  context: SourceContext,
+): ArrowFunctionExpression | undefined => {
+  const body = ownerArrow(context, "sessionOn")?.body;
+  if (body?.type !== "BlockStatement") {
+    return undefined;
+  }
+  const result = body.body.at(-1);
+  const run = constantDeclarations(body.body).find(
+    (declaration) => variableDeclarator(declaration, "run") !== undefined,
+  )?.init;
+  if (run?.type !== "ArrowFunctionExpression" || !run.async) {
+    return undefined;
+  }
+  const statement = run.params.at(0);
+  return result?.type === "ReturnStatement" &&
+    result.argument !== null &&
+    sameSyntax(
+      result.argument,
+      "{ query: async (query, params) => await connection.query(query, params), run }",
+    ) &&
+    run.params.length === 1 &&
+    statement?.type === "Identifier" &&
+    statement.name === "statement"
+    ? run
+    : undefined;
+};
+
 const validateStatementBrand = (context: SourceContext): string[] => {
   const { source } = context;
   const errors: string[] = [];
@@ -1002,8 +1031,9 @@ const validateStatementBrand = (context: SourceContext): string[] => {
   const lockTakingConstructor =
     constructor !== undefined &&
     sameSyntax(
-      constructor.body,
-      "({[LOCK_TAKING]: text, tableName, lockQueue})",
+      constructor,
+      `({ tableName, text, lockQueue, reach = "may_read_rows" }: LockTakingOptions): LockTakingStatement =>
+        ({ [LOCK_TAKING]: text, tableName, lockQueue, reach })`,
     );
   if (!lockTakingConstructor) {
     errors.push(
@@ -1020,8 +1050,25 @@ const validateStatementBrand = (context: SourceContext): string[] => {
     return false;
   };
 
+  const run = sessionRun(context);
+  const isSessionRead = (node: Node): boolean => {
+    const member = context.parents.get(node);
+    const call = member && context.parents.get(member);
+    return (
+      member?.type === "MemberExpression" &&
+      member.computed &&
+      member.property === node &&
+      nodeText(member, source) === "statement[LOCK_TAKING]" &&
+      run !== undefined &&
+      enclosingVariableName(member, context) === "run" &&
+      ancestry(member, context).includes(run) &&
+      call?.type === "CallExpression" &&
+      sameSyntax(call, "connection.execute(statement[LOCK_TAKING])")
+    );
+  };
+
   // The brand's declaration, its type key, the constructor's key, or the
-  // one read in sessionOn.
+  // execution reads in sessionOn's local run.
   const isBrandUse = (node: Node): boolean => {
     const parent = context.parents.get(node);
     const grandparent = parent && context.parents.get(parent);
@@ -1039,13 +1086,7 @@ const validateStatementBrand = (context: SourceContext): string[] => {
       parent.key === node &&
       nodeText(parent, source).includes("[LOCK_TAKING]: text") &&
       insideConstructor(parent);
-    const sessionRead =
-      parent?.type === "MemberExpression" &&
-      parent.computed &&
-      parent.property === node &&
-      nodeText(parent, source) === "statement[LOCK_TAKING]" &&
-      enclosingVariableName(parent, context) === "sessionOn";
-    return declaration || typeKey || objectKey || sessionRead;
+    return declaration || typeKey || objectKey || isSessionRead(node);
   };
 
   for (const node of context.nodes) {
@@ -1157,6 +1198,18 @@ const checkSql = ({
   checked.add(node);
 };
 
+const isCatalogOnly = (node: Node | undefined): boolean =>
+  node?.type === "Literal" && node.value === "catalog_only";
+
+const validDirectReach = (
+  reach: ObjectPropertyKind | undefined,
+  lockQueue: string,
+): boolean =>
+  reach === undefined ||
+  (lockQueue === "blocks_writers" &&
+    isPropertyAssignment(reach) &&
+    isCatalogOnly(reach.value));
+
 type CheckLockCallOptions = SqlCensusContext & {
   call: CallExpression;
   provedBlock: boolean;
@@ -1176,14 +1229,13 @@ const checkLockCall = ({
     call.arguments.length !== 1 ||
     !options ||
     options.type !== "ObjectExpression" ||
-    options.properties.length !== 3 ||
     options.properties.some(
       (property) =>
         !isPropertyAssignment(property) && !isShorthandProperty(property),
     )
   ) {
     errors.push(
-      `lockTaking at line ${line} requires the closed { tableName, text, lockQueue } object`,
+      `lockTaking at line ${line} requires a closed object with tableName, text, lockQueue and optional reach`,
     );
     return;
   }
@@ -1195,6 +1247,7 @@ const checkLockCall = ({
   );
   const text = properties.get("text");
   const queue = properties.get("lockQueue");
+  const reach = properties.get("reach");
   const sqlArg = text && isPropertyAssignment(text) ? text.value : undefined;
   const lockQueue =
     queue &&
@@ -1204,6 +1257,8 @@ const checkLockCall = ({
       ? queue.value.value
       : undefined;
   if (
+    properties.size !== options.properties.length ||
+    properties.size !== (reach ? 4 : 3) ||
     !properties.has("tableName") ||
     !sqlArg ||
     !lockQueue ||
@@ -1214,13 +1269,19 @@ const checkLockCall = ({
     );
     return;
   }
-  if (enclosingVariableName(call, context) === "accessExclusive") {
+  if (ownerArrow(context, "accessExclusive")?.body === call) {
     checked.add(sqlArg);
     if (!provedBlock) {
       errors.push(
         "accessExclusive lacks a checked, spliced blocks_writers block builder",
       );
     }
+    return;
+  }
+  if (!validDirectReach(reach, lockQueue)) {
+    errors.push(
+      `lockTaking at line ${line} requires literal catalog_only reach on blocks_writers`,
+    );
     return;
   }
   if (isCreateSqlIdentifier(sqlArg) || isSplicedCreateSql(sqlArg)) {
@@ -1260,9 +1321,10 @@ const provesBlockBuilder = (context: SourceContext): boolean => {
   return (
     blockBuilder !== undefined &&
     sameSyntax(
-      blockBuilder.body,
-      `lockTaking({
+      blockBuilder,
+      `(tableName: string, statements: readonly string[], reach?: LockTakingStatement["reach"]): LockTakingStatement => lockTaking({
     tableName,
+    reach,
     text: \`DO \${BLOCK_TAG} BEGIN \${statements.map((statement) => \`\${spliced(statement)};\`).join(" ")} END \${BLOCK_TAG}\`,
     lockQueue: "blocks_writers",
   })`,
@@ -1288,11 +1350,20 @@ const validateSessionCalls = (
           ])
         : [],
     );
+    const onLockLost = properties.get("onLockLostUnbegun");
     const closedOptions =
       call.arguments.length === 1 &&
       options?.type === "ObjectExpression" &&
-      options.properties.length === 5 &&
-      properties.size === 5 &&
+      options.properties.length === 6 &&
+      properties.size === 6 &&
+      onLockLost !== undefined &&
+      isPropertyAssignment(onLockLost) &&
+      sameSyntax(
+        onLockLost.value,
+        owner === "runGatedTableWork"
+          ? "() => { isLockLostUnbegun = true; }"
+          : "() => undefined",
+      ) &&
       ["connection", "target", "lockRetry", "holdBudgetMs", "onRetry"].every(
         (name) => properties.has(name),
       ) &&
@@ -1393,14 +1464,17 @@ export const censusOnlineDdlSource = (sourceText: string): string[] => {
 
   for (const call of blockCalls) {
     const statements = call.arguments.at(1);
+    const validArguments =
+      call.arguments.length === 2 ||
+      (call.arguments.length === 3 && isCatalogOnly(call.arguments.at(2)));
     const line = source.locate(call.start).line;
     if (
       !provedBlock ||
-      call.arguments.length !== 2 ||
+      !validArguments ||
       statements?.type !== "ArrayExpression"
     ) {
       errors.push(
-        `accessExclusive at line ${line} requires the checked block builder and a literal statement array`,
+        `accessExclusive at line ${line} requires the checked block builder, a literal statement array and optional "catalog_only" reach`,
       );
       continue;
     }

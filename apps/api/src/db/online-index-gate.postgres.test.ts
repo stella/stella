@@ -21,12 +21,19 @@ import {
 import type {
   OnlineMigrationConnection,
   OnlineMigrationParam,
+  OnlineRepair,
 } from "./online-migration-connection";
 import {
   analyzeExpressionIndexesWithoutStatistics,
   ensureOnlineIndexValid,
+  ONLINE_MIGRATION_INDEXES,
+  ONLINE_MIGRATION_REPAIRS,
+  pendingOnlineUnitKey,
   retireOnlineIndex,
 } from "./online-migrations";
+import { ONLINE_SCOPE, onlineStepLifecycle } from "./online-step-lifecycle";
+import { drainPendingOnlineUnits } from "./pending-online-drain";
+import { createPendingOnlineStops } from "./pending-online-stops";
 import { terminateReserved } from "./sql-close";
 
 const databaseUrl = process.env["DATABASE_URL"];
@@ -390,6 +397,7 @@ describe.skipIf(!enabled)("online index runner PostgreSQL 18 faults", () => {
       expect(result.value).toEqual({
         type: "deferred",
         step: "enable_rls",
+        attempt: "not_started",
         retryAfterMs: fixture.gate.config.retryMs,
       });
       expect(samples).toBeGreaterThan(0);
@@ -589,6 +597,7 @@ describe.skipIf(!enabled)("online index runner PostgreSQL 18 faults", () => {
       expect(await run()).toEqual({
         type: "deferred",
         step: fixture.name,
+        attempt: "stopped",
         retryAfterMs: fixture.gate.config.retryMs,
       });
       expect(await indexState(fixture)).toMatchObject({ valid: false });
@@ -645,6 +654,284 @@ describe.skipIf(!enabled)("online index runner PostgreSQL 18 faults", () => {
           .map((record) => JSON.stringify(record))
           .filter((record) => record.includes('"decision":"done"')),
       ).toHaveLength(1);
+    });
+  });
+
+  test("a build cancelled five times over two runs is set aside by name, and the next run builds it", async () => {
+    await withFixture(async (fixture) => {
+      await blockBuild(fixture);
+      const step = {
+        kind: "index",
+        name: fixture.name,
+        introducedBy: "20261001123000_database_backfill_state",
+      } as const;
+      const countName = `pending-online-unit:index:${fixture.name}`;
+      const shared = async () =>
+        await Promise.resolve({
+          ...fixture.observation,
+          release: () => undefined,
+        });
+      const readCount = async () =>
+        (
+          await fixture.observer<
+            { cursor: string | null }[]
+          >`SELECT cursor FROM public.database_backfill_states WHERE name = ${countName}`
+        )
+          .at(0)
+          ?.cursor?.split(" ")
+          .at(0);
+      const stops = (definition: string) =>
+        createPendingOnlineStops({
+          pool: { reserve: shared },
+          definitionOf: () => definition,
+        });
+      let writerHolds = true;
+      let starts = 0;
+      /** One start; while the writer holds the table, two bad readings stop it. */
+      const build = async () => {
+        starts += 1;
+        let readings = 0;
+        return await ensureOnlineIndexValid({
+          connection: fixture.connection,
+          index: fixture.index,
+          reserveObserver: shared,
+          gate: {
+            ...fixture.gate,
+            ebs: {
+              type: "reader",
+              read: async () => {
+                readings += 1;
+                const unhealthy = writerHolds && readings > 1;
+                return await Promise.resolve({
+                  indicator: "ebs_balance",
+                  kind: unhealthy ? "stop" : "normal",
+                  value: unhealthy ? 1 : 100,
+                  threshold: unhealthy ? 40 : 70,
+                  observedAt: new Date(fixture.gate.clock()).toISOString(),
+                  reason: "injected reading",
+                });
+              },
+            },
+            wait: async (milliseconds, signal) => {
+              if (!writerHolds) {
+                await waitForAbort(milliseconds, signal);
+                return;
+              }
+              await waitForExternalState({
+                description: "the build waits for the writer",
+                intervalMs: 5,
+                read: async () =>
+                  signal.aborted ||
+                  (
+                    await fixture.observer<
+                      { waiting: boolean }[]
+                    >`SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid = ${fixture.pid} AND wait_event_type = 'Lock') AS waiting`
+                  ).at(0)?.waiting === true,
+              });
+            },
+          },
+        });
+      };
+      /** One drain run, its process killed before start `dieAtStart`. */
+      const drain = async (dieAtStart?: number) => {
+        let clock = 0;
+        return await Result.tryPromise({
+          try: async () =>
+            await drainPendingOnlineUnits({
+              now: () => clock,
+              busyWindows: [],
+              sleep: async (milliseconds) => {
+                clock += milliseconds;
+                await Promise.resolve();
+              },
+              stops: stops("first definition"),
+              emit: () => undefined,
+              onSetAside: () => undefined,
+              ownerStopped: async () => await Promise.resolve(undefined),
+              runUnit: async (skip) => {
+                if (
+                  skip.has(`index:${fixture.name}`) ||
+                  (await indexState(fixture))?.valid === true
+                ) {
+                  return { type: "idle", proven: [] };
+                }
+                if (starts + 1 === dieAtStart) {
+                  throw new TypeError("The task was stopped");
+                }
+                return {
+                  type: "ran",
+                  step,
+                  outcome: await build(),
+                  proven: [],
+                };
+              },
+            }),
+          catch: (cause: unknown) => cause,
+        });
+      };
+      try {
+        expect((await drain(3)).isErr()).toBe(true);
+        expect(await readCount()).toBe("2");
+        const spent = await drain();
+        expect(spent.isOk() && spent.value.blocked).toEqual([
+          {
+            step,
+            outcome: {
+              type: "starts_spent",
+              starts: 5,
+              stoppedAt: fixture.name,
+              reason: `started and stopped 5 times, last at ${fixture.name}; the next drain starts it once more`,
+            },
+          },
+        ]);
+        expect(starts).toBe(5);
+        expect(await readCount()).toBe("5");
+        expect(await indexState(fixture)).toMatchObject({ valid: false });
+
+        writerHolds = false;
+        await fixture.blocker`ROLLBACK`;
+        const built = await drain();
+        expect(built.isOk() && built.value.blocked).toEqual([]);
+        expect(starts).toBe(6);
+        expect(await readCount()).toBeUndefined();
+        expect(await indexState(fixture)).toMatchObject({
+          valid: true,
+          ready: true,
+        });
+
+        const counted = stops("first definition");
+        expect(await counted.record(step)).toBe(1);
+        expect(await counted.record(step)).toBe(2);
+        expect(await stops("second definition").record(step)).toBe(1);
+      } finally {
+        await fixture.observer`DELETE FROM public.database_backfill_states WHERE name = ${countName}`;
+      }
+    });
+  });
+
+  test("an ANALYZE cancelled after the build leaves the index built and names its table", async () => {
+    await withFixture(async (fixture) => {
+      const index = {
+        ...fixture.index,
+        definitionBody: `ON public.${fixture.table} USING btree (abs(other))`,
+        createSql: `CREATE INDEX CONCURRENTLY ${fixture.name} ON public.${fixture.table} USING btree (abs(other))`,
+      };
+      let analyzing = false;
+      const outcome = await ensureOnlineIndexValid({
+        connection: {
+          ...fixture.connection,
+          execute: async (statement) => {
+            if (statement.startsWith("ANALYZE ")) {
+              await fixture.blocker`BEGIN`;
+              await fixture.blocker.unsafe(
+                `LOCK TABLE public.${fixture.table} IN SHARE UPDATE EXCLUSIVE MODE`,
+              );
+              analyzing = true;
+            }
+            await fixture.connection.execute(statement);
+          },
+        },
+        index,
+        reserveObserver: async () =>
+          await Promise.resolve({
+            ...fixture.observation,
+            release: () => undefined,
+          }),
+        gate: {
+          ...fixture.gate,
+          ebs: {
+            type: "reader",
+            read: async () =>
+              await Promise.resolve({
+                indicator: "ebs_balance",
+                kind: analyzing ? "stop" : "normal",
+                value: analyzing ? 1 : 100,
+                threshold: analyzing ? 40 : 70,
+                observedAt: new Date(fixture.gate.clock()).toISOString(),
+                reason: "injected reading",
+              }),
+          },
+          wait: async (_milliseconds, signal) => {
+            await waitForExternalState({
+              description: "the ANALYZE waits for the lock on its table",
+              intervalMs: 5,
+              read: async () =>
+                signal.aborted ||
+                (
+                  await fixture.observer<
+                    { waiting: boolean }[]
+                  >`SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid = ${fixture.pid} AND wait_event_type = 'Lock' AND query LIKE 'ANALYZE %') AS waiting`
+                ).at(0)?.waiting === true,
+            });
+          },
+        },
+      });
+      expect(outcome).toMatchObject({
+        type: "deferred",
+        attempt: "statistics_stopped",
+        tableName: fixture.table,
+      });
+      expect(await indexState(fixture)).toMatchObject({
+        valid: true,
+        ready: true,
+      });
+    });
+  });
+
+  test("a registered unit that completes clears its own stored count and leaves the others", async () => {
+    await withFixture(async (fixture) => {
+      const [first, second] = ONLINE_MIGRATION_INDEXES.filter(
+        ({ name }) =>
+          onlineStepLifecycle("index", name) === ONLINE_SCOPE.pending,
+      );
+      const [registered] = ONLINE_MIGRATION_REPAIRS;
+      if (!first || !second || !registered) {
+        throw new TypeError("Expected registered units");
+      }
+      const unitOf = (
+        kind: "index" | "repair",
+        { name, introducedBy }: Pick<OnlineRepair, "name" | "introducedBy">,
+      ) => ({ kind, name, introducedBy }) as const;
+      const built = unitOf("index", first);
+      const others = [
+        unitOf("index", second),
+        unitOf("repair", registered),
+        { kind: "statistics", name: first.tableName },
+      ] as const;
+      // A new instance for each step: a count lives in the database alone.
+      const stops = () =>
+        createPendingOnlineStops({
+          pool: {
+            reserve: async () =>
+              await Promise.resolve({
+                ...fixture.observation,
+                release: () => undefined,
+              }),
+          },
+        });
+      const units = [built, ...others];
+      try {
+        expect(await stops().counted()).toEqual([]);
+        for (const unit of units) {
+          expect(await stops().record(unit)).toBe(1);
+          expect(await stops().record(unit)).toBe(2);
+        }
+        expect(new Set(await stops().counted())).toEqual(
+          new Set(units.map(pendingOnlineUnitKey)),
+        );
+        await stops().clear(pendingOnlineUnitKey(built));
+        expect(new Set(await stops().counted())).toEqual(
+          new Set(others.map(pendingOnlineUnitKey)),
+        );
+        for (const unit of others) {
+          expect(await stops().record(unit)).toBe(3);
+        }
+        expect(await stops().record(built)).toBe(1);
+      } finally {
+        for (const unit of units) {
+          await stops().clear(pendingOnlineUnitKey(unit));
+        }
+      }
     });
   });
 
@@ -1372,6 +1659,7 @@ describe.skipIf(!enabled)("online index runner PostgreSQL 18 faults", () => {
       expect(await retire(watchdog)).toEqual({
         type: "deferred",
         step: fixture.name,
+        attempt: "stopped",
         retryAfterMs: fixture.gate.config.retryMs,
       });
       expect(watchdog.polls()).toBe(2);

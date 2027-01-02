@@ -24,6 +24,7 @@ export const DOCUMENT_REVIEW_RUN_ERROR_CODE_CONSTRAINT_VALIDATIONS =
       ({
         name: constraint.constraintName,
         introducedBy: constraint.introducedBy,
+        needsIndexes: [],
         readCompletion: async (connection) =>
           await readConstraintCompletion({
             connection,

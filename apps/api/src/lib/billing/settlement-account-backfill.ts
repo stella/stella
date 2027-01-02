@@ -288,6 +288,7 @@ const repairSellerSettlementBatch = async (
 export const SELLER_SETTLEMENT_ACCOUNTS_BACKFILL = {
   introducedBy: SETTLEMENT_ACCOUNTS_MIGRATION,
   name: "seller-settlement-accounts-backfill",
+  needsIndexes: [],
   readCompletion: async (connection) => {
     let lastId = ZERO_UUID;
     for (;;) {
@@ -482,6 +483,10 @@ const repairIssuedInvoiceSettlementBatch = async (
 export const ISSUED_INVOICE_SETTLEMENT_SNAPSHOT_BACKFILL = {
   introducedBy: SETTLEMENT_ACCOUNTS_MIGRATION,
   name: "issued-invoice-settlement-snapshot-backfill",
+  needsIndexes: [],
+  // It copies the account that one creates, once per invoice, and an invoice
+  // it has stamped no longer tells that one which currency to create.
+  needsRepairs: [SELLER_SETTLEMENT_ACCOUNTS_BACKFILL.name],
   readCompletion: async (connection) => {
     let lastId = ZERO_UUID;
     for (;;) {

@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 
 import type { Signal } from "@stll/db-load-gate/health";
+import { isStoppedByBusyWindow } from "@stll/db-load-gate/indicators";
 
 import type { RdsFreeStorageReading } from "../lib/db/ebs-balance-reader";
 import type { RequiredMigrationIndex } from "../lib/db/required-migration-index";
@@ -89,7 +90,49 @@ export type OnlineRepairCompletion =
  */
 export type OnlineMigrationOutcome =
   | { type: "complete" }
-  | { type: "deferred"; step: string; retryAfterMs: number; reason?: string };
+  | ({
+      type: "deferred";
+      step: string;
+      retryAfterMs: number;
+      reason?: string;
+    } & OnlineDeferredAttempt);
+
+/**
+ * What became of the work a deferral names. `stopped` work began and was
+ * cancelled, so a retry repeats it from the start; the drain bounds those
+ * retries. `not_started` work was held before it began, or at a durable
+ * checkpoint it resumes from, so waiting costs nothing and is never counted;
+ * a statement certain to have lost only its lock wait is such work.
+ * `statistics_stopped` names the ANALYZE of a table whose expression indexes
+ * are built: no work of the step itself was lost, so only the ANALYZE is
+ * counted, under its table.
+ */
+export const ONLINE_DEFERRED_ATTEMPT = {
+  stopped: "stopped",
+  notStarted: "not_started",
+  statisticsStopped: "statistics_stopped",
+} as const;
+type OnlineDeferredAttempt =
+  | {
+      attempt: typeof ONLINE_DEFERRED_ATTEMPT.stopped;
+    }
+  | {
+      attempt: typeof ONLINE_DEFERRED_ATTEMPT.notStarted;
+      /** A configured busy window held the work back, whatever else did. */
+      inBusyWindow?: true;
+    }
+  | {
+      attempt: typeof ONLINE_DEFERRED_ATTEMPT.statisticsStopped;
+      tableName: string;
+    };
+
+/** The attempt of work these admission signals held at its checkpoint. */
+export const attemptHeldBy = (
+  heldBy: readonly Signal[] = [],
+): Extract<OnlineDeferredAttempt, { attempt: "not_started" }> =>
+  isStoppedByBusyWindow(heldBy)
+    ? { attempt: ONLINE_DEFERRED_ATTEMPT.notStarted, inBusyWindow: true }
+    : { attempt: ONLINE_DEFERRED_ATTEMPT.notStarted };
 
 /** A code-owned step follows its source's live postcondition on every boot. */
 export type CodeOwnedOnlineStep = {
@@ -126,9 +169,38 @@ export type OnlineStepIntroduction = string | CodeOwnedOnlineStep;
  * `readCompletion` must hold for every row live code writes: a writer that
  * breaks it is the defect.
  */
+/**
+ * The earlier repairs whose result this one reads, or that it would keep from
+ * finishing: a non-empty list of repair names, or `{ none }` stating why
+ * neither touches what the other does. An empty list is refused by the type.
+ */
+export type OnlineRepairNeeds =
+  readonly [string, ...string[]] | { readonly none: string };
+
+/** The repair names `needsRepairs` declares, empty when absent or `{ none }`. */
+export const neededRepairNames = (
+  needsRepairs: OnlineRepairNeeds | undefined,
+): readonly string[] =>
+  needsRepairs === undefined || "none" in needsRepairs ? [] : needsRepairs;
+
 export type OnlineRepair = {
   introducedBy: OnlineStepIntroduction;
   name: string;
+  /**
+   * The online indexes this repair reads or installs on; an empty list states
+   * that it needs none. A pending drain does not start the repair while one of
+   * them is set aside, and names it as waiting for that index.
+   */
+  needsIndexes: readonly string[];
+  /**
+   * The earlier repairs whose result this one reads, or that it would keep
+   * from finishing: it does not start while one of them is unfinished. Order
+   * alone does not say so, because a repair that waits lets later ones pass.
+   * A data repair after another one of its migration states this: a non-empty
+   * list of repair names, or `{ none }` with the reason when neither touches
+   * what the other does.
+   */
+  needsRepairs?: OnlineRepairNeeds;
   readCompletion: (
     connection: OnlineMigrationConnection,
   ) => Promise<OnlineRepairCompletion>;
@@ -151,7 +223,7 @@ export type OnlineRepair = {
  */
 export type OnlineMaintenanceUnit = Omit<
   OnlineRepair,
-  "repair" | "readCompletion"
+  "repair" | "readCompletion" | "needsIndexes" | "needsRepairs"
 > & {
   /**
    * Whether the receipt the unit last recorded (null before its first run)

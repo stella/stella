@@ -156,6 +156,7 @@ export const createSearchHistoryCountryRepair = ({
   name: REPAIR_NAME,
   // Migration-owned: startup admits its durable pending checkpoint.
   introducedBy: INTRODUCED_BY,
+  needsIndexes: ["search_history_entries_legacy_documents_pending_idx"],
   readCompletion,
   repair: async (connection) => {
     const contentKey = readContentKey();

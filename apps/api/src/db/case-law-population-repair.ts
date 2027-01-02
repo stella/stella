@@ -19,6 +19,7 @@ import {
   createBackfillRuntime,
   decodeCheckpoint,
 } from "./backfill-runtime";
+import { attemptHeldBy } from "./online-migration-connection";
 import type { OnlineRepair } from "./online-migration-connection";
 
 const HOLD_RETRY_FLOOR_MS = 1000;
@@ -27,6 +28,7 @@ const HOLD_RETRY_FLOOR_MS = 1000;
 export const CASE_LAW_POPULATION_REPAIR = {
   introducedBy: "20261101022151_case_law_population_counts",
   name: CASE_LAW_POPULATION_SEED_REPAIR_NAME,
+  needsIndexes: [],
   readCompletion: async (connection) => {
     const row = (
       await connection.query(
@@ -106,6 +108,7 @@ export const CASE_LAW_POPULATION_REPAIR = {
         return {
           type: "deferred",
           step: CASE_LAW_POPULATION_SEED_REPAIR_NAME,
+          ...attemptHeldBy(pass.error.heldBy),
           retryAfterMs: Math.max(
             HOLD_RETRY_FLOOR_MS,
             (pass.error.holdUntil ?? 0) -

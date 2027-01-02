@@ -26,6 +26,7 @@ export const ORGANIZATION_ACCESS_STATE_CONSTRAINT_VALIDATIONS =
       ({
         name: constraintName,
         introducedBy,
+        needsIndexes: [],
         readCompletion: async (connection) =>
           await readConstraintCompletion({
             connection,

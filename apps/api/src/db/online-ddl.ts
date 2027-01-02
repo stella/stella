@@ -40,10 +40,12 @@ import { readDdlFunctionDeclaration } from "./online-ddl-functions";
 import type { OnlineDdlFunctionName } from "./online-ddl-functions";
 import { createOnlineIndexGate } from "./online-index-gate";
 import type { OnlineIndexGateOptions } from "./online-index-gate";
+import { ONLINE_DEFERRED_ATTEMPT } from "./online-migration-connection";
 import type {
   OnlineMigrationConnection,
   OnlineMigrationOutcome,
   OnlineRepair,
+  OnlineRepairNeeds,
 } from "./online-migration-connection";
 
 /** Module-private, so a statement is constructible and readable only here. */
@@ -66,6 +68,12 @@ export type LockTakingStatement = {
    * Keep this discriminator stable: execution budgets depend on this class.
    */
   readonly lockQueue: "beside_writers" | "blocks_writers";
+  /**
+   * `catalog_only` changes the catalog and reads no row, so one that runs out
+   * of its lock budget loses no work. `may_read_rows` can lose a lock wait
+   * after it began to read, and nothing PostgreSQL reports tells that apart.
+   */
+  readonly reach: "catalog_only" | "may_read_rows";
 };
 
 const POSTGRES_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]*$/u;
@@ -84,6 +92,7 @@ type LockTakingOptions = {
   tableName: string;
   text: string;
   lockQueue: LockTakingStatement["lockQueue"];
+  reach?: LockTakingStatement["reach"] | undefined;
 };
 
 type DedicatedTimeout = "lock_timeout" | "statement_timeout";
@@ -107,10 +116,12 @@ const lockTaking = ({
   tableName,
   text,
   lockQueue,
+  reach = "may_read_rows",
 }: LockTakingOptions): LockTakingStatement => ({
   [LOCK_TAKING]: text,
   tableName,
   lockQueue,
+  reach,
 });
 
 /** An index declared for the online phase, with its own build statement. */
@@ -230,9 +241,11 @@ const spliced = (text: string): string => {
 const accessExclusive = (
   tableName: string,
   statements: readonly string[],
+  reach?: LockTakingStatement["reach"],
 ): LockTakingStatement =>
   lockTaking({
     tableName,
+    reach,
     text: `DO ${BLOCK_TAG} BEGIN ${statements
       .map((statement) => `${spliced(statement)};`)
       .join(" ")} END ${BLOCK_TAG}`,
@@ -384,23 +397,29 @@ const dropPolicyText = (
 
 /** Policy DDL takes ACCESS EXCLUSIVE on its table. */
 export const createPolicy = (policy: PolicyDefinition): LockTakingStatement =>
-  accessExclusive(policy.tableName, [createPolicyText(policy)]);
+  accessExclusive(policy.tableName, [createPolicyText(policy)], "catalog_only");
 
 /** Changes the expressions of an existing policy; its role stays. */
 export const alterPolicy = (policy: PolicyDefinition): LockTakingStatement => {
   if (policy.using === undefined && policy.withCheck === undefined) {
     panic(`Policy ${policy.name} alteration changes no expression`);
   }
-  return accessExclusive(policy.tableName, [
-    `ALTER POLICY ${policyTarget(policy)}${policyExpressions(policy)}`,
-  ]);
+  return accessExclusive(
+    policy.tableName,
+    [`ALTER POLICY ${policyTarget(policy)}${policyExpressions(policy)}`],
+    "catalog_only",
+  );
 };
 
 export const dropPolicy = (
   policy: Pick<PolicyDefinition, "tableName" | "name">,
   options: { ifExists: boolean },
 ): LockTakingStatement =>
-  accessExclusive(policy.tableName, [dropPolicyText(policy, options)]);
+  accessExclusive(
+    policy.tableName,
+    [dropPolicyText(policy, options)],
+    "catalog_only",
+  );
 
 /**
  * Drops the policy of that name, if any, and creates `policy`, in one
@@ -408,19 +427,24 @@ export const dropPolicy = (
  * neither, whichever way the statement ends.
  */
 export const replacePolicy = (policy: PolicyDefinition): LockTakingStatement =>
-  accessExclusive(policy.tableName, [
-    dropPolicyText(policy, { ifExists: true }),
-    createPolicyText(policy),
-  ]);
+  accessExclusive(
+    policy.tableName,
+    [dropPolicyText(policy, { ifExists: true }), createPolicyText(policy)],
+    "catalog_only",
+  );
 
 /** ENABLE or FORCE ROW LEVEL SECURITY, each an ACCESS EXCLUSIVE ALTER TABLE. */
 export const setRowLevelSecurity = (
   tableName: string,
   mode: "enable" | "force",
 ): LockTakingStatement =>
-  accessExclusive(tableName, [
-    `ALTER TABLE "public".${quoteIdentifier(tableName)} ${mode.toUpperCase()} ROW LEVEL SECURITY`,
-  ]);
+  accessExclusive(
+    tableName,
+    [
+      `ALTER TABLE "public".${quoteIdentifier(tableName)} ${mode.toUpperCase()} ROW LEVEL SECURITY`,
+    ],
+    "catalog_only",
+  );
 
 /**
  * A call to a function declared `online` in `DDL_FUNCTIONS`, gated on the
@@ -515,6 +539,8 @@ type GatedTableSessionOptions = {
   /** How long one writer-blocking attempt may run, its lock wait included. */
   holdBudgetMs: number;
   onRetry: () => void;
+  /** The ladder ran out of lock waits before any statement began its work. */
+  onLockLostUnbegun: () => void;
 };
 
 const sessionOn = ({
@@ -523,9 +549,10 @@ const sessionOn = ({
   lockRetry,
   holdBudgetMs,
   onRetry,
-}: GatedTableSessionOptions): GatedTableSession => ({
-  query: async (query, params) => await connection.query(query, params),
-  run: async (statement) => {
+  onLockLostUnbegun,
+}: GatedTableSessionOptions): GatedTableSession => {
+  let completed = 0;
+  const run: GatedTableSession["run"] = async (statement) => {
     // The gate read the health of this table only.
     if (statement.tableName !== tableName) {
       panic(
@@ -535,6 +562,7 @@ const sessionOn = ({
     switch (statement.lockQueue) {
       case "beside_writers":
         await connection.execute(statement[LOCK_TAKING]);
+        completed += 1;
         return undefined;
       case "blocks_writers": {
         const now = lockRetry?.runtime.now ?? DEFAULT_LOCK_RETRY_RUNTIME.now;
@@ -601,6 +629,9 @@ const sessionOn = ({
           }
         })();
         if (outcome.type === "stop") {
+          if (statement.reach === "catalog_only" && completed === 0) {
+            onLockLostUnbegun();
+          }
           throw new OnlineLockRetryDeferred({
             message: "Online statement lock retry budget exhausted",
             reason: outcome.reason,
@@ -609,14 +640,21 @@ const sessionOn = ({
             cause: outcome.cause,
           });
         }
+        completed += 1;
         return undefined;
       }
       default:
         statement.lockQueue satisfies never;
         return panic("Unexpected online DDL lock queue class");
     }
-  },
-});
+  };
+  return {
+    query: async (query, params) => await connection.query(query, params),
+    run,
+  };
+};
+
+const IN_BUSY_WINDOW = { inBusyWindow: true } as const;
 
 /**
  * The one way the online phase runs a `LockTakingStatement`. A gate that
@@ -638,6 +676,7 @@ export const runGatedTableWork = async ({
   const onRetry = () => {
     statementRetries += 1;
   };
+  let isLockLostUnbegun = false;
   try {
     const runtime = createOnlineIndexGate({
       ...gate,
@@ -676,13 +715,19 @@ export const runGatedTableWork = async ({
                     lockRetry,
                     holdBudgetMs: runtime.writerHoldBudgetMs,
                     onRetry,
+                    onLockLostUnbegun: () => {
+                      isLockLostUnbegun = true;
+                    },
                   }),
                 );
               }),
             catch: (cause) => cause,
           });
           if (attempt.isOk()) {
-            return attempt.value;
+            // The gate reports any lost lock wait as work to retry.
+            return attempt.value === "retry" && isLockLostUnbegun
+              ? "wait"
+              : attempt.value;
           }
           if (attempt.error instanceof OnlineLockRetryDeferred) {
             return "retry";
@@ -698,11 +743,20 @@ export const runGatedTableWork = async ({
         // Waiting here would hold the migrate run for as long as the database
         // stays unhealthy; the next run re-reads the ledger first.
         case "retry":
-        case "wait":
           return {
             type: "deferred",
             step: target.name,
+            attempt: ONLINE_DEFERRED_ATTEMPT.stopped,
             retryAfterMs: runtime.retryAfterMs,
+          };
+        case "wait":
+        case "busy_window":
+          return {
+            type: "deferred",
+            step: target.name,
+            attempt: ONLINE_DEFERRED_ATTEMPT.notStarted,
+            retryAfterMs: runtime.retryAfterMs,
+            ...(outcome === "busy_window" ? IN_BUSY_WINDOW : {}),
           };
         default:
           outcome satisfies never;
@@ -750,6 +804,7 @@ export const createUngatedTableGateForTests = (
         lockRetry,
         holdBudgetMs: readOnlineIndexConfig().longHolderMs,
         onRetry: () => undefined,
+        onLockLostUnbegun: () => undefined,
       }),
     );
     return { type: "complete" };
@@ -1051,6 +1106,7 @@ const tenantKeyInstallation = (key: TenantKey): LockTakingStatement =>
   lockTaking({
     tableName: key.tableName,
     lockQueue: "blocks_writers",
+    reach: "catalog_only",
     text: `DO $tenant_key$
 DECLARE state record;
 BEGIN
@@ -1122,6 +1178,7 @@ export const ensureCheckConstraintNotValid = async ({
         lockTaking({
           tableName: constraint.tableName,
           lockQueue: "blocks_writers",
+          reach: "catalog_only",
           text: addCheckNotValidText(constraint),
         }),
       );
@@ -1178,9 +1235,12 @@ export const ensureTenantKey = async ({
 export const organizationKeyRepair = (
   key: TenantKey,
   introducedBy: string,
+  needsRepairs?: OnlineRepairNeeds,
 ): OnlineRepair => ({
   name: key.foreignKey.name,
   introducedBy,
+  needsIndexes: [key.index.name],
+  ...(needsRepairs === undefined ? {} : { needsRepairs }),
   readCompletion: async (connection) => {
     const state = await readTenantKeyState(connection, key);
     switch (state.type) {

@@ -119,6 +119,8 @@ export const createFunctionDependentIndexReindex = ({
     name: checkpointName,
     functionSignature,
     introducedBy: replacementRevision,
+    // It rebuilds the indexes its catalog read finds, and waits for none.
+    needsIndexes: [],
     readCompletion: async (connection) => {
       const progress = await readProgress(connection, checkpointName);
       return progress?.status === "complete"

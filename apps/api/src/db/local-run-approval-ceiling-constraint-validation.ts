@@ -20,6 +20,7 @@ export const LOCAL_RUN_APPROVAL_CEILING_CONSTRAINT_VALIDATIONS =
       ({
         name: constraint.constraintName,
         introducedBy: constraint.introducedBy,
+        needsIndexes: [],
         readCompletion: async (connection) =>
           await readConstraintCompletion({
             connection,

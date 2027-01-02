@@ -169,6 +169,29 @@ test("the help says what a deferred run reports and why it may be dispatched aga
   expect(help).toContain("Maintenance units: space-reclaim.");
 });
 
+test.each(["0", "", "-5", "1.5", "12345678", "soon"])(
+  "a drain told to end within %p seconds is refused before any configuration is read",
+  (seconds) => {
+    const child = Bun.spawnSync({
+      cmd: [
+        process.execPath,
+        "--no-env-file",
+        fileURLToPath(
+          new URL("drain-pending-online-units.ts", import.meta.url),
+        ),
+        `--within-seconds=${seconds}`,
+      ],
+      env: {},
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(child.exitCode).toBe(1);
+    expect(new TextDecoder().decode(child.stderr)).toContain(
+      "Usage: db:drain-pending-online [--maintenance-unit=<unit> | --within-seconds=<seconds>]",
+    );
+  },
+);
+
 test("an unknown maintenance unit is refused before any configuration is read", () => {
   const child = Bun.spawnSync({
     cmd: [

@@ -34,6 +34,7 @@ export const CASE_LAW_PARSED_SOURCE_CONSTRAINT = {
 export const CASE_LAW_PARSED_SOURCE_VALIDATION = {
   introducedBy: "20261022120000_case_law_batch_slots",
   name: CASE_LAW_PARSED_SOURCE_CONSTRAINT.constraintName,
+  needsIndexes: [],
   readCompletion: async (connection) =>
     await readConstraintCompletion({
       connection,

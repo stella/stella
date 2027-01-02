@@ -120,3 +120,55 @@ migrate run holds it, the drain retries later. `runNextPendingOnlineUnit` is
 the unit step it repeats. A repair a step reads complete is passed over for
 the rest of the drain; one whose read the disk balance holds waits with the
 held repairs.
+
+A unit the gate defers is set aside for a pause while the units after it
+build. One that never started waits the gate's delay, without limit. One that
+started and was stopped waits at least 30 seconds, then 5, 15 and 60 minutes;
+after the fifth stop it is set aside for the run with type `starts_spent`. The
+drain writes its `online.pending_unit_blocked` line at that moment, once, and
+exits 1 at the end. The count is kept in `database_backfill_states` as
+`pending-online-unit:<kind>:<name>` with the definition it was counted for, so
+a restarted drain counts on and a changed definition starts again at one. The
+next drain starts a set-aside unit once; completing it clears its count and no
+other. A count that cannot be read or written ends the run.
+
+A stop in the ANALYZE of a table counts for that table
+(`pending-online-unit:statistics:<table>`), not for the unit it ran in: a built
+index is built. A repair that needs an index with an expression on that table
+waits for the ANALYZE; every other unit starts without it. That count is
+cleared when a run ends without having set the ANALYZE aside.
+
+A policy, row-security or `NOT VALID` statement that only spent its lock
+budget, with no statement run before it, has not started. A validation or a
+declared function may lose a lock after it began, so it counts.
+
+Every repair states the indexes it reads or installs on in `needsIndexes`, an
+empty list for none. The corpus-wide pending-row backfills and the organization
+keys derive theirs; a `workspaceSized` walk and any other repair write them
+down. A repair that works from rows an earlier repair writes names that repair
+in `needsRepairs`. Registry order alone is not enough: a later repair runs
+while an earlier one is paused, held or set aside. A data repair after another
+one of its migration always states the field: a non-empty list of repair names,
+or `{ none }` carrying the reason when neither touches what the other does (an
+empty list is refused by the type); a repair that only validates constraints
+writes no row and states nothing. A `migrate` run that leaves a needed repair
+held logs any repair that needs it as pending with that reason, adds it to the
+held set so what needs it waits too, and goes on to the repairs after it. When
+an unfinished pending repair names a finalized repair, the drain checks and
+walks or waits on that finalized repair first so the pending one never runs
+before it is complete. A repair already read complete in a drain counts as met
+for every later repair that names it.
+
+A repair, an index that requires a repair and the drop of a replaced index all
+wait for what they need through one check: while that is set aside, the unit is
+not started and is named with type `waits_for_unit` and the unit it needs. One
+that is already complete waits for nothing.
+
+Once a unit spent its starts, the drain waits for the units that never started,
+or are held, for the longest configured busy window plus 60 minutes, then names
+each with type `still_waiting` and ends. The time counts from the last
+progress: a unit completed, stopped or set aside, or a held repair whose
+checkpoint moved. Waiting out a busy window does not count; waiting for load
+does. A unit set aside for its rows, or for a signal without an owner, sets no
+limit. `--within-seconds=<seconds>` ends any drain that way as soon as nothing
+can start before then.

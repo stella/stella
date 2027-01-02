@@ -13,6 +13,7 @@ export const DESKTOP_AI_ACTIONS_CONSTRAINT = {
 export const DESKTOP_AI_ACTIONS_CONSTRAINT_VALIDATION = {
   name: DESKTOP_AI_ACTIONS_CONSTRAINT.constraintName,
   introducedBy: DESKTOP_AI_ACTIONS_CONSTRAINT.introducedBy,
+  needsIndexes: [],
   readCompletion: async (connection) =>
     await readConstraintCompletion({
       connection,

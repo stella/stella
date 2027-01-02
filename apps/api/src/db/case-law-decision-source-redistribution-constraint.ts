@@ -18,6 +18,7 @@ export const CASE_LAW_DECISION_SOURCE_REDISTRIBUTION_CONSTRAINT = {
 export const CASE_LAW_DECISION_SOURCE_REDISTRIBUTION_VALIDATION = {
   name: CASE_LAW_DECISION_SOURCE_REDISTRIBUTION_CONSTRAINT.constraintName,
   introducedBy: INTRODUCED_BY,
+  needsIndexes: [],
   readCompletion: async (connection) =>
     await readConstraintCompletion({
       connection,

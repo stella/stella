@@ -16,6 +16,7 @@ export const CORRESPONDENCE_DROP_REASON_CONSTRAINT = {
 export const CORRESPONDENCE_DROP_REASON_CONSTRAINT_VALIDATION = {
   name: CORRESPONDENCE_DROP_REASON_CONSTRAINT.constraintName,
   introducedBy: CORRESPONDENCE_DROP_REASON_CONSTRAINT.introducedBy,
+  needsIndexes: [],
   readCompletion: async (connection) =>
     await readConstraintCompletion({
       connection,

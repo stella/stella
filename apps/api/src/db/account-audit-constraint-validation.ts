@@ -12,6 +12,7 @@ export const ACCOUNT_AUDIT_CONSTRAINT = {
 export const ACCOUNT_AUDIT_CONSTRAINT_VALIDATION = {
   name: ACCOUNT_AUDIT_CONSTRAINT.constraintName,
   introducedBy: ACCOUNT_AUDIT_CONSTRAINT.introducedBy,
+  needsIndexes: [],
   readCompletion: async (connection) =>
     await readConstraintCompletion({
       connection,

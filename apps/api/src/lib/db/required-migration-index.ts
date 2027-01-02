@@ -25,3 +25,16 @@ export const isSameIndexDefinition = (
 ): boolean =>
   left.isUnique === right.isUnique &&
   left.definitionBody === right.definitionBody;
+
+/** A key list of names alone, each with its operator class and order. */
+const COLUMN_KEYS =
+  /^ON \S+ USING \w+ \((?:"[^"]+"|\w+)(?: [\w."]+)*(?:, (?:"[^"]+"|\w+)(?: [\w."]+)*)*\)(?: |$)/u;
+
+/**
+ * Whether every key of an index is a column, read from the definition body as
+ * Postgres prints it. An expression is always printed with a parenthesis, its
+ * own or that of its function call.
+ */
+export const indexesOnlyColumns = (
+  definitionBody: RequiredMigrationIndex["definitionBody"],
+): boolean => COLUMN_KEYS.test(definitionBody);

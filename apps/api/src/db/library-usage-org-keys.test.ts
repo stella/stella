@@ -118,13 +118,19 @@ test("a deferral between installation and validation resumes at the validation",
     run: async (request) => {
       steps.push(request.kind);
       return request.kind === "index_build"
-        ? { type: "deferred", step: request.target.name, retryAfterMs: 1 }
+        ? {
+            type: "deferred",
+            step: request.target.name,
+            attempt: "not_started",
+            retryAfterMs: 1,
+          }
         : await ungated.run(request);
     },
   };
   expect(await SKILL_REPAIR?.repair(connection, holdingValidation)).toEqual({
     type: "deferred",
     step: SKILL_KEY.foreignKey.name,
+    attempt: "not_started",
     retryAfterMs: 1,
   });
   expect(steps).toEqual(["index_repair", "index_build"]);

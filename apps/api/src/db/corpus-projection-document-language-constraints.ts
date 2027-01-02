@@ -46,6 +46,7 @@ export const CORPUS_PROJECTION_DOCUMENT_LANGUAGE_CONSTRAINT_VALIDATIONS =
       ({
         name: constraint.constraintName,
         introducedBy: constraint.introducedBy,
+        needsIndexes: [],
         readCompletion: async (connection) =>
           await readConstraintCompletion({
             connection,

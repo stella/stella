@@ -12,6 +12,7 @@ import {
   AUTOVACUUM_SQL,
   autovacuumOnTarget,
   busyWindow,
+  isStoppedByBusyWindow,
   LONG_TRANSACTION_SQL,
   longTransaction,
 } from "@stll/db-load-gate/indicators";
@@ -597,7 +598,7 @@ export const createOnlineIndexGate = ({
     statement:
       | string
       | ((guardedConnection: OnlineMigrationConnection) => Promise<void>),
-  ): Promise<"done" | "retry" | "wait"> => {
+  ): Promise<"done" | "retry" | "wait" | "busy_window"> => {
     const start = decideStart(
       await readIndexStartVerdict({
         observer,
@@ -611,7 +612,9 @@ export const createOnlineIndexGate = ({
     );
     if (start.decision === "wait") {
       markHeld(start);
-      return "wait";
+      return isStoppedByBusyWindow(start.verdict.signals)
+        ? "busy_window"
+        : "wait";
     }
     if (!sessionIsActive()) {
       return panic("Cannot reuse a terminated online index session");

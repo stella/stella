@@ -188,6 +188,7 @@ export const createContactVatIdRepair = (
 ): MigrationOwnedOnlineRepair => ({
   introducedBy: "20261103061500_contact_vat_id_check",
   name: CONTACT_VAT_ID_REPAIR_NAME,
+  needsIndexes: [],
   readCompletion: async (connection) =>
     await readConstraintCompletion({
       connection,

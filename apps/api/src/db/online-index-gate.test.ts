@@ -787,9 +787,9 @@ describe("online index gate", () => {
           record.event === "database_load_gate_held_too_long",
       );
     try {
-      expect(await harness.gate.attempt(statement)).toBe("wait");
+      expect(await harness.gate.attempt(statement)).toBe("busy_window");
       harness.advanceClock(15 * 60_000);
-      expect(await harness.gate.attempt(statement)).toBe("wait");
+      expect(await harness.gate.attempt(statement)).toBe("busy_window");
       expect(alerts()).toEqual([]);
       harness.advanceClock(15 * 60_000);
       expect(await harness.gate.attempt(statement)).toBe("wait");
@@ -986,7 +986,7 @@ describe("online index gate", () => {
       readings: [ebs(90)],
       config: busyConfig,
     });
-    expect(await atStart.gate.attempt(statement)).toBe("wait");
+    expect(await atStart.gate.attempt(statement)).toBe("busy_window");
     expect(atStart.statements).not.toContain(statement);
     await atStart.gate.close();
 

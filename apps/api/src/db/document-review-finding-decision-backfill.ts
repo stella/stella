@@ -29,6 +29,7 @@ const DECISION_SQL = sqlCaseExpression({
 export const DOCUMENT_REVIEW_FINDING_DECISION_BACKFILL = {
   introducedBy: "20261028130100_document_review_finding_decision_history",
   name: "document-review-finding-decisions",
+  needsIndexes: [],
   readCompletion: async (connection) => {
     const pending = await connection.query(
       `SELECT finding.id ${PENDING_DECISIONS} LIMIT 1`,

@@ -538,6 +538,7 @@ export const BETTER_AUTH_OAUTH_RESOURCE_REPAIR = {
     owner: "src/db/better-auth-oauth-resource-repair.ts",
   },
   name: REPAIR_NAME,
+  needsIndexes: [],
   readCompletion,
   repair: async (connection: OnlineMigrationConnection) => {
     await repair(connection);

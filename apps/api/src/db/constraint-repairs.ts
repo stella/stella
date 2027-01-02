@@ -13,6 +13,7 @@ export const constraintRepairs = (
       ({
         name: constraint.constraintName,
         introducedBy,
+        needsIndexes: [],
         readCompletion: async (connection) =>
           await readConstraintCompletion({
             connection,

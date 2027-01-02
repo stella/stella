@@ -32,6 +32,7 @@ describe.skipIf(!enabled)("case-law population seed repair", () => {
         expect(outcome).toEqual({
           type: "deferred",
           step: CASE_LAW_POPULATION_SEED_REPAIR_NAME,
+          attempt: "not_started",
           retryAfterMs: expect.any(Number),
         });
       } finally {

@@ -111,7 +111,11 @@ type PendingRowWalk =
       firstPage: (owed: string) => string;
       probe: (owed: string) => string;
     }
-  | { workspaceSized: true };
+  | {
+      workspaceSized: true;
+      /** As `OnlineRepair["needsIndexes"]`: nothing here names them. */
+      needsIndexes: OnlineRepair["needsIndexes"];
+    };
 
 /** What the query-plan registry checks of a pending-row walk. */
 type PendingRowWalkPlan = {
@@ -326,6 +330,7 @@ type PendingRowBackfill = {
   /** What the pending rows wait for, as the phase reports it. */
   reason: string;
   batchSize: number;
+  needsRepairs?: NonNullable<OnlineRepair["needsRepairs"]>;
   /**
    * Probe only rows changed since the repair was last seen complete:
    * `changedSince(at)` is a predicate over `tableName` given `at`, a
@@ -353,6 +358,27 @@ const pageIndexOf = (walk: PendingRowPickWalk | PendingRowWalk) => {
     return walk.pick.pageIndex;
   }
   return "pageIndex" in walk ? walk.pageIndex : null;
+};
+
+/**
+ * The indexes a walk waits for: those a corpus walk reads its pages and its
+ * probe through, or those a workspace-sized one states.
+ */
+const needsIndexesOf = ({
+  walk,
+  watermark,
+}: {
+  walk: PendingRowBackfill["walk"];
+  watermark: PendingRowBackfill["watermark"] | undefined;
+}): readonly string[] => {
+  if ("workspaceSized" in walk) {
+    return walk.needsIndexes;
+  }
+  const pageIndex = "pick" in walk ? walk.pick.pageIndex : walk.pageIndex;
+  const probeIndex = watermark?.seek?.index;
+  return probeIndex === undefined || probeIndex === pageIndex
+    ? [pageIndex]
+    : [pageIndex, probeIndex];
 };
 
 /**
@@ -698,6 +724,10 @@ export const createPendingRowBackfill = (
   const repair = {
     name,
     introducedBy,
+    needsIndexes: needsIndexesOf({ walk, watermark }),
+    ...(config.needsRepairs === undefined
+      ? {}
+      : { needsRepairs: config.needsRepairs }),
     readCompletion: async (connection): Promise<OnlineRepairCompletion> => {
       // A pass that stopped on its way resumes, whatever the rows show.
       const open = await connection.query(

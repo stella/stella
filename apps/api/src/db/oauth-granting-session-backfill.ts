@@ -100,7 +100,7 @@ export const createOAuthGrantingSessionBackfill = ({
       reason:
         "grants authorized before their session was recorded await the session their refresh tokens name",
       batchSize,
-      walk: { workspaceSized: true },
+      walk: { workspaceSized: true, needsIndexes: [] },
       batch: async ({ tx, size, cursor }) => {
         const { lastId, filled } = decodeBatch(
           (

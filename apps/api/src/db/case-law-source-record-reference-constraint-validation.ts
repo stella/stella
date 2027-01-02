@@ -27,6 +27,7 @@ export const CASE_LAW_SOURCE_RECORD_REFERENCE_CONSTRAINT_VALIDATIONS =
       ({
         introducedBy: INTRODUCED_BY,
         name: constraint.constraintName,
+        needsIndexes: [],
         readCompletion: async (connection) =>
           await readConstraintCompletion({
             connection,

@@ -37,6 +37,7 @@ export const FILE_LIFECYCLE_CONSTRAINT_VALIDATIONS =
       ({
         introducedBy,
         name: constraintName,
+        needsIndexes: [],
         readCompletion: async (connection) =>
           await readConstraintCompletion({
             connection,

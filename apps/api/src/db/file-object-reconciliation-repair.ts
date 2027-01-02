@@ -152,6 +152,7 @@ export const createFileObjectReconciliationRepair = (
 ): OnlineRepair => ({
   introducedBy: "20261120170300_file_reservation_reconciliation_state",
   name: REPAIR_NAME,
+  needsIndexes: ["organization_file_objects_active_reconcile_idx"],
   readCompletion,
   repair: async (connection, tables) => {
     // Fresh and repaired databases have no data work or metric source.

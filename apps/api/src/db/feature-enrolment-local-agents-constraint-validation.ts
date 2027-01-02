@@ -23,6 +23,7 @@ export const FEATURE_ENROLMENT_LOCAL_AGENTS_CONSTRAINT_VALIDATIONS =
       ({
         name: constraint.constraintName,
         introducedBy: constraint.introducedBy,
+        needsIndexes: [],
         readCompletion: async (connection) =>
           await readConstraintCompletion({
             connection,

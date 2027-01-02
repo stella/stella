@@ -28,6 +28,7 @@ export const INVOICE_CORRECTION_CONSTRAINT_VALIDATIONS =
       ({
         name: constraint.constraintName,
         introducedBy: INTRODUCED_BY,
+        needsIndexes: [],
         readCompletion: async (connection) =>
           await readConstraintCompletion({
             connection,

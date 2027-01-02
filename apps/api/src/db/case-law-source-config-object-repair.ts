@@ -29,6 +29,7 @@ const hasLegacyStringConfig = async (connection: OnlineMigrationConnection) =>
 export const CASE_LAW_SOURCE_CONFIG_OBJECT_REPAIR = {
   introducedBy: "20261031200638_case_law_source_ingestion_config_grant",
   name: "case_law_source_string_config",
+  needsIndexes: [],
   readCompletion: async (connection) =>
     (await hasLegacyStringConfig(connection))
       ? {

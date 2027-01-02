@@ -51,6 +51,7 @@ export const SANCTIONS_MONITORING_CONSTRAINT_VALIDATIONS =
       ({
         introducedBy,
         name: constraintName,
+        needsIndexes: [],
         readCompletion: async (connection) =>
           await readConstraintCompletion({
             connection,

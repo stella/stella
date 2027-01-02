@@ -217,6 +217,7 @@ const DEFERRING_GATE: OnlineTableGate = {
   run: async ({ target }) => ({
     type: "deferred",
     step: target.name,
+    attempt: "not_started",
     retryAfterMs: 2,
   }),
 };
@@ -294,6 +295,7 @@ test("a load hold mid-walk defers with its checkpoint pending, and the next pass
   expect(deferred).toEqual({
     type: "deferred",
     step: REPAIR_NAME,
+    attempt: "not_started",
     retryAfterMs: held.holdUntil - heldAt,
   });
   expect(held.holdUntil - heldAt).toBeGreaterThanOrEqual(1000);
@@ -463,7 +465,12 @@ test("a walk that keeps losing the citation graph lock defers with nothing durab
       graphLock.connection,
       createUngatedTableGateForTests(graphLock.connection),
     ),
-  ).toEqual({ type: "deferred", step: REPAIR_NAME, retryAfterMs: 1000 });
+  ).toEqual({
+    type: "deferred",
+    step: REPAIR_NAME,
+    attempt: "not_started",
+    retryAfterMs: 1000,
+  });
   expect(await walkCursor()).toBeUndefined();
   expect(await clearedTotal()).toBe(0);
   expect(await constraintState()).toBeNull();
@@ -497,7 +504,12 @@ test("a first pass whose emptiness probe loses its lock wait defers instead of f
       probe.connection,
       createUngatedTableGateForTests(probe.connection),
     ),
-  ).toEqual({ type: "deferred", step: REPAIR_NAME, retryAfterMs: 1000 });
+  ).toEqual({
+    type: "deferred",
+    step: REPAIR_NAME,
+    attempt: "not_started",
+    retryAfterMs: 1000,
+  });
   expect(await walkCursor()).toBeUndefined();
   expect(await constraintState()).toBeNull();
 });

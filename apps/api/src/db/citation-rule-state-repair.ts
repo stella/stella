@@ -61,7 +61,11 @@ import {
   validateOnlineConstraints,
 } from "./online-ddl";
 import type { OnlineCheckConstraint, OnlineTableGate } from "./online-ddl";
-import { onlineMigrationParams } from "./online-migration-connection";
+import {
+  attemptHeldBy,
+  ONLINE_DEFERRED_ATTEMPT,
+  onlineMigrationParams,
+} from "./online-migration-connection";
 import type {
   MigrationOwnedOnlineRepair,
   OnlineMigrationConnection,
@@ -237,6 +241,7 @@ const nowMs = () => Temporal.Now.instant().epochMilliseconds;
 const LOCK_WAIT_DEFERRAL = {
   type: "deferred",
   step: REPAIR_NAME,
+  attempt: ONLINE_DEFERRED_ATTEMPT.notStarted,
   retryAfterMs: RETRY_FLOOR_MS,
 } as const satisfies OnlineMigrationOutcome;
 
@@ -255,6 +260,7 @@ const walk = async (
       return {
         type: "deferred",
         step: REPAIR_NAME,
+        ...attemptHeldBy(error.heldBy),
         retryAfterMs: Math.max(
           RETRY_FLOOR_MS,
           (error.holdUntil ?? 0) - (options.clock ?? nowMs)(),
@@ -311,6 +317,7 @@ export const createCitationRuleStateRepair = (
 ): MigrationOwnedOnlineRepair => ({
   introducedBy: "20261207140000_case_law_citation_rule_state",
   name: REPAIR_NAME,
+  needsIndexes: [],
   readCompletion,
   repair: async (connection, tables) => {
     if ((await presenceOf(connection)) === "valid") {

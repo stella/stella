@@ -73,6 +73,7 @@ export const createCorpusProjectionAppliedRevisionSettledRepair = (
 ): MigrationOwnedOnlineRepair => ({
   introducedBy: "20261107183000_corpus_projection_revision_settled",
   name: REPAIR_NAME,
+  needsIndexes: [],
   readCompletion: async (connection) => {
     const checkpoint = (
       await connection.query(READ_CHECKPOINT_SQL, [REPAIR_NAME])

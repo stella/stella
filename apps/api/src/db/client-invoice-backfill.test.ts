@@ -137,6 +137,7 @@ test.each(["fresh", "unique attached"] as const)(
       run: async () => ({
         type: "deferred",
         step: "client-invoice-tenant-key",
+        attempt: "not_started",
         retryAfterMs: 1,
       }),
     });
