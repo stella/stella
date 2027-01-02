@@ -7,6 +7,7 @@ import { alias } from "drizzle-orm/pg-core";
 import {
   isEligibleLegislationExpression,
   LEGISLATION_IDENTITY_MODES,
+  LEGISLATION_WINDOW_DISPOSITION_BASES,
   openClaimCutoff,
 } from "@stll/api-contract/legislation-expression";
 import type { LegislationWindowDispositionBasis } from "@stll/api-contract/legislation-expression";
@@ -516,46 +517,96 @@ const statedClassification = (
 };
 
 /**
- * The withdrawals a live listing of the version lifts: those that say only
- * that the publisher stopped listing it (or kept it out of the corpus), which
- * a listing now answers. A withdrawal for any other reason is the census's to
- * lift, whatever a writer sees.
+ * Whether a live listing of the version lifts its withdrawal. It does where
+ * the withdrawal says only that the publisher stopped listing the version (or
+ * kept it out of the corpus), which a listing now answers. A withdrawal for
+ * any other reason is the census's to lift, whatever a writer sees. Total over
+ * the reasons, so one added there does not compile until it is decided here.
  */
-const LIFTED_BY_A_LIVE_LISTING: readonly LegislationWindowDispositionBasis[] = [
-  "publisher-unlisted",
-  "listed-not-stored",
-];
+const LIFTED_BY_A_LIVE_LISTING = {
+  "publisher-unlisted": true,
+  "listed-not-stored": true,
+  "deferred-promulgated": false,
+  "taken-down": false,
+} as const satisfies Record<
+  (typeof LEGISLATION_WINDOW_DISPOSITION_BASES)["withdrawn"][number],
+  boolean
+>;
+
+const LIFTABLE_WITHDRAWAL_BASES: readonly LegislationWindowDispositionBasis[] =
+  LEGISLATION_WINDOW_DISPOSITION_BASES.withdrawn.filter(
+    (basis) => LIFTED_BY_A_LIVE_LISTING[basis],
+  );
 
 /**
- * What the row will say the version is: what the input states, unless the
- * stored row is a withdrawal this observation cannot lift. Then the row keeps
- * exactly what it holds (kind, disposition and basis), and only its payload is
- * refreshed. Only an observation declared `live` lifts one: a snapshot, a
- * replay of a stored payload, or a writer that states no origin proves what
- * the publisher listed at some point, not now. Nor does one that brings no
- * document lift the withdrawal of a row that keeps its own: the withdrawal
- * took that text from readers, and only a text read again gives one back.
+ * Whether this observation returns a withdrawn row to readers. Only one
+ * declared `live` does: a snapshot, a replay of a stored payload, or a writer
+ * that states no origin proves what the publisher listed at some point, not
+ * now. Nor does one that brings no document lift the withdrawal of a row that
+ * keeps its own: the withdrawal took that text from readers, and only a text
+ * read again gives one back. Nor one whose document comes without an original
+ * where the row has one: its words would stand beside an original they were
+ * not read from.
  */
-const storedClassification = (
+const liftsWithdrawal = (
   revision: LegislationRevision,
-  stated: LegislationExpressionClassification,
   existing: StoredVersion | undefined,
-): LegislationExpressionClassification => {
-  if (existing?.windowDisposition !== "withdrawn") {
-    return stated;
+): boolean =>
+  existing?.windowDisposition === "withdrawn" &&
+  revision.origin === "live" &&
+  !keepsStoredDocument(existing, revision) &&
+  (!revision.carriesDocument ||
+    revision.carriesOriginal ||
+    existing.sourceRawS3Key === null) &&
+  existing.windowDispositionBasis !== null &&
+  LIFTABLE_WITHDRAWAL_BASES.includes(existing.windowDispositionBasis);
+
+/** What the stored wording says of a visit's reading, its withdrawal aside. */
+type WordingComparison = "ordinary" | "publish" | "hold";
+
+/**
+ * What a visit does with the version's words, and what the row will say the
+ * version is. Lifting a withdrawal always publishes the visit's own reading:
+ * it is a kind of its own, so it can never also be a hold.
+ */
+type VersionDecision = {
+  type: "lift" | "publish" | "hold";
+  classification: LegislationExpressionClassification;
+};
+
+type DecideVersionOptions = {
+  revision: LegislationRevision;
+  stated: LegislationExpressionClassification;
+  existing: StoredVersion | undefined;
+  wording: WordingComparison;
+};
+
+/**
+ * The one place a version is decided, before the payload write and again from
+ * the locked row. The row says what the input states, unless it is a
+ * withdrawal this observation cannot lift. Then the row keeps exactly what it
+ * holds (kind, disposition and basis), and only its payload is refreshed.
+ */
+const decideVersion = ({
+  revision,
+  stated,
+  existing,
+  wording,
+}: DecideVersionOptions): VersionDecision => {
+  if (liftsWithdrawal(revision, existing)) {
+    return { type: "lift", classification: stated };
   }
-  const lifted =
-    revision.origin === "live" &&
-    !keepsStoredDocument(existing, revision) &&
-    existing.windowDispositionBasis !== null &&
-    LIFTED_BY_A_LIVE_LISTING.includes(existing.windowDispositionBasis);
-  return lifted
-    ? stated
-    : {
-        expressionKind: existing.expressionKind,
-        windowDisposition: existing.windowDisposition,
-        windowDispositionBasis: existing.windowDispositionBasis,
-      };
+  return {
+    type: wording === "hold" ? "hold" : "publish",
+    classification:
+      existing?.windowDisposition === "withdrawn"
+        ? {
+            expressionKind: existing.expressionKind,
+            windowDisposition: existing.windowDisposition,
+            windowDispositionBasis: existing.windowDispositionBasis,
+          }
+        : stated,
+  };
 };
 
 const hasStoredClassification = (
@@ -1285,11 +1336,12 @@ const comparePublisherWording = async ({
   scopedDb: ScopedDb;
   inlineScripts: LegislationInlineScripts | undefined;
   readSourceRaw: StoredRawResultReader | undefined;
-}): Promise<"ordinary" | "publish" | "hold" | "unproven"> => {
+}): Promise<WordingComparison | "unproven"> => {
   if (!revision.carriesDocument || input.origin === "stored-raw-replay") {
     return "ordinary";
   }
-  if (!stored?.holdsDocument) {
+  // Only words a reader is shown are kept over a new reading of them.
+  if (!stored?.holdsDocument || liftsWithdrawal(revision, stored)) {
     return "publish";
   }
   const { sourceRaw, sourceId } = input;
@@ -1354,11 +1406,14 @@ const comparePublisherWording = async ({
   return before === after ? "hold" : "publish";
 };
 
+/** Everything a comparison and the decision on it read from the stored row. */
 const sameWordingEvidence = (
   before: StoredVersion | undefined,
   locked: StoredVersion | undefined,
 ) =>
   before?.id === locked?.id &&
+  before?.windowDisposition === locked?.windowDisposition &&
+  before?.windowDispositionBasis === locked?.windowDispositionBasis &&
   before?.holdsDocument === locked?.holdsDocument &&
   before?.sourceHash === locked?.sourceHash &&
   before?.sourceRawS3Key === locked?.sourceRawS3Key &&
@@ -1366,8 +1421,9 @@ const sameWordingEvidence = (
     locked?.metadata?.["inlineScriptVersion"];
 
 type CommitLegislationVersionOptions = {
+  /** The row `wording` was compared with. */
   compared: StoredVersion | undefined;
-  reading: "ordinary" | "publish" | "hold";
+  wording: WordingComparison;
   documentId: SafeId<"legislationDocument">;
   order: bigint;
   stated: LegislationExpressionClassification;
@@ -1383,21 +1439,20 @@ const publishVersionTx = async (
     revision,
     row,
     sourceRaw,
-    decided,
+    decision: { type: decisionType, classification: decided },
     windows,
     documentId,
     order,
     pointers,
-    reading,
     sourceHash,
   }: Pick<
     CommitLegislationVersionOptions,
-    "sourceRaw" | "reading" | "documentId" | "order"
+    "sourceRaw" | "documentId" | "order"
   > & {
     input: LegislationRevision["input"];
     revision: LegislationRevision;
     row: StoredVersion | undefined;
-    decided: LegislationExpressionClassification;
+    decision: VersionDecision;
     windows: ClosedWorkWindows;
     pointers: LegislationRevisionProjection["pointers"];
     sourceHash: string;
@@ -1436,7 +1491,7 @@ const publishVersionTx = async (
     id: documentId,
     stated: decidedValues,
     windows,
-    operation: reading === "hold" ? "hold" : standardWrite,
+    operation: decisionType === "hold" ? "hold" : standardWrite,
   });
 };
 
@@ -1451,14 +1506,14 @@ const publishVersionTx = async (
  * inserting: a concurrent writer may have stored the version since, and then
  * its row is this version's row.
  *
- * The row is read again under its lock and the classification decided from
- * that read, not the one before the payload write: a withdrawal committed in
+ * The row is read again under its lock and the version decided from that
+ * read, not the one before the payload write: a withdrawal committed in
  * between is what the row now says, and a write decided from the older read
  * would lift it.
  */
 const commitLegislationVersion = async ({
   compared,
-  reading,
+  wording,
   documentId,
   order,
   stated,
@@ -1530,7 +1585,7 @@ const commitLegislationVersion = async ({
     }
     // The comparison happened before object writes, outside the transaction.
     // Retry if a concurrent writer replaced either side of its evidence.
-    if (reading !== "ordinary" && !sameWordingEvidence(compared, row)) {
+    if (wording !== "ordinary" && !sameWordingEvidence(compared, row)) {
       return { type: "moved", id: documentId, row } as const;
     }
     const lost = await lostAddressTx(tx, {
@@ -1547,7 +1602,13 @@ const commitLegislationVersion = async ({
       work: input,
       snapshot: input.amendments,
     });
-    const decided = storedClassification(revision, stated, row);
+    const decision = decideVersion({
+      revision,
+      stated,
+      existing: row,
+      wording,
+    });
+    const decided = decision.classification;
     const windows = await closeWorkWindowsTx(tx, {
       others,
       own: isEligibleLegislationExpression(decided)
@@ -1569,7 +1630,7 @@ const commitLegislationVersion = async ({
     }
     const sourceHash = revision.sourceHash(decided);
     if (
-      reading !== "hold" &&
+      decision.type !== "hold" &&
       row?.sourceHash === sourceHash &&
       canSkipStoredVersion(row, decided) &&
       samePointers(row, pointers) &&
@@ -1593,18 +1654,17 @@ const commitLegislationVersion = async ({
       revision,
       row,
       sourceRaw,
-      decided,
+      decision,
       windows,
       documentId,
       order,
       pointers,
-      reading,
       sourceHash,
     });
     await syncLegislationWorkIdentifiersTx(tx, input);
     await synchronizeProjectionTx(tx, projectionLock, documentId);
     return {
-      type: reading === "hold" ? "text-held-for-reread" : "published",
+      type: decision.type === "hold" ? "text-held-for-reread" : "published",
       id: documentId,
       inserted: row === undefined,
       classification: decided,
@@ -1966,7 +2026,7 @@ export const processLegislationDocument = async (
     return refusal;
   }
   const publish = async (existing: typeof found) => {
-    const reading = await comparePublisherWording({
+    const wording = await comparePublisherWording({
       scopedDb,
       revision,
       input: revisionInput,
@@ -1974,11 +2034,12 @@ export const processLegislationDocument = async (
       inlineScripts,
       readSourceRaw,
     });
-    if (reading === "unproven") {
+    if (wording === "unproven") {
       return { type: "publisher-wording-unproven" } as const;
     }
+    const decision = decideVersion({ revision, stated, existing, wording });
     const raw =
-      reading === "hold" && existing !== undefined
+      decision.type === "hold" && existing !== undefined
         ? { status: "stored" as const, value: existing }
         : await storeSourceRaw({
             input: revisionInput,
@@ -1992,13 +2053,12 @@ export const processLegislationDocument = async (
       return { type: "source-raw-write-failed" } as const;
     }
     const documentId = existing?.id ?? createSafeId<"legislationDocument">();
-    const classification = storedClassification(revision, stated, existing);
     const stored = existing === undefined ? null : storedCorpusWrite(existing);
     const uploaded =
-      reading === "hold" || corpusMode === "off"
+      decision.type === "hold" || corpusMode === "off"
         ? Result.ok({
             type: "projected" as const,
-            projection: revision.withoutCorpusWrite(classification),
+            projection: revision.withoutCorpusWrite(decision.classification),
           })
         : (
             await Result.tryPromise(
@@ -2006,7 +2066,7 @@ export const processLegislationDocument = async (
                 await revision.writeCorpus({
                   documentId,
                   stored,
-                  classification,
+                  classification: decision.classification,
                   askForUnheld: async (addresses) =>
                     await askForUnheldCorpusAddresses(scopedDb, addresses),
                   write: writeCorpus,
@@ -2034,7 +2094,7 @@ export const processLegislationDocument = async (
       stated,
       sourceRaw: raw.value,
       compared: existing,
-      reading,
+      wording,
       projection,
       scopedDb,
     });

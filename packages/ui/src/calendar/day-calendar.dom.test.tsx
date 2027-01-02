@@ -631,6 +631,45 @@ describe("DayCalendar", () => {
     await cleanup();
   });
 
+  test("a suggestion with a reason is off, says why and does nothing when pressed", async () => {
+    const activated: string[] = [];
+    const { cleanup, container } = await renderCalendar({
+      columns: [
+        {
+          ...entriesColumn,
+          blocks: [
+            {
+              accessibleLabel: "Suggested: Service agreement, 1.0 h",
+              disabledReason: "Update to enter time",
+              endMs: at(9, 5),
+              id: "suggestion-off",
+              kind: "entry",
+              onActivate: () => {
+                activated.push("suggestion-off");
+              },
+              startMs: at(8, 5),
+              state: "suggestion",
+              title: "Service agreement",
+              tone: { type: "neutral" },
+            },
+          ],
+        },
+      ],
+    });
+    const suggestion = container.querySelector<HTMLButtonElement>(
+      '[data-block-id="suggestion-off"]',
+    );
+    expect(suggestion?.getAttribute("aria-disabled")).toBe("true");
+    expect(
+      container.querySelector(
+        `[id="${suggestion?.getAttribute("aria-describedby") ?? ""}"]`,
+      )?.textContent,
+    ).toBe("Update to enter time");
+    await act(async () => suggestion?.click());
+    expect(activated).toEqual([]);
+    await cleanup();
+  });
+
   test("a committed selection anchors the caller's panel in another column", async () => {
     const { cleanup, container } = await renderCalendar({
       selection: {

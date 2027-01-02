@@ -4,17 +4,14 @@
 
 import type { ReactNode } from "react";
 
-import {
-  ButtonFace,
-  SearchFieldFace,
-  SegmentedIconToggleFace,
-} from "@stll/ui/control-face";
+import { ButtonFace, SegmentedIconToggleFace } from "@stll/ui/control-face";
 import { Rows2Icon, Rows3Icon, UploadIcon } from "@stll/ui/icons";
 import { Skeleton } from "@stll/ui/skeleton";
 import { cn } from "@stll/ui/utils";
 
 import {
   CollectionCreateContent,
+  CollectionSearchFieldFace,
   CollectionToolbarShell,
 } from "@/components/collection-toolbar.pending";
 import { PendingText } from "@/components/pending-text";
@@ -46,11 +43,12 @@ export const TemplateListHeading = () => (
   </h1>
 );
 
-/** The import button's content: the glyph, and its name from `sm`. */
+/** The import button's content: the glyph, and its name in the widest row,
+ *  so a chosen tag and the search keep their room. */
 export const TemplateImportContent = ({ label }: { label: ReactNode }) => (
   <>
     <UploadIcon />
-    <span className="hidden sm:inline">{label}</span>
+    <span className="hidden @2xl/collection-toolbar:inline">{label}</span>
   </>
 );
 
@@ -145,7 +143,7 @@ export const TemplateListPending = ({
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1 flex-col md:border-s">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col md:border-s">
         <TemplateListHeading />
         <CollectionToolbarShell
           create={
@@ -176,13 +174,9 @@ export const TemplateListPending = ({
             )
           }
           search={
-            <SearchFieldFace
-              // COLLECTION_SEARCH_FIELD_CLASS, inline so the design lint reads it.
-              className="min-w-0 flex-1 sm:w-64 sm:max-w-[40%] sm:flex-none"
-              size="sm"
-            >
+            <CollectionSearchFieldFace>
               <PendingText barClassName="w-24" id="templates.searchTemplates" />
-            </SearchFieldFace>
+            </CollectionSearchFieldFace>
           }
           slot={TEMPLATE_TOOLBAR_SLOT}
           view={

@@ -7,5 +7,7 @@
   "activity setup is not available here": "windowRefused",
   "clipboard history is not available here": "windowRefused",
   "clipboard settings are not available here": "windowRefused",
-  "billing draft request failed": "billingRequestFailed"
+  "billing draft request failed": "billingRequestFailed",
+  "Registry search is unavailable": "serverUnreachable",
+  "Registry response failed": "serverUnreachable"
 }

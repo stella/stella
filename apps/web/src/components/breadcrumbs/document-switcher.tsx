@@ -114,6 +114,7 @@ export const DocumentSwitcher = ({
     changeOpen(false);
     detached(
       downloadTabFile({
+        content: "screen",
         target:
           current && canEdit
             ? {

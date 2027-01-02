@@ -29,6 +29,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { SearchField } from "@stll/ui/search-field";
 import { Tabs, TabsList, TabsTab } from "@stll/ui/tabs";
+import { TruncatedText } from "@stll/ui/truncated-text";
 import { useIsMobile } from "@stll/ui/use-mobile";
 import { cn } from "@stll/ui/utils";
 
@@ -173,14 +174,18 @@ const JurisdictionFilter = ({
   selected,
 }: JurisdictionFilterProps) => {
   const t = useTranslations();
+  const format = useFormatter();
   const [query, setQuery] = useState("");
   const fieldRef = useRef<HTMLInputElement>(null);
+  const isNarrowed = selected.size > 0;
+  const chosen = [...selected].toSorted().join(", ");
+  const name = t("onboarding.stepJurisdiction");
   return (
     <Popover>
       <PopoverTrigger
         render={
           <Button
-            aria-label={t("onboarding.stepJurisdiction")}
+            aria-label={isNarrowed ? `${name}: ${chosen}` : name}
             size="xs"
             variant="ghost"
           />
@@ -189,11 +194,17 @@ const JurisdictionFilter = ({
         <GlobeIcon />
         <CollectionMenuTriggerContent
           label={
-            <bdi>
-              {selected.size === 0
-                ? t("common.all")
-                : [...selected].toSorted().join(", ")}
-            </bdi>
+            <>
+              {/* A narrow row says how many are chosen, a wide one which. */}
+              {isNarrowed && (
+                <span className="tabular-nums @xl/collection-toolbar:hidden">
+                  {format.number(selected.size)}
+                </span>
+              )}
+              <TruncatedText className="hidden max-w-24 @xl/collection-toolbar:inline-block">
+                <bdi>{isNarrowed ? chosen : t("common.all")}</bdi>
+              </TruncatedText>
+            </>
           }
         />
       </PopoverTrigger>

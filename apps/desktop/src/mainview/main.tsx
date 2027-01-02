@@ -37,7 +37,9 @@ import {
   describeError,
   DESKTOP_TELEMETRY_ERROR_CODES,
   DESKTOP_TELEMETRY_OPERATIONS,
+  DESKTOP_TELEMETRY_REASONS,
   desktopTelemetryWindowFromLabel,
+  failureReason,
   installDesktopErrorTelemetry,
   rejectionReason,
   reportDesktopError,
@@ -231,10 +233,16 @@ const removeAccountActivity = installAccountActivity({
   document,
   windowLabel: getCurrentWindow().label,
   recordUse: async () => await invoke("account_record_use"),
-  onFailure: () => {
+  onFailure: (rejection) => {
+    const reason = failureReason(rejection);
+    // The next use asks again, so an unanswered request needs no report.
+    if (reason === DESKTOP_TELEMETRY_REASONS.serverUnreachable) {
+      return;
+    }
     reportDesktopError({
       code: DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
       operation: DESKTOP_TELEMETRY_OPERATIONS.runtime,
+      reason,
       window: telemetryWindow,
     });
   },

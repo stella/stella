@@ -27,6 +27,7 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
 import type { DroppedFileTree } from "@/hooks/external-file-drop.logic";
+import { useTargetFolder } from "@/hooks/use-target-folder";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
 
@@ -38,32 +39,40 @@ import { useRoomUpload } from "./use-room-upload";
 type Props = {
   workspaceId: string;
   parentId: string | null;
-  disabled: boolean;
+  /** Why files cannot be added now, if they cannot. */
+  blockedReason: string | undefined;
 };
 
 export const DataRoomImport = (props: Props) => (
   <dataRoomCatalog.Provider fallback={null}>
-    <ImportDialog
-      key={JSON.stringify([props.workspaceId, props.parentId])}
-      {...props}
-    />
+    <ImportDialog key={props.workspaceId} {...props} />
   </dataRoomCatalog.Provider>
 );
 
-const ImportDialog = ({ workspaceId, parentId, disabled }: Props) => {
+const ImportDialog = ({ workspaceId, parentId, blockedReason }: Props) => {
   const t = useTranslations();
   const room = dataRoomCatalog.useTranslations();
   const [open, setOpen] = useState(false);
-  const { pending, upload } = useRoomUpload(workspaceId, parentId, () =>
+  const { targetFolderId, holdTargetFolder } = useTargetFolder({
+    workspaceId,
+    parentId,
+  });
+  const { pending, upload } = useRoomUpload(workspaceId, targetFolderId, () =>
     setOpen(false),
   );
-  const blocked = disabled || pending;
-  const reason = pending
-    ? t("workspaces.files.uploading")
-    : t("workspaces.files.uploadBlockedByWorkflow");
+  const reason = pending ? t("workspaces.files.uploading") : blockedReason;
+  const blocked = reason !== undefined;
 
   return (
-    <Dialog onOpenChange={setOpen} open={open}>
+    <Dialog
+      onOpenChange={(next) => {
+        if (next) {
+          holdTargetFolder();
+        }
+        setOpen(next);
+      }}
+      open={open}
+    >
       <DialogTrigger
         render={
           <Button
@@ -106,7 +115,7 @@ const ImportPanel = ({
   onImport,
 }: {
   blocked: boolean;
-  reason: string;
+  reason: string | undefined;
   onCancel: () => void;
   onImport: (tree: DroppedFileTree) => void;
 }) => {

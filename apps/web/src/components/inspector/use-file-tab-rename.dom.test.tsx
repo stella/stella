@@ -840,6 +840,7 @@ describe("confirmed file rename state", () => {
       throw new Error("Confirmed tab missing");
     }
     await downloadTabFile({
+      content: "screen",
       fieldId: renamed.id,
       fileName: renamed.fileName,
       workspaceId: renamed.workspaceId,
@@ -860,6 +861,7 @@ test("a Word download without a mounted host shows a download failure", async ()
   const toast = spyOn(stellaToast, "add");
   const capture = spyOn(getAnalytics(), "captureError");
   await downloadTabFile({
+    content: "screen",
     fieldId: "field-A",
     fileName: "draft.docx",
     workspaceId: "matter",
@@ -882,6 +884,7 @@ test("a stalled download reports the failure and a slow retry finishes while byt
   const errors: string[] = [];
   const request = async () =>
     await downloadTabFile({
+      content: "screen",
       fieldId: "field-A",
       fileName: "draft.md",
       workspaceId: "matter",
@@ -938,6 +941,7 @@ test("two simultaneous requests for an unreadable DOCX wait for one explicit dow
   try {
     const request = async () =>
       await downloadTabFile({
+        content: "screen",
         fieldId: "field-A",
         fileName: "draft.docx",
         workspaceId: "matter",
@@ -985,6 +989,7 @@ test("download errors preserve every admission refusal for all renditions", asyn
       const errors: unknown[] = [];
       try {
         await downloadTabFile({
+          content: "screen",
           fieldId: "field-refused",
           fileName: "refused.docx",
           workspaceId: "matter",
@@ -1016,6 +1021,7 @@ test.each(["original", "pdf"])(
       const errors: unknown[] = [];
       try {
         await downloadTabFile({
+          content: "screen",
           fieldId: "field-refused",
           fileName: "refused.docx",
           workspaceId: "matter",

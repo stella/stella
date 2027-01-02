@@ -1,4 +1,6 @@
 #!/bin/sh
+ulimit -c 0 || exit 1
+
 # The runner needs no AWS credentials: it moves archives through presigned
 # URLs and logs to stdout. Start the Lambda runtime without them, so no
 # process a skill's command can read holds them. The handler checks this

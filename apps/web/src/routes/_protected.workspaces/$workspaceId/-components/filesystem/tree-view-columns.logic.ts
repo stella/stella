@@ -1,6 +1,9 @@
+import { TOOLBAR_ROW_HEIGHT_PX } from "@stll/ui/layout-tokens";
+
+import { FILE_TREE_ROW_HEIGHT_PX } from "@/components/file-tree/file-tree.pending";
 import type { PendingTextKey } from "@/components/pending-text";
 import type { InternalPropertyId } from "@/components/workspaces/internal-ids.logic";
-import type { WorkspaceProperty } from "@/lib/types";
+import type { EntityKind, WorkspaceProperty } from "@/lib/types";
 
 /*
  * The filesystem view's geometry: its columns, their grid template and the
@@ -9,9 +12,26 @@ import type { WorkspaceProperty } from "@/lib/types";
  * columns and rows are the tree's own.
  */
 
-/** One tree row; the virtualizer's estimate and the face's row height. */
-export const FILESYSTEM_ROW_HEIGHT_PX = 48;
-export const FILESYSTEM_COMPACT_ROW_HEIGHT_PX = 72;
+/** A narrow list's file row: the name over a line of its details. */
+const COMPACT_FILE_ROW_HEIGHT_PX = 72;
+
+/**
+ * One row's height. The virtualizer's estimate, the row and the face's row all
+ * read it here: an estimate that differs moves the list as rows are measured.
+ */
+export const filesystemRowHeight = ({
+  compact,
+  kind,
+}: {
+  compact: boolean;
+  kind: EntityKind;
+}) => {
+  if (!compact) {
+    return FILE_TREE_ROW_HEIGHT_PX;
+  }
+  return kind === "folder" ? TOOLBAR_ROW_HEIGHT_PX : COMPACT_FILE_ROW_HEIGHT_PX;
+};
+
 export const FILESYSTEM_NAME_MIN_PX = 256;
 export const filesCompact = (width: number) => width > 0 && width < 624;
 
@@ -101,6 +121,8 @@ export const standardFilesHiddenProperties = (
 
 export const NAME_COL_ID = "__name__";
 export const DEFAULT_EXTRA_WIDTH_PX = 128;
+/** Room for the longest translated headers and the sort arrow. */
+const DEFAULT_UPDATED_AT_WIDTH_PX = 192;
 /** The narrowest a column gets, by a drag or by yielding to a narrow view. */
 export const MIN_COLUMN_WIDTH_PX = 80;
 /** The narrowest the Name column gets before the tree scrolls sideways. */
@@ -140,10 +162,14 @@ export const buildGridTemplate = (
   }
   const extraTracks = extraColumns.map(({ id }) => {
     const stored = widths[id];
+    const defaultWidth =
+      id === FILESYSTEM_UPDATED_AT_ID
+        ? DEFAULT_UPDATED_AT_WIDTH_PX
+        : DEFAULT_EXTRA_WIDTH_PX;
     return stored === undefined
       ? {
           minimumPx: MIN_COLUMN_WIDTH_PX,
-          track: `minmax(${MIN_COLUMN_WIDTH_PX}px, ${DEFAULT_EXTRA_WIDTH_PX}px)`,
+          track: `minmax(${MIN_COLUMN_WIDTH_PX}px, ${defaultWidth}px)`,
         }
       : { minimumPx: stored, track: `${stored}px` };
   });

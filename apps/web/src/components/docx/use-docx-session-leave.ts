@@ -1,7 +1,7 @@
 import { useRef } from "react";
 
 import { useRouter } from "@tanstack/react-router";
-import { Result, TaggedError } from "better-result";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
@@ -22,25 +22,21 @@ import {
   isDocxEditorReleaseFailed,
 } from "./docx-editor-host-store";
 import { docxEditorHostKey } from "./docx-editor-host.logic";
-import { writeDocumentCopy } from "./editor-snapshot";
 import type { FolioCollaborationRoom } from "./folio-collaboration-lifecycle";
 import type { DocxBrowserCollaboration } from "./use-docx-browser-collaboration";
+import {
+  copyUnavailable,
+  writeShownDocument,
+} from "./use-docx-download-source";
+import type { ShownDocument } from "./use-docx-download-source";
 import type { DocxEditorSurface } from "./use-docx-editor-viewport";
 import { useDocxSessionFinish } from "./use-docx-session-finish";
 import type { UseDocxSessionFinishOptions } from "./use-docx-session-finish";
 import type { EditSession } from "./use-edit-session";
 
-class DocumentCopyUnavailableError extends TaggedError(
-  "DocumentCopyUnavailableError",
-)<{
-  message: string;
-}> {}
-
 type UseDocxSessionLeaveOptions = UseDocxSessionFinishOptions & {
-  copySource: {
-    buffer: ArrayBuffer | undefined;
-    shapesAllowed: boolean | undefined;
-  };
+  copySource: ShownDocument["copySource"];
+  editorRef: ShownDocument["editorRef"];
   collaboration: Pick<
     DocxBrowserCollaboration,
     | "canEditCollaboratively"
@@ -182,25 +178,18 @@ export const useDocxSessionLeave = (options: UseDocxSessionLeaveOptions) => {
         : !isToldOfStoredText() && !(await goOn()),
   });
 
+  const shownDocument = {
+    isShared: options.collaboration.isCollaborativeEditing || hasUnsentText,
+    copySource: options.copySource,
+    editSession,
+    editorRef,
+    hasSessionChangesRef: options.hasSessionChangesRef,
+  };
   const saveCopy = async () => {
-    const written = await Result.tryPromise({
-      try: async () =>
-        await writeDocumentCopy(editorRef.current, {
-          ...options.copySource,
-          changed:
-            hasUnsentText ||
-            editSession.isDirty ||
-            options.hasSessionChangesRef.current,
-        }),
-      catch: (error) => error,
-    });
+    const written = await writeShownDocument(shownDocument);
     const saved = written.andThen((buffer) =>
-      buffer === null || previewFile === null
-        ? Result.err(
-            new DocumentCopyUnavailableError({
-              message: "The editor did not write a copy of the document.",
-            }),
-          )
+      previewFile === null
+        ? copyUnavailable("The document has no file to name the copy after.")
         : Result.try({
             try: () =>
               downloadFile(
@@ -230,6 +219,7 @@ export const useDocxSessionLeave = (options: UseDocxSessionLeaveOptions) => {
     leaveWithCopy,
     /** The text on screen as a file, written without the server. */
     screenCopy,
+    shownDocument,
     keptDocument:
       kept === null
         ? null

@@ -7,7 +7,7 @@ import type { KnowledgeTemplate } from "@/features/knowledge/views/templates/tem
 import messages from "@/i18n/langs/en.json";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/knowledge" });
-const { cleanup, fireEvent, render, screen } =
+const { act, cleanup, fireEvent, render, screen, waitFor } =
   await import("@testing-library/react");
 const { IntlProvider } = await import("use-intl");
 const { TooltipProvider } = await import("@stll/ui/tooltip");
@@ -120,6 +120,18 @@ describe("searching templates", () => {
       screen.getAllByRole("button", { name: "Clear search" }),
     ).toHaveLength(1);
   });
+});
+
+test("the chosen tag is named in full and shown on keyboard focus", async () => {
+  show();
+  fireEvent.click(screen.getByRole("button", { name: "bydlení" }));
+  const chip = screen.getByRole("button", { name: "Remove: bydlení" });
+  act(() => chip.focus());
+  await waitFor(() =>
+    expect(
+      document.querySelector('[data-slot="tooltip-popup"]')?.textContent,
+    ).toBe("bydlení"),
+  );
 });
 
 describe("a list whose rows are away", () => {

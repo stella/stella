@@ -4,6 +4,7 @@ import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { BrowserSiteNote } from "@/features/chat/browser-control/browser-site-notes";
+import type { BrowserSite } from "@/features/chat/browser-control/browser-sites.logic";
 import messages from "@/i18n/langs/en.json" with { type: "json" };
 import { toSafeId } from "@/lib/safe-id";
 
@@ -15,6 +16,7 @@ const { act, cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
+const { DialogProvider } = await import("@stll/ui/dialog-context");
 const { stellaToast } = await import("@stll/ui/toast");
 const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
@@ -117,4 +119,85 @@ test("deleting one note asks first, and a refusal is said once, in the question"
   } finally {
     toast.mockRestore();
   }
+});
+
+test("once a site went, the next press takes no approval from another", async () => {
+  const labels = messages.settings.connections;
+  const writes: string[] = [];
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      const { method, url } = new Request(input, init);
+      if (method !== "GET") {
+        writes.push(`${method} ${new URL(url).pathname}`);
+      }
+      return await Promise.resolve(Response.json({}));
+    },
+    { preconnect: () => undefined },
+  );
+  const allowed = {
+    origin: "https://allowed.example.test",
+    grant: {
+      id: toSafeId<"chatBrowserSiteGrant">(
+        "0199a3c4-5b6d-7e8f-9a0b-000000001001",
+      ),
+      origin: "https://allowed.example.test",
+    },
+    notes: [],
+  } satisfies BrowserSite;
+  const client = new QueryClient();
+  const withSites = (visible: readonly BrowserSite[]) => (
+    <QueryClientProvider client={client}>
+      <IntlProvider locale="en" messages={messages} timeZone="UTC">
+        <FormattingProvider locale="en-GB" timeZone="UTC">
+          <AuthenticatedUserProvider user={USER}>
+            <DialogProvider
+              labels={{
+                close: messages.common.close,
+                unsavedChanges: messages.common.unsavedChanges,
+                unsavedChangesClose: messages.common.unsavedChanges,
+              }}
+            >
+              <BrowserSitesGroup sites={{ visible }} />
+            </DialogProvider>
+          </AuthenticatedUserProvider>
+        </FormattingProvider>
+      </IntlProvider>
+    </QueryClientProvider>
+  );
+  const { rerender } = render(
+    withSites([
+      { origin: "https://register.example.test", grant: null, notes: [NOTE] },
+      allowed,
+    ]),
+  );
+  const remove = screen.getByRole("button", {
+    name: labels.browserSiteDeleteNotesFor.replace(
+      "{site}",
+      () => "register.example.test",
+    ),
+  });
+  remove.focus();
+  fireEvent.click(remove);
+  const dialog = await screen.findByRole("alertdialog");
+  await waitFor(() =>
+    expect(dialog.contains(document.activeElement)).toBe(true),
+  );
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: labels.browserSiteDeleteNotes }),
+  );
+  await waitFor(() => expect(dialog.isConnected).toBe(false));
+  await act(async () => rerender(withSites([allowed])));
+  expect(remove.isConnected).toBe(false);
+
+  const before = writes.length;
+  const { activeElement } = document;
+  expect(activeElement?.matches("li")).toBe(true);
+  expect(activeElement?.textContent).toContain("allowed.example.test");
+  // What a browser does for Enter on the focused element.
+  await act(async () => {
+    if (activeElement instanceof HTMLButtonElement) {
+      activeElement.click();
+    }
+  });
+  expect(writes).toHaveLength(before);
 });

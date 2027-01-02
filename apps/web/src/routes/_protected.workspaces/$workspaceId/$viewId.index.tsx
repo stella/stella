@@ -25,6 +25,7 @@ import {
   correspondenceInfiniteOptions,
 } from "@/lib/workspaces/queries/correspondence";
 import {
+  entitySummariesCountOptions,
   filesystemEntitiesOptions,
   visibleEntityFieldIds,
   workspaceFilesOptions,
@@ -67,6 +68,17 @@ const reportMembersError = (error: unknown) => {
   getAnalytics().captureError(error, {
     fingerprintKey:
       "workspaces.workspaceId.viewId.index.loader:members-failure",
+    scope: {
+      type: "request",
+      method: "GET",
+      routeTemplate: "/_protected/workspaces/$workspaceId/$viewId/",
+    },
+  });
+};
+
+const reportCountError = (error: unknown) => {
+  getAnalytics().captureError(error, {
+    fingerprintKey: "workspaces.workspaceId.viewId.index.loader:count-failure",
     scope: {
       type: "request",
       method: "GET",
@@ -164,24 +176,35 @@ export const Route = createFileRoute(
         if (!isFilesystemView(activeView)) {
           return;
         }
-        const properties = await ensureRouteQueryData(
-          queryClient,
-          propertiesOptions(workspaceId),
-        );
-        const fieldIds = visibleEntityFieldIds({
-          hiddenProperties: activeView.layout.hiddenProperties,
-          properties,
+        const { filters, hiddenProperties, sorts } = activeView.layout;
+        // A full matter has no toolbar, so its count arrives with the tree.
+        await readPageWithParts({
+          onPartsError: reportCountError,
+          page: async () => {
+            const properties = await ensureRouteQueryData(
+              queryClient,
+              propertiesOptions(workspaceId),
+            );
+            await ensureRouteQueryData(
+              queryClient,
+              filesystemEntitiesOptions({
+                workspaceId,
+                filters,
+                sorts,
+                fieldMode: "visible",
+                fieldIds: visibleEntityFieldIds({
+                  hiddenProperties,
+                  properties,
+                }),
+              }),
+            );
+          },
+          parts: async () =>
+            await ensureRouteQueryData(
+              queryClient,
+              entitySummariesCountOptions(workspaceId),
+            ),
         });
-        await ensureRouteQueryData(
-          queryClient,
-          filesystemEntitiesOptions({
-            workspaceId,
-            filters: activeView.layout.filters,
-            sorts: activeView.layout.sorts,
-            fieldMode: "visible",
-            fieldIds,
-          }),
-        );
       },
       calendar: async () => {
         // CalendarView has no suspense query of its own.

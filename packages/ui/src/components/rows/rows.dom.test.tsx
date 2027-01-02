@@ -130,6 +130,34 @@ test("a row action keeps focus when its label changes", () => {
   expect(document.activeElement).toBe(button);
 });
 
+test("a section's button with a reason is off and says why", () => {
+  let presses = 0;
+  const view = render(
+    <RowsSection
+      action={{
+        disabledReason: "Update to enter time",
+        kind: "button",
+        label: "Review next",
+        onPress: () => {
+          presses += 1;
+        },
+      }}
+      title="To review"
+    >
+      <ItemRow title="Example" />
+    </RowsSection>,
+  );
+  const button = view.getByRole("button", { name: "Review next" });
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  expect(
+    view.container.querySelector(
+      `[id="${button.getAttribute("aria-describedby") ?? ""}"]`,
+    )?.textContent,
+  ).toBe("Update to enter time");
+  fireEvent.click(button);
+  expect(presses).toBe(0);
+});
+
 const PENDING = { type: "pending" } as const satisfies State;
 const DISABLED = {
   type: "disabled",

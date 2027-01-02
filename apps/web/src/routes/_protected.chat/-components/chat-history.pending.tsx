@@ -21,8 +21,14 @@ export const ChatHistoryGroup = ({ children }: { children: ReactNode }) => (
   </ListGroup>
 );
 
-/** The matter filter's share of the toolbar row. */
-export const CHAT_HISTORY_MATTER_FIELD_CLASS = "w-36 min-w-0 sm:w-56";
+/** The matter filter's share of the toolbar row: room for its default words
+ *  in every language, wider where the type is larger (below `sm`). */
+export const CHAT_HISTORY_MATTER_FIELD_CLASS =
+  "w-52 min-w-0 sm:w-48 @xl/collection-toolbar:w-56";
+
+/** The search takes the rest; in the narrowest row the matter filter gives
+ *  way before it gets too short to type in. */
+export const CHAT_HISTORY_SEARCH_FIELD_CLASS = "min-w-20 flex-1";
 
 /** Placeholder rows while the chats load, about a screen of them. */
 const CHAT_HISTORY_ROWS_PENDING = [
@@ -94,14 +100,22 @@ const ChatHistoryPendingView = () => (
         create={
           <ButtonFace size="sm" variant="default">
             <NewChatIcon />
-            <span className="hidden sm:inline">
+            <span className="hidden @md/collection-toolbar:inline">
               <PendingText barClassName="w-16" id="chat.newChat" />
             </span>
           </ButtonFace>
         }
         search={
-          <SearchFieldFace className="min-w-0 flex-1" size="sm">
-            <PendingText barClassName="w-16" id="chat.history.search" />
+          <SearchFieldFace
+            className={CHAT_HISTORY_SEARCH_FIELD_CLASS}
+            size="sm"
+          >
+            <span className="md:hidden">
+              <PendingText barClassName="w-12" id="navigation.search" />
+            </span>
+            <span className="hidden md:inline">
+              <PendingText barClassName="w-16" id="chat.history.search" />
+            </span>
           </SearchFieldFace>
         }
         slot={CHAT_HISTORY_TOOLBAR_SLOT}

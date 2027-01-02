@@ -60,6 +60,8 @@ type Server = {
   /** Holds the read's answer back until it resolves. */
   answersAfter?: Promise<undefined>;
   refreshAfter?: Promise<undefined>;
+  /** Turns the deletion down once it resolves. */
+  failsAfter?: Promise<undefined>;
 };
 
 const windowKey = entitiesKeys.window({
@@ -90,14 +92,21 @@ const Rows = ({
   return (
     <ul>
       {visibleEntityRows(pages, pending).map(({ entityId }) => (
-        <li key={entityId}>{entityId}</li>
+        <li key={entityId}>
+          {entityId}
+          <button
+            aria-haspopup="menu"
+            aria-label={`Actions ${entityId}`}
+            type="button"
+          />
+        </li>
       ))}
     </ul>
   );
 };
 
 const mount = (
-  { questions, accepts, answersAfter, refreshAfter }: Server,
+  { questions, accepts, answersAfter, refreshAfter, failsAfter }: Server,
   locale: "en" | "cs" = "en",
   entityIds = [DOCUMENT],
   returnFocus: HTMLElement | null = null,
@@ -143,6 +152,10 @@ const mount = (
             "confirmedUnsavedText" in body
               ? body.confirmedUnsavedText
               : undefined;
+          if (failsAfter !== undefined) {
+            await failsAfter;
+            return Response.json({ message: "Not deleted" }, { status: 400 });
+          }
           if (confirmed === accepts) {
             rows = rows.filter((id) => !entityIds.includes(id));
             return Response.json({ success: true });
@@ -193,6 +206,11 @@ const mount = (
       </IntlProvider>
     </QueryClientProvider>,
   );
+  // Where the person asked: the last of these rows, unless a test says it.
+  const asker =
+    returnFocus ??
+    view.getByRole("button", { name: `Actions ${entityIds.at(-1) ?? ""}` });
+  asker.focus();
   act(() =>
     useEntityDeletionStore.getState().ask({
       workspaceId: WORKSPACE,
@@ -245,6 +263,61 @@ test("confirming hides the selection immediately and Undo restores it without a 
   ).toEqual([DOCUMENT, OTHER_DOCUMENT, "neighbor"]);
   expect(deletions).toEqual([]);
 });
+
+/** Confirms, and waits until the question is gone with its closing motion. */
+const confirmDeletion = async () => {
+  await waitFor(async () =>
+    expect(
+      (await button(en.common.delete)).getAttribute("aria-busy"),
+    ).toBeNull(),
+  );
+  const confirm = await button(en.common.delete);
+  confirm.focus();
+  fireEvent.click(confirm);
+  await waitFor(() =>
+    expect(useEntityDeletionStore.getState().requests).toHaveLength(0),
+  );
+  await act(async () => await Promise.resolve());
+};
+
+test.each<{ ids: string[]; lands: string }>([
+  { ids: [DOCUMENT], lands: OTHER_DOCUMENT },
+  { ids: [OTHER_DOCUMENT], lands: "neighbor" },
+  { ids: ["neighbor"], lands: OTHER_DOCUMENT },
+  { ids: [DOCUMENT, OTHER_DOCUMENT], lands: "neighbor" },
+])(
+  "hiding $ids at once puts the focus on $lands, and a failure that brings them back leaves it there",
+  async ({ ids, lands }) => {
+    const failure = Promise.withResolvers<undefined>();
+    const { deletions } = mount(
+      { questions: [null], failsAfter: failure.promise },
+      "en",
+      ids,
+    );
+    await confirmDeletion();
+
+    await waitFor(() => expect(deletions).toHaveLength(1));
+    for (const id of ids) {
+      expect(screen.queryByText(id)).toBeNull();
+    }
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(
+      `Actions ${lands}`,
+    );
+    const landed = document.activeElement;
+    const focus = spyOn(HTMLElement.prototype, "focus");
+    try {
+      failure.resolve(undefined);
+      await waitFor(() =>
+        expect(screen.getAllByText(ids[0] ?? "")).toBeTruthy(),
+      );
+      await act(async () => await Promise.resolve());
+      expect(document.activeElement === landed).toBe(true);
+      expect(focus).not.toHaveBeenCalled();
+    } finally {
+      focus.mockRestore();
+    }
+  },
+);
 
 test("a confirmed deletion stays out of flat and grouped pages while the refresh waits", async () => {
   const refresh = Promise.withResolvers<undefined>();

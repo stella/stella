@@ -152,18 +152,27 @@ describe("mixed fractions (properties)", () => {
     ]);
   });
 
+  // Counted, not run into: a call takes a limited number of arguments, and how
+  // many depends on the machine's stack. No single push may grow with the page.
   test("a wrapper unwraps into any number of inlines", () => {
-    // More inlines than a call takes arguments.
-    const breaks = 1_000_000;
+    const breaks = 1000;
     const $ = load(`<p><span>${"<br>".repeat(breaks)}</span></p>`);
-    const inlines = walkInlines($, $("p"), {
-      scripts: {
-        sup: "unwrap-output-unchanged",
-        sub: "unwrap-output-unchanged",
-      },
-    });
-    expect(inlines).toHaveLength(breaks);
-    expect(inlines.every(({ type }) => type === "line-break")).toBe(true);
+    const pushed = spyOn(Array.prototype, "push");
+    try {
+      const inlines = walkInlines($, $("p"), {
+        scripts: {
+          sup: "unwrap-output-unchanged",
+          sub: "unwrap-output-unchanged",
+        },
+      });
+      const wide = pushed.mock.calls.filter((items) => items.length > 1);
+      expect(inlines).toHaveLength(breaks);
+      expect(inlines.every(({ type }) => type === "line-break")).toBe(true);
+      expect(pushed.mock.calls.length).toBeGreaterThanOrEqual(breaks);
+      expect(wide).toHaveLength(0);
+    } finally {
+      pushed.mockRestore();
+    }
   });
 
   // Counted, not timed: re-reading the collected text at every element would

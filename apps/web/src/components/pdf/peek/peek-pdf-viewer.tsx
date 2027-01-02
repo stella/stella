@@ -295,7 +295,9 @@ const PeekPdfViewerContent = ({
     </>
   );
 
-  if (fileQuery.isError) {
+  // Only a file that never arrived. Reading an open one again changes nothing
+  // on the page, which may hold an edit of its own.
+  if (fileQuery.isLoadingError) {
     if (isPreviewUnavailableError(fileQuery.error)) {
       return <FilePreviewUnavailable onDownload={onDownload} />;
     }

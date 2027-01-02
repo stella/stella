@@ -84,6 +84,24 @@ export type ActivityManualAssignment = {
 export type ActivityDeletionStatus =
   keyof typeof activityContract.deletionStatuses;
 
+export type ActivityDeletionOutcome =
+  keyof typeof activityContract.deletionOutcomes;
+
+export const isActivityDeletionOutcome = (
+  value: unknown,
+): value is ActivityDeletionOutcome =>
+  typeof value === "string" &&
+  Object.hasOwn(activityContract.deletionOutcomes, value);
+
+/** What brings back the part of a day a newer release saved: an update, or
+ * only a restart when this release can already read it. */
+export type ActivityNewerFormatDay =
+  keyof typeof activityContract.newerFormatDays;
+
+const isNewerFormatDay = (value: unknown): value is ActivityNewerFormatDay =>
+  typeof value === "string" &&
+  Object.hasOwn(activityContract.newerFormatDays, value);
+
 /** Why Activity cannot record. */
 export type ActivityStopReason = keyof typeof activityContract.stopReasons;
 
@@ -197,6 +215,8 @@ export type ActivityDaySnapshot = ActivityRecordingState & {
   sourceAppVisuals: ClipboardSourceAppVisual[];
   today: string;
   unreadable: boolean;
+  /** Set while the day's primary file waits and recording continues in a sidecar. */
+  newerFormatDay: ActivityNewerFormatDay | null;
   gaps: ActivityGap[];
   outages: ActivityDayOutages;
 };
@@ -478,10 +498,11 @@ export const isActivityDaySnapshot = (
   if (!isRecord(value)) {
     return false;
   }
-  const { unreadable, segments, gaps, outages } = value;
+  const { unreadable, newerFormatDay, segments, gaps, outages } = value;
   return (
     isSettingsState(value) &&
     typeof unreadable === "boolean" &&
+    (newerFormatDay === null || isNewerFormatDay(newerFormatDay)) &&
     isReviewState(value) &&
     isRecordingState(value) &&
     Array.isArray(segments) &&

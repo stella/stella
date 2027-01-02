@@ -1,16 +1,7 @@
 import { panic } from "better-result";
-import {
-  and,
-  count,
-  eq,
-  inArray,
-  isNotNull,
-  isNull,
-  max,
-  ne,
-  or,
-} from "drizzle-orm";
+import { and, count, eq, inArray, isNull, max, ne, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
 import { legalDayTimeZone } from "@stll/api-contract/public-country-legal-day";
@@ -49,7 +40,10 @@ import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { actNumberCondition } from "@/api/lib/legal-search/legislation-act-number";
-import { redistributableLegislationVersionFor } from "@/api/lib/legal-search/legislation-redistribution";
+import {
+  publishedLegislationCountryFor,
+  redistributableLegislationVersionFor,
+} from "@/api/lib/legal-search/legislation-redistribution";
 import type { LegislationReadTransaction } from "@/api/lib/legislation-public-read-db";
 
 /**
@@ -531,17 +525,59 @@ export type NamedLegislationWork = LegislationWorkRef & {
 /** Versions whose own title states a name, read per lookup at most. */
 const NAMED_VERSION_LIMIT = 500;
 /** Distinct citations a name is written beside, read per lookup at most. */
-const CITED_KEY_LIMIT = 50;
+export const CITED_KEY_LIMIT = 50;
 
 type NameLookup = {
   matchKeys: readonly string[];
   country?: string | undefined;
 };
 
-const nameLookupWhere = ({ matchKeys, country }: NameLookup): SQL[] => [
+/**
+ * Names of versions a search may show. Every read of names asks for that
+ * before it cuts: a closed act's name would take an open one's place in the
+ * limit, and a citation only a closed title writes would outrank it.
+ */
+const nameOfServedVersion = () => sql`(
+  ${publishedLegislationCountryFor(legislationWorkNames.country, "search")}
+  AND EXISTS (
+    SELECT 1 FROM ${legislationDocuments}
+     WHERE ${legislationDocuments.id} = ${legislationWorkNames.documentId}
+       AND ${redistributableLegislationVersionFor("search")}
+  )
+)`;
+
+const matchedNameWhere = ({ matchKeys, country }: NameLookup): SQL[] => [
   inArray(legislationWorkNames.matchKey, [...matchKeys]),
+  publishedLegislationCountryFor(legislationWorkNames.country, "search"),
   ...(country === undefined ? [] : [eq(legislationWorkNames.country, country)]),
 ];
+
+const nameLookupWhere = (lookup: NameLookup): SQL[] => [
+  ...matchedNameWhere(lookup),
+  nameOfServedVersion(),
+];
+
+/** The one derivation that carries a cited key; the name index leads to it. */
+const FROM_CITATION =
+  "derived_from_citation" satisfies LegislationWorkNameDerivation;
+const citing = alias(legislationWorkNames, "citing");
+
+/**
+ * Whether a version a search may show writes the grouped citation. Asked once
+ * per citation, not per row: thousands of titles write a common name beside
+ * one. Before the limit, so citations only closed titles write take no place.
+ */
+const citedByServedVersion = ({ matchKeys }: NameLookup) => sql`(
+  SELECT TRUE FROM ${legislationWorkNames} AS ${citing}
+    JOIN ${legislationDocuments}
+      ON ${legislationDocuments.id} = ${citing.documentId}
+   WHERE ${inArray(citing.matchKey, [...matchKeys])}
+     AND ${citing.country} = ${legislationWorkNames.country}
+     AND ${citing.derivation} = ${FROM_CITATION}
+     AND ${citing.citedKey} = ${legislationWorkNames.citedKey}
+     AND ${redistributableLegislationVersionFor("search")}
+   LIMIT 1
+)`;
 
 /**
  * The keys a query is compared with: its own, and, where it opens with a
@@ -609,11 +645,13 @@ export const citedKeysQuery = (
     .from(legislationWorkNames)
     .where(
       allOf([
-        ...nameLookupWhere(lookup),
-        isNotNull(legislationWorkNames.citedKey),
+        ...matchedNameWhere(lookup),
+        eq(legislationWorkNames.derivation, FROM_CITATION),
       ]),
     )
     .groupBy(legislationWorkNames.country, legislationWorkNames.citedKey)
+    .having(citedByServedVersion(lookup))
+    .orderBy(legislationWorkNames.country, legislationWorkNames.citedKey)
     .limit(CITED_KEY_LIMIT);
 
 const foldedTitle = (text: string) =>
@@ -736,9 +774,12 @@ const validityEndsOf = async (
       })
       .from(legislationDocuments)
       .where(
-        inArray(legislationDocuments.eli, [
-          ...new Set(works.map(({ eli }) => eli)),
-        ]),
+        and(
+          redistributableLegislationVersionFor("search"),
+          inArray(legislationDocuments.eli, [
+            ...new Set(works.map(({ eli }) => eli)),
+          ]),
+        ),
       )
       .groupBy(
         legislationDocuments.sourceId,
@@ -856,6 +897,7 @@ export const readNamedLegislationWorks = async (
           .where(
             and(
               eq(legislationWorkNames.derivation, "derived_title_citation"),
+              nameOfServedVersion(),
               anyOf(
                 citations.map((citation) =>
                   and(
@@ -884,7 +926,12 @@ export const readNamedLegislationWorks = async (
       language: legislationDocuments.language,
     })
     .from(legislationDocuments)
-    .where(inArray(legislationDocuments.id, versionIds));
+    .where(
+      and(
+        redistributableLegislationVersionFor("search"),
+        inArray(legislationDocuments.id, versionIds),
+      ),
+    );
 
   const works = new Map<string, NamedLegislationWork>();
   for (const version of versions) {

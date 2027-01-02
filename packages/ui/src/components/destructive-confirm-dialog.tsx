@@ -25,6 +25,7 @@ import {
   AlertDialogPopup,
   AlertDialogTitle,
   AlertDialogTrigger,
+  useFocusAfterDialog,
 } from "./alert-dialog";
 import { Button } from "./button";
 import { ConfirmationCopy } from "./confirmation-copy";
@@ -88,6 +89,7 @@ const useConfirmRun = ({
   const opening = useLatest(setPhase);
   const running = React.useRef<typeof setPhase | null>(null);
   const isMounted = useIsMounted();
+  const { popupProps, remember, setTrigger } = useFocusAfterDialog({ isOpen });
 
   // The part of the page holding this dialog can go while the question is
   // open. The caller's state outlives it, so the caller hears that it closed;
@@ -134,6 +136,7 @@ const useConfirmRun = ({
       return;
     }
     running.current = setPhase;
+    remember();
     setPhase({ type: "pending", action: name });
     const outcome = await settle(action);
     // Deleting the item can take this dialog with it, and the caller can have
@@ -165,6 +168,8 @@ const useConfirmRun = ({
       }
     },
     phase,
+    popupProps,
+    setTrigger,
     // `run` settles a failed action itself, so a rejection here is a bug. The
     // platform error channel surfaces it while the design-system layer stays
     // free of an app-specific telemetry channel.
@@ -317,7 +322,7 @@ const DestructiveConfirmDialog = ({
     value: typed,
   });
   const nameField = React.useRef<HTMLInputElement>(null);
-  const { changeOpen, phase, start } = useConfirmRun({
+  const { changeOpen, phase, popupProps, start } = useConfirmRun({
     isOpen: open,
     describeFailure,
     onOpenChange,
@@ -336,6 +341,7 @@ const DestructiveConfirmDialog = ({
   return (
     <AlertDialog onOpenChange={changeOpen} open={open}>
       <AlertDialogPopup
+        {...popupProps}
         // The Copy comes first in the order, the typing first in the task. A
         // field below the fold would scroll the text away before it is read.
         initialFocus={() =>
@@ -465,7 +471,7 @@ const DestructiveConfirm = ({
   const cancel = React.useRef<HTMLButtonElement>(null);
   const [triggered, setTriggered] = React.useState(false);
   const isOpen = open ?? triggered;
-  const { changeOpen, phase, start } = useConfirmRun({
+  const { changeOpen, phase, popupProps, setTrigger, start } = useConfirmRun({
     isOpen,
     describeFailure,
     onOpenChange: (nextOpen) => {
@@ -478,9 +484,10 @@ const DestructiveConfirm = ({
   return (
     <AlertDialog onOpenChange={changeOpen} open={isOpen}>
       {trigger === undefined ? null : (
-        <AlertDialogTrigger nativeButton render={trigger} />
+        <AlertDialogTrigger nativeButton ref={setTrigger} render={trigger} />
       )}
       <AlertDialogPopup
+        {...popupProps}
         initialFocus={(interaction) => {
           // A controlled opening without a trigger has no interaction type.
           // What opened it still has the focus, and shows it after a key.

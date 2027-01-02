@@ -159,6 +159,7 @@ export const visualRegistry = {
   },
   "hungarian-decision": { label: "Hungarian decision", layout: "plain" },
   "reader-answers": { label: "Reader anchored answers", layout: "plain" },
+  "reader-tables": { label: "Reader tables", layout: "plain" },
   "reader-selection": { label: "Reader selection toolbar", layout: "plain" },
   "answer-edit": { label: "Chat answer edits", layout: "plain" },
   ui: { label: "UI components", layout: "plain" },

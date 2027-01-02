@@ -1,6 +1,6 @@
 /** What a rejection says about the person's own unfinished draft, while no
  *  editor here shows it. */
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import {
   afterAll,
   afterEach,
@@ -126,6 +126,8 @@ const registerDocument = (
   const requestEditMode = mock(async () => await Promise.resolve(answer));
   useActiveDocxStore.getState().registerEditor(ENTITY_ID, fileFieldId, {
     editorRef: { current: null },
+    readDownload: async () =>
+      Result.ok({ type: "version", fieldId: fileFieldId }),
     requestEditMode,
     editable,
   });

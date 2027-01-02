@@ -73,6 +73,7 @@ const SNAPSHOT = {
   ],
   today: "2026-10-07",
   unreadable: false,
+  newerFormatDay: null,
   gaps: [],
   outages: { status: "read", outages: [] },
   stoppedReason: null,
@@ -1426,14 +1427,29 @@ test("pending drafts protect every deletion in the activity settings", async ({
       page.getByRole("button", { name, exact: true }),
     ).toBeDisabled();
   }
-  // "Nothing" can offer to delete an app's history, so it is protected too.
-  await expect(
-    captureMode(page, "Example Editor", "captureModeNothing"),
-  ).toBeDisabled();
+  // "Nothing" can be chosen so the member can still stop recording an app
+  // while keeping its history; deleting its history stays blocked.
+  const nothing = captureMode(page, "Example Editor", "captureModeNothing");
+  await expect(nothing).toBeEnabled();
   await expect(
     page
       .getByText(enMessages.activity.pendingActivityProtected, { exact: true })
       .filter({ visible: true }),
+  ).toBeVisible();
+
+  await nothing.click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toBeVisible();
+  await dialog
+    .getByRole("button", {
+      name: enMessages.activity.deleteHistory,
+      exact: true,
+    })
+    .click();
+  await expect(
+    dialog.getByText(enMessages.activity.pendingActivityProtected, {
+      exact: true,
+    }),
   ).toBeVisible();
   for (const command of [
     "activity_delete_day",
@@ -1445,6 +1461,19 @@ test("pending drafts protect every deletion in the activity settings", async ({
       expect.objectContaining({ command }),
     );
   }
+
+  await dialog
+    .getByRole("button", { name: enMessages.activity.keepHistory, exact: true })
+    .click();
+  await expect(dialog).toBeHidden();
+  expect(await tauriInvocations(page)).toContainEqual({
+    command: "activity_exclude_app",
+    args: {
+      identifier: "com.example.editor",
+      name: "Example Editor",
+      history: "keep",
+    },
+  });
 });
 
 for (const recordingStatus of ["recording", "off"] as const) {

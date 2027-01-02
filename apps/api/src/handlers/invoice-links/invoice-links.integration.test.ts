@@ -3754,11 +3754,15 @@ describe("invoice payment requests", () => {
           meta: v.array(v.object({ label: v.string(), value: v.string() })),
           payment: v.object({
             dueBy: v.object({ label: v.string(), value: v.string() }),
+            details: v.array(
+              v.strictObject({ label: v.string(), value: v.string() }),
+            ),
           }),
         }),
         page,
       );
       expect(stated.payment.dueBy.label).toBe("K úhradě do");
+      expect(stated.payment.details.length).toBeGreaterThan(0);
       expect(stated.meta.map(({ label }) => label)).toContain(
         INVOICE_PDF_LABELS.cs.issueDate,
       );

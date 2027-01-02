@@ -4,8 +4,8 @@ import { describe, expect, test } from "bun:test";
 
 import { EntryName } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/entry-name";
 
-const TRUNCATED = 'data-slot="truncated-text"';
-const MIDDLE = 'data-slot="middle-truncate"';
+const KEEPS_START = 'data-slot="truncated-text"';
+const KEEPS_END = 'data-slot="middle-truncate"';
 
 /** With an extension, without one, and with a dot that is none. */
 const NAMES = [
@@ -16,21 +16,32 @@ const NAMES = [
 ];
 
 describe("EntryName", () => {
-  test.each(NAMES)("wraps %s at file separators only", (name) => {
+  test.each(NAMES)("cuts %s by the entry's kind", (name) => {
     const folder = renderToStaticMarkup(
-      <EntryName kind="folder" name={name} />,
+      <EntryName fit="line" kind="folder" name={name} />,
     );
-    expect(folder).toContain(TRUNCATED);
-    expect(folder).not.toContain(MIDDLE);
+    expect(folder).toContain(KEEPS_START);
+    expect(folder).not.toContain(KEEPS_END);
 
     const file = renderToStaticMarkup(
-      <EntryName kind="document" name={name} />,
+      <EntryName fit="line" kind="document" name={name} />,
     );
-    expect(file).toContain(TRUNCATED);
-    expect(file).toContain(`title="${name}"`);
-    expect(file).toContain("line-clamp-2");
-    expect(file).toContain("<wbr");
-    expect(file.replaceAll(/<[^>]+>/gu, "")).toContain(name);
-    expect(folder).not.toContain("<wbr");
+    expect(file).toContain(KEEPS_END);
+    expect(file).not.toContain(KEEPS_START);
+  });
+
+  test.each(NAMES)("gives %s a second line in a narrow list", (name) => {
+    const wrapped = renderToStaticMarkup(
+      <EntryName fit="wrapped" kind="document" name={name} />,
+    );
+    expect(wrapped).toContain("line-clamp-2");
+    expect(wrapped).not.toContain(KEEPS_END);
+    expect(wrapped.replaceAll(/<[^>]+>/gu, "")).toBe(name);
+
+    const full = renderToStaticMarkup(
+      <EntryName fit="full" kind="document" name={name} />,
+    );
+    expect(full).not.toMatch(/line-clamp|truncate/u);
+    expect(full.replaceAll(/<[^>]+>/gu, "")).toBe(name);
   });
 });

@@ -23,6 +23,9 @@ afterEach(() => {
 });
 
 afterAll(async () => {
+  await new Promise<void>((resolve) => {
+    setImmediate(resolve);
+  });
   await GlobalRegistrator.unregister();
 });
 
@@ -76,6 +79,12 @@ const renderPane = async (native: {
   apps?: { identifier: string; name: string }[];
   /** The commands the native side refuses. */
   refused?: readonly string[];
+  deleteDayOutcome?: string;
+  deleteOtherOutcome?: string;
+  excludedApps?: unknown[];
+  excludeOutcome?: string;
+  /** What excluding an app is refused with. */
+  excludeRefusal?: { type: string; message?: string };
   scoped?: {
     rule: ActivityScopedExclusion;
     rules: ActivityScopedExclusion[];
@@ -136,6 +145,23 @@ const renderPane = async (native: {
           };
         }
       }
+      if (command === "activity_delete_day" && native.deleteDayOutcome) {
+        return native.deleteDayOutcome;
+      }
+      if (
+        command === "activity_delete_other_account_history" &&
+        native.deleteOtherOutcome
+      ) {
+        return native.deleteOtherOutcome;
+      }
+      if (command === "activity_exclude_app") {
+        if (native.excludeRefusal !== undefined) {
+          // oxlint-disable-next-line typescript/only-throw-error -- a native command rejects with its serialized error
+          throw native.excludeRefusal;
+        }
+        native.excludedApps?.push(args);
+        return native.excludeOutcome ?? "deleted";
+      }
       if (command === "activity_get_settings") {
         if (!native.readable) {
           if (native.refusal !== undefined) {
@@ -171,20 +197,22 @@ const renderPane = async (native: {
             : [];
         void emit(ACTIVITY_CHANGED_EVENT);
       }
-      if (
-        command === "billing_draft_get_settings" &&
-        native.draftPolicy !== undefined
-      ) {
+      // Each failed read is reported once per window, so a read left without
+      // an answer here would fail whichever test happens to mount it first.
+      if (command === "activity_get_matter_rules") {
+        return { type: "unavailable" };
+      }
+      if (command === "billing_draft_get_settings") {
         if (native.draftSettingsAnswer !== undefined) {
           return native.draftSettingsAnswer;
         }
+        const policy = native.draftPolicy ?? "account";
         return {
-          policy: native.draftPolicy,
+          policy,
           scopeKey: '["org_fixture","user_fixture"]',
           settings: {
             consent: native.draftConsent ?? "revoked",
-            effectiveMode:
-              native.draftPolicy === "managedOff" ? "off" : "plain",
+            effectiveMode: policy === "managedOff" ? "off" : "plain",
             preference: null,
             revision: "revision-1",
           },
@@ -696,3 +724,231 @@ test("a deletion that failed is said in its question and nowhere else", async ()
   await waitFor(() => expect(queryByRole("alertdialog") === null).toBe(true));
   expect(queryByText(alert.textContent) === null).toBe(true);
 });
+
+test("delete day on a newer-format day shows one plain line and keep-history exclusion stays enabled", async () => {
+  const excludedApps: unknown[] = [];
+  const { container, findByRole, queryByRole, queryByText } = await renderPane({
+    readable: true,
+    deleteDayOutcome: "newerDaysKept",
+    excludedApps,
+    apps: [CHROME],
+  });
+  expect(queryByText(messages.incompatibleActivity)).toBeNull();
+
+  // Delete day succeeds with newerDaysKept and shows the plain muted line.
+  fireEvent.click(await findByRole("button", { name: messages.deleteDay }));
+  const question = await findByRole("alertdialog");
+  fireEvent.click(
+    within(question).getByRole("button", { name: messages.deleteDay }),
+  );
+  await waitFor(() => {
+    const notice = container.querySelector("[data-activity-newer-part-kept]");
+    expect(notice?.textContent).toBe(messages.newerPartKept);
+    expect(notice?.className).not.toContain("text-destructive");
+    expect(queryByRole("alertdialog")).toBeNull();
+  });
+
+  // Stop recording an app with "keep history" works from the same day.
+  const group = await findByRole("group", {
+    name: messages.captureModeLabel.replace("{name}", () => CHROME.name),
+  });
+  const nothing = [...group.querySelectorAll("button")].find(
+    (button) => button.textContent === messages.captureModeNothing,
+  );
+  expect(nothing?.disabled).toBe(false);
+  if (nothing) {
+    fireEvent.click(nothing);
+  }
+  const excludeDialog = await findByRole("alertdialog");
+  fireEvent.click(
+    within(excludeDialog).getByRole("button", { name: messages.keepHistory }),
+  );
+  await waitFor(() => {
+    expect(excludedApps).toContainEqual({ ...CHROME, history: "keep" });
+    expect(queryByRole("alertdialog")).toBeNull();
+  });
+});
+
+test("deletion-only settings view shows the partial deletion line for other accounts", async () => {
+  const { container, findByRole, queryByRole } = await renderPane({
+    readable: true,
+    deleteOtherOutcome: "newerDaysKept",
+    snapshot: {
+      persistence: "deletionOnly",
+      deletionStatus: "keyMissing",
+      otherAccountHistoryDays: 2,
+    },
+  });
+  fireEvent.click(
+    await findByRole("button", { name: messages.deleteOtherAccountHistory }),
+  );
+  const question = await findByRole("alertdialog");
+  fireEvent.click(
+    within(question).getByRole("button", {
+      name: messages.deleteOtherAccountHistory,
+    }),
+  );
+  await waitFor(() => {
+    const notice = container.querySelector("[data-activity-newer-part-kept]");
+    expect(notice?.textContent).toBe(messages.newerPartKept);
+    expect(queryByRole("alertdialog")).toBeNull();
+  });
+});
+
+for (const { deletionStatus, notice } of [
+  { deletionStatus: "unreadable", notice: messages.unreadableEraseNotice },
+  { deletionStatus: "keyMissing", notice: messages.deletionOnly },
+  { deletionStatus: "unavailable", notice: messages.errorRead },
+] as const) {
+  test(`deleting an app's history is blocked on ${deletionStatus} without sending a command`, async () => {
+    const calls: { command: string; args: unknown }[] = [];
+    const { findByRole } = await renderPane({
+      readable: true,
+      apps: [CHROME],
+      calls,
+      snapshot: { deletionStatus },
+    });
+    const group = await findByRole("group", {
+      name: messages.captureModeLabel.replace("{name}", () => CHROME.name),
+    });
+    fireEvent.click(
+      within(group).getByRole("button", { name: messages.captureModeNothing }),
+    );
+    const excludeDialog = await findByRole("alertdialog");
+    fireEvent.click(
+      within(excludeDialog).getByRole("button", {
+        name: messages.deleteHistory,
+      }),
+    );
+    await within(excludeDialog).findByText(notice);
+    expect(calls.map(({ command }) => command)).not.toContain(
+      "activity_exclude_app",
+    );
+  });
+}
+
+for (const { refusal, notice } of [
+  {
+    refusal: { type: "pendingBatch" },
+    notice: messages.pendingActivityProtected,
+  },
+  {
+    refusal: { type: "unavailable", message: "activity write failed" },
+    notice: messages.errorUpdate,
+  },
+]) {
+  test(`deleting an app's history refused with ${refusal.type} says why in its question`, async () => {
+    const { findByRole } = await renderPane({
+      readable: true,
+      apps: [CHROME],
+      excludeRefusal: refusal,
+    });
+    const group = await findByRole("group", {
+      name: messages.captureModeLabel.replace("{name}", () => CHROME.name),
+    });
+    fireEvent.click(
+      within(group).getByRole("button", { name: messages.captureModeNothing }),
+    );
+    const question = await findByRole("alertdialog");
+    fireEvent.click(
+      within(question).getByRole("button", { name: messages.deleteHistory }),
+    );
+    await within(question).findByText(notice);
+  });
+}
+
+test("deleting an app's history refused as unreadable offers to erase what cannot be read", async () => {
+  const calls: { command: string; args: unknown }[] = [];
+  const { findByRole } = await renderPane({
+    readable: true,
+    apps: [CHROME],
+    calls,
+    excludeRefusal: { type: "unreadable" },
+  });
+  const group = await findByRole("group", {
+    name: messages.captureModeLabel.replace("{name}", () => CHROME.name),
+  });
+  fireEvent.click(
+    within(group).getByRole("button", { name: messages.captureModeNothing }),
+  );
+  fireEvent.click(await findByRole("button", { name: messages.deleteHistory }));
+  const question = await findByRole("alertdialog", {
+    name: messages.unreadableEraseAction,
+  });
+  expect(calls.map(({ command }) => command)).not.toContain(
+    "activity_delete_all",
+  );
+  fireEvent.click(
+    within(question).getByRole("button", {
+      name: messages.unreadableEraseAction,
+    }),
+  );
+  await waitFor(() =>
+    expect(calls).toContainEqual({
+      command: "activity_delete_all",
+      args: { recovery: "discardUnreadable" },
+    }),
+  );
+});
+
+test("closing the erase question sends nothing and keeps the app's setting", async () => {
+  const calls: { command: string; args: unknown }[] = [];
+  const { findByRole, queryByRole } = await renderPane({
+    readable: true,
+    apps: [CHROME],
+    calls,
+    excludeRefusal: { type: "unreadable" },
+  });
+  const group = await findByRole("group", {
+    name: messages.captureModeLabel.replace("{name}", () => CHROME.name),
+  });
+  const pressed = () =>
+    within(group)
+      .getAllByRole("button")
+      .filter((button) => button.getAttribute("aria-pressed") === "true")
+      .map((button) => button.textContent);
+  const before = pressed();
+  expect(before).toHaveLength(1);
+  expect(before).not.toContain(messages.captureModeNothing);
+  fireEvent.click(
+    within(group).getByRole("button", { name: messages.captureModeNothing }),
+  );
+  fireEvent.click(await findByRole("button", { name: messages.deleteHistory }));
+  const question = await findByRole("alertdialog", {
+    name: messages.unreadableEraseAction,
+  });
+  const sent = calls.length;
+  fireEvent.click(
+    within(question).getByRole("button", { name: messages.cancel }),
+  );
+  await waitFor(() => expect(queryByRole("alertdialog")).toBeNull());
+  expect(calls.slice(sent)).toEqual([]);
+  expect(pressed()).toEqual(before);
+});
+
+for (const { outcome, notice } of [
+  { outcome: "newerDaysKept", notice: messages.newerPartKept },
+  { outcome: "unmergedDaysKept", notice: messages.unmergedPartKept },
+]) {
+  test(`deleting an app's history with ${outcome} says what brings the rest back`, async () => {
+    const { container, findByRole } = await renderPane({
+      readable: true,
+      apps: [CHROME],
+      excludeOutcome: outcome,
+    });
+    const group = await findByRole("group", {
+      name: messages.captureModeLabel.replace("{name}", () => CHROME.name),
+    });
+    fireEvent.click(
+      within(group).getByRole("button", { name: messages.captureModeNothing }),
+    );
+    fireEvent.click(
+      await findByRole("button", { name: messages.deleteHistory }),
+    );
+    await waitFor(() =>
+      expect(
+        container.querySelector("[data-activity-newer-part-kept]")?.textContent,
+      ).toBe(notice),
+    );
+  });
+}

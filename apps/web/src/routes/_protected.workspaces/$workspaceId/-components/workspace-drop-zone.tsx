@@ -15,6 +15,7 @@ import { useCreateFileEntities } from "@/lib/workspaces/mutations/use-create-fil
 import { viewsOptions } from "@/lib/workspaces/queries/views";
 import { selectAvailableWorkspaceViews } from "@/lib/workspaces/queries/views.logic";
 import type { CachedWorkspaceView } from "@/lib/workspaces/queries/views.logic";
+import { useWorkspaceStore } from "@/lib/workspaces/store";
 
 import { uploadWorkspaceDrop } from "./workspace-drop-zone.logic";
 
@@ -41,6 +42,7 @@ export const WorkspaceDropZone = ({
     uploadWorkspaceDrop({
       activeViewId,
       currentFolderId,
+      shownFolder: useWorkspaceStore.getState().filesystemFolder,
       input,
       loadViews: async () =>
         selectAvailableWorkspaceViews(

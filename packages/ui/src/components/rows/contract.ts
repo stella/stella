@@ -35,6 +35,8 @@ type RowMedia =
  *  before its media. The label names the row ("Select Brief.docx"). */
 type RowSelection = {
   checked: boolean;
+  /** The row cannot be picked; its action says why. */
+  disabled?: boolean | undefined;
   label: string;
   onChange: (checked: boolean) => void;
 };
@@ -100,6 +102,8 @@ type RowAction = {
   | {
       kind: "button";
       ariaLabel?: string | undefined;
+      /** Why it cannot act now, when its row or section still can. */
+      disabledReason?: string | undefined;
       expanded?: boolean | undefined;
       label: string;
       onPress: () => void;

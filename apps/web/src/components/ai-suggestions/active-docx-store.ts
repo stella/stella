@@ -23,6 +23,7 @@ import { create } from "zustand";
 import type { DocxEditorRef } from "@stll/folio-react";
 
 import type { DocxEditModeResult } from "@/components/docx/docx-browser-editor.logic";
+import type { DocxDownloadSource } from "@/components/docx/use-docx-download-source";
 
 // Registrations are keyed per (entity, file field): an entity can hold multiple
 // file fields, each a distinct document with its own live editor. Mirrors
@@ -32,6 +33,7 @@ export const activeDocxKey = (entityId: string, fileFieldId: string): string =>
 
 type ActiveDocxRegistration = {
   editorRef: RefObject<DocxEditorRef | null>;
+  readDownload: () => Promise<DocxDownloadSource>;
   requestEditMode: () => Promise<DocxEditModeResult>;
   editable: boolean;
 };
@@ -62,6 +64,14 @@ export const readActiveDocx = (
   key: string,
 ): ActiveDocxRegistration | undefined =>
   useActiveDocxStore.getState().byKey[key]?.registration;
+
+/** What Download hands over for one file; null while no editor shows it. */
+export const readOpenDocxDownload = async (fieldId: string) => {
+  const open = Object.entries(useActiveDocxStore.getState().byKey).find(
+    ([key]) => key.endsWith(activeDocxKey("", fieldId)),
+  );
+  return (await open?.[1]?.registration.readDownload()) ?? null;
+};
 
 type State = {
   byKey: Record<

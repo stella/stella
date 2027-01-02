@@ -1,12 +1,13 @@
 import { createContext, useContext, useSyncExternalStore } from "react";
 import type { PropsWithChildren, ReactElement } from "react";
 
-import { useLayoutSyncEffect } from "../effects/effects";
+import { useLayoutSyncEffect, useMountEffect } from "../effects/effects";
 import {
   subscribeDialogOpen,
   topDialogNoticePlace,
   topDialogViewport,
 } from "../lib/dialog-stack";
+import { followLastPlace } from "../lib/last-place";
 import { DialogDraftContext } from "./dialog-draft-context";
 
 const noDialog = () => null;
@@ -77,13 +78,19 @@ export const DialogProvider = ({
   labels: DialogLabels;
   holdDirtyForm?: () => () => void;
   renderCopy?: RenderDialogCopy;
-}>) => (
-  <DialogLabelsContext value={labels}>
-    <DialogCopyContext value={renderCopy}>
-      <DialogDraftContext value={holdDirtyForm}>{children}</DialogDraftContext>
-    </DialogCopyContext>
-  </DialogLabelsContext>
-);
+}>) => {
+  // A dialog can be rendered only as it opens, too late to see what opened it.
+  useMountEffect(followLastPlace);
+  return (
+    <DialogLabelsContext value={labels}>
+      <DialogCopyContext value={renderCopy}>
+        <DialogDraftContext value={holdDirtyForm}>
+          {children}
+        </DialogDraftContext>
+      </DialogCopyContext>
+    </DialogLabelsContext>
+  );
+};
 
 export const useDialogLabels = (): DialogLabels =>
   useContext(DialogLabelsContext);

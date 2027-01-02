@@ -21,6 +21,9 @@ type PdfViewerState = {
   sidebar: "none" | "entity" | "anonymize";
 };
 
+/** The folder a files view shows, `null` for the whole matter. */
+export type FilesystemFolder = { viewId: string; folderId: string | null };
+
 type State = {
   pendingBoundingBoxIds: Set<string>;
   justifications: WorkspaceJustification[];
@@ -30,6 +33,7 @@ type State = {
   pdfViewer: PdfViewerState;
   folderState: FolderState;
   filesystemSelectedIds: Set<string>;
+  filesystemFolder: FilesystemFolder | null;
   expandedTableRowEntityId: string | null;
 };
 
@@ -67,6 +71,7 @@ type Actions = {
   toggleAllFolders: () => void;
   setFilesystemSelectedIds: (selectedIds: Set<string>) => void;
   clearFilesystemSelectedIds: () => void;
+  setFilesystemFolder: (folder: FilesystemFolder | null) => void;
   setExpandedTableRowEntityId: (entityId: string | null) => void;
 };
 
@@ -130,6 +135,7 @@ export const useWorkspaceStore = create<State & Actions>()((set, get) => ({
     toggleVersion: 0,
   },
   filesystemSelectedIds: new Set(),
+  filesystemFolder: null,
   expandedTableRowEntityId: null,
 
   syncJustifications: (justifications) =>
@@ -289,6 +295,7 @@ export const useWorkspaceStore = create<State & Actions>()((set, get) => ({
   setFilesystemSelectedIds: (selectedIds) =>
     set({ filesystemSelectedIds: new Set(selectedIds) }),
   clearFilesystemSelectedIds: () => set({ filesystemSelectedIds: new Set() }),
+  setFilesystemFolder: (filesystemFolder) => set({ filesystemFolder }),
   setExpandedTableRowEntityId: (entityId) =>
     set((state) =>
       state.expandedTableRowEntityId === entityId

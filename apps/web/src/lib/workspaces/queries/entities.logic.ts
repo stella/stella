@@ -8,6 +8,8 @@ import type { ConditionNode, EntityKind, WorkspaceProperty } from "@/lib/types";
 import {
   entitiesRootKey,
   entityDetailKey,
+  entitySummariesCountKey,
+  entitySummariesKey,
   entityVersionsRootKey,
   isOwnEntityRead,
 } from "@/lib/workspaces/queries/entity-keys.logic";
@@ -280,14 +282,8 @@ export const entitiesKeys = {
     "folders",
   ],
   files: (workspaceId: string) => [...entitiesKeys.all(workspaceId), "files"],
-  summaries: (workspaceId: string) => [
-    ...entitiesKeys.all(workspaceId),
-    "summaries",
-  ],
-  summariesCount: (workspaceId: string) => [
-    ...entitiesKeys.summaries(workspaceId),
-    "count",
-  ],
+  summaries: entitySummariesKey,
+  summariesCount: entitySummariesCountKey,
 };
 
 /** The shape every kanban-group key ends in; any object may be read as it. */

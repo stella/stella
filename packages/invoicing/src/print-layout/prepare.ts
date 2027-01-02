@@ -33,6 +33,9 @@ type TypstImageFormat =
 
 export type Field = { label: string; value: string };
 
+/** Payment blocks interleave account identifiers with localized names. */
+export type PaymentDetail = Field & { kind: "identifier" | "prose" };
+
 /** A metadata cell: a date never breaks inside, a free-text reference may. */
 export type MetaField = Field & { wrap: "never" | "allowed" };
 
@@ -172,7 +175,7 @@ export type InvoiceTemplateData = {
         dueDate: Field | null;
         accountNumber: Field | null;
         /** An explicit payment instruction or the usual localized seller payment details. */
-        details: Field[];
+        details: PaymentDetail[];
         /** Shown on unissued drafts when no bank details are configured for the invoice currency. */
         missingBankDetailsNotice?: string;
         qr: PaymentQr | null;

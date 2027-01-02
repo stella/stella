@@ -73,9 +73,54 @@ const renderInvoice = async (invoice: RenderInvoicePdfOptions) => {
   const pdf = await inspectPdfPages(outcome.pdf);
   return {
     bytes: outcome.pdf,
+    pdf,
     pages: pdf.map(({ text }) => spaces(text)),
   };
 };
+// An identifier can cross a line, but no character can disappear off the
+// sheet or into the next field. Test the actual text and line coordinates.
+const checkPrintedIds = async (
+  invoice: RenderInvoicePdfOptions,
+  ids: readonly string[],
+) => {
+  const { pdf, pages } = await renderInvoice(invoice);
+  const copy = pages.join("\n").replaceAll("\n", "");
+  for (const id of ids) {
+    expect(copy).toContain(id);
+  }
+  for (const { lines, width, height } of pdf) {
+    const ink = lines.filter((line) => line.text.trim());
+    expect(
+      ink.filter(
+        (line) =>
+          line.x < 0 ||
+          line.y < 0 ||
+          line.x + line.width > width ||
+          line.y + line.height > height,
+      ),
+    ).toEqual([]);
+    // Adjacent lines can share font padding (up to 8.1% of the smaller
+    // line in these fixtures). A midpoint check would miss partial overlaps.
+    const collisions = ink.flatMap((line, index) =>
+      ink
+        .slice(index + 1)
+        .filter((other) => {
+          const overlap =
+            Math.min(line.y + line.height, other.y + other.height) -
+            Math.max(line.y, other.y);
+          return (
+            other.x < line.x + line.width &&
+            other.x + other.width > line.x &&
+            overlap > Math.min(line.height, other.height) / 10
+          );
+        })
+        .map((other) => [line.text, other.text]),
+    );
+    expect(collisions).toEqual([]);
+  }
+  return pages;
+};
+
 const render = async (lineCount: number, layout: InvoiceLayout) =>
   renderInvoice(invoiceFixture(lineCount, layout));
 
@@ -358,10 +403,12 @@ describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
         `viewBox="0 0 ${String(qr.size)} ${String(qr.size)}"`,
       );
     });
+  });
 
-    test("an unpaid negative-total credit note prints no payment demand", async () => {
-      const fixture = invoiceFixture(1, layout);
-      const input = {
+  describe("issued invoices and credit notes", () => {
+    const creditFixture = (lineCount: number) => {
+      const fixture = invoiceFixture(lineCount, layout);
+      return {
         ...fixture,
         invoice: {
           ...fixture.invoice,
@@ -387,6 +434,184 @@ describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
           creditedAmount: 0,
         }),
       };
+    };
+
+    describe.each(["invoice", "credit_note"] as const)(
+      "%s document number",
+      (kind) => {
+        const fixture =
+          kind === "invoice" ? invoiceFixture(30, layout) : creditFixture(30);
+        const prefix = kind === "invoice" ? "FV" : "Do";
+        const numbered = async (
+          language: RenderInvoicePdfOptions["invoice"]["language"],
+          invoiceNumber: string,
+        ) =>
+          await checkPrintedIds(
+            {
+              ...fixture,
+              invoice: { ...fixture.invoice, language, invoiceNumber },
+              seller: { ...fixture.seller, iban: null },
+              originalNumber: kind === "credit_note" ? "FV-2026-001" : null,
+            },
+            [invoiceNumber],
+          );
+
+        test("keeps a short number on one line on every page", async () => {
+          const number = `${prefix}-2026-001`;
+          const pages = await numbered("cs", number);
+          expect(pages.length).toBeGreaterThan(1);
+          for (const page of pages) {
+            expect(page.split(number)).toHaveLength(3);
+          }
+        });
+
+        test.each(["cs", "sk", "pl", "en"] as const)(
+          "keeps the existing %s title breaks without repeating a hyphen",
+          async (language) => {
+            // The longer Polish credit title leaves less room in both layouts.
+            const polishCredit = language === "pl" && kind === "credit_note";
+            const wrapped = {
+              clarity: polishCredit
+                ? `${prefix}-Legal-Team-West-\nCENTRUM-NorthWest-MW-Office-\nA-2026-1234567890`
+                : `${prefix}-Legal-Team-West-CENTRUM-\nNorthWest-MW-Office-A-2026-1234567890`,
+              chambers: polishCredit
+                ? `${prefix}-Legal-Team-West-CENTRUM-NorthWest-MW-\nOffice-A-2026-1234567890`
+                : `${prefix}-Legal-Team-West-CENTRUM-NorthWest-MW-Office-\nA-2026-1234567890`,
+            }[layout];
+            const number = wrapped.replaceAll("\n", "");
+            const pages = await numbered(language, number);
+            expect(pages.length).toBeGreaterThan(1);
+            expect(pages.at(0)).toContain(wrapped);
+            // The title or running header and the footer each print it once.
+            for (const page of pages) {
+              expect(page.replaceAll("\n", "").split(number)).toHaveLength(3);
+            }
+          },
+        );
+      },
+    );
+
+    test("an unbroken number fits in the title, running headers and footers", async () => {
+      const fixture = invoiceFixture(30, layout);
+      const invoiceNumber = "W".repeat(64);
+      const pages = await checkPrintedIds(
+        { ...fixture, invoice: { ...fixture.invoice, invoiceNumber } },
+        [invoiceNumber],
+      );
+      expect(pages.length).toBeGreaterThan(1);
+      for (const page of pages) {
+        expect(page.replaceAll("\n", "").split(invoiceNumber)).toHaveLength(3);
+      }
+    });
+
+    test("preserves the spaces before an overlong reference group", async () => {
+      const fixture = invoiceFixture(1, layout);
+      const reference = `PO WEST ${"W".repeat(120)}`;
+      await checkPrintedIds(
+        { ...fixture, invoice: { ...fixture.invoice, reference } },
+        [reference],
+      );
+    });
+
+    test("a breakable reference starts on the usual line", async () => {
+      const fixture = invoiceFixture(1, layout);
+      const reference = "PO-West-".repeat(20);
+      const pages = await checkPrintedIds(
+        { ...fixture, invoice: { ...fixture.invoice, reference } },
+        [reference],
+      );
+      const gap = layout === "chambers" ? " " : "\n";
+      expect(pages.at(0)).toContain(
+        `${INVOICE_PDF_LABELS.cs.reference}${gap}PO-West-`,
+      );
+    });
+
+    test("keeps the original and the complete order reference clear of the dates", async () => {
+      const fixture = creditFixture(1);
+      const originalNumber =
+        "FV-West-Region-CENTRUM/Pravni-Sluzby-Program-ABC/2026-0981673402";
+      const reference = `PO/2026/${"10201876".repeat(31)}`;
+      expect(reference).toHaveLength(256);
+      await checkPrintedIds(
+        {
+          ...fixture,
+          originalNumber,
+          invoice: { ...fixture.invoice, reference },
+        },
+        [originalNumber, reference],
+      );
+    });
+
+    test("keeps party, advance and payment identifiers clear of adjacent fields", async () => {
+      const fixture = invoiceFixture(2, layout);
+      // One of the two equal lines has already been paid as an advance.
+      const { totals, settlement } = invoiceFixture(1, layout);
+      const buyerRegistrationId =
+        "REGNorthWestAndCentralBusinessDirectory2026Section12345678901234";
+      const advanceNumber =
+        "ZL-2026/West-Kancelar-Legal-Office-Finance-Settlement-2024201901";
+      const accountNumber = `2970297/0100/${"1234567890".repeat(5)}`;
+      const bic = "KOMBCZPPXXX";
+      await checkPrintedIds(
+        {
+          ...fixture,
+          invoice: { ...fixture.invoice, buyerRegistrationId },
+          seller: { ...fixture.seller, accountNumber, bic },
+          advanceDeductions: [
+            {
+              advanceNumber,
+              vatRateBps: 2100,
+              vatTreatment: "domestic_vat",
+              netAmount: totals.netAmountMinor,
+              vatAmount: totals.vatAmountMinor,
+              grossAmount: totals.grossAmountMinor,
+            },
+          ],
+          totals,
+          settlement,
+        },
+        [
+          buyerRegistrationId,
+          advanceNumber,
+          accountNumber,
+          fixture.seller.iban,
+          bic,
+          fixture.invoice.reference,
+        ],
+      );
+    });
+
+    test("a long group in a bank name preserves the language of nearby words", async () => {
+      const fixture = invoiceFixture(1, layout);
+      const route = "Praha-Brno-".repeat(10);
+      const suffix = "W".repeat(60);
+      const { pages } = await renderInvoice({
+        ...fixture,
+        seller: { ...fixture.seller, settlementBankName: route + suffix },
+      });
+      const text = pages.join("\n");
+      expect(text.replaceAll("\n", "")).not.toContain(route + suffix);
+      expect(text.replaceAll("-\n-", "-").replaceAll("\n", "")).toContain(
+        route + suffix,
+      );
+    });
+
+    test("Czech prose still repeats the hyphen across a line break", async () => {
+      const fixture = invoiceFixture(1, layout);
+      const route =
+        "Praha-Brno-Bratislava-Vídeň-Linec-Salzburk-Mnichov-Norimberk-Frankfurt-Kolín-Hamburk-Berlín-Drážďany-Liberec-Jičín-Praha";
+      const { pages } = await renderInvoice({
+        ...fixture,
+        invoice: { ...fixture.invoice, notes: `Trasa cesty: ${route}.` },
+        seller: { ...fixture.seller, settlementBankName: route },
+      });
+      const text = pages.join("\n");
+      expect(text).not.toContain(route);
+      expect(text.replaceAll(/-\r?\n-/gu, "-").split(route)).toHaveLength(3);
+    });
+
+    test("an unpaid negative-total credit note prints no payment demand", async () => {
+      const input = creditFixture(1);
       expect(input.totals.grossAmountMinor).toBeLessThan(0);
       const data = buildInvoiceTemplateData(input).unwrap();
       expect(data.payment).toEqual({ status: "not_payable" });
@@ -672,8 +897,12 @@ describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
       expect(data.payment.accountNumber).toEqual(accountNumber);
       // A Czech reader pays from the domestic account number first.
       expect(data.payment.details.slice(0, 2)).toEqual([
-        accountNumber,
-        { label: "IBAN", value: "CZ33 0100 0000 0000 0297 0297" },
+        { ...accountNumber, kind: "identifier" },
+        {
+          kind: "identifier",
+          label: "IBAN",
+          value: "CZ33 0100 0000 0000 0297 0297",
+        },
       ]);
       const english = buildInvoiceTemplateData({
         ...fixture,
@@ -684,6 +913,7 @@ describe.each(INVOICE_LAYOUTS)("%s layout", (layout) => {
         throw new TypeError("Expected payment instructions");
       }
       expect(english.payment.details.at(0)).toEqual({
+        kind: "identifier",
         label: "IBAN",
         value: "CZ33 0100 0000 0000 0297 0297",
       });

@@ -43,43 +43,61 @@
     running-header
   },
 )
-#show: fitted-footer.with(width: 174mm, bottom: 24mm, muted: muted, notes => {
+#let content-width = 174mm
+
+// An automatic column can leave less room than the other side's longest
+// word or logo. Move to a second row only when the two would collide.
+#let collides(left, right, gap) = {
+  let limit = content-width - gap
+  let used = measure(width: limit, right).width
+  let available = content-width - used
+  used >= limit or measure(width: available, left).width >= available
+}
+#show: fitted-footer.with(width: content-width, bottom: 24mm, muted: muted, notes => {
   set text(size: 7.5pt, fill: muted)
   line(length: 100%, stroke: footer-rule)
   v(3mm, weak: true)
-  grid(
-    columns: (1fr, auto),
-    column-gutter: 8mm,
-    align: (start + bottom, end + bottom),
-    // The register entry and other standing notes.
-    if notes != none { notes },
-    if document-name != none { dot-joined((document-name, page-of)) } else { page-of },
-  )
-})
-
-// 1. Header: the seller's logo, or its name when there is none, on the start
-// side; the title on the end side, on the logo's baseline.
-#let title-line = text(size: 20pt, tracking: -0.015em, {
-  text(weight: "medium", data.heading.title)
-  if data.heading.number != none {
-    h(0.3em)
-    text(weight: "bold", number-text(data.heading.number))
+  let page-line = if document-name != none { dot-joined((document-name, page-of)) } else { page-of }
+  let gap = 8mm
+  context if notes != none and collides(notes, page-line, gap) {
+    notes
+    v(1.5mm, weak: true)
+    align(end, page-line)
+  } else {
+    grid(
+      columns: (1fr, auto),
+      column-gutter: gap,
+      align: (start + bottom, end + bottom),
+      if notes != none { notes },
+      page-line,
+    )
   }
 })
+
+// 1. The seller's logo or name and the document title share a baseline.
 #let masthead = if data.logo != none {
   logo()
 } else if data.sellerName != none {
   text(size: 11pt, weight: "semibold", data.sellerName)
+} else { [] }
+#context {
+  let heading = text.with(size: 20pt, tracking: -0.015em)
+  let title = text(weight: "medium", data.heading.title)
+  let number = if data.heading.number != none { text(weight: "bold", title-number(content-width)) }
+  let title-line = heading(if number == none { title } else { [#title#h(0.3em)#number] })
+  let gap = 16pt
+  let separate = number != none and collides(masthead, title-line, gap)
+  grid(
+    columns: (1fr, auto),
+    column-gutter: gap,
+    row-gutter: 2mm,
+    align: (start + bottom, end + bottom),
+    masthead,
+    if separate { heading(title) } else { title-line },
+    ..if separate { (grid.cell(colspan: 2, align: end, heading(number)),) } else { () },
+    ..if data.heading.kind != none { ([], caption(data.heading.kind)) } else { () },
+  )
 }
-#grid(
-  columns: (1fr, auto),
-  column-gutter: 16pt,
-  row-gutter: 2mm,
-  align: (start + bottom, end + bottom),
-  masthead,
-  title-line,
-  ..if data.heading.kind != none { ([], caption(data.heading.kind)) } else { () },
-)
 #v(3.5mm, weak: true)
 #line(length: 100%, stroke: 0.75pt + rule-color)
 
@@ -132,7 +150,7 @@
       dir: ttb,
       spacing: 1.4mm,
       field-label(d.label),
-      if d.wrap == "never" { unbroken(d.value) } else { prose(d.value) },
+      metadata-value(d),
     ))
     let cells = ()
     let used = 0
@@ -141,7 +159,7 @@
       if d.wrap == "never" {
         cells.push(cell(d))
         used += 1
-      } else if col <= 3 and measure(prose(d.value)).width <= quarter - 3mm and col == 3 {
+      } else if col <= 3 and measure(number-text(d.value)).width <= quarter - 3mm and col == 3 {
         cells.push(cell(d))
         used += 1
       } else {

@@ -45,6 +45,7 @@ import {
 } from "./activity-calendar-logic";
 import type { ActivitySuggestion, RangeEdge } from "./activity-calendar-logic";
 import { calendarDate, MINUTE_MS, shiftDate } from "./activity-logic";
+import { NEWER_DAY_KEYS } from "./activity-newer-day";
 import { outageRanges, STOP_REASON_KEYS } from "./activity-outages";
 import { useActivityTime } from "./activity-time";
 import type { ActivityDaySnapshot } from "./activity-types";
@@ -751,6 +752,7 @@ const ReviewRow = ({
             ? undefined
             : [
                 {
+                  disabledReason: session.entryBlockedReason,
                   kind: "button",
                   label: t("review.makeEntry"),
                   onPress: onOpen,
@@ -761,6 +763,7 @@ const ReviewRow = ({
         media={face.media}
         selection={{
           checked: selected,
+          disabled: session.entryBlockedReason !== undefined,
           label: t("review.selectRow", { title: face.title }),
           onChange: onSelect,
         }}
@@ -840,6 +843,7 @@ const useRowCombining = (session: ActivityDaySession) => {
     action: (onStart: () => void): RowAction | undefined =>
       open === null && picked.length >= 2
         ? {
+            disabledReason: session.entryBlockedReason,
             kind: "button",
             label: t("review.combineSelected", {
               count: picked.length,
@@ -993,6 +997,14 @@ const ReviewNotices = ({
   const { review } = session;
   return (
     <>
+      {snapshot.newerFormatDay === null ? null : (
+        <p
+          className="text-muted-foreground text-sm"
+          data-activity-newer-format-day=""
+        >
+          {t(NEWER_DAY_KEYS[snapshot.newerFormatDay].notice)}
+        </p>
+      )}
       {snapshot.stoppedReason === null ? null : (
         <ReviewNotice
           action={{ label: t("settings"), onPress: onOpenSettings }}
@@ -1096,11 +1108,12 @@ export const ActivityReview = ({
   // The next row is the next one in sight: never one the search hides or
   // inside the closed short activities.
   const queue = showShort ? [...shown, ...review.shortItems] : shown;
+  const { entryBlockedReason } = session;
   const openNext = (after: ActivitySuggestion) => {
     combining.forget(after);
     const index = queue.findIndex(({ id }) => id === after.id);
     const next = queue.slice(index + 1).find(({ id }) => id !== after.id);
-    setOpenId(next?.id ?? null);
+    setOpenId(entryBlockedReason === undefined ? (next?.id ?? null) : null);
   };
   const { accept } = session.acceptance(openNext);
   // Opening a row never asks stella AI for anything: a draft waits for the
@@ -1184,9 +1197,7 @@ export const ActivityReview = ({
   );
   const firstToReview = shown.at(0);
   // Two rows or more picked: the section's one action combines them.
-  let sectionAction: RowAction | undefined = combining.action(() =>
-    setOpenId(null),
-  );
+  let sectionAction = combining.action(() => setOpenId(null));
   if (
     sectionAction === undefined &&
     openId === null &&
@@ -1194,6 +1205,7 @@ export const ActivityReview = ({
     firstToReview !== undefined
   ) {
     sectionAction = {
+      disabledReason: entryBlockedReason,
       kind: "button",
       label: t("review.reviewNext"),
       onPress: () => open(firstToReview),

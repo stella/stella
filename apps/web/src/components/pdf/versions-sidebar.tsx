@@ -299,6 +299,7 @@ export const VersionsSidebar = ({
 
   const handleDownload = async (fieldId: string, fileName: string) => {
     await downloadTabFile({
+      content: "version",
       workspaceId,
       fieldId,
       fileName,

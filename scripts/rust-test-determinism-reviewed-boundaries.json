@@ -45,6 +45,11 @@
     "reason": "std::panic::set_hook is process-global, so the test runs install_panic_hook in an isolated child process to avoid interfering with sibling Rust tests"
   },
   {
+    "file": "apps/desktop/src-tauri/src/process_hardening.rs",
+    "line": "let mut child = std::process::Command::new(std::env::current_exe()?); // kit-allow: lowering RLIMIT_CORE hard limit is irreversible for the test runner",
+    "reason": "Lowering RLIMIT_CORE maximum is process-global and irreversible, so the Linux test runs apply() in an isolated child process"
+  },
+  {
     "file": "apps/desktop/src-tauri/src/test_child_processes.rs",
     "line": "let guard = CHILD_PROCESSES.read();",
     "reason": "process-global RwLock coordinating flock tests with child-process spawns across the test binary so inherited file descriptors do not keep locks held"

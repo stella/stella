@@ -1,5 +1,5 @@
 import { TextSelection } from "@tiptap/pm/state";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import {
   afterAll,
   afterEach,
@@ -26,6 +26,7 @@ import { toChatThreadId } from "@/lib/chat-thread-ref";
 import { toSafeId } from "@/lib/safe-id";
 
 import type { DocxEditorProps, DocxEditorRef } from "./app-docx-editor";
+import type { DocxEditModeResult } from "./docx-browser-editor.logic";
 import { writeDocumentCopy } from "./editor-snapshot";
 import type { DocxBrowserEditorActions } from "./use-docx-browser-editor-actions";
 
@@ -45,7 +46,7 @@ const { DocxEditor } = await import("./app-docx-editor");
 const { createDocxAgentBridge } = await import("./docx-agent-bridge");
 const { docxEditorHostKey } = await import("./docx-editor-host.logic");
 const { DocxBrowserEditor } = await import("./docx-browser-editor");
-const { activeDocxKey, useActiveDocxStore } =
+const { activeDocxKey, readOpenDocxDownload, useActiveDocxStore } =
   await import("@/components/ai-suggestions/active-docx-store");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
@@ -68,6 +69,8 @@ const { loadLocaleMessages } = await import("@/i18n/i18n-store");
 await import("@/components/ai-suggestions/file-viewer-with-ai.impl");
 const englishMessages = await loadLocaleMessages("en");
 
+const { useInspectorCommandStore } =
+  await import("@/components/inspector/inspector-command-store");
 const { useReviewStore } =
   await import("@/components/ai-suggestions/review-store");
 const originalFetch = globalThis.fetch;
@@ -76,6 +79,7 @@ afterEach(async () => {
   // An open edit session is released when its editor goes.
   await act(async () => cleanup());
   useReviewStore.setState({ sessions: {}, applyMode: {}, focusedId: {} });
+  useInspectorCommandStore.getState().clearDocxEditRequest();
   __resetChatRequestStateForTests();
   globalThis.fetch = originalFetch;
 });
@@ -247,6 +251,8 @@ type BrowserEditorOptions = {
   draft?: ArrayBuffer;
   /** What the server does with an approval given in the chat. */
   approvals?: "refused" | "taken";
+  /** Runs when the check of the document ends, before the page knows it. */
+  onChecked?: (askForEdit: () => Promise<DocxEditModeResult>) => void;
   /** The edit session opens once this settles. */
   sessionOpens?: Promise<null>;
   onCommit?: () => void;
@@ -273,6 +279,7 @@ const openBrowserEditor = async (
     replyAskedFor,
     savesAnswered,
     sessionOpens,
+    onChecked,
     onCommit,
     scaleOffset,
   }: BrowserEditorOptions = {},
@@ -381,10 +388,15 @@ const openBrowserEditor = async (
     );
   }
   let checked: boolean | undefined;
+  let askBeforeCheck: (() => Promise<DocxEditModeResult>) | undefined;
   const hostActionsRef: { current: DocxBrowserEditorActions | null } = {
     current: null,
   };
   const useShownField = create(() => ({ fieldId: FIELD_ID }));
+  const registration = () =>
+    useActiveDocxStore.getState().byKey[
+      activeDocxKey(ENTITY_ID, useShownField.getState().fieldId)
+    ]?.registration ?? panic("The browser editor is not registered");
   const Editor = () => {
     const { fieldId } = useShownField();
     return (
@@ -407,6 +419,11 @@ const openBrowserEditor = async (
         isEditing={start === "editing"}
         onClose={() => {}}
         onCompatibilityChange={(compatibility) => {
+          if (checked === undefined) {
+            const { requestEditMode } = registration();
+            askBeforeCheck = requestEditMode;
+            onChecked?.(requestEditMode);
+          }
           checked = compatibility.canSafelyEdit;
         }}
         propertyId={PROPERTY_ID}
@@ -442,10 +459,6 @@ const openBrowserEditor = async (
   });
   render(<RouterProvider router={router} />);
 
-  const registration = () =>
-    useActiveDocxStore.getState().byKey[
-      activeDocxKey(ENTITY_ID, useShownField.getState().fieldId)
-    ]?.registration ?? panic("The browser editor is not registered");
   const editor = () =>
     registration().editorRef.current ?? panic("The editor did not mount");
   await waitFor(() => editor());
@@ -455,6 +468,12 @@ const openBrowserEditor = async (
   await waitFor(() => expect(editor().createAIEditSnapshot()).not.toBeNull());
   // Until the document is checked, a request to edit is only kept for later.
   await waitFor(() => expect(checked).toBe(expectedSafe));
+  // The result is reported before React renders it, and the registration takes
+  // it up in an effect after that: nothing on the page shows that moment, only
+  // the function renewed with the result does.
+  await waitFor(() =>
+    expect(registration().requestEditMode).not.toBe(askBeforeCheck),
+  );
   const setMode = async (mode: Mode) => {
     if (mode !== "editing") {
       panic("The browser editor is only unlocked here");
@@ -705,6 +724,10 @@ test("a grouped picture opens for reading and refuses an edit without a write", 
     expectedSafe: false,
   });
   const save = spyOn(opened.editor(), "save");
+  const copy = spyOn(
+    opened.editor().getEditor() ?? panic("The editor has no document"),
+    "getDocx",
+  );
   try {
     expect(opened.registration().editable).toBe(false);
     expect(await opened.registration().requestEditMode()).toEqual({
@@ -722,9 +745,31 @@ test("a grouped picture opens for reading and refuses an edit without a write", 
       }),
     ).toBe(bytes);
     expect(save).not.toHaveBeenCalled();
+    expect(copy).not.toHaveBeenCalled();
   } finally {
     save.mockRestore();
+    copy.mockRestore();
   }
+});
+
+test("a change accepted in the open editor is accepted in the file handed over", async () => {
+  const opened = await openBrowserEditor(PLAIN, "editing");
+  await suggestClause(opened);
+  await acceptSuggestion(opened);
+  const download = await act(async () => await readOpenDocxDownload(FIELD_ID));
+  const bytes =
+    download !== null &&
+    Result.isOk(download) &&
+    download.value.type === "screen"
+      ? download.value.buffer
+      : panic("Expected the document on the screen");
+  const xml = await (
+    await ZipArchive.read(bytes)
+  )
+    .entry("word/document.xml")
+    ?.text();
+  expect(xml).toContain("New clause.");
+  expect(xml).not.toContain("<w:ins ");
 });
 
 test("a failed original download explains the failure and offers Download again", async () => {
@@ -1289,6 +1334,23 @@ describe("a change asked for while the document is locked", () => {
       );
     });
   }
+
+  test("an edit asked for before the page knows the check is carried out after it", async () => {
+    const answers: Promise<DocxEditModeResult>[] = [];
+    const opened = await openBrowserEditor(PLAIN, "locked", {
+      onChecked: (askForEdit) => {
+        answers.push(askForEdit());
+      },
+    });
+    expect(await Promise.all(answers)).toEqual([
+      { type: "blocked", reason: "pendingCompatibility" },
+    ]);
+
+    // Nobody asks again.
+    await waitFor(() => expect(opened.registration().editable).toBe(true));
+    expect(opened.sessionsOpened).toHaveLength(1);
+    await typeText(opened);
+  });
 
   test("what is typed while a stored draft loads is saved with it", async () => {
     const source = await commentedDocument();

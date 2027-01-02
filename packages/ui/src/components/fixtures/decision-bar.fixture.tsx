@@ -6,7 +6,8 @@ import {AlertDialogFooter} from "../alert-dialog";
 import {Button} from "../button";
 import {DecisionBar} from "../decision-bar";
 import {DestructiveConfirm, DestructiveConfirmDialog} from "../destructive-confirm-dialog";
-import {DialogFooter} from "../dialog";
+import {Dialog, DialogFooter, DialogPopup, DialogTitle} from "../dialog";
+import {DialogProvider} from "../dialog-context";
 import {Input} from "../input";
 import {Menu, MenuItem, MenuPopup, MenuTrigger} from "../menu";
 import {Popover, PopoverTrigger, PopoverPopup} from "../popover";
@@ -101,6 +102,81 @@ const LongConfirmations = () => {
   );
 };
 
+/**
+ * A list far down the page that drops an item only on `drop-item`. With `single`
+ * it has one item, without it three. With `at-once` the question, and the dialog an item is
+ * edited in, leave with the item in one commit after the awaited write.
+ */
+const DeletableItems = () => {
+  const params = new URLSearchParams(location.search);
+  const atOnce = params.has("at-once");
+  const [items, setItems] = useState(
+    params.has("single") ? ["First"] : ["First", "Second", "Third"],
+  );
+  const [asked, setAsked] = useState<string | null>(null);
+  const [edited, setEdited] = useState<string | null>(null);
+  const dropped = async () => {
+    await new Promise((resolve) => {
+      window.addEventListener("drop-item", resolve, { once: true });
+    });
+    setItems((current) => current.filter((item) => item !== asked));
+    setEdited(null);
+  };
+  return (
+    <DialogProvider
+      labels={{ close: "Close", unsavedChanges: "", unsavedChangesClose: "" }}
+    >
+      <main>
+        <div style={{ height: 1200 }} />
+        <h2>Items</h2>
+        <ul>
+          {items.map((item) => (
+            <li className="flex gap-2" key={item}>
+              <Input aria-label={`Note ${item}`} />
+              <Button onClick={() => setAsked(item)}>{`Delete ${item}`}</Button>
+              {atOnce && (
+                <Button onClick={() => setEdited(item)}>{`Edit ${item}`}</Button>
+              )}
+              <Menu>
+                <MenuTrigger render={<Button />}>{`More ${item}`}</MenuTrigger>
+                <MenuPopup>
+                  <MenuItem onClick={() => setAsked(item)}>Delete</MenuItem>
+                </MenuPopup>
+              </Menu>
+            </li>
+          ))}
+        </ul>
+        <div style={{ height: 1200 }} />
+      </main>
+      {edited !== null && (
+        <Dialog onOpenChange={() => setEdited(null)} open>
+          <DialogPopup>
+            <DialogTitle>{edited}</DialogTitle>
+            <Button onClick={() => setAsked(edited)}>Delete this</Button>
+          </DialogPopup>
+        </Dialog>
+      )}
+      {(!atOnce || asked !== null) && (
+        <DestructiveConfirm
+          cancelLabel="Cancel"
+          confirmLabel="Delete item"
+          describeFailure={() => "Could not delete"}
+          onConfirm={async () => {
+            const gone = dropped();
+            if (atOnce) {
+              await gone;
+            }
+            return "done" as const;
+          }}
+          onOpenChange={() => setAsked(null)}
+          open={asked !== null}
+          title="Delete item?"
+        />
+      )}
+    </DialogProvider>
+  );
+};
+
 const Fixture=()=>{
  const saveLabel=rtl?"حفظ":"Save";
  const [busy,setBusy]=useState(false);
@@ -139,6 +215,9 @@ const Shown = () => {
   const params = new URLSearchParams(location.search);
   if (params.has("long")) {
     return <LongConfirmations />;
+  }
+  if (params.has("items")) {
+    return <DeletableItems />;
   }
   return params.has("confirm") ? <Confirmation /> : <Fixture/>;
 };

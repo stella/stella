@@ -87,6 +87,7 @@ import { cn } from "@stll/ui/utils";
 import { BlockingForm } from "@/components/blocking-form";
 import {
   COLLECTION_SEARCH_FIELD_CLASS,
+  CollectionCreateContent,
   CollectionMenuTriggerContent,
   CollectionSortChipContent,
   CollectionSortDirectionIcon,
@@ -1122,6 +1123,9 @@ const LibraryCatalogueHeader = ({
   const searchHint = useIsMobile()
     ? t("navigation.search")
     : t("internalLibrary.searchBooksPlaceholder");
+  const createLabel = isInspecting
+    ? t("internalLibrary.inspecting")
+    : t("common.import");
   const format = useFormatter();
 
   const activeSortOption =
@@ -1171,16 +1175,15 @@ const LibraryCatalogueHeader = ({
             <MenuTrigger
               render={
                 <Button
+                  aria-label={createLabel}
                   disabled={isInspecting}
                   disabledReason={t("internalLibrary.inspecting")}
                   size="xs"
+                  title={createLabel}
                 />
               }
             >
-              <PlusIcon className="size-3.5" />
-              {isInspecting
-                ? t("internalLibrary.inspecting")
-                : t("common.import")}
+              <CollectionCreateContent label={createLabel} />
             </MenuTrigger>
             <MenuPopup align="end">
               <MenuItem onClick={onPickFiles}>

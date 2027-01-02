@@ -41,6 +41,7 @@ export const OriginalDownload = ({ file }: { file: UnavailableFile }) => {
   const download = async () => {
     setBusy(true);
     await downloadTabFile({
+      content: "version",
       workspaceId: file.workspaceId,
       fieldId: file.fieldId,
       fileName: file.fileName,

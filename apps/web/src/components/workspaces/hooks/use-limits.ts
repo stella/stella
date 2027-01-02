@@ -1,10 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
 
-import {
-  ENTITIES_PER_WORKSPACE_MAX,
-  PROPERTIES_PER_WORKSPACE_MAX,
-} from "@stll/api-contract";
+import { PROPERTIES_PER_WORKSPACE_MAX } from "@stll/api-contract";
 
+import { isEntitiesCountAtLimit } from "@/components/workspaces/hooks/use-limits.logic";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
 import { entitySummariesCountOptions } from "@/lib/workspaces/queries/entities";
@@ -44,20 +42,18 @@ export const usePropertiesCountLimit = (workspaceId: string | null) => {
   return propertiesCount >= PROPERTIES_PER_WORKSPACE_MAX;
 };
 
+/**
+ * Whether the matter is known to be full, from the last count read: a failed
+ * read (reported below) is no answer, so without a count the actions stay and
+ * the API refuses what does not fit.
+ */
 export const useEntitiesCountLimit = (workspaceId: string) => {
-  const entitiesCountQuery = useQuery({
-    ...entitySummariesCountOptions(workspaceId),
-  });
-  const entitiesCountView = queryView(entitiesCountQuery);
+  const entitiesCountView = queryView(
+    useQuery({ ...entitySummariesCountOptions(workspaceId) }),
+  );
   useQueryViewError(entitiesCountView, "useEntitiesCountLimit:query");
   const entitiesCount =
     entitiesCountView.type === "items" ? entitiesCountView.items : undefined;
 
-  if (entitiesCountQuery.status === "error") {
-    return true;
-  }
-  if (entitiesCount === undefined) {
-    return false;
-  }
-  return entitiesCount >= ENTITIES_PER_WORKSPACE_MAX;
+  return entitiesCount !== undefined && isEntitiesCountAtLimit(entitiesCount);
 };

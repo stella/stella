@@ -384,6 +384,13 @@ const visualLoaders = {
       return { default: ReaderAnswersPlayground };
     },
   },
+  "reader-tables": {
+    load: async () => {
+      const { ReaderTablesPlayground } =
+        await import("./-components/reader-tables-playground");
+      return { default: ReaderTablesPlayground };
+    },
+  },
   "reader-selection": {
     load: async () => {
       const { ReaderSelectionPlayground } =

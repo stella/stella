@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { getTableName, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import type { PublicCountryCapability } from "@stll/api-contract/public-country-capability";
 import { dbClock } from "@stll/test-kit/db";
 
 import {
@@ -43,6 +44,7 @@ import {
   installCorpusDispositionScan,
   installCorpusRevisionScan,
 } from "@/api/tests/helpers/corpus-disposition-scan";
+import { withEuLegislation } from "@/api/tests/helpers/eu-legislation-capability";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -57,6 +59,7 @@ import {
 
 const PROJECTED_GENERATION = "legislation_v2";
 const PROJECTED_INDEX_ID = corpusIndexId(PROJECTED_GENERATION, "CZE");
+const EU_INDEX_ID = corpusIndexId(PROJECTED_GENERATION, "EU");
 const OTHER_INDEX_ID = corpusIndexId(PROJECTED_GENERATION, "SVK");
 const APPLIED_FINGERPRINT = "a".repeat(64);
 const DESIRED_FINGERPRINT = "b".repeat(64);
@@ -75,6 +78,9 @@ const endedId = createSafeId<"legislationDocument">();
 const endedIntentId = createSafeId<"corpusIndexProjectionIntent">();
 const openedId = createSafeId<"legislationDocument">();
 const UNAPPLIED_FOR_SECONDS = 3 * 60 * 60;
+/** Applied like the first, in a country whose laws are not open to a search. */
+const closedId = createSafeId<"legislationDocument">();
+const closedIntentId = createSafeId<"corpusIndexProjectionIntent">();
 const withdrawnId = createSafeId<"legislationDocument">();
 const projectedIntentId = createSafeId<"corpusIndexProjectionIntent">();
 const queuedIntentId = createSafeId<"corpusIndexProjectionIntent">();
@@ -166,6 +172,16 @@ beforeAll(
       windowDispositionBasis: "publisher-unlisted",
     });
 
+    await db.insert(legislationDocuments).values({
+      id: closedId,
+      sourceId,
+      eli: "EU/2021/1",
+      title: "Act of a closed country",
+      country: "EU",
+      language: "en",
+      contentHash: "hash-closed",
+    });
+
     await db.insert(corpusIndexGenerations).values({
       family: "legislation",
       generation: PROJECTED_GENERATION,
@@ -201,6 +217,7 @@ beforeAll(
           entityId: withdrawnId,
           indexId: PROJECTED_INDEX_ID,
         },
+        { id: closedIntentId, entityId: closedId, indexId: EU_INDEX_ID },
       ].map(({ id, entityId, indexId }) => ({
         id,
         family: "legislation" as const,
@@ -321,6 +338,21 @@ beforeAll(
         appliedIndexId: OTHER_INDEX_ID,
         appliedAt: new Date(),
       },
+      {
+        family: "legislation",
+        generation: PROJECTED_GENERATION,
+        entityId: closedId,
+        desiredAction: "upsert",
+        desiredEpoch: 1n,
+        desiredFingerprint: APPLIED_FINGERPRINT,
+        desiredIndexId: EU_INDEX_ID,
+        appliedAction: "upsert",
+        appliedEpoch: 1n,
+        appliedRevision: closedIntentId,
+        appliedFingerprint: APPLIED_FINGERPRINT,
+        appliedIndexId: EU_INDEX_ID,
+        appliedAt: dbClock.fromNow(0),
+      },
       // Converged on an upsert in the routed index, exactly as the first
       // document is: the erase its withdrawal calls for has not been asked
       // of the index yet, so the engine still holds and returns it.
@@ -426,6 +458,24 @@ test("a withdrawn version is dropped while its erase is still pending", async ()
 
   expect(result.ranked.map((hit) => hit.id)).toEqual([projectedId]);
   expect([...result.context.byId.keys()]).toEqual([projectedId]);
+});
+
+test("an act of a country that is not open is dropped, whatever the index still returns", async () => {
+  const candidatesWhile = async (capability: PublicCountryCapability) =>
+    await withEuLegislation(capability, async () => {
+      const { ranked } = await rehydrateLegislationCandidates({
+        body: { query: "smlouva" },
+        candidates: candidatesOf(closedId, projectedId),
+        generation: PROJECTED_GENERATION,
+        legislationDb,
+      });
+      return ranked.map((hit) => hit.id).toSorted();
+    });
+
+  expect(await candidatesWhile("admitted")).toEqual(
+    [closedId, projectedId].toSorted(),
+  );
+  expect(await candidatesWhile("pending_public")).toEqual([projectedId]);
 });
 
 test("rehydration accounts for exclusions and absent canonical rows in one read", async () => {

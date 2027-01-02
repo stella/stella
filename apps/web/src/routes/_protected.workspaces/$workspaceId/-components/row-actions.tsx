@@ -2227,6 +2227,7 @@ const downloadSingleFile = async (
   openWord?: { entityId: string; propertyId: string } | null,
 ) =>
   await downloadTabFile({
+    content: "screen",
     target: openWord
       ? {
           workspaceId,

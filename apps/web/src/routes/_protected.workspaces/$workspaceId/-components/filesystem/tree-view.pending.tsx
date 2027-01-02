@@ -5,7 +5,8 @@ import { useSearch } from "@tanstack/react-router";
 
 import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
 import { useLayoutMeasurement } from "@stll/ui/effects-dom";
-import { PlusIcon } from "@stll/ui/icons";
+import { PlusIcon, UploadIcon } from "@stll/ui/icons";
+import { TOOLBAR_ROW_HEIGHT } from "@stll/ui/layout-tokens";
 import { Skeleton, SKELETON_ROW_KEYS } from "@stll/ui/skeleton";
 import { TRUNCATED_TEXT_LINES_CLASS } from "@stll/ui/truncated-text-face";
 import { cn } from "@stll/ui/utils";
@@ -15,10 +16,9 @@ import type { WorkspaceProperty, WorkspaceView } from "@/lib/types";
 import {
   buildGridTemplate,
   filesCompact,
-  FILESYSTEM_COMPACT_ROW_HEIGHT_PX,
   FILESYSTEM_METADATA_LABEL_IDS,
-  FILESYSTEM_ROW_HEIGHT_PX,
   filesystemRowContentStyle,
+  filesystemRowHeight,
   resolveExtraColumns,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/tree-view-columns.logic";
 import type { ExtraColumn } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/tree-view-columns.logic";
@@ -31,17 +31,18 @@ import type { ExtraColumn } from "@/routes/_protected.workspaces/$workspaceId/-c
 
 /** The view's box: the breadcrumb row, the scrolling tree, the add row. */
 export const FILESYSTEM_VIEW_CLASS =
-  "flex h-full flex-1 flex-col overflow-hidden p-2";
-export const FILESYSTEM_BREADCRUMB_ROW_CLASS = "mb-2 px-2";
+  "flex h-full flex-1 flex-col overflow-hidden";
+export const FILESYSTEM_BREADCRUMB_ROW_CLASS = "px-2";
 export const FILESYSTEM_SCROLL_CLASS =
-  "@container mt-1 min-h-0 flex-1 overflow-auto rounded-xl border";
+  "@container min-h-0 flex-1 overflow-auto";
 /**
  * The tree's width: the view's, so the columns yield to it, and never less
  * than the columns at their narrowest, past which it scrolls sideways.
  */
 export const FILESYSTEM_CONTENT_CLASS = "w-full min-w-min";
+/** A fixed height: the columns menu is there only for who may edit the view. */
 export const FILESYSTEM_COLUMN_HEADER_CLASS =
-  "text-muted-foreground bg-background sticky top-0 z-10 grid w-full items-center gap-x-4 border-b px-2 py-2 text-xs font-medium";
+  "text-muted-foreground bg-background sticky top-0 z-10 grid h-11 w-full items-center gap-x-4 border-b px-2 text-xs font-medium sm:h-10";
 /** One column's head inside the header row. */
 export const FILESYSTEM_COLUMN_HEAD_CLASS =
   "group/column relative flex min-w-0 items-center";
@@ -51,13 +52,20 @@ export const FILESYSTEM_COLUMN_LABEL_CLASS =
 export const FILESYSTEM_ROWS_CLASS = "relative w-full";
 /** A row's grid, in the header's template. */
 export const FILESYSTEM_ROW_GRID_CLASS =
-  "hover:bg-muted grid h-full w-full items-center gap-x-4 border-b px-2 text-start text-sm";
+  "hover:bg-muted border-border-subtle grid h-full w-full items-center gap-x-4 border-b px-2 text-start text-sm";
 export const FILESYSTEM_EXTRA_CELL_CLASS =
   "text-muted-foreground flex h-full min-w-0 items-center overflow-hidden text-start text-xs whitespace-nowrap";
-export const FILESYSTEM_FOOTER_CLASS = "mt-2 shrink-0 px-2";
+export const FILESYSTEM_FOOTER_CLASS = cn(
+  "flex shrink-0 items-center border-t px-2",
+  TOOLBAR_ROW_HEIGHT,
+);
 
+const PENDING_ROW_KEYS = ["first", "second"].flatMap((half) =>
+  SKELETON_ROW_KEYS.map((key) => `${half}-${key}`),
+);
 /** Rows the tree stands in while its entities load: about a screen. */
-const PENDING_TREE_ROWS = 12;
+const PENDING_TREE_ROWS = 20;
+const PENDING_COMPACT_TREE_ROWS = 10;
 
 /** Headers name their columns through the pending labels, not these. */
 const NO_LABELS = {};
@@ -98,13 +106,7 @@ const FilesystemRowPending = ({
   extraColumns: readonly ExtraColumn[];
   gridTemplate: string;
 }) => (
-  <div
-    style={{
-      height: compact
-        ? FILESYSTEM_COMPACT_ROW_HEIGHT_PX
-        : FILESYSTEM_ROW_HEIGHT_PX,
-    }}
-  >
+  <div style={{ height: filesystemRowHeight({ compact, kind: "document" }) }}>
     <div className="relative h-full">
       <div
         className={FILESYSTEM_ROW_GRID_CLASS}
@@ -115,7 +117,14 @@ const FilesystemRowPending = ({
           <div className="flex h-full min-w-0 items-center gap-1.5 self-stretch">
             <span className="w-3.5 shrink-0" />
             <Skeleton className="size-4 shrink-0 rounded-sm" />
-            <Skeleton className="h-3.5 w-2/5" />
+            {compact ? (
+              <div className="flex min-w-0 flex-1 flex-col gap-2">
+                <Skeleton className="h-3.5 w-3/5" />
+                <Skeleton className="h-3 w-2/5" />
+              </div>
+            ) : (
+              <Skeleton className="h-3.5 w-2/5" />
+            )}
           </div>
           {extraColumns.map((column) => (
             <div className={FILESYSTEM_EXTRA_CELL_CLASS} key={column.id}>
@@ -133,17 +142,20 @@ const FilesystemRowPending = ({
  * A filesystem view before its entities arrive: the tree's own box, its
  * breadcrumb row, the column header in the grid the view's columns give
  * (the same columns and template the tree computes), placeholder rows at
- * the tree's row height, and the add button below. A matter with no
+ * the tree's row height, and the toolbar's first action below. A matter with no
  * entities shows its empty state instead once they load; that cannot be
  * known here, so the face claims the tree. Widths a reader dragged in this
  * browser are passed in as `columnWidths` when known; without them the
  * columns stand at their defaults and settle when the tree mounts.
  */
 export const FilesystemViewPending = ({
+  atEntitiesLimit,
   columnWidths = NO_WIDTHS,
   properties,
   view,
 }: {
+  /** A full matter has nothing to add, so its toolbar is left out. */
+  atEntitiesLimit: boolean;
   columnWidths?: Readonly<Record<string, number>> | undefined;
   properties: readonly WorkspaceProperty[];
   view: WorkspaceView<"filesystem">;
@@ -169,7 +181,7 @@ export const FilesystemViewPending = ({
         <div className="min-w-0">
           {inFolder && (
             // The folder trail's names arrive with the entities.
-            <div className="text-muted-foreground flex items-center text-sm">
+            <div className="text-muted-foreground flex items-center pt-2 text-sm">
               <FaceLabelPending className="w-40" />
             </div>
           )}
@@ -199,7 +211,10 @@ export const FilesystemViewPending = ({
             <span />
           </div>
           <div className={FILESYSTEM_ROWS_CLASS}>
-            {SKELETON_ROW_KEYS.slice(0, PENDING_TREE_ROWS).map((rowKey) => (
+            {PENDING_ROW_KEYS.slice(
+              0,
+              compact ? PENDING_COMPACT_TREE_ROWS : PENDING_TREE_ROWS,
+            ).map((rowKey) => (
               <FilesystemRowPending
                 compact={compact}
                 extraColumns={extraColumns}
@@ -210,12 +225,23 @@ export const FilesystemViewPending = ({
           </div>
         </div>
       </div>
-      <div className={FILESYSTEM_FOOTER_CLASS}>
-        <ButtonFace size="xs" variant="ghost">
-          <PlusIcon />
-          <PendingText barClassName="w-8" id="common.add" />
-        </ButtonFace>
-      </div>
+      {!atEntitiesLimit && (
+        <div className={FILESYSTEM_FOOTER_CLASS}>
+          {/* Only the toolbar's first action: the imports after it depend on
+            what the organization offers, and Add stands behind them. */}
+          {properties.some(({ content }) => content.type === "file") ? (
+            <ButtonFace size="xs" variant="outline">
+              <UploadIcon />
+              <PendingText barClassName="w-16" id="common.uploadFiles" />
+            </ButtonFace>
+          ) : (
+            <ButtonFace size="xs" variant="ghost">
+              <PlusIcon />
+              <PendingText barClassName="w-8" id="common.add" />
+            </ButtonFace>
+          )}
+        </div>
+      )}
     </div>
   );
 };

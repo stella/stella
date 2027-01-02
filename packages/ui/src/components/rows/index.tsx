@@ -461,8 +461,8 @@ const ActionControl = ({
       const Icon = action.icon;
       return (
         <Button
-          disabled={disabled || pending}
-          disabledReason={disabledReason}
+          disabled={disabled || action.disabledReason !== undefined || pending}
+          disabledReason={disabledReason ?? action.disabledReason}
           loading={action.pending ?? pending}
           aria-label={action.ariaLabel}
           aria-expanded={action.expanded}
@@ -938,7 +938,11 @@ const ItemRow = ({
             aria-label={selection.label}
             checked={selection.checked}
             className="shrink-0"
-            disabled={state.type === "pending" || state.type === "disabled"}
+            disabled={
+              selection.disabled === true ||
+              state.type === "pending" ||
+              state.type === "disabled"
+            }
             onCheckedChange={(checked) => selection.onChange(checked)}
           />
         )}

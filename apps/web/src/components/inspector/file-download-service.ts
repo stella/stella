@@ -1,8 +1,10 @@
 import { Result } from "better-result";
 
 import type { MarkedPdfExportMode } from "@stll/api-contract/marked-pdf-export";
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { stellaToast } from "@stll/ui/toast";
 
+import { readOpenDocxDownload } from "@/components/ai-suggestions/active-docx-store";
 import {
   type DownloadVariant,
   getPdfDownloadFileName,
@@ -45,6 +47,11 @@ type BuiltRendition = keyof typeof BUILT_RENDITION_REQUEST;
 type DownloadTabFileProps = {
   target?: DesktopOpenTarget | null;
   pdfDownloadField?: (() => Promise<string | null>) | undefined;
+  /**
+   * The plain Download of a document open in an editor is its text on the
+   * `screen`; a list of versions means the stored `version` it names.
+   */
+  content: "screen" | "version";
   fieldId: string;
   fileName: string;
   /** Which copy to hand over; `getDownloadRenditions` lists the alternatives. */
@@ -128,12 +135,13 @@ export const downloadTabFile = async ({
   }
   const version = { ...props, fieldId };
   await downloadVersionOnce(
-    version,
+    { ...version, variant: `${props.content}:${props.variant}` },
     async () => await downloadVersion(version),
   );
 };
 
 const downloadVersion = async ({
+  content,
   fieldId,
   fileName,
   variant,
@@ -174,9 +182,19 @@ const downloadVersion = async ({
 
   const downloadFailed = t("workspaces.files.downloadFailed");
   const asPdf = variant === "pdf";
+  const source =
+    content === "screen" && !asPdf ? await readOpenDocxDownload(fieldId) : null;
+  if (source !== null && Result.isError(source)) {
+    onError(t("folio.downloadCopyFailedTitle"), source.error);
+    return;
+  }
+  const open = source?.value;
+  // The server allows and records every download here, the text on the screen
+  // included. Its record names the finished version the edit began with.
+  const storedFieldId = open?.type === "version" ? open.fieldId : fieldId;
   const response = await api
     .files({ workspaceId: toSafeId<"workspace">(workspaceId) })
-    .url({ fieldId: toSafeId<"field">(fieldId) })
+    .url({ fieldId: toSafeId<"field">(storedFieldId) })
     .get({ query: { purpose: asPdf ? "display" : "download" } });
 
   if (response.error) {
@@ -185,7 +203,10 @@ const downloadVersion = async ({
     return;
   }
 
-  const downloaded = await fetchDeliveredFile(response.data.presignedUrl);
+  const downloaded =
+    open?.type === "screen"
+      ? Result.ok(new Blob([open.buffer], { type: DOCX_MIME_TYPE }))
+      : await fetchDeliveredFile(response.data.presignedUrl);
   if (Result.isError(downloaded)) {
     onError(downloadFailed, downloaded.error);
     return;

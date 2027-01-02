@@ -150,6 +150,7 @@ import type {
 } from "./chat-history.logic";
 import {
   CHAT_HISTORY_MATTER_FIELD_CLASS,
+  CHAT_HISTORY_SEARCH_FIELD_CLASS,
   CHAT_HISTORY_TOOLBAR_SLOT,
   ChatHistoryBody,
   ChatHistoryGroup,
@@ -209,6 +210,7 @@ export const ChatHistoryPage = ({
   onSearchChange,
 }: ChatHistoryPageProps) => {
   const t = useTranslations();
+  const phone = useIsMobile();
   const matterFieldId = useId();
   const activeOrganizationId = protectedRouteApi.useRouteContext({
     select: (ctx) => ctx.user.activeOrganizationId,
@@ -321,7 +323,9 @@ export const ChatHistoryPage = ({
                 to="/chat/new"
               >
                 <NewChatIcon />
-                <span className="hidden sm:inline">{t("chat.newChat")}</span>
+                <span className="hidden @md/collection-toolbar:inline">
+                  {t("chat.newChat")}
+                </span>
               </Link>
             }
             search={
@@ -330,12 +334,14 @@ export const ChatHistoryPage = ({
                 aria-label={t("chat.history.search")}
                 clearLabel={t("common.clearSearch")}
                 maxLength={SEARCH_QUERY_MAX_LENGTH}
-                groupClassName="min-w-0 flex-1"
+                groupClassName={CHAT_HISTORY_SEARCH_FIELD_CLASS}
                 onValueChange={(value) => {
                   setSearchField((field) => ({ ...field, value }));
                   commitQuery(value, syncedSearchField.externalChanges);
                 }}
-                placeholder={t("chat.history.search")}
+                placeholder={
+                  phone ? t("navigation.search") : t("chat.history.search")
+                }
                 size="sm"
                 value={syncedSearchField.value}
               />

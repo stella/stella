@@ -26,6 +26,7 @@ import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import {
   useExternalSyncEffect,
   useLatestCallback,
+  useLayoutSyncEffect,
   useMountEffect,
 } from "@stll/ui/effects";
 import { useLayoutMeasurement } from "@stll/ui/effects-dom";
@@ -35,6 +36,7 @@ import {
   EntityActions,
 } from "@stll/ui/entity-actions";
 import { getFileSizeDisplay } from "@stll/ui/file-size";
+import { HorizontalScroller } from "@stll/ui/horizontal-scroller";
 import { ArrowDownIcon, ArrowUpIcon, FileIcon, HideIcon } from "@stll/ui/icons";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
@@ -59,6 +61,7 @@ import {
   getFirstFile,
   getInternalPropertyId,
 } from "@/components/workspaces/entity-utils";
+import { useEntitiesCountLimit } from "@/components/workspaces/hooks/use-limits";
 import type { TableTreeNode } from "@/components/workspaces/table/types";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter, useFormattingLocale } from "@/i18n/formatting-context";
@@ -68,7 +71,7 @@ import {
   UTC_CALENDAR_DATE_FORMAT,
 } from "@/lib/relative-time";
 import { toSafeId } from "@/lib/safe-id";
-import type { WorkspaceEntity, WorkspaceView } from "@/lib/types";
+import type { EntityKind, WorkspaceEntity, WorkspaceView } from "@/lib/types";
 import { useEffectiveHotkey } from "@/lib/use-effective-shortcuts";
 import { ENTITY_DRAG_TYPE } from "@/lib/workspaces/drag-constants";
 import {
@@ -89,19 +92,19 @@ import {
   FileNameEditor,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/entry-name-editor";
 import { EntryName } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/entry-name";
+import type { EntryNameFit } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/entry-name";
 import { calculateFolderStatistics } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/folder-statistics.logic";
 import type { FolderStatistics } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/folder-statistics.logic";
 import {
   buildGridTemplate,
   filesCompact,
-  FILESYSTEM_COMPACT_ROW_HEIGHT_PX,
   FILESYSTEM_CREATED_BY_ID,
   FILESYSTEM_METADATA_LABEL_IDS,
   FILESYSTEM_NAME_MIN_PX,
-  FILESYSTEM_ROW_HEIGHT_PX,
   FILESYSTEM_UPDATED_AT_ID,
   FILESYSTEM_VERSION_ID,
   filesystemRowContentStyle,
+  filesystemRowHeight,
   NAME_COL_ID,
   resolveExtraColumns,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/filesystem/tree-view-columns.logic";
@@ -307,13 +310,19 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
   });
   const navigate = useNavigate();
 
-  const visibleNodes = useMemo(() => {
-    if (!currentFolderId) {
-      return tree;
-    }
-    const target = findNode(tree, currentFolderId);
-    return target ? target.children : tree;
-  }, [tree, currentFolderId]);
+  // A filter can leave the open folder itself out. The list then shows the
+  // whole matter, and what is added goes there too.
+  const shownFolder = useMemo(
+    () => (currentFolderId ? findNode(tree, currentFolderId) : undefined),
+    [tree, currentFolderId],
+  );
+  const shownFolderId = shownFolder?.entityId ?? null;
+  const visibleNodes = shownFolder ? shownFolder.children : tree;
+  const setFilesystemFolder = useWorkspaceStore((s) => s.setFilesystemFolder);
+  useExternalSyncEffect(() => {
+    setFilesystemFolder({ viewId: view.id, folderId: shownFolderId });
+    return () => setFilesystemFolder(null);
+  }, [setFilesystemFolder, shownFolderId, view.id]);
 
   // Cmd+A: select all visible entities.
   const allVisibleIds = useMemo(() => {
@@ -516,12 +525,19 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
   const rowVirtualizer = useVirtualizer({
     count: flattenedRows.length,
     getScrollElement: () => viewport,
-    estimateSize: () =>
-      compact ? FILESYSTEM_COMPACT_ROW_HEIGHT_PX : FILESYSTEM_ROW_HEIGHT_PX,
+    estimateSize: (index) =>
+      filesystemRowHeight({
+        compact,
+        kind: flattenedRows.at(index)?.node.kind ?? "document",
+      }),
     getItemKey: (index) => flattenedRows.at(index)?.node.entityId ?? index,
     overscan: FILESYSTEM_ROW_OVERSCAN,
   });
   const virtualRows = rowVirtualizer.getVirtualItems();
+  // A row measured at one width and then scrolled away keeps that height.
+  useLayoutSyncEffect(() => {
+    rowVirtualizer.measure();
+  }, [compact, rowVirtualizer]);
 
   // Consume `reveal`: drop the param so reloads and back-navigation don't
   // replay it, then expand the path to the entity, scroll its row into view,
@@ -585,6 +601,9 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
 
   useMountEffect(() => clearFilesystemSelectedIds);
 
+  // A matter known to be full offers nothing to add, so it has no toolbar.
+  const isEntitiesLimitReached = useEntitiesCountLimit(workspaceId);
+
   const columnsMenu = useFilesColumnsMenu({ properties, view, workspaceId });
 
   if (
@@ -602,7 +621,7 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
     return (
       <div className={FILESYSTEM_VIEW_CLASS}>
         {canEditView && (
-          <div className="flex justify-end px-2">{columnsMenu}</div>
+          <div className="flex justify-end px-2 pt-2">{columnsMenu}</div>
         )}
         <CollectionEmpty
           filters={{
@@ -642,7 +661,7 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
         }}
       >
         <div className={FILESYSTEM_BREADCRUMB_ROW_CLASS}>
-          <div className="min-w-0">
+          <div className={cn("min-w-0", currentFolderId && "pt-2")}>
             {currentFolderId && (
               <Breadcrumb aria-label={t("common.breadcrumb")}>
                 <BreadcrumbList>
@@ -867,15 +886,22 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
             </div>
           </div>
         </div>
-        <div className={FILESYSTEM_FOOTER_CLASS}>
-          <AddEntityMenu
-            onFolderCreated={setEditingEntityId}
-            parentId={currentFolderId}
-            showTaskOption={false}
-            toolbarMode="files-bar"
-            workspaceId={workspaceId}
-          />
-        </div>
+        {!isEntitiesLimitReached && (
+          <div className={FILESYSTEM_FOOTER_CLASS}>
+            <HorizontalScroller
+              nextLabel={t("common.next")}
+              previousLabel={t("common.previous")}
+            >
+              <AddEntityMenu
+                onFolderCreated={setEditingEntityId}
+                parentId={shownFolderId}
+                showTaskOption={false}
+                toolbarMode="files-bar"
+                workspaceId={workspaceId}
+              />
+            </HorizontalScroller>
+          </div>
+        )}
         {/* Background right-click context menu (same items as "+") */}
         <AddEntityMenu
           anchor={bgContextAnchor}
@@ -886,7 +912,7 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
             }
           }}
           open={isBgContextOpen}
-          parentId={currentFolderId}
+          parentId={shownFolderId}
           showTaskOption={false}
           render={
             <Button
@@ -1055,7 +1081,7 @@ type FilesystemRowProps = {
 const fileRowLayout = ({
   compact,
   depth,
-  isFolder,
+  kind,
   isSelected,
   isBulkSelected,
   isEditing,
@@ -1064,24 +1090,26 @@ const fileRowLayout = ({
 }: {
   compact: boolean;
   depth: number;
-  isFolder: boolean;
+  kind: EntityKind;
   isSelected: boolean;
   isBulkSelected: boolean;
   isEditing: boolean;
   isFolderDropTarget: boolean;
   isExternalDropTarget: boolean;
 }) => {
-  const summary = compact && !isFolder;
+  const summary = compact && kind !== "folder";
   const active = isSelected || isFolderDropTarget || isExternalDropTarget;
+  const details = summary && isSelected && !isBulkSelected && !isEditing;
+  const openedFit = details ? "full" : "wrapped";
+  const nameFit: EntryNameFit = compact ? openedFit : "line";
 
   return {
-    height: summary
-      ? FILESYSTEM_COMPACT_ROW_HEIGHT_PX
-      : FILESYSTEM_ROW_HEIGHT_PX,
-    background: active ? "before:bg-accent" : isFolder && "before:bg-muted",
+    height: filesystemRowHeight({ compact, kind }),
+    background: active && "before:bg-accent",
     depth: Math.min(depth, compact ? 3 : 6),
     summary: summary && (!isSelected || isBulkSelected),
-    details: summary && isSelected && !isBulkSelected && !isEditing,
+    details,
+    nameFit,
   };
 };
 
@@ -1111,7 +1139,7 @@ const FolderSummary = ({
           { count: folderStatistics.fileCount },
         )}
       </TruncatedText>
-      <span className="hidden items-center gap-1 group-focus-within/row:flex group-hover/row:flex pointer-coarse:flex">
+      <span className="hidden shrink-0 items-center gap-1 whitespace-nowrap group-focus-within/row:flex group-hover/row:flex pointer-coarse:flex">
         <span aria-hidden="true">·</span>
         <span>{formattedFolderSize}</span>
       </span>
@@ -1128,16 +1156,28 @@ const FileSummary = ({
 }) => {
   const values = columns.flatMap((column) => {
     if (column.id === FILESYSTEM_CREATED_BY_ID && node.createdBy) {
-      return [node.createdBy];
+      return [{ id: column.id, text: node.createdBy }];
     }
     if (column.id === FILESYSTEM_UPDATED_AT_ID) {
-      return [formatRelativeTime(node.updatedAt ?? node.createdAt)];
+      return [
+        {
+          id: column.id,
+          text: formatRelativeTime(node.updatedAt ?? node.createdAt),
+        },
+      ];
     }
     return [];
   });
   return values.length > 0 ? (
-    <TruncatedText className="text-muted-foreground text-xs">
-      {values.join(" · ")}
+    // The line reads in the interface's direction, whatever script the author's
+    // name is in: cut text otherwise takes the direction of its first letter.
+    <TruncatedText className="text-muted-foreground text-xs [unicode-bidi:isolate]">
+      {values.map(({ id, text }, index) => (
+        <Fragment key={id}>
+          {index > 0 && " · "}
+          <bdi>{text}</bdi>
+        </Fragment>
+      ))}
     </TruncatedText>
   ) : null;
 };
@@ -1250,7 +1290,11 @@ export const FilesystemRow = ({
 
   const moveEntity = useMoveEntity();
   const { isDropTarget: isExternalDropTarget, pendingDrop } =
-    useVersionOrNewFileDrop({ entity: node, workspaceId, rowRef });
+    useVersionOrNewFileDrop({
+      entity: node,
+      workspaceId,
+      rowRef,
+    });
 
   const isFolderDropTarget = useFileTreeDrag({
     rowRef,
@@ -1293,7 +1337,7 @@ export const FilesystemRow = ({
   const layout = fileRowLayout({
     compact,
     depth,
-    isFolder,
+    kind: node.kind,
     isSelected,
     isBulkSelected,
     isEditing,
@@ -1304,6 +1348,14 @@ export const FilesystemRow = ({
   const pinned = cn(
     "bg-background group-hover/row:before:bg-muted sticky z-1 flex h-full min-w-0 items-center before:pointer-events-none before:absolute before:inset-0 before:-z-1",
     layout.background,
+  );
+  // Under the name in a narrow list, as a file's details are; beside it where
+  // the column has room for both.
+  const folderSummary = folderStatistics && (
+    <FolderSummary
+      folderStatistics={folderStatistics}
+      isFiltered={isFiltered}
+    />
   );
   const nameCell = (
     <span className={cn(pinned, "start-0 -ms-2 ps-2")}>
@@ -1347,18 +1399,19 @@ export const FilesystemRow = ({
           />
         ) : (
           <span className="flex min-w-0 items-center gap-1.5">
-            <span className="flex min-w-0 flex-col gap-0.5">
-              <EntryName kind={node.kind} name={name} />
+            <span
+              className={cn(
+                "flex min-w-0 flex-col gap-0.5",
+                layout.details && "py-2",
+              )}
+            >
+              <EntryName fit={layout.nameFit} kind={node.kind} name={name} />
               {layout.summary && (
                 <FileSummary columns={extraColumns} node={node} />
               )}
+              {compact && folderSummary}
             </span>
-            {folderStatistics && (
-              <FolderSummary
-                folderStatistics={folderStatistics}
-                isFiltered={isFiltered}
-              />
-            )}
+            {!compact && folderSummary}
             {node.activeEditBy && (
               <ActiveEditBadge
                 className="shrink-0"
@@ -1382,7 +1435,6 @@ export const FilesystemRow = ({
 
   const gridCls = cn(
     FILESYSTEM_ROW_GRID_CLASS,
-    isFolder && "bg-muted",
     (isFolderDropTarget || isExternalDropTarget) && "bg-accent",
     isSelected && "bg-accent",
   );
@@ -1540,7 +1592,8 @@ export const FilesystemRow = ({
             className={gridCls}
             style={{
               gridTemplateColumns: gridTemplate,
-              height: layout.height,
+              // An opened row grows with a name of more than two lines.
+              [layout.details ? "minHeight" : "height"]: layout.height,
             }}
           >
             {contentControl}
