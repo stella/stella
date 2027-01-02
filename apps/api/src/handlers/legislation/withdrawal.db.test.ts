@@ -1,9 +1,10 @@
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import * as fc from "fast-check";
 
+import { LEGISLATION_WINDOW_DISPOSITION_BASES } from "@stll/api-contract/legislation-expression";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -13,6 +14,7 @@ import {
   legislationDocuments,
   legislationSources,
 } from "@/api/db/schema";
+import { resolveStatuteExpression } from "@/api/handlers/legislation/by-eli";
 import {
   allocateLegislationObservation,
   type LegislationCorpusDependencies,
@@ -32,6 +34,8 @@ import {
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { planCorpusDocumentWrite } from "@/api/lib/legal-search/corpus-storage";
 import type { LegislationDocumentInput } from "@/api/lib/legal-search/legislation-ingestion-types";
+import { rawSourcePayloadKey } from "@/api/lib/legal-search/raw-source-storage";
+import type { WriteRawSourcePayload } from "@/api/lib/legal-search/raw-source-storage";
 import { processSingleLegislationDocument } from "@/api/tests/helpers/legislation-observation";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -47,6 +51,8 @@ const SOURCE_ID = toSafeId<"legislationSource">(
   "0198e331-e578-7000-8000-000000000e01",
 );
 const NAMESPACE = "esel";
+/** Two indexes at once, as while a generation is built beside the served one. */
+const GENERATIONS = ["legislation_v2", "legislation_v3"] as const;
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
@@ -63,6 +69,9 @@ const corpus = {
     );
   },
 } satisfies LegislationCorpusDependencies;
+
+const writeSourceRaw: WriteRawSourcePayload = async ({ owner, data }) =>
+  await Promise.resolve(rawSourcePayloadKey({ owner, data }));
 
 const iriOf = (act: string) =>
   `https://example.test/esel-esb/eli/cz/sb/${act}/2020-01-01`;
@@ -88,6 +97,7 @@ const version = (act: string, text = `§ 1 Act ${act}`) =>
 const store = async (input: LegislationDocumentInput) => {
   const result = await processSingleLegislationDocument(input, scopedDb, {
     corpus,
+    writeSourceRaw,
   });
   return result.type === "stored"
     ? result
@@ -112,7 +122,10 @@ const stateOf = async (id: SafeId<"legislationDocument">) =>
       .from(legislationDocuments)
       .innerJoin(
         corpusIndexProjectionStates,
-        eq(corpusIndexProjectionStates.entityId, legislationDocuments.id),
+        and(
+          eq(corpusIndexProjectionStates.entityId, legislationDocuments.id),
+          eq(corpusIndexProjectionStates.generation, GENERATIONS[0]),
+        ),
       )
       .where(eq(legislationDocuments.id, id))
   ).at(0) ?? panic("the version has no projection state");
@@ -142,15 +155,17 @@ beforeAll(async () => {
     name: "Withdrawal test",
     expressionNamespace: NAMESPACE,
   });
-  await db.insert(corpusIndexGenerations).values({
-    family: "legislation",
-    generation: "legislation_v2",
-    cluster: "q09",
-    manifestDigest: corpusIndexManifestDigest(
-      CORPUS_INDEX_MANIFESTS.legislation_v2,
-    ),
-    status: "building",
-  });
+  await db.insert(corpusIndexGenerations).values(
+    GENERATIONS.map((generation) => ({
+      family: "legislation" as const,
+      generation,
+      cluster: "q09" as const,
+      manifestDigest: corpusIndexManifestDigest(
+        CORPUS_INDEX_MANIFESTS[generation],
+      ),
+      status: "building" as const,
+    })),
+  );
 });
 
 afterAll(async () => {
@@ -599,4 +614,338 @@ test(
     );
   },
   propertyTestTimeout(20_000),
+);
+
+type WithdrawalBasis = LegislationWithdrawal["basis"];
+
+/** Total over the reasons: a new one does not compile until it is decided. */
+const LIFTED_WHEN_LISTED = {
+  "publisher-unlisted": true,
+  "listed-not-stored": true,
+  "deferred-promulgated": false,
+  "taken-down": false,
+} as const satisfies Record<WithdrawalBasis, boolean>;
+
+const WITHDRAWAL_BASES = LEGISLATION_WINDOW_DISPOSITION_BASES.withdrawn;
+const LIFTED_BASES = WITHDRAWAL_BASES.filter(
+  (basis) => LIFTED_WHEN_LISTED[basis],
+);
+
+const FIRST_READING = "106 Bq";
+const NEW_READING = "10^6 Bq";
+
+let reread = 0;
+/** An act of its own, with the publisher's original it was read from. */
+const actWithOriginal = () => {
+  reread += 1;
+  return {
+    ...version(`2022/${reread}`, FIRST_READING),
+    sourceRaw: `<p id="${reread}">10<sup>6</sup> Bq</p>`,
+    origin: "live",
+  } satisfies LegislationDocumentInput;
+};
+
+const visit = async (
+  input: LegislationDocumentInput,
+  options: Omit<
+    Parameters<typeof processSingleLegislationDocument>[2],
+    "corpus" | "writeSourceRaw"
+  > = {},
+) =>
+  await processSingleLegislationDocument(input, scopedDb, {
+    ...options,
+    corpus,
+    writeSourceRaw,
+  });
+
+const withdrawAs = async (
+  input: ReturnType<typeof version>,
+  id: SafeId<"legislationDocument">,
+  basis: WithdrawalBasis,
+  observation?: Awaited<ReturnType<typeof allocateLegislationObservation>>,
+) => {
+  expect(
+    await withdrawLegislationVersions(
+      [withdrawalOf(input, await stateOf(id), basis)],
+      scopedDb,
+      observation ??
+        (await allocateLegislationObservation(SOURCE_ID, scopedDb)),
+    ),
+  ).toEqual([{ type: "withdrawn", id }]);
+};
+
+/** What is stored, what each index is asked to hold, and what a reader gets. */
+const outcomeOf = async (
+  { eli }: LegislationDocumentInput,
+  id: SafeId<"legislationDocument">,
+) => {
+  const [row] = await db
+    .select({
+      text: legislationDocuments.fulltext,
+      contentHash: legislationDocuments.contentHash,
+      textS3Key: legislationDocuments.textS3Key,
+      disposition: legislationDocuments.windowDisposition,
+      basis: legislationDocuments.windowDispositionBasis,
+    })
+    .from(legislationDocuments)
+    .where(eq(legislationDocuments.id, id));
+  if (row === undefined) {
+    return panic("the act is gone");
+  }
+  const { contentHash, textS3Key, ...stored } = row;
+  const indexes = await db
+    .select({
+      generation: corpusIndexProjectionStates.generation,
+      action: corpusIndexProjectionStates.desiredAction,
+    })
+    .from(corpusIndexProjectionStates)
+    .where(eq(corpusIndexProjectionStates.entityId, id))
+    .orderBy(asc(corpusIndexProjectionStates.generation));
+  const read = await resolveStatuteExpression(
+    { eli, asOf: "2021-01-01" },
+    scopedDb,
+    "pages",
+  );
+  return {
+    ...stored,
+    // The object a reader opens is the one written for these very words.
+    textObjectIsCurrent:
+      textS3Key !== null &&
+      contentHash !== null &&
+      textS3Key.includes(contentHash),
+    contentHash,
+    indexes,
+    readable: read.type === "expression" && read.id === id,
+  };
+};
+
+const inEveryIndex = (action: "upsert" | "erase") =>
+  GENERATIONS.map((generation) => ({ generation, action }));
+
+const readableAs = (text: string) => ({
+  text,
+  disposition: "effective",
+  basis: null,
+  textObjectIsCurrent: true,
+  indexes: inEveryIndex("upsert"),
+  readable: true,
+});
+
+const withdrawnAs = (text: string, basis: WithdrawalBasis) => ({
+  text,
+  disposition: "withdrawn",
+  basis,
+  textObjectIsCurrent: true,
+  indexes: inEveryIndex("erase"),
+  readable: false,
+});
+
+const ORIGINS = [
+  "live",
+  "bulk-snapshot",
+  "stored-raw-replay",
+  undefined,
+] as const satisfies readonly LegislationDocumentInput["origin"][];
+
+test.each(
+  WITHDRAWAL_BASES.flatMap((basis) =>
+    ORIGINS.map((origin) => ({ basis, origin })),
+  ),
+)(
+  "an act withdrawn as $basis, its same original read anew by a visit of origin $origin",
+  async ({ basis, origin }) => {
+    const input = actWithOriginal();
+    const { id } = await store(input);
+    const first = await outcomeOf(input, id);
+    await withdrawAs(input, id, basis);
+    const withdrawn = await outcomeOf(input, id);
+    const next = { ...input, origin, fulltext: NEW_READING };
+
+    const result = await visit(next);
+    const after = await outcomeOf(input, id);
+
+    expect(first).toMatchObject(readableAs(FIRST_READING));
+    expect(withdrawn).toMatchObject(withdrawnAs(FIRST_READING, basis));
+    if (origin === "live" && LIFTED_WHEN_LISTED[basis]) {
+      expect(after).toMatchObject(readableAs(NEW_READING));
+      expect(after.contentHash).not.toBe(first.contentHash);
+      expect(result).toMatchObject({ type: "stored", id, skipped: false });
+      // The same visit again is a fixed point.
+      expect(await visit(next)).toMatchObject({
+        type: "stored",
+        skipped: true,
+      });
+      expect(await outcomeOf(input, id)).toEqual(after);
+      return;
+    }
+    if (origin === "stored-raw-replay") {
+      expect(result).toMatchObject({ type: "stored", id, skipped: false });
+      expect(after).toMatchObject(withdrawnAs(NEW_READING, basis));
+      return;
+    }
+    expect(result).toMatchObject({ type: "text-held-for-reread", id });
+    expect(after).toEqual(withdrawn);
+  },
+);
+
+test.each(WITHDRAWAL_BASES)(
+  "an act withdrawn as %s and listed again with the same original and reading",
+  async (basis) => {
+    const input = actWithOriginal();
+    const { id } = await store(input);
+    const first = await outcomeOf(input, id);
+    await withdrawAs(input, id, basis);
+
+    expect(await visit(input)).toMatchObject({
+      type: "stored",
+      id,
+      skipped: false,
+    });
+    if (LIFTED_WHEN_LISTED[basis]) {
+      expect(await outcomeOf(input, id)).toEqual(first);
+    } else {
+      expect(await outcomeOf(input, id)).toMatchObject(
+        withdrawnAs(FIRST_READING, basis),
+      );
+    }
+  },
+);
+
+test("a readable act whose same original is read anew keeps its text", async () => {
+  const input = actWithOriginal();
+  const { id } = await store(input);
+  const first = await outcomeOf(input, id);
+
+  expect(await visit({ ...input, fulltext: NEW_READING })).toMatchObject({
+    type: "text-held-for-reread",
+    id,
+  });
+  expect(await outcomeOf(input, id)).toEqual(first);
+});
+
+test.each([null, ...WITHDRAWAL_BASES])(
+  "a new original whose wording cannot be compared, for an act withdrawn as %p",
+  async (basis) => {
+    const input = actWithOriginal();
+    const { id } = await store(input);
+    if (basis !== null) {
+      await withdrawAs(input, id, basis);
+    }
+    const before = await outcomeOf(input, id);
+
+    const result = await visit(
+      {
+        ...input,
+        fulltext: NEW_READING,
+        sourceRaw: `${input.sourceRaw}<!-- new envelope -->`,
+      },
+      {
+        inlineScripts: { version: 1, publisherWording: () => null },
+        readSourceRaw: async () =>
+          await Promise.resolve(
+            Result.ok(new TextEncoder().encode(input.sourceRaw)),
+          ),
+      },
+    );
+
+    if (basis !== null && LIFTED_WHEN_LISTED[basis]) {
+      expect(result).toMatchObject({ type: "stored", id, skipped: false });
+      expect(await outcomeOf(input, id)).toMatchObject(readableAs(NEW_READING));
+    } else {
+      expect(result).toEqual({ type: "publisher-wording-unproven" });
+      expect(await outcomeOf(input, id)).toEqual(before);
+    }
+  },
+);
+
+/** `scopedDb`, with `act` run once after its `nth` transaction committed. */
+const actAfterTransaction = (nth: number, act: () => Promise<unknown>) => {
+  let committed = 0;
+  const through: ScopedDb = async (run) => {
+    const result = await scopedDb(run);
+    committed += 1;
+    if (committed === nth) {
+      await act();
+    }
+    return result;
+  };
+  return { through, acted: () => committed >= nth };
+};
+
+// A visit finds the row, then compares its reading, then commits.
+const VISIT_STEPS = [
+  { step: "its first read", nth: 1 },
+  { step: "its comparison", nth: 2 },
+] as const;
+
+test.each(
+  WITHDRAWAL_BASES.flatMap((basis) =>
+    VISIT_STEPS.map((step) => ({ basis, ...step })),
+  ),
+)(
+  "a withdrawal as $basis that lands after $step of a visit is decided on by that visit",
+  async ({ basis, nth }) => {
+    const input = actWithOriginal();
+    const { id } = await store(input);
+    const census = await allocateLegislationObservation(SOURCE_ID, scopedDb);
+    const observation = await allocateLegislationObservation(
+      SOURCE_ID,
+      scopedDb,
+    );
+    const { through, acted } = actAfterTransaction(
+      nth,
+      async () => await withdrawAs(input, id, basis, census),
+    );
+
+    const result = await processLegislationDocument(
+      { ...input, fulltext: NEW_READING },
+      through,
+      { observation, corpus, writeSourceRaw },
+    );
+
+    expect(acted()).toBe(true);
+    if (LIFTED_WHEN_LISTED[basis]) {
+      expect(await outcomeOf(input, id)).toMatchObject(readableAs(NEW_READING));
+      expect(result).toMatchObject({ type: "stored", id, skipped: false });
+    } else {
+      expect(await outcomeOf(input, id)).toMatchObject(
+        withdrawnAs(FIRST_READING, basis),
+      );
+      expect(result).toMatchObject({ type: "text-held-for-reread", id });
+    }
+  },
+);
+
+test.each(LIFTED_BASES)(
+  "a visit that found an act withdrawn as %s holds its reading once another visit made the act readable",
+  async (basis) => {
+    const input = actWithOriginal();
+    const { id } = await store(input);
+    const first = await outcomeOf(input, id);
+    await withdrawAs(input, id, basis);
+    const earlier = await allocateLegislationObservation(SOURCE_ID, scopedDb);
+    const observation = await allocateLegislationObservation(
+      SOURCE_ID,
+      scopedDb,
+    );
+    const { through, acted } = actAfterTransaction(1, async () => {
+      expect(
+        await processLegislationDocument(input, scopedDb, {
+          observation: earlier,
+          corpus,
+          writeSourceRaw,
+        }),
+      ).toMatchObject({ type: "stored", skipped: false });
+    });
+
+    const result = await processLegislationDocument(
+      { ...input, fulltext: NEW_READING },
+      through,
+      { observation, corpus, writeSourceRaw },
+    );
+
+    expect(acted()).toBe(true);
+    expect(result).toMatchObject({ type: "text-held-for-reread", id });
+    expect(await outcomeOf(input, id)).toEqual(first);
+  },
 );
