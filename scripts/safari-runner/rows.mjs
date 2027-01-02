@@ -1,0 +1,300 @@
+// The rows a release is checked by in Safari, each once, judged by the stored
+// file. The record says "ok" or "not ok" and technical lines only.
+import { execFile } from "node:child_process";
+import { readFile } from "node:fs/promises";
+import { promisify } from "node:util";
+
+import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import {
+  PROFESSIONAL_USE_DISPLAYED_VERSION_FIELD,
+  PROFESSIONAL_USE_STATEMENT_VERSION,
+} from "@stll/api-contract/professional-use";
+
+import {
+  apiDownloadFileField,
+  apiUploadDocx,
+} from "../../apps/web/e2e/helpers/api";
+import {
+  plainDocumentText,
+  readDocumentHistory,
+  readDocumentXml,
+} from "../../apps/web/e2e/helpers/docx";
+import { readPdfPages, textPdf } from "../../apps/web/e2e/helpers/pdf";
+import { createTestWorkspace } from "../../apps/web/e2e/helpers/workspace";
+import { openApi } from "./api.mjs";
+import { say, screen, wait } from "./driver.mjs";
+import { openPage, signIn, until } from "./page.mjs";
+
+const run = promisify(execFile);
+const PERSON = "test@stella.dev";
+const STATEMENT = {
+  [PROFESSIONAL_USE_DISPLAYED_VERSION_FIELD]:
+    PROFESSIONAL_USE_STATEMENT_VERSION,
+};
+const LEASE = "Heron lease.docx";
+const PLAN = "Schedule.pdf";
+const FIRST = "FIRSTWORDING";
+const LATER = "LATERWORDING";
+const ASLEEP_MS = 5 * 60_000 + 10_000;
+
+const api = await openApi(PERSON);
+const page = await openPage();
+const { safari } = page;
+
+const line = async (what) => {
+  const answer = await fetch(`http://127.0.0.1:3445/${what}`, {
+    signal: AbortSignal.timeout(5000),
+  });
+  say(`line ${what} ${answer.status}`);
+};
+/** Stops or continues Safari's page processes, as sleep does. */
+const signalPages = async (signal) => {
+  const { stdout } = await run("pgrep", ["-f", "com.apple.WebKit.WebContent"]);
+  const pids = stdout.trim().split("\n").map(Number);
+  for (const pid of pids) {
+    process.kill(pid, signal);
+  }
+  say(`${signal} ${pids.length} page processes`);
+};
+
+const newLease = async (label) => {
+  const matter = await createTestWorkspace(api, label);
+  const buffer = await readFile("apps/web/e2e/fixtures/simple.docx");
+  const file = { name: LEASE, mimeType: DOCX_MIME_TYPE, buffer };
+  const { entityId } = await apiUploadDocx(
+    api,
+    matter.id,
+    matter.filePropertyId,
+    file,
+  );
+  return { ...matter, entityId };
+};
+const stored = async ({ id, entityId }) => {
+  const { versions } = await readDocumentHistory(
+    api,
+    `/entities/${id}/entity/${entityId}`,
+  );
+  const fieldId = versions.at(0)?.file?.fieldId;
+  const file = await apiDownloadFileField(api, id, fieldId);
+  return { versions: versions.length, file };
+};
+const storedText = async (matter) => {
+  const { versions, file } = await stored(matter);
+  const text = plainDocumentText(await readDocumentXml(file));
+  const held = {
+    versions,
+    first: text.includes(FIRST),
+    later: text.includes(LATER),
+  };
+  say(`file ${JSON.stringify(held)}`);
+  return held;
+};
+/** The stored file once it holds the first text, or as it is at the end. */
+const settledText = async (matter) => {
+  let held = await storedText(matter);
+  for (let attempt = 0; attempt < 10 && !held.first; attempt += 1) {
+    await wait(3000);
+    held = await storedText(matter);
+  }
+  return held;
+};
+const shown = async () => {
+  const text = await page.texts(".layout-run-text");
+  return { first: text.includes(FIRST), later: text.includes(LATER) };
+};
+const openLease = async (matter) => {
+  await page.openMatter(matter);
+  await page.openFile(LEASE);
+  await until("the document", async () => await page.see(".layout-run-text"));
+};
+
+const rows = {
+  "1 asleep, typed on": async () => {
+    const matter = await newLease("asleep");
+    await openLease(matter);
+    await page.typeIntoDocument(FIRST);
+    await wait(12_000);
+    await line("cut");
+    await signalPages("SIGSTOP");
+    await wait(ASLEEP_MS);
+    await signalPages("SIGCONT");
+    await line("join");
+    await wait(6000);
+    say(
+      `awake, shows ${JSON.stringify(await shown())} at ${await page.path()}`,
+    );
+    await page.typeIntoDocument(LATER);
+    await wait(10_000);
+    await page.closePanel();
+    await wait(8000);
+    const { first, later } = await settledText(matter);
+    await openLease(matter);
+    const again = await shown();
+    say(`opened again, shows ${JSON.stringify(again)}`);
+    return first && later && again.first && again.later;
+  },
+  "2 sign out in the second tab": async () => {
+    const matter = await newLease("sign-out");
+    await openLease(matter);
+    const firstTab = await safari.window();
+    await safari.newTab();
+    await page.openMatter(matter);
+    const secondTab = await safari.window();
+    await safari.toTab(firstTab);
+    await page.typeIntoDocument(FIRST);
+    await safari.toTab(secondTab);
+    await page.signOut(PERSON);
+    await wait(12_000);
+    say(`second tab at ${await page.path()}`);
+    await safari.closeTab();
+    await safari.toTab(firstTab);
+    await signIn(page, PERSON, STATEMENT);
+    const { first } = await settledText(matter);
+    await openLease(matter);
+    await wait(5000);
+    const again = await shown();
+    const offered = await page.see("button", "Save as new version");
+    say(
+      `signed in again, shows ${JSON.stringify(again)}, offered ${offered !== undefined}`,
+    );
+    return first || again.first || offered !== undefined;
+  },
+  "3 closed, legal database at once": async () => {
+    const matter = await newLease("close");
+    await openLease(matter);
+    await page.typeIntoDocument(FIRST);
+    await page.closePanel();
+    await page.openLegalDatabase();
+    await until("the legal database", async () =>
+      (await page.path()).startsWith("/law"),
+    );
+    return (await settledText(matter)).first;
+  },
+  "4 four tabs of one matter": async () => {
+    const matter = await newLease("four-tabs");
+    const firstTab = await safari.window();
+    const tabs = [firstTab];
+    await page.openMatter(matter);
+    for (let tab = 2; tab <= 4; tab += 1) {
+      tabs.push(await safari.newTab());
+      await page.openMatter(matter);
+      say(`tab ${tab} loaded`);
+    }
+    for (const [index, tab] of tabs.entries()) {
+      await safari.toTab(tab);
+      await page.openFile(LEASE);
+      await until(
+        "the document",
+        async () => await page.see(".layout-run-text"),
+      );
+      say(`tab ${index + 1} answered a click`);
+    }
+    for (const tab of tabs.slice(1)) {
+      await safari.toTab(tab);
+      await safari.closeTab();
+    }
+    await safari.toTab(firstTab);
+    return true;
+  },
+  "6 Cmd+K opens the search": async () => {
+    const matter = await newLease("search");
+    await page.openMatter(matter);
+    await safari.chord("\uE03D", "k");
+    const field = await until(
+      "the search",
+      async () =>
+        await safari.element(
+          `return [...document.querySelectorAll('[role="dialog"] input')].find((node) => node.getBoundingClientRect().width > 0) ?? null;`,
+        ),
+    );
+    return field !== undefined;
+  },
+  "8 PDF in the panel, line cut while away": async () => {
+    const matter = await createTestWorkspace(api, "panel");
+    const file = {
+      name: PLAN,
+      mimeType: PDF_MIME_TYPE,
+      buffer: textPdf([["Rent 100"]]),
+    };
+    const { entityId } = await apiUploadDocx(
+      api,
+      matter.id,
+      matter.filePropertyId,
+      file,
+    );
+    const pdfText = async () => {
+      const { versions, file: bytes } = await stored({ ...matter, entityId });
+      const pages = await readPdfPages(bytes);
+      const text = pages.map(({ text: words }) => words.trim()).join("|");
+      say(`file ${versions} versions, "${text}"`);
+      return text;
+    };
+    const layer = async () =>
+      (await page.texts("[data-text-layer]")).replaceAll(/\s+/gu, " ").trim();
+    await page.openMatter(matter);
+    await page.openFile(PLAN);
+    await page.click("[data-text-layer] span", "Rent 100");
+    await until(
+      "the box",
+      async () => await page.see("[data-pdf-edit] textarea"),
+    );
+    await safari.chord("\uE03D", "a");
+    await safari.keys("Rent 200", "\uE007");
+    await wait(8000);
+    say(`typed, shows "${await layer()}"`);
+    const own = await safari.window();
+    await safari.newTab();
+    await wait(ASLEEP_MS);
+    await line("cut");
+    await safari.closeTab();
+    await safari.toTab(own);
+    await wait(13_000);
+    const back = await layer();
+    say(`back without a line, shows "${back}"`);
+    await line("join");
+    await wait(12_000);
+    const after = await layer();
+    say(`line there again, shows "${after}"`);
+    await page.closePanel();
+    await wait(10_000);
+    return (
+      back.includes("Rent 200") &&
+      after.includes("Rent 200") &&
+      (await pdfText()).includes("Rent 200")
+    );
+  },
+};
+
+const wanted = process.env.ROWS?.split(",") ?? [];
+const results = [];
+try {
+  say(`Safari ${safari.capabilities.browserVersion}`);
+  await signIn(page, PERSON, STATEMENT);
+  for (const [name, row] of Object.entries(rows)) {
+    const number = name.split(" ").at(0);
+    if (wanted.length > 0 && !wanted.includes(number)) {
+      continue;
+    }
+    say(`row ${number} starts`);
+    let result = "not ok";
+    try {
+      result = (await row()) ? "ok" : "not ok";
+    } catch (error) {
+      say(`row ${number} stopped: ${String(error.message).slice(0, 300)}`);
+    }
+    await line("join");
+    await screen(`row-${number}`);
+    await safari.oneTab();
+    say(`row ${number} ${result}`);
+    results.push(`row ${number} ${result}`);
+  }
+} finally {
+  await safari.quit();
+  await api.dispose();
+}
+say(results.join(", "));
+process.exitCode = results.every(
+  (result) => result.endsWith(" ok") && !result.endsWith("not ok"),
+)
+  ? 0
+  : 1;

@@ -1,5 +1,5 @@
 // HTTP/2 over TLS in front of the local web server, API and storage.
-import { createWriteStream, readFileSync } from "node:fs";
+import { createWriteStream, existsSync, readFileSync } from "node:fs";
 import { Agent, createServer, request as httpRequest } from "node:http";
 import { createSecureServer } from "node:http2";
 
@@ -44,9 +44,24 @@ const note = (text) =>
   record.write(`${new Date().toISOString().slice(11, 23)} ${text}\n`);
 const agent = new Agent({ keepAlive: true });
 const cuttable = new Set();
+const unanswered = new Set();
 let cut = false;
 
 const forward = (door, ownPort) => (request, response) => {
+  // The API's own answers forbid every request from a page that shows them.
+  if (door === "api" && request.url === "/safari-runner/open") {
+    response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    response.end(
+      existsSync(process.env.OPEN_PAGE)
+        ? readFileSync(process.env.OPEN_PAGE)
+        : "<!doctype html><title>Empty</title>",
+    );
+    return;
+  }
+  const kind = `${door} ${request.method} ${/\.\w+$/u.exec(request.url.split("?")[0])?.[0] ?? "page or call"}`;
+  const asked = { kind, since: Date.now() };
+  unanswered.add(asked);
+  response.on("close", () => unanswered.delete(asked));
   const authority = request.headers[":authority"] ?? request.headers.host;
   const storage = authority === STORAGE_HOST;
   const port = storage ? 9000 : ownPort;
@@ -130,8 +145,18 @@ const serve = (door, listen, port) => {
 serve("web", 3443, 3000);
 serve("api", API_PORT, 3001);
 
-// /cut closes the lines to the API and storage, /join lets them in again.
+// /cut closes the lines to the API and storage, /join lets them in again,
+// /open tells what kinds of requests have no whole answer yet.
 createServer((request, response) => {
+  if (request.url === "/open") {
+    const now = Date.now();
+    response.end(
+      [...unanswered]
+        .map(({ kind, since }) => `${kind} ${now - since} ms`)
+        .join("; "),
+    );
+    return;
+  }
   cut = request.url === "/cut";
   if (cut) {
     for (const socket of cuttable) {

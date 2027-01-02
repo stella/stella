@@ -62,6 +62,10 @@ export const textsOfPrintWindow = async () =>
 export const pressKey = async (key, modifiers = "") =>
   await script(events(`set frontmost to true\nkeystroke "${key}"${modifiers}`));
 
+/** A click of the mouse at a place on the screen. */
+export const clickAt = async (x, y) =>
+  await script(events(`set frontmost to true\nclick at {${x}, ${y}}`));
+
 export const resizeWindow = async (width, height) =>
   await script(
     events(
@@ -105,7 +109,11 @@ export const openSafari = async () => {
   const { sessionId, capabilities } = await call(
     "POST",
     "/session",
-    { capabilities: { alwaysMatch: { browserName: "safari" } } },
+    {
+      capabilities: {
+        alwaysMatch: { browserName: "safari", pageLoadStrategy: "none" },
+      },
+    },
     60_000,
   );
   const at = `/session/${sessionId}`;
@@ -136,6 +144,42 @@ export const openSafari = async () => {
       });
     },
     click: async (id) => await call("POST", `${at}/element/${id}/click`, {}),
+    /** The element a script returns, or nothing. */
+    element: async (source, ...args) =>
+      (await call("POST", `${at}/execute/sync`, { script: source, args }))?.[
+        ELEMENT
+      ],
+    /** Keys and texts typed one after the other into what has the focus. */
+    keys: async (...parts) => {
+      const actions = parts.flatMap((part) =>
+        [...part].flatMap((value) => [
+          { type: "keyDown", value },
+          { type: "keyUp", value },
+        ]),
+      );
+      await call("POST", `${at}/actions`, {
+        actions: [{ type: "key", id: "keyboard", actions }],
+      });
+    },
+    window: async () => await call("GET", `${at}/window`),
+    /** Leaves one tab, whatever a stopped row left open. */
+    oneTab: async () => {
+      const [first, ...others] = await call("GET", `${at}/window/handles`);
+      for (const handle of others) {
+        await call("POST", `${at}/window`, { handle });
+        await call("DELETE", `${at}/window`);
+      }
+      await call("POST", `${at}/window`, { handle: first });
+    },
+    newTab: async () => {
+      const { handle } = await call("POST", `${at}/window/new`, {
+        type: "tab",
+      });
+      await call("POST", `${at}/window`, { handle });
+      return handle;
+    },
+    toTab: async (handle) => await call("POST", `${at}/window`, { handle }),
+    closeTab: async () => await call("DELETE", `${at}/window`),
     evaluate: async (source) =>
       await call("POST", `${at}/execute/sync`, { script: source, args: [] }),
     /** Runs the body of an async function and waits for what it returns. */

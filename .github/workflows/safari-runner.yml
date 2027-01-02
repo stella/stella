@@ -116,6 +116,7 @@ jobs:
         env:
           TLS_DIR: ${{ runner.temp }}/tls
           PROXY_LOG: ${{ runner.temp }}/proxy.log
+          OPEN_PAGE: ${{ runner.temp }}/open.html
         run: |
           API_FEATURE_ACCESS_GRANTS=$(jq -c .grants .playwright/feature-access.json)
           export API_FEATURE_ACCESS_GRANTS
@@ -140,6 +141,20 @@ jobs:
         env:
           OUT_DIR: ${{ runner.temp }}/out
         run: bun scripts/safari-runner/sign-in.mjs
+
+      - name: Run the rows
+        timeout-minutes: 32
+        env:
+          OUT_DIR: ${{ runner.temp }}/out
+        run: bun scripts/safari-runner/rows.mjs
+
+      - name: Print the long document
+        if: always()
+        timeout-minutes: 5
+        env:
+          OUT_DIR: ${{ runner.temp }}/out
+          OPEN_PAGE: ${{ runner.temp }}/open.html
+        run: bun scripts/safari-runner/print-row.mjs
 
       - name: Count the protocols
         if: always()
