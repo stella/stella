@@ -638,7 +638,7 @@ export const serveCaseLaw = async (
 // Source adapter keys are unique; cz-ns belongs to the provision scenario, and
 // migrations already hold a row for every Austrian RIS source.
 const FACET_SOURCE_KEYS = [
-  ADAPTER_KEYS.CZ_REGIONAL,
+  ADAPTER_KEYS.PL_KIO,
   ADAPTER_KEYS.CZ_NSS,
   ADAPTER_KEYS.CZ_US,
   ADAPTER_KEYS.SK_COURTS,
