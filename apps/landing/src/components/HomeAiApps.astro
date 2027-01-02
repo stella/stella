@@ -1,5 +1,6 @@
 ---
 import { OpenAILogoIcon, ClaudeLogoIcon, MicrosoftIcon } from "@stll/ui/brand-icons";
+import { DownloadIcon } from "@stll/ui/icons";
 import { cliMcp } from "../data/products/cli-mcp";
 import { productHref } from "../data/products/links";
 import { defaultLocale, isLocale } from "../i18n/config";
@@ -11,6 +12,12 @@ const locale = isLocale(rawLocale) ? rawLocale : defaultLocale;
 const t = getTranslations(locale);
 const { clients, endpoint } = cliMcp.setup;
 const symbol = "/brand/stella-symbol.svg";
+const releases = "https://github.com/stella/stella/releases/latest/download";
+const installers = [
+  ["macOS", "Stella-macos-universal.dmg"],
+  ["Windows x64", "Stella-windows-x64-setup.exe"],
+  ["Windows ARM64", "Stella-windows-arm64-setup.exe"],
+] as const;
 const groups = [
   { title: t("apps.inside"), cards: [
     { id: "desktop", name: "stella desktop", body: t("apps.desktopBody"), setup: t("apps.desktopSetup") },
@@ -59,7 +66,7 @@ const groups = [
                     <div class="source"><img src={symbol} width="15" height="15" alt="" />Project Atlas</div>
                     {card.id === "chatgpt" ? <>
                       {t("apps.rulings")}
-                      <div class="results">§ 12.4 · {t("apps.agreement")}<br/>3 · {t("apps.related")}</div>
+                      <div class="results"><bdi>{t("apps.clause", { number: "12.4" })}</bdi> · {t("apps.agreement")}<br/>3 · {t("apps.related")}</div>
                     </> : <>
                       {t("apps.copilotPrompt")}
                       <div class="results">✓ {t("apps.template")}<br/>✓ {t("apps.register")}</div>
@@ -68,7 +75,7 @@ const groups = [
                   {card.id === "codex" && <>
                     › {t("apps.codexPrompt")}
                     <div class="source">✓ Project Atlas</div>
-                    {t("apps.distribution")}<br/>§ 12.4 · {t("apps.days")}
+                    {t("apps.distribution")}<br/><bdi>{t("apps.clause", { number: "12.4" })}</bdi> · {t("apps.days")}
                   </>}
                   {card.id === "claude-code" && <>
                     › {t("apps.codePrompt")}
@@ -85,6 +92,15 @@ const groups = [
                   <button type="button" aria-haspopup="dialog">{card.id === "desktop" ? t("apps.how") : t("apps.connect", { app: card.name })} <b aria-hidden="true">→</b></button>
                   <dialog aria-label={card.name}>
                     <h4>{card.name}</h4>
+                    {card.id === "desktop" && <>
+                      <p>{t("apps.install")}</p>
+                      <div class="installers">
+                        {installers.map(([platform, file]) => (
+                          <a dir="ltr" href={`${releases}/${file}`}><DownloadIcon width={15} height={15} aria-hidden="true" />{platform}</a>
+                        ))}
+                      </div>
+                      <h5>{t("apps.subscriptions")}</h5>
+                    </>}
                     <p>{card.setup}</p>
                     {card.id !== "desktop" && <SetupSnippet text={card.snippet} copyLabel={t("common.copy")} copiedLabel={t("common.copied")} copyFailedLabel={t("common.copyFailed")} />}
                     <form method="dialog"><button>{t("apps.close")}</button></form>
@@ -223,6 +239,12 @@ const groups = [
   dialog::backdrop {background:color-mix(in srgb,var(--color-black) 45%,transparent)}
   dialog h4 {padding:0}
   dialog p {margin-block:18px}
+  .installers {display:flex;flex-wrap:wrap;gap:8px;margin-bottom:24px}
+  .installers a {display:flex;align-items:center;gap:6px;min-height:44px;padding:8px 12px;border:1px solid var(--border);border-radius:8px;color:var(--foreground)}
+  .installers a:hover {background:var(--muted);text-decoration:none}
+  dialog h5 {font-weight:550}
+  dialog h5 + p {margin-top:6px}
+  .desktop form button {color:var(--foreground);background:transparent}
   form {text-align:end;margin-top:12px}
   form button {padding:10px 16px;border-radius:10px;background:var(--foreground);color:var(--background)}
   @media(max-width:1090px){

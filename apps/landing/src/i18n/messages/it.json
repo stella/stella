@@ -9,6 +9,7 @@
     "agreement": "Contratto di fornitura",
     "chatgptBody": "Cerca la giurisprudenza sulla clausola relativa alle comunicazioni nel tuo contratto e leggi le sentenze.",
     "claudeBody": "Controlla le prossime scadenze e trova i documenti necessari per ciascuna.",
+    "clause": "Art. {number}",
     "close": "Chiudi",
     "codeBody": "Cerca le linee guida delle autorità di vigilanza e raggruppa i risultati per autorità emanante.",
     "codePrompt": "Cerca linee guida sulla conservazione dei fascicoli del personale.",
@@ -26,8 +27,9 @@
     "distribution": "Contratto di distribuzione",
     "explore": "Esplora CLI e MCP",
     "grouped": "Risultati raggruppati per autorità",
-    "how": "Come collegarsi",
+    "how": "Scarica e configura",
     "inside": "L’AI in stella",
+    "install": "stella desktop è l’app complementare per Mac e Windows. Scaricala e installala per usare il tuo abbonamento a ChatGPT o Claude in stella.",
     "intro": "Usa il tuo abbonamento in stella desktop o collega stella alla tua app di AI. Consulta file, scadenze e modelli della pratica insieme a giurisprudenza, leggi e dati del registro delle imprese.",
     "next": "App successiva",
     "outside": "stella nelle tue app di AI",
@@ -343,7 +345,7 @@
       "template": "Il presente contratto è stipulato tra {buyer} e {supplier}.",
       "termination": "Ciascuna parte può recedere dal contratto con un preavviso scritto di {days} giorni.",
       "thirtyDays": "30 giorni",
-      "trackedChanges": "Revisioni · § 4.2",
+      "trackedChanges": "Revisioni · Art. 4.2",
       "tuesday": "Martedì"
     },
     "security": "Sicurezza"

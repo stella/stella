@@ -9,6 +9,7 @@
     "agreement": "Contrat de fourniture",
     "chatgptBody": "Recherchez la jurisprudence sur la clause de notification de votre contrat et consultez les décisions.",
     "claudeBody": "Vérifiez les prochaines échéances et retrouvez les documents nécessaires pour chacune.",
+    "clause": "Article {number}",
     "close": "Fermer",
     "codeBody": "Recherchez les recommandations des autorités de régulation et classez les résultats par autorité.",
     "codePrompt": "Trouve des recommandations sur la conservation des dossiers du personnel.",
@@ -26,8 +27,9 @@
     "distribution": "Contrat de distribution",
     "explore": "Découvrir la CLI et le MCP",
     "grouped": "Résultats classés par autorité",
-    "how": "Comment se connecter",
+    "how": "Télécharger et configurer",
     "inside": "L’IA dans stella",
+    "install": "stella desktop est l’application complémentaire pour Mac et Windows. Téléchargez-la et installez-la pour utiliser votre abonnement ChatGPT ou Claude dans stella.",
     "intro": "Utilisez votre abonnement dans stella desktop ou connectez stella à votre application d’IA. Retrouvez les fichiers, échéances et modèles du dossier aux côtés de la jurisprudence, des textes de loi et des données du registre du commerce.",
     "next": "Application suivante",
     "outside": "stella dans vos applications d’IA",
@@ -343,7 +345,7 @@
       "template": "Le présent contrat est conclu entre {buyer} et {supplier}.",
       "termination": "Chaque partie peut résilier le contrat moyennant un préavis écrit de {days} jours.",
       "thirtyDays": "30 jours",
-      "trackedChanges": "Suivi des modifications · § 4.2",
+      "trackedChanges": "Suivi des modifications · Article 4.2",
       "tuesday": "Mardi"
     },
     "security": "Sécurité"

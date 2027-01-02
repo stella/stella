@@ -665,10 +665,16 @@ export const CliMcpPreview = ({
 type ChatGptWindowProps = {
   prompt: string;
   document: string;
+  clause: string;
   notice: string;
 };
 
-const ChatGptWindow = ({ prompt, document, notice }: ChatGptWindowProps) => (
+const ChatGptWindow = ({
+  prompt,
+  document,
+  clause,
+  notice,
+}: ChatGptWindowProps) => (
   <div
     className="text-foreground space-y-[1em] p-[1.2em] text-[clamp(.625rem,.84cqw,.9rem)] leading-snug"
     dir="auto"
@@ -696,7 +702,7 @@ const ChatGptWindow = ({ prompt, document, notice }: ChatGptWindowProps) => (
         {document}
         <br />
         <bdi className="text-muted-foreground text-3xs xl:text-2xs 2xl:text-xs">
-          § 12.4
+          {clause}
         </bdi>
       </p>
       <span className="ms-auto shrink-0 font-semibold">{notice}</span>
@@ -870,19 +876,36 @@ const WindowChrome = ({
   </div>
 );
 
-const MacTrafficLights = () => (
+export const MacTrafficLights = () => (
   <div
     aria-hidden="true"
+    data-traffic-lights
     className="relative z-1 flex items-center gap-[clamp(.28rem,.48vw,.48rem)]"
   >
     <span className="mac-traffic-light bg-[var(--mac-close)]">
-      <span className="mac-traffic-glyph">×</span>
+      <svg className="mac-traffic-glyph" viewBox="0 0 12 12">
+        <path
+          d="M3 3l6 6M9 3L3 9"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+        />
+      </svg>
     </span>
     <span className="mac-traffic-light bg-[var(--mac-minimize)]">
-      <span className="mac-traffic-glyph mac-traffic-minus">−</span>
+      <svg className="mac-traffic-glyph" viewBox="0 0 12 12">
+        <path
+          d="M2 6h8"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+        />
+      </svg>
     </span>
     <span className="mac-traffic-light bg-[var(--mac-maximize)]">
-      <span className="mac-traffic-glyph">+</span>
+      <svg className="mac-traffic-glyph" viewBox="0 0 12 12">
+        <path d="M2 2h7L2 9zM10 10H3l7-7z" fill="currentColor" />
+      </svg>
     </span>
   </div>
 );
@@ -1079,7 +1102,8 @@ const DISCOVER_WINDOW_SLUGS = {
 // Astro dev preloads client-only islands in an iframe. The editor demo
 // uses one, and the landing page disallows framing.
 function editorDevReload(slug: ProductSlug) {
-  return import.meta.env.DEV && slug === "editor" ? "" : undefined;
+  const { DEV } = import.meta.env;
+  return DEV && slug === "editor" ? "" : undefined;
 }
 
 type WindowBodyLinkProps = {
@@ -1372,16 +1396,11 @@ const CLI_STYLES = `
   }
   .mac-traffic-glyph {
     color: color-mix(in srgb, black 58%, transparent);
-    font-family: system-ui, sans-serif;
-    font-size: clamp(.32rem, .4vw, .44rem);
-    font-weight: 700;
-    line-height: 1;
+    width: 82%;
+    height: 82%;
     opacity: 0;
-    transform: translateY(-.02em);
-    transition: opacity 120ms ease;
   }
-  .mac-traffic-minus { transform: translateY(-.08em); }
-  .mac-window:hover .mac-traffic-glyph { opacity: 1; }
+  [data-traffic-lights]:hover .mac-traffic-glyph { opacity: 1; }
   .cli-window .mac-titlebar {
     color: var(--terminal-muted);
     border-bottom-color:
@@ -1507,11 +1526,6 @@ const CLI_STYLES = `
   .cli-story-with-scroll-reveal .cli-window:not(.cli-selected) :is(.cli-command-character, .cli-result, .cli-cursor) {
     animation: none;
     opacity: 1;
-  }
-  @media (prefers-reduced-motion: no-preference) {
-    .cli-selected [data-cli-reply] {
-      animation: cli-result-enter 320ms var(--ease-out);
-    }
   }
   @supports (animation-timeline: scroll()) {
     /* Root distance keeps the opening frame independent of viewport height.

@@ -9,6 +9,7 @@
     "agreement": "Contrato de fornecimento",
     "chatgptBody": "Pesquise a jurisprudência sobre a cláusula de notificação do seu contrato e leia as decisões.",
     "claudeBody": "Confira os próximos prazos e encontre os documentos necessários para cada um.",
+    "clause": "Cláusula {number}",
     "close": "Fechar",
     "codeBody": "Pesquise orientações de órgãos reguladores e organize os resultados por órgão emissor.",
     "codePrompt": "Encontre orientações sobre a guarda de registros de funcionários.",
@@ -26,8 +27,9 @@
     "distribution": "Contrato de distribuição",
     "explore": "Explorar CLI e MCP",
     "grouped": "Resultados agrupados por órgão",
-    "how": "Como conectar",
+    "how": "Baixar e configurar",
     "inside": "IA na stella",
+    "install": "stella desktop é o aplicativo complementar para Mac e Windows. Baixe e instale o aplicativo para usar sua assinatura do ChatGPT ou do Claude na stella.",
     "intro": "Use sua assinatura na stella desktop ou conecte a stella ao seu aplicativo de IA. Combine arquivos, prazos e modelos do caso com jurisprudência, leis e dados do registro empresarial.",
     "next": "Próximo aplicativo",
     "outside": "stella nos seus aplicativos de IA",
@@ -343,7 +345,7 @@
       "template": "Este contrato é celebrado entre {buyer} e {supplier}.",
       "termination": "Qualquer das partes pode rescindir o contrato mediante aviso prévio por escrito de {days} dias.",
       "thirtyDays": "30 dias",
-      "trackedChanges": "Alterações controladas · § 4.2",
+      "trackedChanges": "Alterações controladas · Cláusula 4.2",
       "tuesday": "Terça-feira"
     },
     "security": "Segurança"

@@ -12,6 +12,7 @@ type Messages = {
     "agreement": "Supply agreement";
     "chatgptBody": "Find case law on the notice clause in your agreement and read the rulings.";
     "claudeBody": "Check upcoming deadlines and find the documents you need for each one.";
+    "clause": "Clause {number}";
     "close": "Close";
     "codeBody": "Search regulatory guidance and organize results by issuing authority.";
     "codePrompt": "Find guidance on retention of employee records.";
@@ -29,8 +30,9 @@ type Messages = {
     "distribution": "Distribution agreement";
     "explore": "Explore CLI & MCP";
     "grouped": "Grouped by authority";
-    "how": "How to connect";
+    "how": "Download and set up";
     "inside": "AI in stella";
+    "install": "stella desktop is the companion app for Mac and Windows. Download and install it to use your ChatGPT or Claude subscription in stella.";
     "intro": "Use your subscription in stella desktop or connect stella to your AI app. Bring matter files, deadlines and templates together with case law, statutes and company records.";
     "next": "Next app";
     "outside": "stella in your AI apps";
@@ -346,7 +348,7 @@ type Messages = {
       "template": "This agreement is made between {buyer} and {supplier}.";
       "termination": "Either party may terminate this agreement with {days} days’ written notice.";
       "thirtyDays": "30 days";
-      "trackedChanges": "Tracked changes · § 4.2";
+      "trackedChanges": "Tracked changes · Clause 4.2";
       "tuesday": "Tuesday";
     };
     "security": "Security";
