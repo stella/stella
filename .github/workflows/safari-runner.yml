@@ -87,13 +87,13 @@ jobs:
         run: |
           . scripts/safari-runner/target.env
           bash scripts/gh-retry.sh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$WEB_ARTIFACT/zip" > "$RUNNER_TEMP/web.zip"
-          bash scripts/gh-retry.sh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$RELEASED_ARTIFACT/zip" > "$RUNNER_TEMP/released.zip"
+          bash scripts/gh-retry.sh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$SECOND_ARTIFACT/zip" > "$RUNNER_TEMP/second.zip"
 
       - name: Check the web build and set its addresses
         run: |
           . scripts/safari-runner/target.env
           bash scripts/safari-runner/web-build.sh "$RUNNER_TEMP/web.zip" "$WEB_ARTIFACT" "$WEB_DIGEST" apps/web/dist
-          bash scripts/safari-runner/web-build.sh "$RUNNER_TEMP/released.zip" "$RELEASED_ARTIFACT" "$RELEASED_DIGEST" apps/web/dist-released
+          bash scripts/safari-runner/web-build.sh "$RUNNER_TEMP/second.zip" "$SECOND_ARTIFACT" "$SECOND_DIGEST" apps/web/dist-second
 
       - name: Start the services
         timeout-minutes: 5
@@ -133,7 +133,7 @@ jobs:
           (
             cd apps/web
             NODE_ENV=production PORT=3000 nohup bun dist/runtime.js > "$RUNNER_TEMP/web.log" 2>&1 &
-            NODE_ENV=production PORT=3010 nohup bun dist-released/runtime.js > "$RUNNER_TEMP/released.log" 2>&1 &
+            NODE_ENV=production PORT=3010 nohup bun dist-second/runtime.js > "$RUNNER_TEMP/second.log" 2>&1 &
           )
           nohup node scripts/safari-runner/proxy.mjs > "$RUNNER_TEMP/proxy-start.log" 2>&1 &
           bash scripts/safari-runner/wait-for.sh http 3001 /live

@@ -178,7 +178,7 @@ serve("web", 3443, 3000);
 serve("api", API_PORT, 3001);
 
 // /cut closes the lines to the API and storage, /join lets them in again,
-// /open tells what kinds of requests have no whole answer yet, /released and
+// /open tells what kinds of requests have no whole answer yet, /second and
 // /candidate choose the web build behind the same address, /record puts the
 // recorder into pages and /help also a white pixel; /notes ends the recorder,
 // not the help, and gives what it told.
@@ -204,8 +204,8 @@ createServer((request, response) => {
     response.end(JSON.stringify(notes));
     return;
   }
-  if (request.url === "/released" || request.url === "/candidate") {
-    webPort = request.url === "/released" ? 3010 : 3000;
+  if (request.url === "/second" || request.url === "/candidate") {
+    webPort = request.url === "/second" ? 3010 : 3000;
     note(`control ${request.url}`);
     response.end("ok");
     return;

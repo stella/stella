@@ -102,4 +102,4 @@ say(`not driven, plain page ${JSON.stringify(await windowsOfSafari())}`);
 await quitPlainSafari();
 await wait(2000);
 await look("candidate");
-await look("released");
+await look("second");

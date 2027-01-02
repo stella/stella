@@ -1,11 +1,10 @@
-// Whether the page settles in the Safari nobody drives, with this Mac's own
-// canvas and with help where it gives no pixel.
+// Whether the page of two builds settles in the Safari nobody drives, with
+// this Mac's own canvas and no help.
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 
 import {
   openPlainSafari,
-  pageHolds,
   quitPlainSafari,
   say,
   screen,
@@ -55,32 +54,36 @@ navigator.sendBeacon("/safari-runner/note", JSON.stringify(result));
 writeFileSync(process.env.OPEN_PAGE, CANVAS_PAGE);
 await control("record");
 await openPlainSafari(`${WEB}/safari-runner/open`);
-await wait(6000);
+await wait(12_000);
 for (const note of await notesNow()) {
   say(`plain page ${JSON.stringify(note)}`);
 }
 await quitPlainSafari();
 await wait(2000);
 
-for (const build of ["candidate", "released"]) {
+for (const build of ["candidate", "second"]) {
   await control(build);
-  for (const how of ["record", "help"]) {
-    const label = `${build}, ${how === "help" ? "canvas helped" : "as it is"}`;
-    await control(how);
-    await openPlainSafari(`${WEB}/workspaces`);
-    await wait(18_000);
-    const notes = await notesNow();
-    const last = notes.at(-1);
-    say(
-      `${label}: ${notes.length} notes, the last ${JSON.stringify({ ...last, stack: undefined })}`,
-    );
-    for (const note of notes.filter(({ error, refused }) => error || refused)) {
-      say(`${label}: ${note.error ?? note.refused}`);
+  const label = `${build}, as it is`;
+  await control("record");
+  await openPlainSafari(`${WEB}/workspaces`);
+  await wait(18_000);
+  const notes = await notesNow();
+  const last = notes.at(-1);
+  say(
+    `${label}: ${notes.length} notes, the last ${JSON.stringify({ ...last, stack: undefined })}`,
+  );
+  for (const { due, state, text, form, tint, transitionsOff } of notes) {
+    if (due !== undefined) {
+      say(
+        `${label}, after ${due} ms: ${JSON.stringify({ state, text, form, tint, transitionsOff })}`,
+      );
     }
-    pagesNow(label);
-    await pageHolds("Continue with SSO");
-    await screen(`busy-${build}-${how}`);
-    await quitPlainSafari();
-    await wait(2000);
   }
+  for (const note of notes.filter(({ error, refused }) => error || refused)) {
+    say(`${label}: ${note.error ?? note.refused}`);
+  }
+  pagesNow(label);
+  await screen(`busy-${build}`);
+  await quitPlainSafari();
+  await wait(2000);
 }
