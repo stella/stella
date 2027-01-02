@@ -1,11 +1,13 @@
 import { panic, Result } from "better-result";
-import { mkdirSync, mkdtempSync } from "node:fs";
 import path from "node:path";
 import * as v from "valibot";
 
 import { isChatLocalRunHarness } from "@stll/api-contract/chat-run-target";
 import { knownReasoningEfforts } from "@stll/api-contract/desktop-runner";
-import { removeFolder } from "@stll/concurrency/remove-folder";
+import {
+  type FolderNotRemovedError,
+  removeFolder,
+} from "@stll/concurrency/remove-folder";
 import { createDetached, type DetachedRejectionSink } from "@stll/errors";
 import type { Fetcher } from "@stll/fetch";
 import { Temporal } from "@stll/time";
@@ -67,12 +69,15 @@ import {
 } from "./protocol";
 import { withSourceLinks } from "./source-links";
 import {
+  isFirstNaming,
   isSessionBroken,
+  makeProbeDir,
   makeProcessTempDir,
   markSessionBroken,
   probeKey,
   readCachedProbe,
-  recordTempDirOwner,
+  recordDirOwner,
+  sweepProbeDirs,
   sweepTempDirs,
   tempEnvironment,
   writeCachedProbe,
@@ -195,9 +200,20 @@ type ConnectFailure = {
   message: string;
 };
 
-/** A later `sweepTempDirs` tries one that stays again. */
+/** A later sweep tries one that stays again. */
 const TEMP_DIR_CONTEXT = "acp-agent.temp";
 const PROBE_DIR_CONTEXT = "acp-agent.probe";
+
+/** Reports a folder that stays, once however often it is tried. */
+const reportLeft = (
+  options: AcpHarnessAdapterOptions,
+  { dir, error }: { dir: string; error: FolderNotRemovedError },
+  context: typeof TEMP_DIR_CONTEXT | typeof PROBE_DIR_CONTEXT,
+) => {
+  if (isFirstNaming(dir)) {
+    options.onBackgroundError(error, context);
+  }
+};
 
 /** Removes a folder whose process has ended, and reports one that stays. */
 const removeEndedFolder = async (
@@ -207,7 +223,7 @@ const removeEndedFolder = async (
 ): Promise<void> => {
   const removed = await (options.removeFolder ?? removeFolder)(dir);
   if (Result.isError(removed)) {
-    options.onBackgroundError(removed.error, context);
+    reportLeft(options, { dir, error: removed.error }, context);
   }
 };
 
@@ -258,7 +274,7 @@ const connect = async ({
     });
   }
   const client = started.value;
-  if (tempDir !== null && !recordTempDirOwner(tempDir, client.pid)) {
+  if (tempDir !== null && !recordDirOwner(tempDir, client.pid)) {
     // Without its owner on record a later sweep could remove the folder
     // under the running process.
     await client.kill();
@@ -559,13 +575,6 @@ const sessionModels = (
   return [];
 };
 
-/** A probe session's folder, made and removed by the probe. */
-const probeFolder = (configDir: string) =>
-  Result.try(() => {
-    mkdirSync(configDir, { recursive: true });
-    return mkdtempSync(path.join(configDir, "probe-"));
-  });
-
 /** Beside the probe, whose answer does not wait for a folder still held. */
 const removeProbeFolder = (options: AcpHarnessAdapterOptions, dir: string) => {
   createDetached(options.onBackgroundError)(
@@ -578,7 +587,7 @@ const probeAgent = async (
   options: AcpHarnessAdapterOptions,
 ): Promise<Result<HarnessProbe, HarnessProbeError>> => {
   const holder: { client: AcpClient | null } = { client: null };
-  const folder = probeFolder(options.configDir);
+  const folder = makeProbeDir(options.configDir);
   if (Result.isError(folder)) {
     return Result.err(
       new HarnessProbeError({
@@ -771,9 +780,16 @@ const probe = async (
   const nowMs = Temporal.Now.instant().epochMilliseconds;
   createDetached(options.onBackgroundError)(
     (async () => {
-      const left = await sweepTempDirs({ configDir: options.configDir, nowMs });
-      for (const error of left) {
-        options.onBackgroundError(error, TEMP_DIR_CONTEXT);
+      const sweeping = {
+        configDir: options.configDir,
+        nowMs,
+        remove: options.removeFolder,
+      };
+      for (const left of await sweepTempDirs(sweeping)) {
+        reportLeft(options, left, TEMP_DIR_CONTEXT);
+      }
+      for (const left of await sweepProbeDirs(sweeping)) {
+        reportLeft(options, left, PROBE_DIR_CONTEXT);
       }
     })(),
     TEMP_DIR_CONTEXT,
