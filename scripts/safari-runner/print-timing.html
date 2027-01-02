@@ -41,10 +41,12 @@
         // Read outside the page, which the runner may not paint.
         navigator.sendBeacon("/times", log.textContent);
       };
-      addEventListener("keydown", ({ key }) => {
-        document.querySelectorAll("button")[Number(key) - 1]?.click();
-      });
       const watch = (target, name) => {
+        // Printing leaves the focus in the frame, so a key counts there too.
+        target.addEventListener("keydown", ({ key }) => {
+          say(`key ${key} in the ${name}`);
+          document.querySelectorAll("button")[Number(key) - 1]?.click();
+        });
         for (const type of ["beforeprint", "afterprint"])
           target.addEventListener(type, () => say(`${type} on the ${name}`));
       };
@@ -76,6 +78,8 @@
             try {
               frame.contentWindow.print();
               say("print() returned");
+              window.focus();
+              button.focus();
             } catch (error) {
               say(`print() failed: ${error}`);
             }

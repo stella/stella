@@ -36,13 +36,14 @@ const server = createServer(
     cert: readFileSync(`${tls}/cert.pem`),
   },
   async (request, response) => {
-    if (request.url === "/times") {
+    const { pathname } = new URL(request.url, site);
+    if (pathname === "/times") {
       times = Buffer.concat(await request.toArray()).toString("utf8");
       response.writeHead(204).end();
       return;
     }
     response.setHeader("content-type", "text/html; charset=utf-8");
-    response.end(pages[request.url] ?? "");
+    response.end(pages[pathname] ?? "");
   },
 );
 await new Promise((resolve) => {
@@ -85,17 +86,28 @@ await part("paint", async () => {
 
 await part("print", async () => {
   await printAndClose("menu", async () => await pressKey("p", COMMAND), 5000);
-  await openPlainSafari(`${site}/timing`);
-  await wait(5000);
-  for (const [turn, number] of [1, 2, 3, 2].entries()) {
+  const pressButton = async (name, number) => {
     // The third button asks for its window only after six seconds.
     await printAndClose(
-      `timing-${turn + 1}-button-${number}`,
+      `${name}-button-${number}`,
       async () => await pressKey(String(number)),
       { 1: 5000, 2: 6000, 3: 11_000 }[number],
     );
+  };
+  await openPlainSafari(`${site}/timing`);
+  await wait(5000);
+  for (const [turn, number] of [1, 2, 3, 2].entries()) {
+    await pressButton(`timing-${turn + 1}`, number);
   }
   say(`times\n${times}`);
+  // The same waits as the first print of a page.
+  for (const number of [2, 3]) {
+    times = "";
+    await openPlainSafari(`${site}/timing?fresh=${number}`);
+    await wait(5000);
+    await pressButton("fresh", number);
+    say(`times of a fresh page\n${times}`);
+  }
 });
 tell("quit", await quitPlainSafari());
 await wait(3000);
