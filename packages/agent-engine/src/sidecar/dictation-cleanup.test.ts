@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   existsSync,
@@ -13,6 +13,10 @@ import * as v from "valibot";
 
 import { dictationCleanupTimeLimitMs } from "@stll/api-contract/desktop-dictation-cleanup";
 import { DICTATION_CLEANUP_TEXT_SYSTEM_PROMPT } from "@stll/api-contract/dictation-cleanup-model";
+import {
+  FolderNotRemovedError,
+  removeFolder,
+} from "@stll/concurrency/remove-folder";
 import { createDetached } from "@stll/errors";
 import { waitFor } from "@stll/test-kit";
 
@@ -71,7 +75,12 @@ const LogEntrySchema = v.object({
 
 type Timer = { run: () => void; delayMs: number };
 
-const desk = (scenarios: readonly FakeScenarioName[]) => {
+const FOLDER_STAYED = "a dictation cleanup's folder could not be removed";
+
+const desk = (
+  scenarios: readonly FakeScenarioName[],
+  remove: typeof removeFolder = removeFolder,
+) => {
   const root = mkdtempSync(path.join(tmpdir(), "stella-dictation-test-"));
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
   const configDir = path.join(root, "claude-config");
@@ -81,7 +90,13 @@ const desk = (scenarios: readonly FakeScenarioName[]) => {
   const timers = new Set<Timer>();
   const logged: string[] = [];
   const errors: unknown[] = [];
+  /** Every folder asked to be removed, once per ask. */
+  const removed: string[] = [];
   const cleanup = new DictationCleanup({
+    removeFolder: async (folder, options) => {
+      removed.push(folder);
+      return await remove(folder, options);
+    },
     open: async (message, { workspaceDir, signal }) => {
       const log = path.join(root, `process-${String(logs.length)}.log`);
       const scenario =
@@ -182,6 +197,7 @@ const desk = (scenarios: readonly FakeScenarioName[]) => {
     cleanup,
     sent,
     logged,
+    removed,
     timers,
     started: () => logs.length,
     untilStarted: async () => {
@@ -480,7 +496,7 @@ describe("a dictation cleaned up in the member's Claude Code", () => {
       }
       const { cwd } = startup(0);
       cleanup.coolFor("removal");
-      // Its folder goes after the process does.
+      // Its folder goes after the process does, and the answer does not wait.
       expect(existsSync(cwd)).toBe(true);
       expect(sent).toEqual([]);
       await waitFor(() => (sent.length > 0 ? true : undefined), {
@@ -488,10 +504,11 @@ describe("a dictation cleaned up in the member's Claude Code", () => {
         intervalMs: 5,
         timeoutMs: 20_000,
       });
-      expect(existsSync(cwd)).toBe(false);
       expect(sent).toEqual([
         { type: "dictation.cooled", requestId: "removal" },
       ]);
+      await cleanup.stopped();
+      expect(existsSync(cwd)).toBe(false);
     },
   );
 
@@ -538,7 +555,7 @@ describe("a dictation cleaned up in the member's Claude Code", () => {
   });
 
   test("a cancelled cleanup answers nothing and ends its process", async () => {
-    const { cleanup, warm, ask, sent, startup } = desk([
+    const { cleanup, warm, ask, sent, startup, removed } = desk([
       "dictation_unanswered",
     ]);
     await warm();
@@ -547,14 +564,60 @@ describe("a dictation cleaned up in the member's Claude Code", () => {
     await cleanup.stopped();
     expect(sent).toEqual([]);
     expect(existsSync(startup(0).cwd)).toBe(false);
+    // Once: two removals at a time can refuse each other.
+    expect(removed).toHaveLength(1);
+  });
+
+  test("a folder that is held keeps nobody waiting, and is told when it stays", async () => {
+    const held = Promise.withResolvers<undefined>();
+    const { cleanup, warm, ask, answer, sent, logged, removed } = desk(
+      ["dictation_exit", "dictation_exit"],
+      async (folder, options) => {
+        await held.promise;
+        (await removeFolder(folder, options)).unwrap("the folder goes");
+        return Result.err(
+          new FolderNotRemovedError({
+            message: "The folder could not be removed.",
+            code: "EBUSY",
+            cause: null,
+          }),
+        );
+      },
+    );
+    await warm();
+    ask("first", FIRST);
+    expect(await answer("first")).toEqual(failed("first", "failed"));
+    await waitFor(() => (removed.length > 0 ? true : undefined), {
+      description: "the first folder's removal",
+      intervalMs: 5,
+      timeoutMs: 20_000,
+    });
+    await warm();
+    ask("second", FIRST);
+    expect(await answer("second")).toEqual(failed("second", "failed"));
+    cleanup.coolFor("removal");
+    await waitFor(() => sent.find(({ type }) => type === "dictation.cooled"), {
+      description: "the answer",
+      intervalMs: 5,
+      timeoutMs: 5000,
+    });
+    expect(logged).not.toContain(FOLDER_STAYED);
+    held.resolve(undefined);
+    await cleanup.stopped();
+    expect(logged.filter((line) => line === FOLDER_STAYED)).toHaveLength(2);
+    expect(removed).toHaveLength(2);
   });
 
   test("a cleanup nothing answers ends within the dictation's time limit", async () => {
-    const { warm, ask, answer, fire } = desk(["dictation_unanswered"]);
+    const { cleanup, warm, ask, answer, fire, removed } = desk([
+      "dictation_unanswered",
+    ]);
     await warm();
     ask("first", FIRST);
     fire(dictationCleanupTimeLimitMs(FIRST));
     expect(await answer("first")).toEqual(failed("first", "failed"));
+    await cleanup.stopped();
+    expect(removed).toHaveLength(1);
   });
 
   test.each([

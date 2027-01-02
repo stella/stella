@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -9,6 +9,7 @@ import {
   buildDictationCleanupPrompt,
   parseDictationCleanupText,
 } from "@stll/api-contract/dictation-cleanup-model";
+import { removeFolder } from "@stll/concurrency/remove-folder";
 import type { ScheduleTimeout } from "@stll/concurrency/schedule-timeout";
 
 import type { ClaudeWarmCompletion } from "../harness/claude-code/warm-completion";
@@ -67,6 +68,8 @@ export type DictationCleanupOptions = {
   log: (line: string) => void;
   detached: Detached;
   schedule: ScheduleTimeout;
+  /** Tests stand in for the disk. */
+  removeFolder?: typeof removeFolder;
 };
 
 type Waiting =
@@ -89,6 +92,7 @@ type Waiting =
 /** A process with the folder it runs in, which goes when it does. */
 type OwnedProcess = {
   completion: WarmProcess;
+  /** Settles once it exited. Every call is the same ending. */
   end: () => Promise<void>;
 };
 
@@ -121,8 +125,11 @@ export class DictationCleanup {
   private waiting: Waiting | null = null;
   /** Processes cleaning up a dictation, by the request that took each. */
   private readonly asked = new Map<string, OwnedProcess>();
-  /** Processes starting or ending, until each is done. */
-  private readonly working = new Set<Promise<void>>();
+  /**
+   * Processes starting or ending and folders being removed, until each is
+   * done. Only `stopped` waits for a folder.
+   */
+  private readonly working = new Map<Promise<void>, "process" | "folder">();
 
   constructor(options: DictationCleanupOptions) {
     this.options = options;
@@ -212,7 +219,9 @@ export class DictationCleanup {
    */
   coolFor(requestId: string) {
     this.cool();
-    const running = [...this.working];
+    const running = [...this.working].flatMap(([work, of]) =>
+      of === "process" ? [work] : [],
+    );
     this.options.detached(
       (async () => {
         await Promise.allSettled(running);
@@ -256,12 +265,12 @@ export class DictationCleanup {
     }
   }
 
-  /** Settles once every process ended. */
+  /** Settles once every process ended and its folder's removal is over. */
   async stopped() {
     this.stop();
     while (this.working.size > 0) {
       // await-in-loop: ending one may start ending another.
-      await Promise.allSettled([...this.working]);
+      await Promise.allSettled([...this.working.keys()]);
     }
   }
 
@@ -324,25 +333,40 @@ export class DictationCleanup {
       return Result.err("failed");
     }
     const workspaceDir = made.value;
-    const removeFolder = async () => {
-      await rm(workspaceDir, { recursive: true, force: true });
-    };
     const opened = await this.options.open(message, { workspaceDir, signal });
     if (Result.isError(opened)) {
       this.options.log(
         `a dictation cleanup process did not start: ${opened.error.type}`,
       );
-      await removeFolder();
+      this.removeBeside(workspaceDir);
       return Result.err(FAILURES[opened.error.type]);
     }
     const completion = opened.value;
+    const finish = async () => {
+      await completion.dispose();
+      this.removeBeside(workspaceDir);
+    };
+    let ending: Promise<void> | null = null;
     return Result.ok({
       completion,
       end: async () => {
-        await completion.dispose();
-        await removeFolder();
+        ending ??= finish();
+        await ending;
       },
     });
+  }
+
+  /** Removes the folder of a process that exited; no dictation waits for it. */
+  private removeBeside(workspaceDir: string) {
+    const remove = this.options.removeFolder ?? removeFolder;
+    this.track(
+      (async () => {
+        if (Result.isError(await remove(workspaceDir))) {
+          this.options.log("a dictation cleanup's folder could not be removed");
+        }
+      })(),
+      "folder",
+    );
   }
 
   /** What waits for `owner`; a process that waits for anyone else ends. */
@@ -368,11 +392,11 @@ export class DictationCleanup {
     }, idleMs);
   }
 
-  private track(work: Promise<void>) {
+  private track(work: Promise<void>, of: "process" | "folder" = "process") {
     const tracked = work.finally(() => {
       this.working.delete(tracked);
     });
-    this.working.add(tracked);
+    this.working.set(tracked, of);
     this.options.detached(tracked, "sidecar.dictation");
   }
 }
