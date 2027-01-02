@@ -54,8 +54,8 @@ starts happening.
 ## Community section
 
 Local builds use fictional names and initials. To preview published content,
-set `STELLA_COMMUNITY_FILE` to an absolute path to a roster JSON file outside
-the checkout. Serve its WebP files from `/community/portraits/` (the local
+set `STELLA_COMMUNITY_JSON` to the JSON contents of a roster outside the checkout.
+Serve its WebP files from `/community/portraits/` (the local
 `public/community/` directory is ignored). The schema and example entries
 are in `src/data/community.ts`. Coordinates use the map's 790 × 335 viewBox.
 

@@ -135,14 +135,16 @@ const millions = stats.downloads >= 2 * million;
 <script>
 import { panic } from "better-result";
 
-const section = document.querySelector("#community");
-const map = section?.querySelector<HTMLElement>(".world");
-const label = map?.querySelector(".label");
-const marker = map?.querySelector<HTMLElement>(".marker");
-const group = section?.querySelector<HTMLElement>(".members");
-if (!section || !map || !marker || !label || !group) {
-  panic("Missing community section");
-} else {
+document.addEventListener("astro:page-load", () => {
+  const section = document.querySelector("#community");
+  if (!section) { return; }
+  const map = section.querySelector<HTMLElement>(".world");
+  const label = map?.querySelector(".label");
+  const marker = map?.querySelector<HTMLElement>(".marker");
+  const group = section.querySelector<HTMLElement>(".members");
+  if (!map || !marker || !label || !group) {
+    return panic("Missing community controls");
+  }
   const portraits = Array.from(group.querySelectorAll("button"));
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   let index = 0;
@@ -210,7 +212,8 @@ if (!section || !map || !marker || !label || !group) {
       ]).get(event.key);
       if (!delta) { return; }
       event.preventDefault();
-      portraits[(index + delta + portraits.length) % portraits.length]?.focus();
+      const target = (i + delta) % portraits.length;
+      portraits.at(target)?.focus();
     });
   };
   for (const [i, button] of portraits.entries()) {
@@ -224,19 +227,27 @@ if (!section || !map || !marker || !label || !group) {
     hovering = false;
     schedule();
   });
-  document.addEventListener("visibilitychange", () => schedule());
+  const controller = new AbortController();
+  const { signal } = controller;
+  document.addEventListener("visibilitychange", () => schedule(), { signal });
   reduced.addEventListener("change", () => {
     playing = false;
     select(index);
     schedule();
-  });
+  }, { signal });
   select(0);
-  new IntersectionObserver(
+  const observer = new IntersectionObserver(
     (entries) => {
       visible = entries.some((entry) => entry.intersectionRatio >= 0.35);
       schedule(index === 0 ? 3000 : 2500);
     },
     { threshold: 0.35 },
-  ).observe(section);
-}
+  );
+  observer.observe(section);
+  document.addEventListener("astro:before-swap", () => {
+    observer.disconnect();
+    clearTimeout(timer);
+    controller.abort();
+  }, { once: true });
+});
 </script>

@@ -158,9 +158,10 @@ jobs:
             https://stll.app/community/contributors.json -o "$RUNNER_TEMP/contributors.json"
 
       - name: Build landing
-        env:
-          STELLA_COMMUNITY_FILE: ${{ runner.temp }}/contributors.json
-        run: bun --filter @stll/landing build
+        run: |
+          STELLA_COMMUNITY_JSON="$(cat "$RUNNER_TEMP/contributors.json")"
+          export STELLA_COMMUNITY_JSON
+          bun --filter @stll/landing build
 
       - name: Name the artifact
         id: name

@@ -1,1 +1,1 @@
-export const communityFile = process.env["STELLA_COMMUNITY_FILE"];
+export const communityJson = process.env["STELLA_COMMUNITY_JSON"];

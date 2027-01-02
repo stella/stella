@@ -66,8 +66,35 @@ for (const [path, width] of [
       await page.keyboard.press(path === "/ar/" ? "ArrowLeft" : "ArrowRight");
     }
     await expect(portraits.first()).toBeFocused();
+    const count = await portraits.count();
+    const columns = width > 850 ? 8 : 4;
+    await page.keyboard.press("ArrowUp");
+    await expect(
+      portraits.nth((count - (columns % count)) % count),
+    ).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(portraits.first()).toBeFocused();
     expect(await section.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(
       true,
     );
   });
 }
+
+test("portraits stay interactive after returning to the homepage", async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  const portraits = page.locator("#community button");
+  await expect(portraits.first()).toHaveAttribute("aria-description", /.+/u);
+  await page.locator("#community .metrics a").last().click();
+  await expect(page).toHaveURL(/\/product\/public-data\/$/u);
+  await page.goBack();
+  await expect(portraits.first()).toHaveAttribute("aria-description", /.+/u);
+  await portraits.first().focus();
+  await page.keyboard.press("Space");
+  await portraits.nth(1).hover();
+  await expect(portraits.nth(1)).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("ArrowRight");
+  await expect(portraits.nth(1)).toBeFocused();
+});

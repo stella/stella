@@ -1,8 +1,7 @@
 import { z } from "astro/zod";
-import { readFileSync } from "node:fs";
 
 import countries from "./community-countries.json";
-import { communityFile as path } from "./env";
+import { communityJson } from "./env";
 
 const point = z.object({
   x: z.number().min(0).max(790),
@@ -38,6 +37,6 @@ const example = {
   ],
 };
 export const { people: community, otherLocations } = rosterSchema.parse(
-  path ? JSON.parse(readFileSync(path, "utf-8")) : example,
+  communityJson === undefined ? example : JSON.parse(communityJson),
 );
-export const useExamples = !path;
+export const useExamples = communityJson === undefined;

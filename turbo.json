@@ -455,6 +455,7 @@
     // script runs. scripts/landing-deploy-scope.ts reads these inputs to decide
     // whether a push can change the site, so a new outside read belongs here.
     "@stll/landing#build": {
+      "env": ["STELLA_COMMUNITY_JSON"],
       "dependsOn": ["^build"],
       "inputs": [
         "$TURBO_DEFAULT$",
