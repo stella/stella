@@ -227,6 +227,13 @@ const visualLoaders = {
       return { default: StormWatchPlayground };
     },
   },
+  "chat-permissions": {
+    load: async () => {
+      const { ChatPermissionsPlayground } =
+        await import("./-components/chat-permissions-playground");
+      return { default: ChatPermissionsPlayground };
+    },
+  },
   "chat-composer-reference": {
     load: async () => {
       const { ChatComposerReferencePlayground } =

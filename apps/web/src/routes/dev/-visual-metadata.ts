@@ -113,6 +113,7 @@ export const visualRegistry = {
   "upload-rejections": { label: "Upload rejection reasons", layout: "plain" },
   "document-naming": { label: "Document name pattern field", layout: "plain" },
   "chat-long-paste": { label: "Chat long paste", layout: "plain" },
+  "chat-permissions": { label: "Chat permissions", layout: "plain" },
   "chat-composer-reference": {
     label: "Chat composer references",
     layout: "plain",
