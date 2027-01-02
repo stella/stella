@@ -1838,6 +1838,7 @@ export const BlockRenderer = ({
     noteHead,
     permalink,
     rangesByPieceId,
+    variant,
   });
 };
 
@@ -2247,6 +2248,7 @@ const fullRowProps = (span: number | undefined) => ({
 
 type RenderTableOptions = RenderTextBlockOptions & {
   block: Extract<Block, { type: "table" }>;
+  variant: ReaderVariant;
 };
 
 const renderTableBlock = ({
@@ -2260,6 +2262,7 @@ const renderTableBlock = ({
   noteHead,
   permalink,
   rangesByPieceId,
+  variant,
 }: RenderTableOptions) => {
   // The permalink is a link, and a link is not allowed inside `<table>`, so
   // the wrapper carries it. The anchor id stays on the table itself: it is
@@ -2306,6 +2309,7 @@ const renderTableBlock = ({
       <TableCopyButton
         className={READER_BLOCK_CHROME_REVEAL_CLASS}
         name={name}
+        projection={variant === "statute" ? "law" : "search"}
       />
       <TableScroller label={name}>
         <table

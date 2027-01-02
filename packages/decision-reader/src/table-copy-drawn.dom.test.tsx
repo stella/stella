@@ -72,7 +72,7 @@ const copyDrawn = (cells: readonly Cell[]) => {
   if (table === null) {
     throw new TypeError("The reader drew no table");
   }
-  return tableCopyContent(table);
+  return tableCopyContent(table, "search");
 };
 
 test("what the reader draws in a cell is what the copy says", () => {

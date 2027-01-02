@@ -53,6 +53,10 @@ export const isReference = (text: string): boolean => {
 const DAY_AND_MONTH =
   /^(?:0?[1-9]|[12]\d|3[01])\.(?:0?[1-9]|1[0-2])(?:\.\d{2,4})?$/u;
 
+/** `(1)` numbers a row, and a spreadsheet takes brackets for a minus and drops
+ *  a plus. */
+const BRACKET_OR_PLUS = /[()+]/u;
+
 /** Longer than any amount: such a cell has to be able to wrap. */
 const MAX_AMOUNT_LENGTH = 32;
 
@@ -67,8 +71,11 @@ export const isAmount = (text: string): boolean => {
 
 /**
  * Whether a spreadsheet may read the cell as a number without changing what it
- * says: it drops the zeros of a code, and takes `1.5` for a date where a day
- * is written first.
+ * says: it drops the zeros of a code, takes `1.5` for a date where a day is
+ * written first, and `(1)` for -1.
  */
 export const isSpreadsheetNumber = (text: string): boolean =>
-  isAmount(text) && !isCode(text) && !DAY_AND_MONTH.test(text.trim());
+  isAmount(text) &&
+  !isCode(text) &&
+  !BRACKET_OR_PLUS.test(text) &&
+  !DAY_AND_MONTH.test(text.trim());

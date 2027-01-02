@@ -7,6 +7,10 @@ import { tableLayout } from "./table-full-row-spans.logic";
 
 export type TableCopyContent = { html: string; plain: string };
 
+/** How plain text writes raised and lowered runs: as a selection of the same
+ *  document does. */
+export type TableCopyProjection = "law" | "search";
+
 /** What the reader adds to a table: none of it is the document's own. */
 const CHROME_SELECTOR = "[data-reader-chrome], .sr-only";
 /** Kept in the page for offsets, and not drawn. */
@@ -117,7 +121,10 @@ const cleanMarkup = (cell: HTMLElement) => {
 };
 
 /** One line, whose tabs and breaks would start a new cell. */
-const cellText = (drawn: HTMLTableCellElement): string => {
+const cellText = (
+  drawn: HTMLTableCellElement,
+  projection: TableCopyProjection,
+): string => {
   const cell = document.createElement("div");
   for (const node of drawn.childNodes) {
     cell.append(node.cloneNode(true));
@@ -135,13 +142,16 @@ const cellText = (drawn: HTMLTableCellElement): string => {
       mark.before(" ");
     }
   }
-  return flattenInlineText(drawnInlines(cell), "law")
+  return flattenInlineText(drawnInlines(cell), projection)
     .replaceAll(/[\t\n\r ]+/gu, " ")
     .trim();
 };
 
 /** The columns a merged cell covers stay empty, so the rest keep theirs. */
-const tabSeparated = (table: HTMLTableElement): string => {
+const tabSeparated = (
+  table: HTMLTableElement,
+  projection: TableCopyProjection,
+): string => {
   const rows = [...table.rows].map((row) => [...row.cells]);
   const { starts } = tableLayout(rows);
   return rows
@@ -152,7 +162,7 @@ const tabSeparated = (table: HTMLTableElement): string => {
         while (line.length < column) {
           line.push("");
         }
-        line.push(cellText(cell));
+        line.push(cellText(cell, projection));
       }
       return line.join("\t");
     })
@@ -163,7 +173,10 @@ const tabSeparated = (table: HTMLTableElement): string => {
  * A drawn table for Word and Excel: its cells with their spans and their own
  * emphasis.
  */
-export const tableCopyContent = (drawn: HTMLTableElement): TableCopyContent => {
+export const tableCopyContent = (
+  drawn: HTMLTableElement,
+  projection: TableCopyProjection,
+): TableCopyContent => {
   const { direction } = getComputedStyle(drawn);
   const table = document.createElement("table");
   for (const section of drawn.children) {
@@ -196,5 +209,5 @@ export const tableCopyContent = (drawn: HTMLTableElement): TableCopyContent => {
       );
     }
   }
-  return { html: table.outerHTML, plain: tabSeparated(drawn) };
+  return { html: table.outerHTML, plain: tabSeparated(drawn, projection) };
 };

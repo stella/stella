@@ -29,6 +29,7 @@ const copyRow = (cells: readonly string[]) =>
     draw(
       `<table><tbody><tr>${cells.map((cell) => `<td>${cell}</td>`).join("")}</tr></tbody></table>`,
     ),
+    "law",
   );
 
 afterAll(async () => {
@@ -40,7 +41,7 @@ test("a copied table keeps its spans and emphasis, and nothing the reader added"
     `<table class="t" id="a"><tbody><tr data-reader-full-row=""><td class="c" data-anchor="x" rowspan="2"><mark class="hit">Un</mark>it</td><td colspan="2"><strong class="b">Name</strong></td></tr><tr><td>m<sup>2</sup></td><td data-reader-amount="">1<br>000<span data-reader-chrome="">mark</span></td></tr></tbody></table>`,
   );
   const before = table.outerHTML;
-  const { html, plain } = tableCopyContent(table);
+  const { html, plain } = tableCopyContent(table, "law");
   expect(html).toContain(
     `<td rowspan="2" style="${CELL}left${TEXT}">Unit</td><td colspan="2" style="${CELL}left${TEXT}"><strong>Name</strong></td>`,
   );
@@ -56,7 +57,7 @@ test("missing words stay visible as missing", () => {
   const table = draw(
     `<table><tbody><tr><td>fee <span data-reader-gap=""><span class="sr-only">x</span><span data-reader-chrome="">[gone]</span></span></td></tr></tbody></table>`,
   );
-  expect(tableCopyContent(table).plain).toBe("fee […]");
+  expect(tableCopyContent(table, "law").plain).toBe("fee […]");
 });
 
 test("struck out and new words are never one wording", () => {
@@ -103,6 +104,14 @@ test("the mark of a note stays raised, and apart from what it stands behind", ()
   expect(plain).toBe("12 720 1)\tRate 2)\tFee 3\tTax 4, paid\t10^25");
 });
 
+test("raised figures are written as in a selection of the same document", () => {
+  const table = draw(
+    "<table><tbody><tr><td>103 V<sup>2,65</sup></td></tr></tbody></table>",
+  );
+  expect(tableCopyContent(table, "law").plain).toBe("103 V^2,65");
+  expect(tableCopyContent(table, "search").plain).toBe("103 V2,65");
+});
+
 test("a picture leaves its name in the copy", () => {
   const { html, plain } = copyRow([
     `<span role="img" aria-label="[Image]"><span class="sr-only" aria-hidden="true">x</span><span data-reader-chrome="">[Image]</span></span>`,
@@ -123,6 +132,9 @@ test("only an amount is left for a spreadsheet to read as a number", () => {
     "1.5",
     "31.12.2026",
     "4. 3.",
+    "(1)",
+    "(2)",
+    "+5",
     "a=b",
     "Unit",
   ];
