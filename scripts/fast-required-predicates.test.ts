@@ -4,6 +4,7 @@ import * as v from "valibot";
 import {
   ALWAYS_PLANNED_PREDICATE,
   fastRequiredJobs,
+  isModeled,
   MISSING_JOB_PREDICATE,
   unmodeledFastRequiredJobs,
 } from "./fast-required-predicates";
@@ -80,6 +81,34 @@ describe("fast-required predicates", () => {
     ]);
   });
 
+  test("only the planned PR gate may defer the version branch", () => {
+    const gate = "pr-heavy-gate";
+    for (const edit of [
+      (target: Record<string, unknown>) => {
+        delete target["needs"];
+      },
+      (target: Record<string, unknown>) => {
+        target["if"] = v
+          .parse(v.string(), target["if"])
+          .replace("changeset-release/main", "ordinary");
+      },
+      (target: Record<string, unknown>) => {
+        target["if"] = v
+          .parse(v.string(), target["if"])
+          .replace("version_deferred != 'true'", "version_deferred == 'false'");
+      },
+    ]) {
+      expect(unmodeledIds(editedCi((jobs) => edit(job(jobs, gate))))).toEqual([
+        gate,
+      ]);
+    }
+    const entry = fastRequiredJobs(CI_YML).find(({ job: id }) => id === gate);
+    if (!entry) {
+      throw new Error("Missing PR gate");
+    }
+    expect(isModeled({ ...entry, job: "other" })).toBe(false);
+  });
+
   test("an unknown atom fails", () => {
     const source = editedCi((jobs) => {
       const target = job(jobs, "ci-tests");
@@ -146,7 +175,9 @@ describe("fast-required predicates", () => {
     expect(unmodeledIds(planless)).toEqual(["pr-heavy-gate"]);
 
     const alwaysPlanned = editedCi((jobs) => {
-      delete job(jobs, "pr-heavy-gate")["needs"];
+      const target = job(jobs, "pr-heavy-gate");
+      delete target["needs"];
+      target["if"] = ALWAYS_PLANNED_PREDICATE;
     });
     expect(unmodeledIds(alwaysPlanned)).toEqual([]);
   });

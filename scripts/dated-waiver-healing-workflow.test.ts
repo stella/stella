@@ -213,6 +213,31 @@ test("every healing job has an explicit main event policy", () => {
   }
 });
 
+// A deferred version head has no ci-result and cannot merge. No other plan
+// dependency is allowed: a failed plan must still run the expiry gate.
+const versionException =
+  " && (github.head_ref != 'changeset-release/main' || needs.ci-plan.outputs.version_deferred != 'true')";
+const validExpiryGate = (condition: string) => {
+  const parts = condition.split(versionException);
+  return parts.length === 2 && !parts.join("").includes("needs.");
+};
+
+test("the PR expiry gate admits exactly one literal version exception", () => {
+  const condition = `!cancelled()${versionException}`;
+  expect(validExpiryGate(condition)).toBe(true);
+  for (const invalid of [
+    "!cancelled()",
+    condition + versionException,
+    `${condition} && needs.ci-plan.result == 'success'`,
+    condition.replace("changeset-release/main", "feature"),
+    condition.replace("!= 'true'", "== 'false'"),
+    condition.replace("'true'", "'other'"),
+    condition.replace(" || ", " && "),
+  ]) {
+    expect(validExpiryGate(invalid), invalid).toBe(false);
+  }
+});
+
 test("required CI expiry checks cannot be skipped by paths, reuse, or queue depth", () => {
   const ci = v.parse(
     v.object({
@@ -263,14 +288,14 @@ test("required CI expiry checks cannot be skipped by paths, reuse, or queue dept
       ),
     ),
   );
-  // Both event-specific quick-check carriers wait for the plan without
-  // reading its result, so a failed plan still runs the active carrier.
   const expiry = ci.jobs["ci-quick-checks"];
   const pullRequestExpiry = ci.jobs["pr-heavy-gate"];
   expect(expiry.needs).toBe("ci-plan");
   expect(pullRequestExpiry.needs).toBe("ci-plan");
   expect(expiry.if).not.toContain("needs.");
-  expect(pullRequestExpiry.if).not.toContain("needs.");
+  expect(validExpiryGate(pullRequestExpiry.if), pullRequestExpiry.if).toBe(
+    true,
+  );
   const result = ci.jobs["ci-result"];
   expect(result.needs).toContain("ci-quick-checks");
   const outcome = result.steps.find(
@@ -294,6 +319,8 @@ test("required CI expiry checks cannot be skipped by paths, reuse, or queue dept
     const context = {
       values: {
         "github.event_name": event,
+        "github.head_ref": "feature",
+        "needs.ci-plan.outputs.version_deferred": "",
         "github.event.action": "reopened",
         "github.event.pull_request.draft": false,
         "needs.ci-plan.outputs.run_required": "false",
@@ -308,6 +335,32 @@ test("required CI expiry checks cannot be skipped by paths, reuse, or queue dept
     const carrier = event === "pull_request" ? pullRequestExpiry : expiry;
     context.values["inputs.pr_depth_only"] = event !== "pull_request";
     expect(evaluate(carrier.if, context), event).toBe(true);
+    if (event === "pull_request") {
+      const version = {
+        ...context.values,
+        "github.head_ref": "changeset-release/main",
+      };
+      expect(
+        evaluate(carrier.if, {
+          values: {
+            ...version,
+            "needs.ci-plan.result": "failure",
+            "needs.ci-plan.outputs.version_deferred": "",
+          },
+          status: { ...context.status, failure: true, success: false },
+        }),
+      ).toBe(true);
+      expect(
+        evaluate(carrier.if, {
+          ...context,
+          values: {
+            ...version,
+            "needs.ci-plan.result": "success",
+            "needs.ci-plan.outputs.version_deferred": "true",
+          },
+        }),
+      ).toBe(false);
+    }
     for (const step of guardSteps) {
       expect(evaluate(step.if ?? "true", context), step.name).toBe(true);
     }

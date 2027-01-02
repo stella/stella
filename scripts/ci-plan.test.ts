@@ -911,6 +911,7 @@ type SuiteDepth = (typeof SUITE_DEPTH)[keyof typeof SUITE_DEPTH];
 const FULL_DEPTH_EVENTS = [EVENT.mergeGroup, EVENT.workflowDispatch] as const;
 
 type EvaluateResultOptions = {
+  headRef?: string;
   event: Event | "push";
   results: Record<string, string>;
   suiteDepth?: SuiteDepth | "";
@@ -1203,6 +1204,8 @@ const separateCancelJobs = (conclusion: CancelJobConclusion | undefined) =>
         },
       ];
 
+const resultHead = (head?: string) => head ?? PULL_REQUEST_HEAD.ref;
+
 const resultGateCase = ({
   event,
   results,
@@ -1214,6 +1217,7 @@ const resultGateCase = ({
   trusted = "true",
   liveDraft,
   suiteResults = {},
+  headRef,
   cancellationEvidence = "timeout",
   apiFailure,
   directLookups,
@@ -1406,7 +1410,7 @@ const resultGateCase = ({
       REPO: PULL_REQUEST.repo,
       HEAD_SHA: "a".repeat(40),
       HEAD_REPO_ID: String(PULL_REQUEST_HEAD.repoId),
-      HEAD_REF: PULL_REQUEST_HEAD.ref,
+      HEAD_REF: resultHead(headRef),
       METADATA_ONLY: codeRun.enabled,
       RUN_REQUIRED: codeRun.runRequired,
       PLAN_RESULT: needs["ci-plan"]?.result ?? "",
@@ -3532,6 +3536,9 @@ test("a manual run supersedes only an older manual run on the same branch", () =
   expect(concurrency.group).toContain(
     "format('pr-{0}{1}', github.event.pull_request.number || github.ref, github.event.pull_request.draft && '-draft' || '')",
   );
+  expect(concurrency.group).toContain(
+    "github.head_ref == 'changeset-release/main' && format('version-{0}', github.run_id)",
+  );
   expect(concurrency.group).toContain("format('run-{0}', github.run_id)");
 });
 
@@ -3675,6 +3682,49 @@ test("no workflow string that embeds an expression exceeds GitHub's expression l
   expect(offenders).toEqual([]);
 });
 
+test("only an explicitly deferred version PR can wait without the heavy gate", () => {
+  const result = v.parse(v.object({ name: v.string() }), ciJobs["ci-result"]);
+  const gate = bareExpression(jobIf(ciJobs["pr-heavy-gate"]));
+  const outcome = jobIf(evaluationSteps.at(0));
+  for (const [head, deferred, waiting] of [
+    ["changeset-release/main", "true", true],
+    ["changeset-release/main", "", false],
+    ["changeset-release/main", "unknown", false],
+    ["changeset-release/main", "false", false],
+    ["ordinary", "true", false],
+    ["ordinary", "", false],
+    ["ordinary", "unknown", false],
+    ["release/v1.2.3", "true", false],
+  ] as const) {
+    const context = {
+      status: { cancelled: false },
+      values: {
+        "needs.ci-plan.result": "success",
+        "needs.ci-plan.outputs.version_deferred": deferred,
+        "github.event_name": EVENT.pullRequest,
+        "github.head_ref": head,
+        "github.event.pull_request.draft": false,
+        "inputs.heavy_only": false,
+      },
+    };
+    expect(evaluate(gate, context)).toBe(!waiting);
+    expect(evaluate(outcome, context)).toBe(!waiting);
+    expect(evaluate(bareExpression(result.name), context)).toBe(
+      waiting ? "version-waiting" : "ci-result",
+    );
+    if (!waiting) {
+      expect(
+        evaluateResult({
+          event: EVENT.pullRequest,
+          headRef: head,
+          plannedOutputs: { version_deferred: deferred },
+          results: { "pr-heavy-gate": "skipped" },
+        }),
+      ).toBe(1);
+    }
+  }
+});
+
 test("metadata runs report the required result while scope-changing labels still run", () => {
   const plan = v.parse(
     v.object({
@@ -3688,7 +3738,29 @@ test("metadata runs report the required result while scope-changing labels still
     ciJobs["ci-result"],
   );
   expect(result.if).toBe("always()");
-  expect(result.name).toBe("ci-result");
+  for (const status of ["failure", "cancelled"] as const) {
+    for (const deferred of ["", "true"]) {
+      expect(
+        evaluateExpression(bareExpression(result.name), {
+          values: {
+            "needs.ci-plan.result": status,
+            "needs.ci-plan.outputs.version_deferred": deferred,
+            "github.event_name": "pull_request",
+            "github.head_ref": "changeset-release/main",
+            "github.event.pull_request.draft": false,
+          },
+        }),
+      ).toBe("ci-result");
+    }
+    expect(
+      evaluateResult({
+        event: EVENT.pullRequest,
+        headRef: "changeset-release/main",
+        results: { "ci-plan": status },
+        cancellationEvidence: "superseded",
+      }),
+    ).toBe(1);
+  }
   expect(plan.outputs["metadata_only"]).toBe(
     `\${{ steps.completed-depth.outputs.metadata_only }}`,
   );
@@ -4410,27 +4482,38 @@ test("marketing screenshots are planned only for ready same-repository releases 
   const listing = [
     {
       number: 7,
+      headRefName: "release/v1.2.3",
       title: "chore: release v1.2.3",
       isDraft: false,
       isCrossRepository: false,
     },
     {
       number: 8,
+      headRefName: "fix/ordinary",
       title: "fix: ordinary",
       isDraft: false,
       isCrossRepository: false,
     },
     {
       number: 9,
+      headRefName: "release/v1.2.4",
       title: "chore: release v1.2.3",
       isDraft: true,
       isCrossRepository: false,
     },
     {
       number: 10,
+      headRefName: "release/v1.2.5",
       title: "chore: release v1.2.3",
       isDraft: false,
       isCrossRepository: true,
+    },
+    {
+      number: 11,
+      headRefName: "changeset-release/main",
+      title: "chore: version packages",
+      isDraft: false,
+      isCrossRepository: false,
     },
   ];
   writeFileSync(
@@ -4442,7 +4525,7 @@ test("marketing screenshots are planned only for ready same-repository releases 
     [
       "#!/usr/bin/env bash",
       "set -euo pipefail",
-      '[[ "$*" == "pr list --repo stella/stella --state open --base main --limit 500 --json number,title,isDraft,isCrossRepository" ]] || exit 3',
+      '[[ "$*" == "pr list --repo stella/stella --state open --base main --limit 500 --json number,title,isDraft,isCrossRepository,headRefName" ]] || exit 3',
       'cat "$(dirname "$0")/listing.json"',
     ].join("\n"),
     { mode: 0o755 },
@@ -4511,9 +4594,25 @@ test("marketing screenshots are planned only for ready same-repository releases 
       head: "",
       required: false,
     },
+    // A version batch waits for the open release, even earlier in a group.
+    {
+      event: "pull_request",
+      number: "11",
+      ref: "refs/pull/11/merge",
+      head: "",
+      required: null,
+    },
+    {
+      event: "merge_group",
+      number: "",
+      ref: "refs/heads/gh-readonly-queue/main/pr-8-abcdef",
+      head: "refs/heads/gh-readonly-queue/main/pr-8-abcdef",
+      chain: JSON.stringify([{ pr: 11 }, { pr: 8 }]),
+      required: null,
+    },
   ];
   try {
-    for (const { event, number, ref, head, required } of cases) {
+    for (const { event, number, ref, head, chain, required } of cases) {
       writeFileSync(output, "");
       const result = Bun.spawnSync(["bash", "-eu", "-c", command], {
         cwd: nodePath.resolve(import.meta.dir, ".."),
@@ -4521,6 +4620,7 @@ test("marketing screenshots are planned only for ready same-repository releases 
           PATH: `${directory}:${Bun.env["PATH"] ?? ""}`,
           EVENT_NAME: event,
           PR_NUMBER: number,
+          VERSION_QUEUE_CHAIN: chain ?? "",
           GITHUB_REF: ref,
           MERGE_GROUP_HEAD_REF: head,
           REPOSITORY: "stella/stella",
@@ -4529,7 +4629,16 @@ test("marketing screenshots are planned only for ready same-repository releases 
         stdout: "pipe",
         stderr: "pipe",
       });
-      expect(result.exitCode, new TextDecoder().decode(result.stderr)).toBe(0);
+      const stderr = new TextDecoder().decode(result.stderr);
+      if (required === null) {
+        expect(result.exitCode, stderr).toBe(1);
+        expect(stderr).toContain(
+          "Version publication waits until the open release is complete.",
+        );
+        expect(readFileSync(output, "utf-8")).toBe("");
+        continue;
+      }
+      expect(result.exitCode, stderr).toBe(0);
       expect(readFileSync(output, "utf-8"), `${event} ${ref}`).toBe(
         `required=${String(required)}\n`,
       );
@@ -4916,6 +5025,8 @@ const runsAtDepth = (
         "inputs.heavy_only": heavyOnly === true,
         "inputs.pr_depth_only": false,
         "needs.ci-plan.outputs.pr_depth_reused": prDepthReused,
+        "github.head_ref": "feature",
+        "needs.ci-plan.outputs.version_deferred": "",
         // An unarmed pull request; a merge group without armed proof.
         "needs.ci-plan.outputs.heavy_proof": String(
           event !== EVENT.pullRequest || armed,
@@ -9117,6 +9228,8 @@ const armedRuns = (
         "inputs.heavy_only": event === EVENT.workflowDispatch,
         "inputs.pr_depth_only": false,
         "needs.ci-plan.outputs.heavy_proof": heavyProof,
+        "github.head_ref": "feature",
+        "needs.ci-plan.outputs.version_deferred": "",
         "needs.ci-plan.outputs.armed_delta":
           event === EVENT.pullRequest && heavyProof === "true"
             ? "true"

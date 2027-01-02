@@ -42,6 +42,7 @@ type ModelledStep = {
 export type ModelledRunContext = {
   github: {
     event_name: Event;
+    head_ref: string;
     ref: string;
     sha: string;
     workflow_sha: string;
@@ -194,6 +195,7 @@ const defaultPlan = () => ({
   pr_depth_reused: "false",
   queue_depth: "full",
   run_required: "true",
+  version_deferred: "false",
   suite_depth: "full",
   trusted: "true",
 });
@@ -219,6 +221,7 @@ const DEFAULT_STEP_OUTPUTS: Record<string, Record<string, string>> = {
     armed_proof_jobs: "[]",
     completed_run_id: "",
     marker: "",
+    version_deferred: "false",
     metadata_only: "false",
     normal_completion: "required",
     normal_source_run_id: "",
@@ -367,6 +370,7 @@ export const ciExpressionContext = ({
   return {
     github: {
       event_name: event,
+      head_ref: event === "pull_request" ? "feature" : "",
       ref: REF_BY_EVENT[event],
       sha: "",
       workflow_sha: "",
