@@ -471,13 +471,17 @@ const readLegacyCollectionBody = async (
   if (page.textHtml === undefined) {
     return { status: "empty", evidence } as const;
   }
-  const parsed = parseCzNsSbirkaText(page.textHtml, {
-    ...identity,
-    postId: attachment.postId,
-    sourceUrl: attachment.sourceUrl,
-    keywords: page.keywordChips,
-    statutes: [],
-  });
+  const parsed = parseCzNsSbirkaText(
+    page.textHtml,
+    {
+      ...identity,
+      postId: attachment.postId,
+      sourceUrl: attachment.sourceUrl,
+      keywords: page.keywordChips,
+      statutes: [],
+    },
+    { legacyRead: true },
+  );
   if (Result.isError(parsed)) {
     return { status: "empty", evidence } as const;
   }

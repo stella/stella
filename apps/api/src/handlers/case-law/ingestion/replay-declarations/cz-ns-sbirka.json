@@ -28,5 +28,11 @@
     "parserVersion": 6,
     "type": "pending-enrolment-wave",
     "wave": "stored-collection-court-evidence"
+  },
+  {
+    "source": "cz-ns-sbirka",
+    "parserVersion": 7,
+    "type": "pending-enrolment-wave",
+    "wave": "stored-collection-court-evidence"
   }
 ]

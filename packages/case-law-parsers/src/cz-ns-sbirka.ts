@@ -61,6 +61,12 @@ import { normalizeInlineLine } from "@stll/legal-ast/inline-line";
 import { sectionsFromAst } from "@stll/legal-ast/sections-from-ast";
 import { positionalBlockAnchor } from "@stll/legal-ast/stable-block-anchors";
 
+import {
+  ownCollectionHref,
+  parseCzNsSbirkaStructuredText,
+} from "./cz-ns-sbirka-structured";
+import { getParserLogger } from "./parser-logger";
+
 // parser-output-unchanged: structurally identical CzNsReportEdition type inlined to decouple from apps/api.
 export type CzNsReportEdition =
   | {
@@ -105,6 +111,11 @@ export type CzNsSbirkaPage = {
   textHeading: string | undefined;
   /** The text cell's markup, its heading included. */
   textHtml: string | undefined;
+  /**
+   * Non-empty unlabelled table rows beyond the retained text row (never dropped
+   * silently; reported by field-coverage inspection as unmapped fields).
+   */
+  extraUnlabelledRows: number;
   /** The PDF and ePUB export links, as the page states them. */
   exports: { pdf: string | undefined; epub: string | undefined };
 };
@@ -123,12 +134,66 @@ const cellLines = (cell: cheerio.Cheerio<AnyNode>): string[] =>
       return text === "" ? [] : [text];
     });
 
+type PageRow =
+  | { type: "text"; heading: string; html: string }
+  | { type: "field"; label: string; lines: readonly string[] };
+
+/**
+ * What a table row states: the collection's text, a labelled value, or
+ * neither. The text stands in the second cell; `first-printed` looks for it in
+ * the first cell after the label that prints anything.
+ */
+const readPageRow = (
+  $: cheerio.CheerioAPI,
+  cells: cheerio.Cheerio<AnyNode>,
+  textCell: "second" | "first-printed",
+): PageRow | undefined => {
+  const labelCell = cells.eq(0).clone();
+  labelCell.find(".tooltip2").remove();
+  const label = collapse(visibleHtmlText(labelCell));
+  if (label === "") {
+    const printed =
+      textCell === "second"
+        ? cells.eq(1)
+        : cells
+            .slice(1)
+            .filter(
+              (_, cell) =>
+                $(cell).children(TEXT_HEADING_SELECTOR).length > 0 ||
+                collapse(visibleHtmlText($(cell))) !== "",
+            )
+            .first();
+    const heading = printed.children(TEXT_HEADING_SELECTOR);
+    return heading.length === 0
+      ? undefined
+      : {
+          type: "text",
+          heading: collapse(visibleHtmlText(heading)),
+          html: printed.html() ?? "",
+        };
+  }
+  return label.endsWith(":") && label.length > 1
+    ? {
+        type: "field",
+        label: label.slice(0, -1).trimEnd(),
+        lines: cellLines(cells.eq(1)),
+      }
+    : undefined;
+};
+
+/** The value a heading cell holds directly beside its label. */
+const headingCellLines = (cells: cheerio.Cheerio<AnyNode>): string[] => {
+  const beside = cells.eq(1);
+  return beside.is("th") && cells.eq(0).is("td") ? cellLines(beside) : [];
+};
+
 /** Read one entry's detail page into its labelled parts. */
 export const readCzNsSbirkaPage = (html: string): CzNsSbirkaPage => {
   const $ = load(html);
   const fields = new Map<string, readonly string[]>();
   let textHeading: string | undefined;
   let textHtml: string | undefined;
+  let extraUnlabelledRows = 0;
   // The main table, then the table the page sets below it for the rows it
   // states for some entries only (Anotace, Dotčená rozhodnutí, Ústavní
   // stížnost).
@@ -137,23 +202,44 @@ export const readCzNsSbirkaPage = (html: string): CzNsSbirkaPage => {
     ...ownTableRows($(".detail-section__hidden table").first()).toArray(),
   ];
   for (const row of rows) {
-    const cells = $(row).children("td");
-    const labelCell = cells.eq(0).clone();
-    labelCell.find(".tooltip2").remove();
-    const label = collapse(visibleHtmlText(labelCell));
-    const valueCell = cells.eq(1);
-    const heading = valueCell.children(TEXT_HEADING_SELECTOR);
-    if (label === "" && heading.length > 0) {
-      textHeading = collapse(visibleHtmlText(heading));
-      textHtml = valueCell.html() ?? "";
+    const dataCells = $(row).children("td");
+    const cells = $(row).children("td, th");
+    const stated = readPageRow($, dataCells, "second");
+    // Any other place only fills what no row stated, and never replaces it.
+    const filling =
+      stated === undefined
+        ? (readPageRow($, dataCells, "first-printed") ??
+          readPageRow($, cells, "first-printed"))
+        : undefined;
+    const read = stated ?? filling;
+    if (read?.type === "text") {
+      if (textHtml !== undefined) {
+        extraUnlabelledRows += 1;
+      }
+      if (stated !== undefined || textHtml === undefined) {
+        textHeading = read.heading;
+        textHtml = read.html;
+      }
       continue;
     }
-    if (label.endsWith(":") && label.length > 1) {
-      fields.set(label.slice(0, -1).trimEnd(), cellLines(valueCell));
+    if (read?.type === "field") {
+      if (stated !== undefined || !fields.has(read.label)) {
+        fields.set(
+          read.label,
+          read.lines.length === 0 ? headingCellLines(cells) : read.lines,
+        );
+      }
+      continue;
+    }
+    const rowHasText = cells
+      .toArray()
+      .some((cell) => collapse(visibleHtmlText($(cell))) !== "");
+    if (rowHasText) {
+      extraUnlabelledRows += 1;
     }
   }
   const linkOf = (pattern: string): string | undefined =>
-    $(`a[href*="${pattern}"]`).first().attr("href")?.trim();
+    ownCollectionHref($(`a[href*="${pattern}"]`).first().attr("href"));
   return {
     title: collapse(visibleHtmlText($("h1").first())) || undefined,
     breadcrumb: $(".breadcrumbs a")
@@ -168,6 +254,7 @@ export const readCzNsSbirkaPage = (html: string): CzNsSbirkaPage => {
       }),
     textHeading,
     textHtml,
+    extraUnlabelledRows,
     exports: {
       pdf: linkOf("/export/sbirky?"),
       epub: linkOf("/export/epub-sbirky?"),
@@ -437,7 +524,7 @@ const reportEdition = (
  * nothing in it survived. Text retention is the pipeline's to validate,
  * against the stored page.
  */
-export const parseCzNsSbirkaText = (
+const parseCzNsSbirkaMainText = (
   textHtml: string,
   identity: CzNsSbirkaDocumentIdentity,
 ): Result<CzNsSbirkaParsedDocument, CzNsSbirkaParseError> => {
@@ -502,4 +589,73 @@ export const parseCzNsSbirkaText = (
       ? sectionsFromAst(blocks)
       : undefined,
   });
+};
+
+export const CZ_NS_SBIRKA_MAIN_READING_KEPT_EVENT =
+  "case_law.cz_ns_sbirka.main_reading_kept";
+
+export const CZ_NS_SBIRKA_MAIN_READING_RUN_COUNT_EVENT =
+  "case_law.cz_ns_sbirka.main_reading_run_count";
+
+const detectMainReportEdition = (
+  textHtml: string,
+): CzNsReportEdition | undefined => {
+  const $ = load(`<body>${textHtml}</body>`);
+  const body = $("body");
+  const heading = body.children(TEXT_HEADING_SELECTOR).first();
+  const headingInlines = walkInlines($, heading, {
+    scripts: {
+      sup: "unwrap-output-unchanged",
+      sub: "unwrap-output-unchanged",
+    },
+  });
+  heading.remove();
+  const drafts = textDrafts($, body);
+  if (
+    !drafts.some(
+      (draft) => collapse(normalizeInlineLine(draft.inlines).plainText) !== "",
+    )
+  ) {
+    return undefined;
+  }
+  const printedBlocks = numberedBlocks([
+    { type: "heading", role: "publisher-heading", inlines: headingInlines },
+    ...drafts,
+  ]);
+  return reportEdition(printedBlocks);
+};
+
+/**
+ * An entry that prints a report edition (`section` or `complete`) keeps the
+ * plain reading, so the posts of one decision compose by one set of rules; any
+ * other entry uses the structured reading.
+ */
+export const parseCzNsSbirkaText = (
+  textHtml: string,
+  identity: CzNsSbirkaDocumentIdentity,
+  options?: { readonly legacyRead?: boolean | undefined },
+): Result<CzNsSbirkaParsedDocument, CzNsSbirkaParseError> => {
+  if (options?.legacyRead === true) {
+    return parseCzNsSbirkaMainText(textHtml, identity);
+  }
+  const mainEdition = detectMainReportEdition(textHtml);
+  if (mainEdition !== undefined) {
+    getParserLogger()?.info(CZ_NS_SBIRKA_MAIN_READING_KEPT_EVENT, {
+      source: "cz-ns-sbirka",
+      postId: identity.postId,
+      reason:
+        mainEdition.extent === "section"
+          ? "section-edition"
+          : "complete-edition",
+    });
+    return parseCzNsSbirkaMainText(textHtml, identity);
+  }
+  const structured = parseCzNsSbirkaStructuredText(textHtml, identity);
+  return structured === null
+    ? Result.err(
+        new CzNsSbirkaParseError({
+          message: `Collection entry ${identity.postId} holds no text`,
+        }),
+      )
+    : Result.ok(structured);
 };

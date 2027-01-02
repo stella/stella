@@ -2,10 +2,10 @@
   "type": "parser",
   "name": "CZ_NS_SBIRKA",
   "key": "cz-ns-sbirka",
-  "parserVersion": 6,
+  "parserVersion": 7,
   "sourceFingerprintVersion": 0,
   "scope": {
     "type": "all",
-    "reason": "Reconcile primary ECLIs with the deciding court. The retained title is needed to distinguish a refuted publisher ECLI from an omission."
+    "reason": "Split non-heading body paragraphs at <br>, descend into block-wrapping inline tags, read standalone Z odůvodnění:/Z odôvodnenia: lines as section headings, and emit HTML tables as TableBlock."
   }
 }

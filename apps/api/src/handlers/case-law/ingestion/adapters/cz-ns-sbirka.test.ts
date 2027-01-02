@@ -10,14 +10,26 @@
  * runs through a stubbed transport.
  */
 import { panic, Result } from "better-result";
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 
-import { CZ_NS_SBIRKA_VAZNY_SLICE } from "@stll/case-law-ingestion-core/ingestion-constants";
+import {
+  ADAPTER_KEYS,
+  CZ_NS_SBIRKA_VAZNY_SLICE,
+} from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
   decodeSourceRawEnvelope,
+  encodeSourceRawEnvelope,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  inspectPublisherFieldCoverage,
+  PUBLISHER_FIELD_COVERAGE_EVENT,
+} from "@stll/case-law-ingestion-core/publisher-field-coverage";
+import {
+  CZ_NS_SBIRKA_MAIN_READING_KEPT_EVENT,
+  CZ_NS_SBIRKA_MAIN_READING_RUN_COUNT_EVENT,
+} from "@stll/case-law-parsers/cz-ns-sbirka";
 import { load } from "@stll/html";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { hasUsableAst } from "@stll/legal-ast/document-ast";
@@ -47,6 +59,7 @@ import {
   readStoredCzNsCollectionEntry,
 } from "@/api/lib/legal-search/cz-ns-collection-entry";
 import { heldDecisionAttachmentForAdapter } from "@/api/lib/legal-search/held-decision-attachment";
+import { logger } from "@/api/lib/observability/logger";
 import { isRecord } from "@/api/lib/type-guards";
 import {
   CZ_NS_SBIRKA_HEADING_ONLY_FIXTURE,
@@ -1174,5 +1187,152 @@ describe("the stored collection entry", () => {
         [CZ_NS_COLLECTION_METADATA_KEY]: { postId: 1 },
       }),
     ).toBeNull();
+  });
+
+  test("extra unlabelled table rows are counted as unmapped publisher fields", async () => {
+    const inspectHtml = async (detailHtml: string) => {
+      const reports: unknown[] = [];
+      await inspectPublisherFieldCoverage({
+        adapterKey: ADAPTER_KEYS.CZ_NS_SBIRKA,
+        inventory: czNsSbirkaAdapter.sourceFields,
+        result: {
+          sourceDocumentId: "99999",
+          sourceRaw: encodeSourceRawEnvelope({
+            listing: '{"postId":"99999"}',
+            detail: detailHtml,
+          }),
+        },
+        report: (...args) => {
+          reports.push(args);
+        },
+      });
+      return reports;
+    };
+
+    expect(await inspectHtml(czNsSbirkaRecordedPage("9586"))).toEqual([]);
+
+    const baseTable =
+      `<h1>Rozhodnutí Nejvyššího soudu ze dne 01.01.2004, sp. zn. Ts 1/2003</h1>` +
+      `<table class="content-table"><tbody>` +
+      `<tr><td>Soud:</td><td>Nejvyšší soud</td></tr>` +
+      `<tr><td></td><td><div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div><p>Text A.</p></td></tr>`;
+
+    const oneExtra = await inspectHtml(
+      `${baseTable}<tr><td></td><td><p>Text B.</p></td></tr></tbody></table>`,
+    );
+    expect(oneExtra).toEqual([
+      [
+        PUBLISHER_FIELD_COVERAGE_EVENT.UNMAPPED,
+        expect.objectContaining({
+          adapterKey: ADAPTER_KEYS.CZ_NS_SBIRKA,
+          sourceDocumentId: "99999",
+          recordCount: 1,
+          unmappedFieldCount: 1,
+          retainedRaw: true,
+        }),
+      ],
+    ]);
+
+    const twoExtra = await inspectHtml(
+      `${baseTable}<tr><td></td><td><p>Text B.</p></td></tr>` +
+        `<tr><td></td><td><div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div><p>Text C.</p></td></tr></tbody></table>`,
+    );
+    expect(twoExtra).toEqual([
+      [
+        PUBLISHER_FIELD_COVERAGE_EVENT.UNMAPPED,
+        expect.objectContaining({
+          adapterKey: ADAPTER_KEYS.CZ_NS_SBIRKA,
+          sourceDocumentId: "99999",
+          recordCount: 1,
+          unmappedFieldCount: 2,
+          retainedRaw: true,
+        }),
+      ],
+    ]);
+  });
+
+  test("crawlPage logs each edition post without text and emits a per-run count", async () => {
+    const pageOf = (body: string) =>
+      `<!doctype html><html><body><div class="detail-section">` +
+      `<h1>Stanovisko Nejvyššího soudu ze dne 10. 5. 2025, sp. zn. 1 Ts 42/2025</h1>` +
+      `<table class="content-table"><tbody>` +
+      `<tr><td>Soud:</td><td>Nejvyšší soud</td></tr>` +
+      `<tr><td>Datum rozhodnutí:</td><td>10. 5. 2025</td></tr>` +
+      `<tr><td>Spisová značka:</td><td>1 Ts 42/2025</td></tr>` +
+      `<tr><td>Typ rozhodnutí:</td><td>stanovisko</td></tr>` +
+      `<tr><td></td><td><div class="detail-section__table-heading"><span>Sbírkový text rozhodnutí</span></div>${body}</td></tr>` +
+      `</tbody></table></div></body></html>`;
+    const sectionDetail = pageOf(
+      `<p>Č. 5</p><p>OBSAH<br>I. Úvod<br>II. Rozbor<br>III. Závěr</p>` +
+        `<p>I. Úvod</p><p>Úvod.</p><p>II. Rozbor</p><p>1. Vznik</p><p>Tajný obsah.</p><p>III. Závěr</p><p>Konec.</p>`,
+    );
+    const completeDetail = pageOf(
+      `<p>Č. 5</p><p>OBSAH<br>I. Úvod<br>II. Rozbor<br>III. Závěr</p>` +
+        `<p>I. Úvod</p><p>1. Vznik</p><p>2. Zánik</p>` +
+        `<p>II. Rozbor</p><p>1. Vznik</p><p>Text 1.</p><p>2. Zánik</p><p>Text 2.</p>` +
+        `<p>III. Závěr</p><p>Konec.</p>`,
+    );
+    const singleDetail = pageOf(`<p>Běžné rozhodnutí.</p>`);
+    const detailByPostId: Record<string, string> = {
+      "100": sectionDetail,
+      "101": completeDetail,
+    };
+    stubSite({
+      sitemaps: [sitemapXml(entries(100, 3))],
+      detail: (postId) =>
+        new Response(detailByPostId[postId] ?? singleDetail, {
+          headers: { "Content-Type": "text/html; charset=UTF-8" },
+        }),
+    });
+
+    const warnSpy = spyOn(logger, "warn").mockImplementation(() => undefined);
+    const infoSpy = spyOn(logger, "info").mockImplementation(() => undefined);
+    try {
+      const page = await czNsSbirkaFetchPage(null);
+      expect(Result.isOk(page) && page.value.decisions).toHaveLength(3);
+      const keptCalls = infoSpy.mock.calls.filter(
+        ([event]) => event === CZ_NS_SBIRKA_MAIN_READING_KEPT_EVENT,
+      );
+      expect(warnSpy.mock.calls.map(([event]) => event)).not.toContain(
+        CZ_NS_SBIRKA_MAIN_READING_KEPT_EVENT,
+      );
+      expect(keptCalls).toEqual([
+        [
+          CZ_NS_SBIRKA_MAIN_READING_KEPT_EVENT,
+          {
+            source: ADAPTER_KEYS.CZ_NS_SBIRKA,
+            postId: "100",
+            reason: "section-edition",
+          },
+        ],
+        [
+          CZ_NS_SBIRKA_MAIN_READING_KEPT_EVENT,
+          {
+            source: ADAPTER_KEYS.CZ_NS_SBIRKA,
+            postId: "101",
+            reason: "complete-edition",
+          },
+        ],
+      ]);
+      const countCalls = infoSpy.mock.calls.filter(
+        ([event]) => event === CZ_NS_SBIRKA_MAIN_READING_RUN_COUNT_EVENT,
+      );
+      expect(countCalls).toEqual([
+        [
+          CZ_NS_SBIRKA_MAIN_READING_RUN_COUNT_EVENT,
+          {
+            source: ADAPTER_KEYS.CZ_NS_SBIRKA,
+            runKind: "crawl-page",
+            count: 2,
+            sectionCount: 1,
+            completeCount: 1,
+            visited: 3,
+          },
+        ],
+      ]);
+    } finally {
+      warnSpy.mockRestore();
+      infoSpy.mockRestore();
+    }
   });
 });
