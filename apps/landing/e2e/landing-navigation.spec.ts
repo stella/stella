@@ -22,9 +22,7 @@ type OpeningSceneHealth = {
   // The Teams window occupies its designed fraction of the scene, not an
   // unconstrained auto width.
   teamsProportional: boolean;
-  // The auto-playing Teams loop reaches the answer step: the agent answer
-  // message fades in (its reveal is opacity-driven, so visibility checks
-  // alone cannot see it).
+  // The reply stays readable even when the pointer is elsewhere.
   deviationCardShown: boolean;
 };
 
@@ -73,6 +71,10 @@ const expectHealthyOpeningScene = async (page: Page) => {
   await expect(story.locator(".cli-story")).toBeVisible();
   await expect(story.locator(".cli-main-window")).toBeVisible();
   await expect(story.locator(".cli-client")).toBeVisible();
+  await expect(story.locator(".cli-chatgpt a")).toHaveAttribute(
+    "href",
+    /\/product\/cli-mcp\//u,
+  );
   await expect(story.locator(".cli-response")).toBeVisible();
   await expect(story.locator(".cli-window")).toBeVisible();
 
@@ -110,6 +112,11 @@ type CardFitCheck = {
 
 const CARD_FIT_CHECKS: readonly CardFitCheck[] = [
   {
+    name: "chatgpt",
+    selector: ".cli-chatgpt",
+    text: { selector: "p", minFontPx: 9.95 },
+  },
+  {
     name: "teams",
     selector: ".cli-client",
     text: { selector: ".story-step p", minFontPx: 7.15 },
@@ -136,6 +143,23 @@ const readCompanionCardFit = (checks: readonly CardFitCheck[]): string[] => {
   const scene = document.querySelector("#opening-product-story .cli-story");
   if (!scene) {
     return ["opening scene not found"];
+  }
+  const chat = scene.querySelector(".cli-chatgpt")?.getBoundingClientRect();
+  const teams = scene.querySelector(".cli-client")?.getBoundingClientRect();
+  const editor = scene.querySelector(".cli-response")?.getBoundingClientRect();
+  const terminal = scene.querySelector(".cli-window")?.getBoundingClientRect();
+  if (
+    chat &&
+    teams &&
+    editor &&
+    terminal &&
+    (chat.right > teams.left ||
+      chat.bottom > terminal.top ||
+      editor.bottom > teams.top)
+  ) {
+    issues.push(
+      "ChatGPT and Teams must fit above the terminal and below the editor respectively",
+    );
   }
   for (const check of checks) {
     const card = scene.querySelector(check.selector);
@@ -234,6 +258,55 @@ for (const viewport of CARD_FIT_VIEWPORTS) {
       .toEqual([]);
   });
 }
+
+test("only the selected hero companion animates", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  const story = page.locator("#opening-product-story");
+  await story.scrollIntoViewIfNeeded();
+  const editor = story.locator(".cli-response");
+  const command = story.locator(".cli-command-character").first();
+  const reply = story.locator(".cli-client .story-step").last();
+  const result = story.locator(".cli-chatgpt [data-cli-reply]");
+  await expect(story.locator(".cli-main-window video")).toHaveCount(1);
+  await expect(editor.locator("video")).toHaveCount(0);
+  await expect(command).toHaveCSS("animation-name", "none");
+  await expect(reply).toHaveCSS("opacity", "1");
+  await expect(result).toHaveCSS("animation-name", "none");
+  await editor.hover();
+  await expect(editor.locator("video")).toHaveCount(1);
+  await story.locator(".cli-window a").focus();
+  await expect(editor.locator("video")).toHaveCount(0);
+  await expect(command).toHaveCSS("animation-name", "cli-character-enter");
+  await story.locator(".cli-client a").focus();
+  await expect(command).toHaveCSS("animation-name", "none");
+  await expect(reply).toHaveCSS("animation-name", "cli-result-enter");
+  await story.locator(".cli-chatgpt a").focus();
+  await expect(result).toHaveCSS("animation-name", "cli-result-enter");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(result).toHaveCSS("animation-name", "none");
+  await editor.locator("a").focus();
+  await expect(editor.locator("video")).toHaveCount(0);
+});
+
+test.describe("touch navigation", () => {
+  test.use({ hasTouch: true });
+
+  test("one tap on the editor preview opens the product page", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await page.evaluate(() =>
+      window.scrollTo({ top: 600, behavior: "instant" }),
+    );
+    const story = page.locator("#opening-product-story");
+    await expect(story.locator(".cli-main-window video")).toHaveCount(1);
+    await story.locator(".cli-response a").tap();
+    await expect(page).toHaveURL(/\/product\/editor\//u);
+  });
+});
 
 test("opening scene stays healthy after a navigation round-trip", async ({
   page,
