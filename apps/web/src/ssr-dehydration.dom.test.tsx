@@ -6,6 +6,7 @@ import * as fc from "fast-check";
 import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
 import { windowDocumentText } from "@stll/legal-ast/document-window";
 import { SERVER_RENDER_DOCUMENT_WINDOW } from "@stll/legal-ast/document-window-budget";
+import type { Inline } from "@stll/legal-ast/inline";
 import { assertProperty, propertySeed } from "@stll/property-testing";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -35,8 +36,12 @@ const { renderSsrResponse } = await import("./ssr-renderer");
 const { createAppQueryClient, ensureRouteQueryData } =
   await import("@/lib/react-query");
 const { createRequestDehydrationPredicate } = await import("./ssr-dehydration");
-const { ANONYMOUS_SSR_DEHYDRATED_BYTES_MAX, boundedJsonBytes } =
-  await import("./ssr-dehydration-budget");
+const {
+  ANONYMOUS_SSR_DEHYDRATED_BYTES_MAX,
+  boundedJsonBytes,
+  nestsWithin,
+  SSR_DEHYDRATED_DEPTH_MAX,
+} = await import("./ssr-dehydration-budget");
 
 afterAll(async () => {
   await unregisterDomEnvironment();
@@ -312,6 +317,78 @@ test("a member's render is left to the bounds of its own reads", async () => {
   );
 });
 
+/** An act whose one paragraph nests `levels` emphasis marks. */
+const nestedAct = (levels: number): DocumentAst => {
+  const plainText = "Nested wording";
+  let inline: Inline = { type: "text", text: plainText };
+  for (let level = 0; level < levels; level += 1) {
+    inline = { type: "bold", children: [inline] };
+  }
+  return {
+    ...syntheticAct(0),
+    blocks: [
+      {
+        id: "p0",
+        anchorId: "p0",
+        type: "paragraph",
+        inlines: [inline],
+        plainText,
+      },
+    ],
+  };
+};
+
+// A block's first inline sits four levels into an act and its text one more;
+// each mark adds two.
+const DEEPEST_MARKS = Math.floor((SSR_DEHYDRATED_DEPTH_MAX - 5) / 2);
+
+describe.each([
+  { name: "an anonymous render", anonymous: true },
+  { name: "a member's render", anonymous: false },
+])("nesting in $name", ({ anonymous }) => {
+  test("ships an act nested to the bound", async () => {
+    const act = nestedAct(DEEPEST_MARKS);
+    const { lines, scripts } = await renderOnServer(act, anonymous);
+    expect(lines).toEqual([]);
+    const client = await hydrateInBrowser(act, anonymous, scripts);
+    expect(client.queryClient.getQueryData(ACT_KEY)).toEqual(act);
+  });
+
+  test.each([DEEPEST_MARKS + 1, 200])(
+    "leaves an act nested %d marks deep to the browser and keeps the rest",
+    async (levels) => {
+      const act = nestedAct(levels);
+      const { lines, scripts } = await renderOnServer(act, anonymous);
+      expect(lines.map((line): unknown => JSON.parse(line))).toEqual([
+        {
+          severity: "INFO",
+          message: "ssr.dehydration_too_deep",
+          route: "/law/cze/statutes",
+          maxDepth: SSR_DEHYDRATED_DEPTH_MAX,
+        },
+      ]);
+      const client = await hydrateInBrowser(act, anonymous, scripts);
+      expect(client.queryClient.getQueryData(SHELF_KEY)).toEqual([SHELF_TITLE]);
+      expect(client.queryClient.getQueryState(ACT_KEY)).toBeUndefined();
+    },
+  );
+});
+
+describe("nestsWithin", () => {
+  test("measures a shared object from its deepest place", () => {
+    const shared = { leaf: 1 };
+    const value = { near: shared, far: { further: shared } };
+    expect(nestsWithin(value, 3)).toBe(true);
+    expect(nestsWithin(value, 2)).toBe(false);
+  });
+
+  test("ends on a cycle", () => {
+    const value: { self?: unknown } = {};
+    value.self = value;
+    expect(nestsWithin(value, 10)).toBe(false);
+  });
+});
+
 describe("boundedJsonBytes", () => {
   // Strings without characters JSON escapes, so the exact size is known.
   const plainJson = fc.letrec((tie) => ({
@@ -325,7 +402,9 @@ describe("boundedJsonBytes", () => {
       fc.dictionary(
         fc.string({ unit: fc.constantFrom("k", "ř"), size: "xsmall" }),
         tie("value"),
-        { size: "xsmall" },
+        {
+          size: "xsmall",
+        },
       ),
     ),
   })).value;
