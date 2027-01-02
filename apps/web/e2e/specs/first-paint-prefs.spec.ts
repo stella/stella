@@ -426,12 +426,15 @@ test("overlapping preference changes survive reload and update another mounted t
       page.goto("/chat", { waitUntil: "domcontentloaded" }),
       peer.goto("/chat", { waitUntil: "domcontentloaded" }),
     ]);
+    // A tab behind another draws too rarely for a click to find its target still.
+    await page.bringToFront();
     await page
       .locator('[data-slot="sidebar-footer"] button[aria-haspopup="menu"]')
       .last()
       .click();
     await chooseTheme(page, en.appearance.dark);
     await expect.poll(() => themeHeld).toBe(true);
+    await peer.bringToFront();
     await sidebarToggle(peer).click();
     await expect(peer.locator('[data-slot="sidebar"]')).toHaveAttribute(
       "data-state",
@@ -451,6 +454,7 @@ test("overlapping preference changes survive reload and update another mounted t
         "collapsed",
       );
     }
+    await page.bringToFront();
     await page
       .locator('[data-slot="sidebar-footer"] button[aria-haspopup="menu"]')
       .last()
