@@ -18,6 +18,7 @@ const testing = await import("@testing-library/react");
 const { DesktopIntlProvider, defaultMessages } = await import("../src/i18n");
 const { ActivityDayCalendar, useActivityDaySession } =
   await import("../src/activity/ActivityDayCalendar");
+const { ActivityReview } = await import("../src/activity/ActivityReviewList");
 const { clearMocks, mockIPC } = await import("@tauri-apps/api/mocks");
 
 /** One macrotask, for React's scheduler and the mocked IPC answers. */
@@ -88,6 +89,7 @@ const SNAPSHOT = {
   ],
   today: "2026-10-07",
   unreadable: false,
+  newerFormatDay: null,
   gaps: [],
   outages: { status: "read", outages: [] },
   stoppedReason: null,
@@ -950,3 +952,181 @@ test.each([
     expect(result.current.submission.type).toBe("editing");
   },
 );
+
+test("a day that only waits for a restart says so, in the notice and the reason", async () => {
+  const rendered = await renderDay({
+    ...SNAPSHOT,
+    newerFormatDay: "restart",
+    segments: [
+      {
+        appIdentifier: "com.example.editor",
+        appName: "Example Editor",
+        matterId: MATTER.id,
+        start: "2026-10-07T09:00:00Z",
+        end: "2026-10-07T09:30:00Z",
+      },
+    ],
+  });
+  expect(
+    rendered.container.querySelector("[data-activity-newer-format-day]")
+      ?.textContent,
+  ).toBe(defaultMessages.activity.unmergedDay);
+  const suggestion = rendered.container.querySelector(
+    'button[data-state="suggestion"]',
+  );
+  expect(
+    rendered.container.querySelector(
+      `[id="${suggestion?.getAttribute("aria-describedby") ?? ""}"]`,
+    )?.textContent,
+  ).toBe(defaultMessages.activity.unmergedDayEntryDisabled);
+});
+
+test("a newer-format day shows sidecar segments with one plain notice and disables entering", async () => {
+  const snapshot: ActivityDaySnapshot = {
+    ...SNAPSHOT,
+    newerFormatDay: "update",
+    segments: [
+      {
+        appIdentifier: "com.example.editor",
+        appName: "Example Editor",
+        matterId: MATTER.id,
+        start: "2026-10-07T09:00:00Z",
+        end: "2026-10-07T09:30:00Z",
+      },
+    ],
+  };
+  const rendered = await renderDay(snapshot);
+  const notice = rendered.container.querySelector(
+    "[data-activity-newer-format-day]",
+  );
+  expect(notice?.textContent).toBe(defaultMessages.activity.newerFormatDay);
+  expect(notice?.getAttribute("role")).toBeNull();
+  expect(notice?.className).not.toContain("text-destructive");
+
+  // The suggestion is off with the update reason, and a press (Enter and
+  // Space press a button too) opens no card.
+  const suggestionBlock = rendered.container.querySelector<HTMLButtonElement>(
+    'button[data-state="suggestion"]',
+  );
+  expect(suggestionBlock?.getAttribute("aria-disabled")).toBe("true");
+  const blockReasonId = suggestionBlock?.getAttribute("aria-describedby") ?? "";
+  expect(
+    rendered.container.querySelector(`#${blockReasonId}`)?.textContent,
+  ).toBe(defaultMessages.activity.newerFormatDayEntryDisabled);
+  testing.fireEvent.click(
+    suggestionBlock ?? panic("The day has one suggestion block"),
+  );
+  expect(
+    rendered.container.querySelector("[data-activity-entry-times]"),
+  ).toBeNull();
+
+  const { result } = testing.renderHook(
+    () =>
+      useActivityDaySession({
+        onOpenDayTime: noop,
+        onReviewStatusChange: noop,
+        snapshot,
+      }),
+    {
+      wrapper: ({ children }: { children: React.ReactNode }) => (
+        <DesktopIntlProvider language="en" messages={defaultMessages}>
+          {children}
+        </DesktopIntlProvider>
+      ),
+    },
+  );
+  await testing.waitFor(() => {
+    expect(result.current.matching).toBe(false);
+  });
+  expect(result.current.editingDisabledReason).toBe(
+    defaultMessages.activity.newerFormatDayEntryDisabled,
+  );
+
+  // Review list view also shows the one plain notice line and disables every
+  // way into the entry form (Make time entry, Review next, row selection, and
+  // Add time manually) with the same reason.
+  const ReviewWrapper = ({ day }: { day: ActivityDaySnapshot }) => {
+    const session = useActivityDaySession({
+      onOpenDayTime: noop,
+      onReviewStatusChange: noop,
+      snapshot: day,
+    });
+    return (
+      <ActivityReview
+        captureNotice={null}
+        onOpenSettings={noop}
+        onOpenTimesheet={noop}
+        session={session}
+        snapshot={day}
+      />
+    );
+  };
+  const reviewView = testing.render(
+    <DesktopIntlProvider language="en" messages={defaultMessages}>
+      <ReviewWrapper day={snapshot} />
+    </DesktopIntlProvider>,
+  );
+  await testing.waitFor(() => {
+    expect(
+      reviewView.queryByRole("button", {
+        name: defaultMessages.activity.review.makeEntry,
+      }),
+    ).not.toBeNull();
+  });
+  const reviewNotice = reviewView.container.querySelector(
+    "[data-activity-newer-format-day]",
+  );
+  expect(reviewNotice?.textContent).toBe(
+    defaultMessages.activity.newerFormatDay,
+  );
+  expect(reviewNotice?.getAttribute("role")).toBeNull();
+
+  for (const label of [
+    defaultMessages.activity.review.makeEntry,
+    defaultMessages.activity.review.reviewNext,
+    defaultMessages.activity.review.addManually,
+  ]) {
+    const button = reviewView.getByRole("button", { name: label });
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    const describedBy = button.getAttribute("aria-describedby") ?? "";
+    expect(
+      reviewView.container.querySelector(`#${describedBy}`)?.textContent,
+    ).toBe(defaultMessages.activity.newerFormatDayEntryDisabled);
+    testing.fireEvent.click(button);
+  }
+  const checkbox = reviewView.getByRole("checkbox");
+  expect(checkbox.getAttribute("aria-disabled")).toBe("true");
+  testing.fireEvent.click(checkbox);
+  expect(
+    reviewView.container.querySelector("[data-activity-entry-editor]"),
+  ).toBeNull();
+
+  // Other disabled reasons (e.g. recording stopped) still allow opening rows.
+  reviewView.unmount();
+  const stoppedView = testing.render(
+    <DesktopIntlProvider language="en" messages={defaultMessages}>
+      <ReviewWrapper
+        day={{
+          ...snapshot,
+          newerFormatDay: null,
+          stoppedReason: "notAvailable",
+        }}
+      />
+    </DesktopIntlProvider>,
+  );
+  await testing.waitFor(() => {
+    expect(
+      stoppedView.queryByRole("button", {
+        name: defaultMessages.activity.review.makeEntry,
+      }),
+    ).not.toBeNull();
+  });
+  const stoppedMakeEntry = stoppedView.getByRole("button", {
+    name: defaultMessages.activity.review.makeEntry,
+  });
+  expect(stoppedMakeEntry.getAttribute("aria-disabled")).toBeNull();
+  const stoppedReviewNext = stoppedView.getByRole("button", {
+    name: defaultMessages.activity.review.reviewNext,
+  });
+  expect(stoppedReviewNext.getAttribute("aria-disabled")).toBeNull();
+});

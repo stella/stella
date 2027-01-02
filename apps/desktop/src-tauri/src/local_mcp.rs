@@ -175,14 +175,7 @@ impl LocalMcpBackend for SystemBackend {
     let Some(store) = activity::keyed_store_checked(namespace)? else {
       return Ok(ActivityDayPayload::default());
     };
-    let segments = store.load_day(date)?;
-    let manual_assignments = store.load_assignments(date)?;
-    let drafted = store.load_drafted(date)?;
-    Ok(ActivityDayPayload {
-      segments,
-      manual_assignments,
-      drafted,
-    })
+    load_activity_day_from_store(&store, date)
   }
 
   fn list_transcripts(
@@ -211,6 +204,26 @@ impl LocalMcpBackend for SystemBackend {
   ) -> Result<Vec<TranscriptSearchHit>, String> {
     transcribe_history::read_only_search(namespace, query, limit, now_ms)
   }
+}
+
+fn load_activity_day_from_store(
+  store: &crate::activity_store::ActivityStore,
+  date: NaiveDate,
+) -> Result<ActivityDayPayload, String> {
+  if store
+    .is_newer_format_day(date)
+    .map_err(|error| error.to_string())?
+  {
+    return Err("activity store is invalid".to_string());
+  }
+  let segments = store.load_day(date)?;
+  let manual_assignments = store.load_assignments(date)?;
+  let drafted = store.load_drafted(date)?;
+  Ok(ActivityDayPayload {
+    segments,
+    manual_assignments,
+    drafted,
+  })
 }
 
 #[derive(Debug, Deserialize)]
@@ -2218,5 +2231,129 @@ mod tests {
       })
       .collect();
     assert_eq!(minutes, [(10, Some("matter-1")), (20, None)]);
+  }
+
+  #[test]
+  fn mcp_day_and_search_treat_newer_format_day_as_unreadable_without_modifying_files() {
+    struct StoreBackedMcp {
+      inner: FakeBackend,
+      store: crate::activity_store::ActivityStore,
+    }
+    impl LocalMcpBackend for StoreBackedMcp {
+      fn policy(&self) -> ManagedPolicy {
+        self.inner.policy()
+      }
+      fn provided_token(&self) -> Option<&str> {
+        self.inner.provided_token()
+      }
+      fn linked_namespace(&self) -> Result<LinkedAccountNamespace, String> {
+        self.inner.linked_namespace()
+      }
+      fn load_consent(&self, namespace: &str) -> Result<LocalMcpConsent, String> {
+        self.inner.load_consent(namespace)
+      }
+      fn load_activity_settings(
+        &self,
+        namespace: &str,
+      ) -> Result<ActivitySettings, String> {
+        self.inner.load_activity_settings(namespace)
+      }
+      fn list_activity_days(&self, _namespace: &str) -> Result<Vec<NaiveDate>, String> {
+        self.store.day_dates()
+      }
+      fn load_activity_day(
+        &self,
+        _namespace: &str,
+        date: NaiveDate,
+      ) -> Result<ActivityDayPayload, String> {
+        load_activity_day_from_store(&self.store, date)
+      }
+      fn list_transcripts(
+        &self,
+        namespace: &str,
+        now_ms: i64,
+      ) -> Result<Vec<ListItem>, String> {
+        self.inner.list_transcripts(namespace, now_ms)
+      }
+      fn get_transcript(
+        &self,
+        namespace: &str,
+        id: &str,
+        now_ms: i64,
+      ) -> Result<Option<ReadOnlyTranscript>, String> {
+        self.inner.get_transcript(namespace, id, now_ms)
+      }
+      fn search_transcripts(
+        &self,
+        namespace: &str,
+        query: &str,
+        limit: usize,
+        now_ms: i64,
+      ) -> Result<Vec<TranscriptSearchHit>, String> {
+        self
+          .inner
+          .search_transcripts(namespace, query, limit, now_ms)
+      }
+      fn today_local(&self) -> NaiveDate {
+        self.inner.today_local()
+      }
+      fn now_ms(&self) -> i64 {
+        self.inner.now_ms()
+      }
+      fn local_offset(&self, utc: DateTime<Utc>) -> chrono::FixedOffset {
+        self.inner.local_offset(utc)
+      }
+      fn time_zone_id(&self) -> Option<String> {
+        self.inner.time_zone_id()
+      }
+    }
+
+    let root = std::env::temp_dir()
+      .join(format!("stella-mcp-newer-day-{}", uuid::Uuid::new_v4()));
+    let store = crate::activity_store::ActivityStore::new([9; 32], root.clone());
+    let date = NaiveDate::from_ymd_opt(2026, 12, 13).expect("date");
+    let primary_path = root.join("days").join("2026-12-13.json.enc");
+    let compat_path = root.join("days").join("2026-12-13.compat.json.enc");
+    crate::local_store::create_private_dir(primary_path.parent().unwrap()).unwrap();
+    let primary_bytes = br#"{"version":999,"future":"edits"}"#.to_vec();
+    crate::local_store::write_test_fixture(&primary_path, &primary_bytes).unwrap();
+    store
+      .save_day(
+        date,
+        &[segment(
+          "Word",
+          "Lease",
+          Some("matter-1"),
+          ((9, 0), (9, 30)),
+        )],
+      )
+      .unwrap();
+    let compat_bytes = std::fs::read(&compat_path).unwrap();
+
+    let backend = StoreBackedMcp {
+      inner: FakeBackend::sample(),
+      store,
+    };
+
+    let day_res = dispatch_tool(
+      "get_activity_day",
+      &json!({ "date": "2026-12-13" }),
+      &backend,
+    );
+    assert_eq!(day_res["isError"], true);
+    assert_eq!(day_res["structuredContent"]["code"], "store_read_failed");
+
+    let search_res =
+      dispatch_tool("search_activity", &json!({ "query": "Lease" }), &backend);
+    assert_eq!(
+      search_res["structuredContent"]["unreadableDates"],
+      json!(["2026-12-13"])
+    );
+    assert_eq!(search_res["structuredContent"]["matches"], json!([]));
+
+    // Neither file was modified or merged by MCP reads.
+    assert_eq!(std::fs::read(&primary_path).unwrap(), primary_bytes);
+    assert_eq!(std::fs::read(&compat_path).unwrap(), compat_bytes);
+    crate::activity_store::ActivityStore::remove(&root).unwrap();
   }
 }

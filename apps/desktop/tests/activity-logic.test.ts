@@ -19,6 +19,7 @@ import {
   ACTIVITY_RECORDING_STATUSES,
   ACTIVITY_RETENTIONS,
   isActivityDaySnapshot,
+  isActivityDeletionOutcome,
   isActivitySettingsSnapshot,
   MAX_ACTIVITY_METADATA_BYTES,
 } from "../src/activity/activity-types";
@@ -95,6 +96,7 @@ describe("activity contract", () => {
       segments: [segment("word", 0, 5)],
       today: "2026-03-10",
       unreadable: false,
+      newerFormatDay: null,
       gaps: [],
       outages: { status: "read", outages: [] },
       stoppedReason: null,
@@ -256,6 +258,9 @@ describe("activity contract", () => {
           },
         ],
       },
+      { newerFormatDay: "yes" },
+      { newerFormatDay: true },
+      { newerFormatDay: undefined },
       { stoppedReason: "unknown" },
       { stoppedReason: undefined },
       { outages: [] },
@@ -269,6 +274,13 @@ describe("activity contract", () => {
     ]) {
       expect(isActivityDaySnapshot({ ...snapshot, ...invalid })).toBe(false);
     }
+    for (const newerFormatDay of Object.keys(contract.newerFormatDays)) {
+      expect(isActivityDaySnapshot({ ...snapshot, newerFormatDay })).toBe(true);
+    }
+    for (const outcome of Object.keys(contract.deletionOutcomes)) {
+      expect(isActivityDeletionOutcome(outcome)).toBe(true);
+    }
+    expect(isActivityDeletionOutcome("unknown")).toBe(false);
   });
 
   test("a settings snapshot is validated before use", () => {

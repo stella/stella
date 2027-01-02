@@ -735,7 +735,8 @@ const ActivityApp = () => {
     !reviewVisible &&
     snapshot.deletionStatus !== "pending" &&
     snapshot.segments.length === 0 &&
-    snapshot.date === snapshot.today
+    snapshot.date === snapshot.today &&
+    snapshot.newerFormatDay === null
   ) {
     return (
       <ActivityShell>

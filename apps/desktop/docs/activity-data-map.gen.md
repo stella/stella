@@ -7,7 +7,7 @@ Every field Activity stores, where it is kept, whether and when it leaves the co
 
 Two things leave the computer, both only on the member's action: the time entries they confirm, which carry the matter, date, duration, description, billable status and any billing codes, and the stella AI draft requests they ask for once they allowed drafts. Neither carries an app identifier or a document path. Activity sends no recorded data in telemetry or logs.
 
-Deleting: Delete day and Delete all history in Settings remove recorded days; excluding an app can delete its past stretches; the history of another account on the computer is deleted from Settings as a whole.
+Deleting: Delete day and Delete all history in Settings remove recorded days; excluding an app can delete its past stretches; the history of another account on the computer is deleted from Settings as a whole. A day file written by a newer release stays untouched until you update, while any side file (`days/YYYY-MM-DD.compat.json.enc`) recorded by this release is still deleted.
 
 ## Settings
 
@@ -29,7 +29,7 @@ Deleting: Delete day and Delete all history in Settings remove recorded days; ex
 ## Day
 
 - Kept: This computer, encrypted: `days/YYYY-MM-DD.json.enc` in the account's Activity store, sealed with the account's own key from the system keychain.
-- Retention: Deleted with its day: by the hourly sweep once the day is older than the retention setting (7, 30 or 90 days), with Delete day, or with Delete all history. A day holding time entries not yet confirmed by the server, or one that cannot be read, is kept until that is resolved.
+- Retention: Deleted with its day: by the hourly sweep once the day is older than the retention setting (7, 30 or 90 days), with Delete day, or with Delete all history. A day holding time entries not yet confirmed by the server, or one that cannot be read, is kept until that is resolved. While a day's primary file belongs to a newer release, new recording is kept in `days/YYYY-MM-DD.compat.json.enc`; Delete day, Delete all history and deleting an app's history remove what this release recorded and leave the newer file untouched until you update.
 
 | Field | What it holds | Leaves this computer |
 | --- | --- | --- |
@@ -50,7 +50,7 @@ Deleting: Delete day and Delete all history in Settings remove recorded days; ex
 ## Segment
 
 - Kept: This computer, encrypted: `days/YYYY-MM-DD.json.enc` in the account's Activity store, sealed with the account's own key from the system keychain.
-- Retention: Deleted with its day: by the hourly sweep once the day is older than the retention setting (7, 30 or 90 days), with Delete day, or with Delete all history. A day holding time entries not yet confirmed by the server, or one that cannot be read, is kept until that is resolved.
+- Retention: Deleted with its day: by the hourly sweep once the day is older than the retention setting (7, 30 or 90 days), with Delete day, or with Delete all history. A day holding time entries not yet confirmed by the server, or one that cannot be read, is kept until that is resolved. While a day's primary file belongs to a newer release, new recording is kept in `days/YYYY-MM-DD.compat.json.enc`; Delete day, Delete all history and deleting an app's history remove what this release recorded and leave the newer file untouched until you update.
 
 | Field | What it holds | Leaves this computer |
 | --- | --- | --- |
@@ -67,7 +67,7 @@ Deleting: Delete day and Delete all history in Settings remove recorded days; ex
 ## Gap
 
 - Kept: This computer, encrypted: `days/YYYY-MM-DD.json.enc` in the account's Activity store, sealed with the account's own key from the system keychain.
-- Retention: Deleted with its day: by the hourly sweep once the day is older than the retention setting (7, 30 or 90 days), with Delete day, or with Delete all history. A day holding time entries not yet confirmed by the server, or one that cannot be read, is kept until that is resolved.
+- Retention: Deleted with its day: by the hourly sweep once the day is older than the retention setting (7, 30 or 90 days), with Delete day, or with Delete all history. A day holding time entries not yet confirmed by the server, or one that cannot be read, is kept until that is resolved. While a day's primary file belongs to a newer release, new recording is kept in `days/YYYY-MM-DD.compat.json.enc`; Delete day, Delete all history and deleting an app's history remove what this release recorded and leave the newer file untouched until you update.
 
 | Field | What it holds | Leaves this computer |
 | --- | --- | --- |
@@ -79,7 +79,7 @@ Deleting: Delete day and Delete all history in Settings remove recorded days; ex
 ## Drafted entry
 
 - Kept: This computer, encrypted: `days/YYYY-MM-DD.json.enc` in the account's Activity store, sealed with the account's own key from the system keychain.
-- Retention: Deleted with its day: by the hourly sweep once the day is older than the retention setting (7, 30 or 90 days), with Delete day, or with Delete all history. A day holding time entries not yet confirmed by the server, or one that cannot be read, is kept until that is resolved.
+- Retention: Deleted with its day: by the hourly sweep once the day is older than the retention setting (7, 30 or 90 days), with Delete day, or with Delete all history. A day holding time entries not yet confirmed by the server, or one that cannot be read, is kept until that is resolved. While a day's primary file belongs to a newer release, new recording is kept in `days/YYYY-MM-DD.compat.json.enc`; Delete day, Delete all history and deleting an app's history remove what this release recorded and leave the newer file untouched until you update.
 
 | Field | What it holds | Leaves this computer |
 | --- | --- | --- |
@@ -90,7 +90,7 @@ Deleting: Delete day and Delete all history in Settings remove recorded days; ex
 ## Manual assignment
 
 - Kept: This computer, encrypted: `days/YYYY-MM-DD.json.enc` in the account's Activity store, sealed with the account's own key from the system keychain.
-- Retention: Deleted with its day: by the hourly sweep once the day is older than the retention setting (7, 30 or 90 days), with Delete day, or with Delete all history. A day holding time entries not yet confirmed by the server, or one that cannot be read, is kept until that is resolved.
+- Retention: Deleted with its day: by the hourly sweep once the day is older than the retention setting (7, 30 or 90 days), with Delete day, or with Delete all history. A day holding time entries not yet confirmed by the server, or one that cannot be read, is kept until that is resolved. While a day's primary file belongs to a newer release, new recording is kept in `days/YYYY-MM-DD.compat.json.enc`; Delete day, Delete all history and deleting an app's history remove what this release recorded and leave the newer file untouched until you update.
 
 | Field | What it holds | Leaves this computer |
 | --- | --- | --- |

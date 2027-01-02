@@ -21,23 +21,23 @@ pub(crate) fn lock_error<T>(poisoned: std::sync::PoisonError<T>) -> String {
 
 /// Applies one change for the caller's account, then tells every activity
 /// view and the tray to read again.
-pub(crate) fn update<F: ActivityAccountFeature, E: From<String>>(
+pub(crate) fn update<F: ActivityAccountFeature, T, E: From<String>>(
   app: &AppHandle,
   state: &ActivityAppState,
   caller: &LocalCaller<F>,
-  change: impl FnOnce(&mut ActivityManager) -> Result<(), E>,
-) -> Result<(), E> {
+  change: impl FnOnce(&mut ActivityManager) -> Result<T, E>,
+) -> Result<T, E> {
   let mut manager = state
     .lock()
     .map_err(|poisoned| E::from(lock_error(poisoned)))?;
   caller.require_writable(app).map_err(E::from)?;
   manager.require_caller(caller).map_err(E::from)?;
-  change(&mut manager)?;
+  let outcome = change(&mut manager)?;
   let loaded = manager.loaded_choice();
   drop(manager);
   crate::activity_capture::record_loaded_choice(loaded);
   activity::emit_changed(app);
-  Ok(())
+  Ok(outcome)
 }
 
 #[tauri::command]
