@@ -35,6 +35,8 @@ const loginPostureRowSchema = v.object({
   ownedPolicyTables: v.number(),
   hasRdsSuperuser: v.boolean(),
   hasElevatedRoleAttribute: v.boolean(),
+  hasExtraRoleMembership: v.boolean(),
+  hasDirectObjectGrant: v.boolean(),
   runtimePrivilegesOk: v.boolean(),
 });
 
@@ -78,6 +80,26 @@ export const readCaseLawLoadDatabaseLoginPosture = async (
               OR candidate.rolreplication
             )
         ) AS "hasElevatedRoleAttribute",
+        EXISTS (
+          SELECT 1 FROM pg_catalog.pg_roles candidate
+          WHERE candidate.oid <> login.oid
+            AND candidate.rolname <> 'stella_ingestion'
+            AND pg_catalog.pg_has_role(login.oid, candidate.oid, 'MEMBER')
+        ) AS "hasExtraRoleMembership",
+        EXISTS (
+          SELECT 1
+          FROM (
+            SELECT relation.relacl AS acl FROM pg_catalog.pg_class relation WHERE relation.relacl IS NOT NULL
+            UNION ALL
+            SELECT attribute.attacl AS acl FROM pg_catalog.pg_attribute attribute WHERE attribute.attacl IS NOT NULL AND NOT attribute.attisdropped
+            UNION ALL
+            SELECT routine.proacl AS acl FROM pg_catalog.pg_proc routine WHERE routine.proacl IS NOT NULL
+            UNION ALL
+            SELECT ns.nspacl AS acl FROM pg_catalog.pg_namespace ns WHERE ns.nspacl IS NOT NULL
+          ) direct_acl
+          CROSS JOIN LATERAL pg_catalog.aclexplode(direct_acl.acl) acl
+          WHERE acl.grantee = login.oid
+        ) AS "hasDirectObjectGrant",
         (
           NOT EXISTS (
             SELECT 1 FROM pg_catalog.pg_database db
@@ -147,6 +169,33 @@ export const assertCaseLawLoadLoginPosture = (
           "Load mode requires CASE_LAW_LOAD_LOGIN to name the expected non-owner database login.",
       }),
     );
+  }
+  if (
+    posture?.loginName === trimmedExpected &&
+    !posture.isSuperuser &&
+    !posture.bypassesRls &&
+    posture.ownedPolicyTables === 0 &&
+    !posture.hasRdsSuperuser &&
+    !posture.hasElevatedRoleAttribute
+  ) {
+    if (posture.hasExtraRoleMembership) {
+      return Result.err(
+        new DatabaseLoginPostureError({
+          reason: "runtime_login_privileges",
+          message:
+            "Database login must not be a member of any role other than stella_ingestion.",
+        }),
+      );
+    }
+    if (posture.hasDirectObjectGrant) {
+      return Result.err(
+        new DatabaseLoginPostureError({
+          reason: "runtime_login_privileges",
+          message:
+            "Database login must not hold direct table, column, sequence, function, or schema grants.",
+        }),
+      );
+    }
   }
   const baseVerdict = databaseLoginPostureResult({
     posture,

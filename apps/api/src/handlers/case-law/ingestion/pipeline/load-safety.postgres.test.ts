@@ -1,12 +1,21 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
+import {
+  assembleAtRisDecision,
+  AT_COURTS_SOURCE,
+  atCourtsAdapter,
+} from "@stll/case-law-adapters/at-courts";
+import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
 import { PUBLISHER_REQUEST } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { getPublisherRequestGate } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
-import { CYCLE_OUTCOME } from "@stll/legal-atlas/ingestion-cycle";
+import {
+  CYCLE_OUTCOME,
+  INGESTION_PAUSE_REASON,
+} from "@stll/legal-atlas/ingestion-cycle";
 import { Temporal } from "@stll/time";
 
 import { createDatabaseLoadVerdictReader } from "@/api/db/backfill-runtime";
@@ -35,6 +44,7 @@ import {
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
 import { schedulerBackfillConfig } from "@/api/lib/scheduler/backfill-config";
+import { isRecord } from "@/api/lib/type-guards";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
@@ -320,6 +330,598 @@ if (!runPostgresTests) {
             .where(eq(caseLawSources.id, sourceId));
         }
         await rootDb.execute(sql.raw(`DROP ROLE IF EXISTS ${noinheritRole}`));
+      }
+    });
+
+    test("at-courts under NOINHERIT load login stores saved originals with maxDecisions and resumes from where it stopped", async () => {
+      const baseUrl = process.env["DATABASE_URL"];
+      expect(baseUrl).toBeDefined();
+      if (baseUrl === undefined) {
+        return;
+      }
+
+      const suffix = Bun.randomUUIDv7().replaceAll("-", "").slice(0, 12);
+      const noinheritRole = `load_at_noinherit_${suffix}`;
+      const fakeS3 = startFakeS3();
+      const originalFetchPage = atCourtsAdapter.fetchPage;
+      const originalMinInterval = atCourtsAdapter.minRequestIntervalMs;
+
+      const listingPayload: unknown = await Bun.file(
+        new URL(
+          "../adapters/__fixtures__/at-ris-listing-justiz.json",
+          import.meta.url,
+        ),
+      ).json();
+      const answer = isRecord(listingPayload)
+        ? listingPayload["OgdSearchResult"]
+        : undefined;
+      const results = isRecord(answer)
+        ? answer["OgdDocumentResults"]
+        : undefined;
+      const rawItems = isRecord(results)
+        ? results["OgdDocumentReference"]
+        : undefined;
+      const items = (Array.isArray(rawItems) ? rawItems : []).filter(isRecord);
+      expect(items.length).toBeGreaterThanOrEqual(3);
+      const savedXml = await Bun.file(
+        new URL(
+          "../parsers/__fixtures__/at-ris-justiz-text.xml",
+          import.meta.url,
+        ),
+      ).text();
+
+      const stampXmlForItem = (
+        xml: string,
+        item: Record<string, unknown>,
+      ): string => {
+        const data = isRecord(item["Data"]) ? item["Data"] : undefined;
+        const meta = isRecord(data?.["Metadaten"])
+          ? data["Metadaten"]
+          : undefined;
+        const tech = isRecord(meta?.["Technisch"])
+          ? meta["Technisch"]
+          : undefined;
+        const jud = isRecord(meta?.["Judikatur"])
+          ? meta["Judikatur"]
+          : undefined;
+        const rawDate =
+          typeof jud?.["Entscheidungsdatum"] === "string"
+            ? jud["Entscheidungsdatum"]
+            : undefined;
+        const [year, month, day] = rawDate ? rawDate.split("-") : [];
+        const gz = isRecord(jud?.["Geschaeftszahl"])
+          ? jud["Geschaeftszahl"]["item"]
+          : undefined;
+        const docket = typeof gz === "string" ? gz : undefined;
+        const organ =
+          typeof tech?.["Organ"] === "string" ? tech["Organ"] : undefined;
+        const ecli =
+          typeof jud?.["EuropeanCaseLawIdentifier"] === "string"
+            ? jud["EuropeanCaseLawIdentifier"]
+            : undefined;
+        return xml
+          .replace(/<absatz\b[^>]*\bct="gericht"[^>]*>[^<]*<\/absatz>/u, () =>
+            organ === undefined
+              ? ""
+              : `<absatz typ="erltext" ct="gericht" halign="j">${organ}</absatz>`,
+          )
+          .replace(
+            /<absatz\b[^>]*\bct="entscheidungsdatum"[^>]*>[^<]*<\/absatz>/u,
+            () =>
+              year && month && day
+                ? `<absatz typ="erltext" ct="entscheidungsdatum" halign="j">${day}.${month}.${year}</absatz>`
+                : "",
+          )
+          .replace(/<absatz\b[^>]*\bct="gz"[^>]*>[^<]*<\/absatz>/u, () =>
+            docket === undefined
+              ? ""
+              : `<absatz typ="erltext" ct="gz" halign="j">${docket}</absatz>`,
+          )
+          .replace(/<absatz\b[^>]*\bct="ecli"[^>]*>[^<]*<\/absatz>/u, () =>
+            ecli === undefined
+              ? ""
+              : `<absatz typ="erltext" ct="ecli" halign="j">${ecli}</absatz>`,
+          );
+      };
+
+      const item0 = items[0] ?? panic("expected first saved at-courts item");
+      const item1 = items[1] ?? panic("expected second saved at-courts item");
+      const item2 = items[2] ?? panic("expected third saved at-courts item");
+      const firstDecision = assembleAtRisDecision(AT_COURTS_SOURCE, item0, {
+        documentXml: savedXml,
+      });
+      const secondDecision = assembleAtRisDecision(AT_COURTS_SOURCE, item1, {
+        documentXml: stampXmlForItem(savedXml, item1),
+      });
+      const thirdDecision = assembleAtRisDecision(AT_COURTS_SOURCE, item2, {
+        documentXml: stampXmlForItem(savedXml, item2),
+      });
+      const docIds = [
+        firstDecision.sourceDocumentId,
+        secondDecision.sourceDocumentId,
+        thirdDecision.sourceDocumentId,
+      ].filter((id): id is string => id !== undefined);
+      expect(docIds).toHaveLength(3);
+
+      const priorSource = await rootDb.query.caseLawSources.findFirst({
+        where: { adapterKey: ADAPTER_KEYS.AT_COURTS },
+      });
+      const seededSourceId =
+        priorSource === undefined ? createSafeId<"caseLawSource">() : null;
+
+      await rootDb.execute(
+        sql.raw(
+          `CREATE ROLE ${noinheritRole} LOGIN NOINHERIT PASSWORD 'fixture' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION`,
+        ),
+      );
+      await rootDb.execute(
+        sql.raw(
+          `GRANT stella_ingestion TO ${noinheritRole} WITH INHERIT FALSE, SET TRUE, ADMIN FALSE`,
+        ),
+      );
+
+      let activeSourceId = priorSource?.id ?? seededSourceId;
+      try {
+        const workerUrl = new URL(baseUrl);
+        workerUrl.username = noinheritRole;
+        workerUrl.password = "fixture";
+
+        await withGatedTestClients(workerUrl.href, async ({ openClient }) => {
+          const { db: workerDb } = openClient({ databaseUrl: workerUrl.href });
+          const workerIngestionDb = createIngestionDb(
+            markRlsDatabase(workerDb),
+          );
+
+          expect(
+            (
+              await verifyCaseLawLoadDatabaseLoginPosture(
+                workerDb,
+                noinheritRole,
+              )
+            ).isOk(),
+          ).toBe(true);
+
+          // The NOINHERIT login may not insert into case_law_sources on either pool.
+          const insertAttempt = await Result.tryPromise({
+            try: async () =>
+              await workerDb.insert(caseLawSources).values({
+                id: createSafeId<"caseLawSource">(),
+                adapterKey: ADAPTER_KEYS.AT_COURTS,
+                name: ADAPTER_MANIFESTS[ADAPTER_KEYS.AT_COURTS].name,
+                syncCursor: null,
+                config: {},
+              }),
+            catch: (error) => error,
+          });
+          expect(Result.isError(insertAttempt)).toBe(true);
+          if (Result.isError(insertAttempt)) {
+            expect(getPgErrorCode(insertAttempt.error)).toBe(
+              PG_ERROR.INSUFFICIENT_PRIVILEGE,
+            );
+          }
+
+          if (priorSource === undefined) {
+            const missing = await workerIngestionDb(
+              async (tx) =>
+                await tx.query.caseLawSources.findFirst({
+                  where: { adapterKey: ADAPTER_KEYS.AT_COURTS },
+                }),
+            );
+            expect(missing).toBeUndefined();
+          }
+
+          // Seed at-courts with ON CONFLICT DO NOTHING using createCaseLawSource values.
+          if (seededSourceId !== null) {
+            await rootDb
+              .insert(caseLawSources)
+              .values({
+                id: seededSourceId,
+                adapterKey: ADAPTER_KEYS.AT_COURTS,
+                name: ADAPTER_MANIFESTS[ADAPTER_KEYS.AT_COURTS].name,
+                syncCursor: null,
+                config: {},
+              })
+              .onConflictDoNothing({ target: caseLawSources.adapterKey });
+            // Second insert with a different name leaves the existing row untouched.
+            await rootDb
+              .insert(caseLawSources)
+              .values({
+                id: createSafeId<"caseLawSource">(),
+                adapterKey: ADAPTER_KEYS.AT_COURTS,
+                name: "Should Not Overwrite",
+                syncCursor: "should-not-overwrite",
+                config: {},
+              })
+              .onConflictDoNothing({ target: caseLawSources.adapterKey });
+          }
+
+          const found = await workerIngestionDb(
+            async (tx) =>
+              await tx.query.caseLawSources.findFirst({
+                where: { adapterKey: ADAPTER_KEYS.AT_COURTS },
+              }),
+          );
+          expect(found).toBeDefined();
+          expect(found?.name).toBe(
+            ADAPTER_MANIFESTS[ADAPTER_KEYS.AT_COURTS].name,
+          );
+          const sourceId = found?.id ?? panic("expected at-courts source row");
+          activeSourceId = sourceId;
+
+          const page2Cursor = `at-courts-page-2-${suffix}`;
+          const seenCursors: (string | null)[] = [];
+          atCourtsAdapter.minRequestIntervalMs = 0;
+          atCourtsAdapter.fetchPage = async (cursor) => {
+            seenCursors.push(cursor);
+            if (cursor === null) {
+              return await Promise.resolve(
+                Result.ok({
+                  decisions: [firstDecision, secondDecision],
+                  publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+                  nextCursor: page2Cursor,
+                }),
+              );
+            }
+            if (cursor === page2Cursor) {
+              return await Promise.resolve(
+                Result.ok({
+                  decisions: [thirdDecision],
+                  publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+                  nextCursor: null,
+                }),
+              );
+            }
+            return await Promise.resolve(
+              Result.ok({
+                decisions: [],
+                publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+                nextCursor: null,
+              }),
+            );
+          };
+
+          const runStep = async (maxDecisions: number) => {
+            const sourceLease =
+              (await acquireCaseLawSourceIngestionLease({
+                scopedDb: workerIngestionDb,
+                sourceId,
+              })) ?? panic("expected free at-courts lease");
+            const governorConfig = {
+              ...schedulerBackfillConfig(),
+              busyWindows: [],
+            };
+            const clock = () => Temporal.Now.instant().epochMilliseconds;
+            const readVerdict = createDatabaseLoadVerdictReader({
+              db: { transaction: workerIngestionDb },
+              tableName: "case_law_decisions",
+              config: governorConfig,
+              clock,
+              warn: () => {},
+            });
+            const loadGovernor = createCaseLawLoadGovernor({
+              readVerdict: async () => await readVerdict(),
+              config: governorConfig,
+              clock,
+            });
+            try {
+              return await runIngestionPipeline({
+                publisherGate: getPublisherRequestGate(),
+                checkPublisherProceedings: undefined,
+                source: sourceLease.source,
+                sourceLease,
+                scopedDb: workerIngestionDb,
+                maxDecisions,
+                corpus: {
+                  mode: "off",
+                  transfer: {
+                    layout: "objects",
+                    writeObjects: refuseObjectWrites,
+                  },
+                },
+                freeStorageFloor: createCachedCaseLawFreeStorageFloor({
+                  minFreeBytes: 40 * GIBIBYTE_BYTES,
+                  readFreeStorage: async () =>
+                    await Promise.resolve({
+                      type: "available",
+                      freeBytes: 120 * GIBIBYTE_BYTES,
+                    }),
+                }),
+                loadGovernor,
+              });
+            } finally {
+              await sourceLease.release();
+            }
+          };
+
+          // Start 1: stores first saved original (doc1), pauses on --max-decisions 1, holds page 1 cursor.
+          const start1 = await runStep(1);
+          expect(start1.outcome).toBe(CYCLE_OUTCOME.PAUSED);
+          if (start1.outcome === CYCLE_OUTCOME.PAUSED) {
+            expect(start1.pauseReason).toBe(
+              INGESTION_PAUSE_REASON.DECISION_ALLOWANCE_EXHAUSTED,
+            );
+          }
+          expect(start1.inserted).toBe(1);
+          expect(start1.nextCursor).toBeNull();
+
+          const afterStart1 = await workerIngestionDb(
+            async (tx) =>
+              await tx
+                .select({
+                  sourceDocumentId: caseLawDecisions.sourceDocumentId,
+                  caseNumber: caseLawDecisions.caseNumber,
+                  country: caseLawDecisions.country,
+                })
+                .from(caseLawDecisions)
+                .where(eq(caseLawDecisions.sourceId, sourceId)),
+          );
+          expect(afterStart1).toEqual([
+            {
+              sourceDocumentId: firstDecision.sourceDocumentId ?? "",
+              caseNumber: firstDecision.caseNumber,
+              country: "AUT",
+            },
+          ]);
+
+          // Start 2: resumes where start 1 stopped, skips doc1 without duplication, stores doc2, advances to page 2 cursor.
+          const start2 = await runStep(1);
+          expect(start2.outcome).toBe(CYCLE_OUTCOME.COMPLETED);
+          expect(start2.inserted).toBe(1);
+          expect(start2.skipped).toBe(1);
+          expect(start2.nextCursor).toBe(page2Cursor);
+
+          const cursorAfterStart2 = await workerIngestionDb(
+            async (tx) =>
+              await tx.query.caseLawSources.findFirst({
+                where: { id: sourceId },
+              }),
+          );
+          expect(cursorAfterStart2?.syncCursor).toBe(page2Cursor);
+
+          // Start 3: resumes directly at page 2 cursor without re-fetching page 1, stores doc3, completes.
+          const start3 = await runStep(1);
+          expect(start3.outcome).toBe(CYCLE_OUTCOME.COMPLETED);
+          expect(start3.inserted).toBe(1);
+          expect(start3.skipped).toBe(0);
+          expect(start3.nextCursor).toBeNull();
+          expect(seenCursors).toEqual([null, null, page2Cursor]);
+
+          const storedAfterAll = await workerIngestionDb(
+            async (tx) =>
+              await tx
+                .select({
+                  sourceDocumentId: caseLawDecisions.sourceDocumentId,
+                })
+                .from(caseLawDecisions)
+                .where(eq(caseLawDecisions.sourceId, sourceId)),
+          );
+          expect(storedAfterAll).toHaveLength(3);
+          expect(
+            new Set(
+              storedAfterAll.map(({ sourceDocumentId }) => sourceDocumentId),
+            ),
+          ).toEqual(new Set(docIds));
+        });
+      } finally {
+        fakeS3.stop();
+        atCourtsAdapter.fetchPage = originalFetchPage;
+        atCourtsAdapter.minRequestIntervalMs = originalMinInterval;
+        if (activeSourceId !== null) {
+          await rootDb
+            .delete(caseLawDecisionSourceIdentities)
+            .where(
+              and(
+                eq(caseLawDecisionSourceIdentities.sourceId, activeSourceId),
+                inArray(
+                  caseLawDecisionSourceIdentities.sourceDocumentId,
+                  docIds,
+                ),
+              ),
+            );
+          await rootDb
+            .delete(caseLawDecisions)
+            .where(
+              and(
+                eq(caseLawDecisions.sourceId, activeSourceId),
+                inArray(caseLawDecisions.sourceDocumentId, docIds),
+              ),
+            );
+          if (seededSourceId !== null) {
+            await rootDb
+              .delete(caseLawIngestionEvents)
+              .where(eq(caseLawIngestionEvents.sourceId, seededSourceId));
+            await rootDb
+              .delete(caseLawSources)
+              .where(eq(caseLawSources.id, seededSourceId));
+          } else if (priorSource !== undefined) {
+            await rootDb
+              .update(caseLawSources)
+              .set({ syncCursor: priorSource.syncCursor })
+              .where(eq(caseLawSources.id, priorSource.id));
+          }
+        }
+        await rootDb.execute(sql.raw(`DROP ROLE IF EXISTS ${noinheritRole}`));
+      }
+    });
+
+    test("refuses extra role memberships and direct table, column, sequence, function, and schema grants on real PostgreSQL", async () => {
+      const baseUrl = process.env["DATABASE_URL"];
+      expect(baseUrl).toBeDefined();
+      if (baseUrl === undefined) {
+        return;
+      }
+
+      const suffix = Bun.randomUUIDv7().replaceAll("-", "").slice(0, 12);
+      const loginRole = `load_scope_${suffix}`;
+      const extraRole = `load_extra_role_${suffix}`;
+      const extraSchema = `load_extra_schema_${suffix}`;
+      const extraTable = `public.load_extra_tbl_${suffix}`;
+      const extraSeq = `public.load_extra_seq_${suffix}`;
+      const extraFn = `public.load_extra_fn_${suffix}`;
+
+      await rootDb.execute(
+        sql.raw(
+          `CREATE ROLE ${loginRole} LOGIN NOINHERIT PASSWORD 'fixture' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION`,
+        ),
+      );
+      await rootDb.execute(
+        sql.raw(
+          `GRANT stella_ingestion TO ${loginRole} WITH INHERIT FALSE, SET TRUE, ADMIN FALSE`,
+        ),
+      );
+      await rootDb.execute(
+        sql.raw(
+          `CREATE ROLE ${extraRole} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS NOREPLICATION`,
+        ),
+      );
+      await rootDb.execute(sql.raw(`CREATE SCHEMA ${extraSchema}`));
+      await rootDb.execute(
+        sql.raw(
+          `CREATE TABLE ${extraTable} (id integer primary key, note text)`,
+        ),
+      );
+      await rootDb.execute(sql.raw(`CREATE SEQUENCE ${extraSeq}`));
+      await rootDb.execute(
+        sql.raw(
+          `CREATE FUNCTION ${extraFn}() RETURNS integer LANGUAGE sql AS $$ SELECT 1 $$`,
+        ),
+      );
+
+      try {
+        const workerUrl = new URL(baseUrl);
+        workerUrl.username = loginRole;
+        workerUrl.password = "fixture";
+
+        await withGatedTestClients(workerUrl.href, async ({ openClient }) => {
+          const { db: workerDb } = openClient({ databaseUrl: workerUrl.href });
+          const workerIngestionDb = createIngestionDb(
+            markRlsDatabase(workerDb),
+          );
+
+          // Clean ingestion-only NOINHERIT login passes (even when PUBLIC has grants).
+          await rootDb.execute(
+            sql.raw(`GRANT USAGE ON SCHEMA ${extraSchema} TO PUBLIC`),
+          );
+          await rootDb.execute(
+            sql.raw(`GRANT SELECT ON TABLE ${extraTable} TO PUBLIC`),
+          );
+          await rootDb.execute(
+            sql.raw(`GRANT SELECT (note) ON TABLE ${extraTable} TO PUBLIC`),
+          );
+          await rootDb.execute(
+            sql.raw(`GRANT USAGE ON SEQUENCE ${extraSeq} TO PUBLIC`),
+          );
+          await rootDb.execute(
+            sql.raw(`GRANT EXECUTE ON FUNCTION ${extraFn}() TO PUBLIC`),
+          );
+          expect(
+            (
+              await verifyCaseLawLoadDatabaseLoginPosture(workerDb, loginRole)
+            ).isOk(),
+          ).toBe(true);
+
+          const cases: readonly {
+            label: string;
+            grant: string;
+            revoke: string;
+            expectedMessage: RegExp;
+          }[] = [
+            {
+              label: "extra role (INHERIT FALSE, SET TRUE)",
+              grant: `GRANT ${extraRole} TO ${loginRole} WITH INHERIT FALSE, SET TRUE`,
+              revoke: `REVOKE ${extraRole} FROM ${loginRole}`,
+              expectedMessage: /stella_ingestion/u,
+            },
+            {
+              label: "extra role (INHERIT TRUE, SET FALSE)",
+              grant: `GRANT ${extraRole} TO ${loginRole} WITH INHERIT TRUE, SET FALSE`,
+              revoke: `REVOKE ${extraRole} FROM ${loginRole}`,
+              expectedMessage: /stella_ingestion/u,
+            },
+            {
+              label: "direct table grant",
+              grant: `GRANT SELECT ON TABLE ${extraTable} TO ${loginRole}`,
+              revoke: `REVOKE SELECT ON TABLE ${extraTable} FROM ${loginRole}`,
+              expectedMessage: /direct.*grant/iu,
+            },
+            {
+              label: "direct column grant",
+              grant: `GRANT SELECT (id) ON TABLE ${extraTable} TO ${loginRole}`,
+              revoke: `REVOKE SELECT (id) ON TABLE ${extraTable} FROM ${loginRole}`,
+              expectedMessage: /direct.*grant/iu,
+            },
+            {
+              label: "direct sequence grant",
+              grant: `GRANT USAGE ON SEQUENCE ${extraSeq} TO ${loginRole}`,
+              revoke: `REVOKE USAGE ON SEQUENCE ${extraSeq} FROM ${loginRole}`,
+              expectedMessage: /direct.*grant/iu,
+            },
+            {
+              label: "direct function grant",
+              grant: `GRANT EXECUTE ON FUNCTION ${extraFn}() TO ${loginRole}`,
+              revoke: `REVOKE EXECUTE ON FUNCTION ${extraFn}() FROM ${loginRole}`,
+              expectedMessage: /direct.*grant/iu,
+            },
+            {
+              label: "direct schema USAGE grant",
+              grant: `GRANT USAGE ON SCHEMA ${extraSchema} TO ${loginRole}`,
+              revoke: `REVOKE USAGE ON SCHEMA ${extraSchema} FROM ${loginRole}`,
+              expectedMessage: /direct.*grant/iu,
+            },
+            {
+              label: "direct schema CREATE grant",
+              grant: `GRANT CREATE ON SCHEMA ${extraSchema} TO ${loginRole}`,
+              revoke: `REVOKE CREATE ON SCHEMA ${extraSchema} FROM ${loginRole}`,
+              expectedMessage: /direct.*grant/iu,
+            },
+          ];
+
+          for (const check of cases) {
+            await rootDb.execute(sql.raw(check.grant));
+            try {
+              let readOccurred = false;
+              const verdict = await verifyCaseLawLoadDatabaseLoginPosture(
+                workerDb,
+                loginRole,
+              );
+              if (verdict.isOk()) {
+                readOccurred = true;
+                await workerIngestionDb(
+                  async (tx) =>
+                    await tx.query.caseLawSources.findFirst({
+                      where: { adapterKey: ADAPTER_KEYS.AT_COURTS },
+                    }),
+                );
+              }
+              expect(
+                verdict.isErr(),
+                `expected refusal for ${check.label}`,
+              ).toBe(true);
+              expect(
+                readOccurred,
+                `expected refusal before reading for ${check.label}`,
+              ).toBe(false);
+              if (verdict.isErr()) {
+                expect(verdict.error.message).toMatch(check.expectedMessage);
+              }
+            } finally {
+              await rootDb.execute(sql.raw(check.revoke));
+            }
+            expect(
+              (
+                await verifyCaseLawLoadDatabaseLoginPosture(workerDb, loginRole)
+              ).isOk(),
+              `expected clean login to pass after revoking ${check.label}`,
+            ).toBe(true);
+          }
+        });
+      } finally {
+        await rootDb.execute(sql.raw(`DROP FUNCTION IF EXISTS ${extraFn}()`));
+        await rootDb.execute(sql.raw(`DROP SEQUENCE IF EXISTS ${extraSeq}`));
+        await rootDb.execute(sql.raw(`DROP TABLE IF EXISTS ${extraTable}`));
+        await rootDb.execute(sql.raw(`DROP SCHEMA IF EXISTS ${extraSchema}`));
+        await rootDb.execute(sql.raw(`DROP ROLE IF EXISTS ${extraRole}`));
+        await rootDb.execute(sql.raw(`DROP ROLE IF EXISTS ${loginRole}`));
       }
     });
 
