@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { eq } from "drizzle-orm";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
+import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
 import {
@@ -98,6 +99,7 @@ const lockRestoreTarget = async (
           id: workspaces.id,
           organizationId: workspaces.organizationId,
           reference: workspaces.reference,
+          status: workspaces.status,
         })
         .from(workspaces),
   });
@@ -118,10 +120,20 @@ const lockRestoreTarget = async (
         .select({ id: entities.id, workspaceId: entities.workspaceId })
         .from(entities),
   });
-  return { reference: matters.at(0)?.reference ?? null, rooms };
+  const matter = matters.at(0);
+  return {
+    acceptsWrites: workspaceAcceptsWrites(matter?.status),
+    reference: matter?.reference ?? null,
+    rooms,
+  };
 };
 
 const RESTORE_REFUSALS = {
+  "workspace-not-active": {
+    status: 409,
+    code: "workspace_not_active",
+    message: "The document's matter is archived or unavailable",
+  },
   "not-found": {
     status: 404,
     code: "source_version_not_found",
@@ -181,11 +193,13 @@ export default createSafeHandler(
     // (copy-to-top) in one transaction under the entity row lock.
     const restoreOutcome = yield* Result.await(
       safeDb(async (tx) => {
-        const { reference, rooms } = await lockRestoreTarget(tx, {
-          organizationId,
-          workspaceId,
-          entityId: params.entityId,
-        });
+        const { acceptsWrites, reference, rooms } = await lockRestoreTarget(
+          tx,
+          { organizationId, workspaceId, entityId: params.entityId },
+        );
+        if (!acceptsWrites) {
+          return { status: "workspace-not-active" as const };
+        }
 
         const version = await tx.query.entityVersions.findFirst({
           where: {

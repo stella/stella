@@ -379,6 +379,29 @@ type VersionWriterOptions = {
   audit: AuditRecorder;
 };
 
+const restoreFixtureVersion = async ({
+  db,
+  fixture,
+  audit,
+}: VersionWriterOptions) => {
+  const scopedDb = memberScope(db, fixture);
+  return await restoreVersion.handler(
+    createTestHandlerContext<Parameters<typeof restoreVersion.handler>[0]>({
+      audit,
+      params: {
+        workspaceId: fixture.workspaceId,
+        entityId: fixture.entityId,
+        versionId: fixture.versionId,
+      },
+      safeDb: safeDbFromScoped(scopedDb),
+      scopedDb,
+      session: { activeOrganizationId: fixture.organizationId },
+      user: { id: fixture.userId },
+      workspaceId: fixture.workspaceId,
+    }),
+  );
+};
+
 const VERSION_WRITERS = [
   {
     version: "an upload",
@@ -411,27 +434,10 @@ const VERSION_WRITERS = [
   },
   {
     version: "a restored version",
-    write: async ({ db, fixture, audit }: VersionWriterOptions) => {
-      const scopedDb = memberScope(db, fixture);
-      expect(
-        await restoreVersion.handler(
-          createTestHandlerContext<
-            Parameters<typeof restoreVersion.handler>[0]
-          >({
-            audit,
-            params: {
-              workspaceId: fixture.workspaceId,
-              entityId: fixture.entityId,
-              versionId: fixture.versionId,
-            },
-            safeDb: safeDbFromScoped(scopedDb),
-            scopedDb,
-            session: { activeOrganizationId: fixture.organizationId },
-            user: { id: fixture.userId },
-            workspaceId: fixture.workspaceId,
-          }),
-        ),
-      ).toMatchObject({ versionNumber: 3 });
+    write: async (options: VersionWriterOptions) => {
+      expect(await restoreFixtureVersion(options)).toMatchObject({
+        versionNumber: 3,
+      });
     },
   },
 ];
@@ -1403,6 +1409,70 @@ if (!databaseUrl || !enabled) {
           expect(isPanic(refusal)).toBe(true);
           expect(await activity()).toEqual(before);
         } finally {
+          await fixture.cleanup();
+        }
+      });
+    });
+
+    test("a restore that waited for the matter's archive is refused", async () => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const connection = { statement_timeout: 5000 };
+        const archive = openClient({ max: 1, connection });
+        const restore = openClient({ max: 1, connection });
+        const observer = openClient({ max: 1 });
+        const fixture = await seedFixture(observer.db);
+        const archivePid = await readPid(archive);
+        const restorePid = await readPid(restore);
+        const archived = Promise.withResolvers<undefined>();
+        const releaseArchive = Promise.withResolvers<undefined>();
+        const work: Promise<unknown>[] = [];
+        try {
+          const versionId = await addCurrentVersion(observer.db, fixture);
+          work.push(
+            archive.db.transaction(async (tx) => {
+              await tx
+                .update(workspaces)
+                .set({ status: "archived" })
+                .where(eq(workspaces.id, fixture.workspaceId));
+              archived.resolve(undefined);
+              await releaseArchive.promise;
+            }),
+          );
+          await withTimeout(async () => await archived.promise, {
+            timeoutMs: 3000,
+            label: "archived matter",
+          });
+          const restoring = restoreFixtureVersion({
+            db: restore.db,
+            fixture,
+            audit: recordAuditEvent,
+          });
+          work.push(restoring);
+          await waitForBlockedPid(observer.sql, {
+            waitingPid: restorePid,
+            holdingPid: archivePid,
+          });
+          releaseArchive.resolve(undefined);
+
+          expect(await restoring).toMatchObject({
+            code: 409,
+            response: { code: "workspace_not_active" },
+          });
+          expect(
+            await observer.db.query.entities.findFirst({
+              where: { id: { eq: fixture.entityId } },
+              columns: { currentVersionId: true },
+            }),
+          ).toEqual({ currentVersionId: versionId });
+          expect(
+            await observer.db.$count(
+              entityVersions,
+              eq(entityVersions.entityId, fixture.entityId),
+            ),
+          ).toBe(2);
+        } finally {
+          releaseArchive.resolve(undefined);
+          await Promise.allSettled(work);
           await fixture.cleanup();
         }
       });
