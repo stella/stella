@@ -16,15 +16,26 @@ defaults:
     shell: bash
 
 jobs:
-  probe:
+  rows:
     runs-on: macos-26
-    timeout-minutes: 15
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      # The web build comes from an earlier run.
+      actions: read
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 5
         with:
+          fetch-depth: 20
           persist-credentials: false
+
+      - name: Name the code under test
+        run: |
+          . scripts/safari-runner/target.env
+          git diff --exit-code --stat "$TARGET_COMMIT" HEAD -- . ':!scripts/safari-runner' ':!.github/workflows/safari-runner.yml'
+          echo "code of $TARGET_COMMIT, tree $(git rev-parse "$TARGET_COMMIT^{tree}")"
 
       - name: Trust a certificate made for this job
         run: |
@@ -38,18 +49,110 @@ jobs:
       - name: Allow the driver
         run: sudo safaridriver --enable
 
-      - name: Probe
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: "package.json"
+
+      - name: Install dependencies
+        timeout-minutes: 12
+        run: bash scripts/retry.sh bun ci --ignore-scripts
+        env:
+          NPM_TOKEN: ""
+
+      - name: Install the services
+        timeout-minutes: 12
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: bash scripts/retry.sh brew install --quiet postgresql@18 valkey
+
+      - name: Fetch the storage server
+        timeout-minutes: 12
+        env:
+          ARCHIVE: rustfs-macos-aarch64-v1.1.0.zip
+          DIGEST: 952482d9a68feab924efd9e42ca6c7eecca3235c53f424a1b97a12c63662efb4
+        run: |
+          bash scripts/retry.sh curl --fail --silent --show-error --location \
+            --connect-timeout 20 --max-time 150 --output "$RUNNER_TEMP/$ARCHIVE" \
+            "https://github.com/rustfs/rustfs/releases/download/1.1.0/$ARCHIVE"
+          echo "$DIGEST  $RUNNER_TEMP/$ARCHIVE" | shasum -a 256 --check
+          unzip -q "$RUNNER_TEMP/$ARCHIVE" -d "$RUNNER_TEMP/rustfs"
+          chmod +x "$RUNNER_TEMP/rustfs/rustfs"
+
+      - name: Fetch the web build
+        timeout-minutes: 12
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          . scripts/safari-runner/target.env
+          bash scripts/gh-retry.sh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$WEB_ARTIFACT/zip" > "$RUNNER_TEMP/web.zip"
+
+      - name: Check the web build and set its addresses
+        run: bash scripts/safari-runner/web-build.sh "$RUNNER_TEMP/web.zip"
+
+      - name: Start the services
+        timeout-minutes: 5
+        run: bash scripts/safari-runner/stack.sh
+
+      - name: Prepare the database
         timeout-minutes: 8
         env:
+          NODE_ENV: development
+          STELLA_LOCAL_DEV: "1"
+        run: |
+          cp apps/api/.env.example apps/api/.env
+          content_encryption_key=$(openssl rand -hex 32)
+          echo "::add-mask::$content_encryption_key"
+          echo "CONTENT_ENCRYPTION_KEY=$content_encryption_key" >> "$GITHUB_ENV"
+          export CONTENT_ENCRYPTION_KEY="$content_encryption_key"
+          bun --filter @stll/api generate:capability-runtime
+          bun --filter @stll/api db:migrate
+          bun --filter @stll/api db:seed-test-user
+          bun run --cwd apps/api scripts/seed-e2e-feature-access.ts
+
+      - name: Start the API, the web server and the proxy
+        timeout-minutes: 10
+        env:
           TLS_DIR: ${{ runner.temp }}/tls
+          PROXY_LOG: ${{ runner.temp }}/proxy.log
+        run: |
+          API_FEATURE_ACCESS_GRANTS=$(jq -c .grants .playwright/feature-access.json)
+          export API_FEATURE_ACCESS_GRANTS
+          (
+            cd apps/api
+            NODE_ENV=development STELLA_LOCAL_DEV=1 E2E_DISABLE_AUTH_RATE_LIMIT=true \
+              FEATURE_LEGAL_LISTS=true FEATURE_PUBLIC_KNOWLEDGE=true \
+              nohup bun --port 3001 --preload ./src/dev/register-mock-ai.ts src/server.ts > "$RUNNER_TEMP/api.log" 2>&1 &
+          )
+          (
+            cd apps/web
+            NODE_ENV=production PORT=3000 nohup bun dist/runtime.js > "$RUNNER_TEMP/web.log" 2>&1 &
+          )
+          nohup node scripts/safari-runner/proxy.mjs > "$RUNNER_TEMP/proxy-start.log" 2>&1 &
+          bash scripts/safari-runner/wait-for.sh http 3001 /live
+          bash scripts/safari-runner/wait-for.sh http 3000 /health
+          bash scripts/safari-runner/wait-for.sh https 3444 /live
+          bash scripts/safari-runner/wait-for.sh https 3443 /health
+
+      - name: Sign in
+        timeout-minutes: 5
+        env:
           OUT_DIR: ${{ runner.temp }}/out
-        run: node scripts/safari-runner/probe.mjs
+        run: bun scripts/safari-runner/sign-in.mjs
+
+      - name: Count the protocols
+        if: always()
+        run: |
+          touch "$RUNNER_TEMP/proxy.log"
+          mkdir -p "$RUNNER_TEMP/out"
+          cut -d ' ' -f 2-3 "$RUNNER_TEMP/proxy.log" | sort | uniq -c | tee "$RUNNER_TEMP/out/protocols.txt"
 
       - name: Keep the pictures
         if: always()
         timeout-minutes: 3
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: safari-probe
+          name: safari-rows
           path: ${{ runner.temp }}/out
           retention-days: 1

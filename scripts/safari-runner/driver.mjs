@@ -138,6 +138,17 @@ export const openSafari = async () => {
     click: async (id) => await call("POST", `${at}/element/${id}/click`, {}),
     evaluate: async (source) =>
       await call("POST", `${at}/execute/sync`, { script: source, args: [] }),
+    /** Runs the body of an async function and waits for what it returns. */
+    evaluateAsync: async (source, ...args) =>
+      await call(
+        "POST",
+        `${at}/execute/async`,
+        {
+          script: `const done = arguments[arguments.length - 1]; const args = [...arguments].slice(0, -1); (async () => {${source}})().then((value) => done({ value }), (error) => done({ error: String(error) }));`,
+          args,
+        },
+        60_000,
+      ),
     picture: async (name) => {
       const image = await call("GET", `${at}/screenshot`);
       writeFileSync(`${OUT}/${name}.png`, Buffer.from(image, "base64"));

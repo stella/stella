@@ -1,0 +1,143 @@
+// HTTP/2 over TLS in front of the local web server, API and storage.
+import { createWriteStream, readFileSync } from "node:fs";
+import { Agent, createServer, request as httpRequest } from "node:http";
+import { createSecureServer } from "node:http2";
+
+const CONTROL_PORT = 3445;
+const API_PORT = 3444;
+const STORAGE_HOST = `127.0.0.1:${API_PORT}`;
+// The servers keep the addresses of their example settings.
+const ADDRESSES = [
+  ["https://localhost:3443", "http://localhost:3000"],
+  [`https://localhost:${API_PORT}`, "http://localhost:3001"],
+  [`https://${STORAGE_HOST}`, "http://localhost:9000"],
+];
+const NOT_FORWARDED = new Set([
+  "accept-encoding",
+  "connection",
+  "http2-settings",
+  "keep-alive",
+  "proxy-connection",
+  "te",
+  "transfer-encoding",
+  "upgrade",
+]);
+
+const replaceAll = (text, from, to) => {
+  let result = text;
+  for (const pair of ADDRESSES) {
+    result = result.replaceAll(pair[from], pair[to]);
+  }
+  return result;
+};
+const inward = (text) => replaceAll(text, 0, 1);
+const outward = (text) => replaceAll(text, 1, 0);
+
+const tls = {
+  key: readFileSync(`${process.env.TLS_DIR}/key.pem`),
+  cert: readFileSync(`${process.env.TLS_DIR}/cert.pem`),
+  allowHTTP1: true,
+};
+// Ids and signed addresses stay out of the record.
+const record = createWriteStream(process.env.PROXY_LOG, { flags: "a" });
+const note = (text) =>
+  record.write(`${new Date().toISOString().slice(11, 23)} ${text}\n`);
+const agent = new Agent({ keepAlive: true });
+const cuttable = new Set();
+let cut = false;
+
+const forward = (door, ownPort) => (request, response) => {
+  const authority = request.headers[":authority"] ?? request.headers.host;
+  const storage = authority === STORAGE_HOST;
+  const port = storage ? 9000 : ownPort;
+  const name = storage ? "storage" : door;
+  const headers = { host: `localhost:${port}` };
+  for (const [key, value] of Object.entries(request.headers)) {
+    if (key.startsWith(":") || key === "host" || NOT_FORWARDED.has(key)) {
+      continue;
+    }
+    headers[key] =
+      key === "origin" || key === "referer" ? inward(value) : value;
+  }
+  const back = httpRequest(
+    {
+      host: "localhost",
+      port,
+      method: request.method,
+      path: request.url,
+      headers,
+      agent,
+    },
+    async (answer) => {
+      note(
+        `${name} HTTP/${request.httpVersion} ${request.method} ${answer.statusCode}`,
+      );
+      const sent = {};
+      for (const [key, value] of Object.entries(answer.headers)) {
+        if (!NOT_FORWARDED.has(key)) {
+          sent[key] = typeof value === "string" ? outward(value) : value;
+        }
+      }
+      answer.on("error", () => response.destroy?.());
+      if (!answer.headers["content-type"]?.includes("application/json")) {
+        response.writeHead(answer.statusCode, sent);
+        response.flushHeaders?.();
+        answer.pipe(response);
+        return;
+      }
+      const body = Buffer.from(
+        outward(Buffer.concat(await answer.toArray()).toString("utf8")),
+      );
+      if (answer.statusCode !== 204 && answer.statusCode !== 304) {
+        sent["content-length"] = String(body.length);
+      }
+      response.writeHead(answer.statusCode, sent);
+      response.end(body);
+    },
+  );
+  back.on("error", (error) => {
+    note(`${name} no answer ${error.code}`);
+    if (!response.headersSent) {
+      response.writeHead(502);
+    }
+    response.end();
+  });
+  request.pipe(back);
+  response.on("close", () => back.destroy());
+};
+
+const serve = (door, listen, port) => {
+  const server = createSecureServer(tls, forward(door, port));
+  server.on("connection", (socket) => {
+    if (door !== "api") {
+      return;
+    }
+    if (cut) {
+      socket.destroy();
+      return;
+    }
+    cuttable.add(socket);
+    socket.on("close", () => cuttable.delete(socket));
+  });
+  server.on("secureConnection", (socket) => {
+    note(`${door} agreed protocol ${socket.alpnProtocol || "none"}`);
+    socket.on("error", (error) => note(`${door} socket ${error.code}`));
+  });
+  server.on("sessionError", (error) => note(`${door} session ${error.code}`));
+  server.on("tlsClientError", (error) => note(`${door} tls ${error.code}`));
+  server.listen(listen);
+};
+serve("web", 3443, 3000);
+serve("api", API_PORT, 3001);
+
+// /cut closes the lines to the API and storage, /join lets them in again.
+createServer((request, response) => {
+  cut = request.url === "/cut";
+  if (cut) {
+    for (const socket of cuttable) {
+      socket.destroy();
+    }
+  }
+  note(`control ${request.url}`);
+  response.end("ok");
+}).listen(CONTROL_PORT, "127.0.0.1");
