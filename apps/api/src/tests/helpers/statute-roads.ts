@@ -545,11 +545,7 @@ const mcpContext = ({ caseLawDb, legislationDb }: RoadDbs) => {
 };
 
 /** Search and everything that answers from it: open to an admitted country only. */
-export const searchRoads = ({
-  act = EU_ACT,
-  caseLawDb,
-  legislationDb,
-}: RoadDbs) =>
+const searchRoads = ({ act = EU_ACT, caseLawDb, legislationDb }: RoadDbs) =>
   ({
     search: {
       holds: act.eli,
@@ -651,7 +647,7 @@ export const searchRoads = ({
   }) as const satisfies Record<string, StatuteRoad>;
 
 /** Every public MCP tool that answers with a statute, by its registered name. */
-export const mcpRoads = ({ act = EU_ACT, caseLawDb, legislationDb }: RoadDbs) =>
+const mcpRoads = ({ act = EU_ACT, caseLawDb, legislationDb }: RoadDbs) =>
   ({
     search_legislation: {
       holds: act.eli,
@@ -759,11 +755,7 @@ export const mcpRoads = ({ act = EU_ACT, caseLawDb, legislationDb }: RoadDbs) =>
   }) as const satisfies Record<string, StatuteRoad>;
 
 /** The act's own pages: open once the pages are. */
-export const pageRoads = ({
-  act = EU_ACT,
-  caseLawDb,
-  legislationDb,
-}: RoadDbs) =>
+const pageRoads = ({ act = EU_ACT, caseLawDb, legislationDb }: RoadDbs) =>
   ({
     byId: {
       holds: act.text,
@@ -885,11 +877,7 @@ export const pageRoads = ({
  * document, a library book and its report carry these, and a model may read
  * them, so they hold nothing of the act's own wording.
  */
-export const linkRoads = ({
-  act = EU_ACT,
-  caseLawDb,
-  legislationDb,
-}: RoadDbs) =>
+const linkRoads = ({ act = EU_ACT, caseLawDb, legislationDb }: RoadDbs) =>
   ({
     citedActLink: {
       holds: act.id,
@@ -923,7 +911,7 @@ export const linkRoads = ({
   }) as const satisfies Record<string, StatuteRoad>;
 
 /** What a signed-in person, or a job on their behalf, reads of the act. */
-export const memberRoads = ({ act = EU_ACT, legislationDb }: RoadDbs) =>
+const memberRoads = ({ act = EU_ACT, legislationDb }: RoadDbs) =>
   ({
     /** The signed-in entries read through the public reader, as it stands. */
     memberRead: {
