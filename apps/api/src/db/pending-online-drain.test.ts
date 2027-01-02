@@ -640,7 +640,7 @@ describe("pending online drain, units stopped after they started", () => {
         },
       }));
     await assertProperty(
-      "the pending drain waits an hour longer than the longest busy window",
+      "its wait limit is longer than every window of the gate, the configured ones included",
       fc.property(fc.array(window, { maxLength: 5 }), (windows) => {
         expect(
           pendingOnlineWaitLimitMs(windows.map((entry) => entry.window)),
@@ -858,7 +858,7 @@ describe("pending online drain, units stopped after they started", () => {
       needs: fc.array(fc.boolean(), { minLength: 5, maxLength: 5 }),
     });
     await assertProperty(
-      "a pending drain ends with every unit built or named once, whatever order its units stop, wait, hold and build in and whatever they need",
+      "ends whatever order its units stop, wait, hold and build in, and whatever they need",
       fc.property(
         fc.array(script, { minLength: 1, maxLength: 5 }),
         async (scripts) => {

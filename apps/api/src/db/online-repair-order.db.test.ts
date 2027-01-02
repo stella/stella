@@ -942,7 +942,7 @@ describe("repair dependency graphs", () => {
 
   test("drain and migrate always end, respect dependencies, and account for every repair", async () => {
     await assertProperty(
-      "drain and migrate always end over acyclic repair graphs without running a repair before its needs are complete",
+      "drain and migrate always end, respect dependencies, and account for every repair",
       fc.property(graphArb, async (nodes) => {
         const byName = new Map(nodes.map((node) => [node.name, node]));
 
