@@ -46,6 +46,7 @@ const { ThemeProvider, useTheme, THEMES } = await import("./theme-provider");
 
 afterEach(() => {
   cleanup();
+  document.head.replaceChildren();
   canvasReads.refused = false;
 });
 
