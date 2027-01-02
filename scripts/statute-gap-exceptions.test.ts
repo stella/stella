@@ -249,7 +249,7 @@ const READS_NO_STATUTE: Record<string, string> = {
   "packages/case-law-adapters/src/pl-nsa.ts": "a decision",
 };
 
-const repository = path.join(import.meta.dir, "../../../../..");
+const repository = path.join(import.meta.dir, "..");
 
 /** The exceptions that should have ended, by name, as the lists stand. */
 const overdue = () =>

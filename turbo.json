@@ -2829,6 +2829,9 @@
       "dependsOn": ["transit"],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/apps/api/src/lib/chat/decision-reader-projections.ts",
+        "$TURBO_ROOT$/apps/api/src/lib/chat/legislation-result-projections.ts",
+        "$TURBO_ROOT$/packages/decision-reader/src/cited-provision.tsx",
         "$TURBO_ROOT$/packages/ui/src/styles/theme.css",
         "$TURBO_ROOT$/scripts/generate-us-courts.ts",
         "$TURBO_ROOT$/scripts/generated-artifacts.ts",
