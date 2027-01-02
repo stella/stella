@@ -52,7 +52,12 @@ import {
   registerSharedPublisherGate,
   startDocumentFetchBudget,
 } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
-import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
+import {
+  createCaseLawFreeStorageFloorFromEnv,
+  createCaseLawLoadGovernorFromDb,
+  runIngestionPipeline,
+  verifyCaseLawLoadDatabaseLoginPosture,
+} from "@/api/handlers/case-law/ingestion/pipeline";
 import {
   createReconciliationTurnHealth,
   expireReconciliationContinuations,
@@ -110,8 +115,14 @@ import {
   createCaseLawSource,
   findCaseLawSource,
   ingestionDb,
+  withRunnerRootDatabase,
 } from "../db";
 import { LEGAL_ATLAS_RUNNER_ENV } from "../env";
+import type { CaseLawLoadModeConfig } from "../load-guards";
+import {
+  type ManualWorkOutcome,
+  runManualSelectionWithGuards,
+} from "./case-law-ingest-guards";
 import {
   RECONCILIATION_LOOP_TIMING,
   type ReconciliationSource,
@@ -120,6 +131,7 @@ import {
 } from "./case-law-reconciliation";
 import {
   type RunnableSelection,
+  type RunSelectedCaseLawSourcesOptions,
   storedRawReaderRefusal,
 } from "./case-law-runner-sources";
 import {
@@ -657,6 +669,7 @@ const daysAgoCursor = (days: number): string =>
 type CycleBounds = {
   maxPages?: number | undefined;
   maxDecisions?: number | undefined;
+  loadMode?: CaseLawLoadModeConfig | undefined;
 };
 
 type CycleOptions = CycleBounds & {
@@ -720,6 +733,14 @@ const runOneCycle = async (
             ...(bounds.maxPages !== undefined && { maxPages: bounds.maxPages }),
             ...(bounds.maxDecisions !== undefined && {
               maxDecisions: bounds.maxDecisions,
+            }),
+            ...(bounds.loadMode !== undefined && {
+              freeStorageFloor: createCaseLawFreeStorageFloorFromEnv({
+                minFreeGib: bounds.loadMode.minFreeStorageGib,
+                instanceIdentifier:
+                  LEGAL_ATLAS_RUNNER_ENV.dbLoadGateRdsInstanceIdentifier,
+              }),
+              loadGovernor: createCaseLawLoadGovernorFromDb(ingestionDb),
             }),
           }),
       });
@@ -974,56 +995,89 @@ const runAdapterLoop = async (
     }
   });
 
+const manualOutcomeFromAttempt = (attempt: CycleAttempt): ManualWorkOutcome => {
+  if (attempt.type !== "ran") {
+    return attempt;
+  }
+  if (attempt.cycle.outcome === CYCLE_OUTCOME.PAUSED) {
+    return {
+      type: "ran",
+      outcome: CYCLE_OUTCOME.PAUSED,
+      pauseReason: attempt.cycle.pauseReason,
+    };
+  }
+  return { type: "ran", outcome: attempt.cycle.outcome };
+};
+
 export const runSelectedCaseLawSources = async (
   selection: RunnableSelection,
-  { maxPages, maxDecisions }: CycleBounds,
+  {
+    maxPages,
+    maxDecisions,
+    loadMode,
+    writeErr,
+  }: RunSelectedCaseLawSourcesOptions = {},
 ): Promise<number> => {
-  const selected =
-    selection.type === "manual"
-      ? [selection.source.key]
-      : [
-          ...selection.cycles,
-          ...selection.reconciliation,
-          ...selection.publisherTotals,
-        ].map(({ adapterKey }) => adapterKey);
+  const publisherGate = registerSharedPublisherGate();
+  if (selection.type === "manual") {
+    const { source } = selection;
+    return await runManualSelectionWithGuards({
+      adapterKey: source.key,
+      loadMode,
+      hasStoredRawReader: () => adapterHasStoredRawReader(source.key),
+      checkLogin: async (expectedLogin) => {
+        const verdict = await withRunnerRootDatabase(
+          "loginPosture",
+          async (database) =>
+            await verifyCaseLawLoadDatabaseLoginPosture(
+              database,
+              expectedLogin,
+            ),
+        );
+        return verdict.isOk()
+          ? { ok: true }
+          : { ok: false, message: verdict.error.message };
+      },
+      runWork: async () => {
+        drainOnSigterm();
+        // Independent: separate S3 clients (distinct module-level vars in
+        // apps/api/src/lib/s3.ts), no shared state. runOneCycle depends on
+        // both completing first, so it stays sequential after.
+        await Promise.all([refreshS3(), refreshCorpusS3()]);
+        if (isDraining()) {
+          return { type: "drained" };
+        }
+        const attempt = await runOneCycle(source.key, source.name, {
+          maxPages,
+          maxDecisions,
+          loadMode,
+          publisherGate,
+        });
+        return manualOutcomeFromAttempt(attempt);
+      },
+      writeErr,
+    });
+  }
+
+  if (loadMode !== undefined) {
+    await writeErr?.(
+      "Load mode forbids daemon mode; pass a single source key from CASE_LAW_ONLY_SOURCES",
+    );
+    return 64;
+  }
+
+  const selected = [
+    ...selection.cycles,
+    ...selection.reconciliation,
+    ...selection.publisherTotals,
+  ].map(({ adapterKey }) => adapterKey);
   const withoutReader = [...new Set(selected)].filter(
     (key) => !adapterHasStoredRawReader(key),
   );
   if (withoutReader.length > 0) {
     return panic(withoutReader.map(storedRawReaderRefusal).join("\n"));
   }
-  const publisherGate = registerSharedPublisherGate();
   drainOnSigterm();
-  switch (selection.type) {
-    case "manual": {
-      const { source } = selection;
-      // Independent: separate S3 clients (distinct module-level vars in
-      // apps/api/src/lib/s3.ts), no shared state. runOneCycle depends on
-      // both completing first, so it stays sequential after.
-      await Promise.all([refreshS3(), refreshCorpusS3()]);
-      if (isDraining()) {
-        return 0;
-      }
-      const attempt = await runOneCycle(source.key, source.name, {
-        maxPages,
-        maxDecisions,
-        publisherGate,
-      });
-      if (attempt.type !== "ran") {
-        return 0;
-      }
-      return attempt.cycle.outcome === CYCLE_OUTCOME.COMPLETED ||
-        attempt.cycle.outcome === CYCLE_OUTCOME.PAUSED
-        ? 0
-        : 1;
-    }
-
-    case "daemon":
-      break;
-    default:
-      selection satisfies never;
-      return panic("Unhandled case-law runner mode");
-  }
   // Standing adapters run independent concurrent loops.
   daemonMode = true;
   logInfo("Ingestion daemon started.");

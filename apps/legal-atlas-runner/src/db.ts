@@ -139,3 +139,22 @@ export const createCaseLawSource = async (
     },
     { label: "case-law-source-create", timeoutMs: rootQueryTimeoutMs },
   );
+
+const ROOT_DB_TIMEOUT_LABEL = {
+  loginPosture: "case-law-login-posture",
+} as const;
+
+type RootDbTimeoutKind = keyof typeof ROOT_DB_TIMEOUT_LABEL;
+
+/**
+ * Execute a bounded read on the root pool so startup login-posture checks
+ * share the sanctioned timeout wrapper without duplicating SQL.
+ */
+export const withRunnerRootDatabase = async <T>(
+  kind: RootDbTimeoutKind,
+  run: (database: Pick<typeof rootDb, "execute">) => Promise<T>,
+): Promise<T> =>
+  await withTimeout(async () => await run(rootDb), {
+    label: ROOT_DB_TIMEOUT_LABEL[kind],
+    timeoutMs: rootQueryTimeoutMs,
+  });

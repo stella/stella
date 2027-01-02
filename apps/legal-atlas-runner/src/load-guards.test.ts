@@ -1,0 +1,294 @@
+import { expect, test } from "bun:test";
+import path from "node:path";
+
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+
+import {
+  type CaseLawLoadGuardEnv,
+  parseOnlySources,
+  preDatabaseLoadGuardRefusal,
+  resolveCaseLawLoadMode,
+} from "./load-guards";
+import { storedRawReaderRefusal } from "./runners/case-law-runner-sources";
+
+const INDEX_ENTRY = path.resolve(import.meta.dir, "index.ts");
+
+const COMPLETE_ENV: CaseLawLoadGuardEnv = {
+  onlySourcesRaw: ADAPTER_KEYS.CZ_NSS,
+  ingestRunIdRaw: "run-2027-01-02-a",
+  minFreeStorageGibRaw: "90",
+  expectedLoginRaw: "stella_load_worker",
+};
+
+const spawnCli = async (
+  argv: readonly string[],
+  envOverrides: Record<string, string | undefined>,
+) => {
+  const env: Record<string, string> = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (
+      value !== undefined &&
+      key !== "DATABASE_URL" &&
+      key !== "CASE_LAW_ONLY_SOURCES" &&
+      key !== "CASE_LAW_INGEST_RUN_ID" &&
+      key !== "CASE_LAW_MIN_FREE_STORAGE_GIB" &&
+      key !== "DATABASE_RUNTIME_LOGIN"
+    ) {
+      env[key] = value;
+    }
+  }
+  for (const [key, value] of Object.entries(envOverrides)) {
+    if (value !== undefined) {
+      env[key] = value;
+    }
+  }
+  const child = Bun.spawn(
+    [process.execPath, "--no-env-file", INDEX_ENTRY, ...argv],
+    {
+      env,
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  );
+  const [exitCode, stdout, stderr] = await Promise.all([
+    child.exited,
+    new Response(child.stdout).text(),
+    new Response(child.stderr).text(),
+  ]);
+  return { exitCode, stdout, stderr };
+};
+
+test("parses valid CASE_LAW_ONLY_SOURCES lists and rejects empty, blank, duplicate, or unknown entries", () => {
+  const parsed = parseOnlySources(
+    `${ADAPTER_KEYS.CZ_NSS}, ${ADAPTER_KEYS.CZ_US}`,
+  );
+  expect(parsed.isOk()).toBe(true);
+  expect([...parsed.unwrap()]).toEqual([
+    ADAPTER_KEYS.CZ_NSS,
+    ADAPTER_KEYS.CZ_US,
+  ]);
+
+  for (const invalid of [
+    "",
+    "   ",
+    `${ADAPTER_KEYS.CZ_NSS},`,
+    `,${ADAPTER_KEYS.CZ_NSS}`,
+    `${ADAPTER_KEYS.CZ_NSS},${ADAPTER_KEYS.CZ_NSS}`,
+    "unknown-adapter-key",
+  ]) {
+    expect(parseOnlySources(invalid).isErr()).toBe(true);
+  }
+});
+
+test("enforces complete-or-refuse across all 16 subsets of the four load-mode settings", () => {
+  for (const hasSources of [false, true]) {
+    for (const hasRunId of [false, true]) {
+      for (const hasFloor of [false, true]) {
+        for (const hasLogin of [false, true]) {
+          const env: CaseLawLoadGuardEnv = {
+            ...(hasSources
+              ? { onlySourcesRaw: COMPLETE_ENV.onlySourcesRaw }
+              : {}),
+            ...(hasRunId
+              ? { ingestRunIdRaw: COMPLETE_ENV.ingestRunIdRaw }
+              : {}),
+            ...(hasFloor
+              ? { minFreeStorageGibRaw: COMPLETE_ENV.minFreeStorageGibRaw }
+              : {}),
+            ...(hasLogin
+              ? { expectedLoginRaw: COMPLETE_ENV.expectedLoginRaw }
+              : {}),
+          };
+          const resolved = resolveCaseLawLoadMode([ADAPTER_KEYS.CZ_NSS], env);
+          const startupRefusal = preDatabaseLoadGuardRefusal(
+            ["run", "case-law-ingest", ADAPTER_KEYS.CZ_NSS],
+            env,
+          );
+          const allUnset = !hasSources && !hasRunId && !hasFloor && !hasLogin;
+          const allSet = hasSources && hasRunId && hasFloor && hasLogin;
+          if (allUnset) {
+            expect(resolved.type).toBe("daily");
+            expect(startupRefusal).toBeNull();
+          } else if (allSet) {
+            expect(resolved.type).toBe("load");
+            expect(startupRefusal).toBeNull();
+          } else {
+            expect(resolved.type).toBe("refused");
+            expect(startupRefusal).not.toBeNull();
+          }
+        }
+      }
+    }
+  }
+});
+
+test("rejects every empty or whitespace value across env vars and CLI flags", () => {
+  // Empty env var alone triggers an error instead of falling back to daily mode.
+  for (const partial of [
+    { onlySourcesRaw: "" },
+    { onlySourcesRaw: "   " },
+    { ingestRunIdRaw: "" },
+    { ingestRunIdRaw: "   " },
+    { minFreeStorageGibRaw: "" },
+    { minFreeStorageGibRaw: "   " },
+    { expectedLoginRaw: "" },
+    { expectedLoginRaw: "   " },
+  ] satisfies readonly CaseLawLoadGuardEnv[]) {
+    expect(resolveCaseLawLoadMode([ADAPTER_KEYS.CZ_NSS], partial).type).toBe(
+      "refused",
+    );
+    expect(
+      preDatabaseLoadGuardRefusal(
+        ["run", "case-law-ingest", ADAPTER_KEYS.CZ_NSS],
+        partial,
+      ),
+    ).not.toBeNull();
+  }
+
+  // Empty value alongside the other three valid settings is also an error.
+  for (const key of [
+    "onlySourcesRaw",
+    "ingestRunIdRaw",
+    "minFreeStorageGibRaw",
+    "expectedLoginRaw",
+  ] as const) {
+    expect(
+      resolveCaseLawLoadMode([ADAPTER_KEYS.CZ_NSS], {
+        ...COMPLETE_ENV,
+        [key]: "",
+      }).type,
+    ).toBe("refused");
+    expect(
+      resolveCaseLawLoadMode([ADAPTER_KEYS.CZ_NSS], {
+        ...COMPLETE_ENV,
+        [key]: "   ",
+      }).type,
+    ).toBe("refused");
+  }
+
+  // Empty CLI flags are errors even when env vars carry valid values.
+  for (const argv of [
+    [ADAPTER_KEYS.CZ_NSS, "--run-id", ""],
+    [ADAPTER_KEYS.CZ_NSS, "--run-id", "   "],
+    [ADAPTER_KEYS.CZ_NSS, "--run-id="],
+    [ADAPTER_KEYS.CZ_NSS, "--run-id"],
+    [ADAPTER_KEYS.CZ_NSS, "--min-free-storage-gib", ""],
+    [ADAPTER_KEYS.CZ_NSS, "--min-free-storage-gib", "   "],
+    [ADAPTER_KEYS.CZ_NSS, "--min-free-storage-gib="],
+    [ADAPTER_KEYS.CZ_NSS, "--min-free-storage-gib"],
+  ]) {
+    expect(resolveCaseLawLoadMode(argv, COMPLETE_ENV).type).toBe("refused");
+  }
+});
+
+test("accepts CLI flags for run id and storage floor when paired with allowlist and expected login", () => {
+  const resolved = resolveCaseLawLoadMode(
+    [
+      ADAPTER_KEYS.CZ_NSS,
+      "--run-id",
+      "run-cli-1",
+      "--min-free-storage-gib",
+      "90.5",
+    ],
+    {
+      onlySourcesRaw: ADAPTER_KEYS.CZ_NSS,
+      expectedLoginRaw: "stella_load_worker",
+    },
+  );
+  expect(resolved).toEqual({
+    type: "load",
+    config: {
+      allowedSources: new Set([ADAPTER_KEYS.CZ_NSS]),
+      runId: "run-cli-1",
+      minFreeStorageGib: 90.5,
+      expectedLogin: "stella_load_worker",
+    },
+  });
+});
+
+test("refuses daemon mode, unlisted sources, and other runners when load-mode settings are set", () => {
+  expect(resolveCaseLawLoadMode([], COMPLETE_ENV).type).toBe("refused");
+  expect(resolveCaseLawLoadMode([ADAPTER_KEYS.CZ_US], COMPLETE_ENV).type).toBe(
+    "refused",
+  );
+  expect(
+    preDatabaseLoadGuardRefusal(["run", "eu-ecj-refetch"], {
+      onlySourcesRaw: ADAPTER_KEYS.CZ_NSS,
+    }),
+  ).not.toBeNull();
+  expect(preDatabaseLoadGuardRefusal(["smoke"], COMPLETE_ENV)).toBeNull();
+  expect(preDatabaseLoadGuardRefusal(["list"], COMPLETE_ENV)).toBeNull();
+});
+
+test("ordinary daily mode without load settings is unchanged", () => {
+  expect(resolveCaseLawLoadMode([], {}).type).toBe("daily");
+  expect(resolveCaseLawLoadMode([ADAPTER_KEYS.CZ_NSS], {}).type).toBe("daily");
+  expect(
+    resolveCaseLawLoadMode([ADAPTER_KEYS.CZ_NSS, "--max-pages", "2"], {}).type,
+  ).toBe("daily");
+  expect(
+    preDatabaseLoadGuardRefusal(["run", "case-law-ingest"], {}),
+  ).toBeNull();
+  expect(
+    preDatabaseLoadGuardRefusal(
+      ["run", "case-law-ingest", ADAPTER_KEYS.CZ_NSS],
+      {},
+    ),
+  ).toBeNull();
+});
+
+test("CLI refuses partial or empty load config before opening DB, and orders source list ahead of stored-raw reader refusal", async () => {
+  // Missing expected login -> exit 64 before DB open.
+  const missingLogin = await spawnCli(
+    ["run", "case-law-ingest", ADAPTER_KEYS.CZ_NSS],
+    {
+      CASE_LAW_ONLY_SOURCES: ADAPTER_KEYS.CZ_NSS,
+      CASE_LAW_INGEST_RUN_ID: "run-1",
+      CASE_LAW_MIN_FREE_STORAGE_GIB: "90",
+    },
+  );
+  expect(missingLogin.exitCode).toBe(64);
+  expect(missingLogin.stderr).toContain("DATABASE_RUNTIME_LOGIN");
+
+  // Empty run id -> exit 64 before DB open.
+  const emptyRunId = await spawnCli(
+    ["run", "case-law-ingest", ADAPTER_KEYS.CZ_NSS],
+    {
+      CASE_LAW_ONLY_SOURCES: ADAPTER_KEYS.CZ_NSS,
+      CASE_LAW_INGEST_RUN_ID: "",
+      CASE_LAW_MIN_FREE_STORAGE_GIB: "90",
+      DATABASE_RUNTIME_LOGIN: "stella_load_worker",
+    },
+  );
+  expect(emptyRunId.exitCode).toBe(64);
+  expect(emptyRunId.stderr).toContain("CASE_LAW_INGEST_RUN_ID");
+
+  // Source without stored-raw reader outside allowlist -> list refusal wins first (exit 64).
+  const unlistedWithoutReader = await spawnCli(
+    ["run", "case-law-ingest", ADAPTER_KEYS.AT_FINDOK],
+    {
+      CASE_LAW_ONLY_SOURCES: ADAPTER_KEYS.AT_COURTS,
+      CASE_LAW_INGEST_RUN_ID: "run-1",
+      CASE_LAW_MIN_FREE_STORAGE_GIB: "90",
+      DATABASE_RUNTIME_LOGIN: "stella_load_worker",
+    },
+  );
+  expect(unlistedWithoutReader.exitCode).toBe(64);
+  expect(unlistedWithoutReader.stderr).toContain("CASE_LAW_ONLY_SOURCES");
+
+  // Source without stored-raw reader inside allowlist with complete load config ->
+  // passes list check, then stops at stored-raw reader refusal (exit 1) before DB open.
+  const listedWithoutReader = await spawnCli(
+    ["run", "case-law-ingest", ADAPTER_KEYS.AT_FINDOK],
+    {
+      CASE_LAW_ONLY_SOURCES: ADAPTER_KEYS.AT_FINDOK,
+      CASE_LAW_INGEST_RUN_ID: "run-1",
+      CASE_LAW_MIN_FREE_STORAGE_GIB: "90",
+      DATABASE_RUNTIME_LOGIN: "stella_load_worker",
+    },
+  );
+  expect(listedWithoutReader.exitCode).toBe(1);
+  expect(listedWithoutReader.stderr.trim()).toBe(
+    storedRawReaderRefusal(ADAPTER_KEYS.AT_FINDOK),
+  );
+});
