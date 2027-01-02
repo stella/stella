@@ -36,13 +36,13 @@ import { hasReadableAst } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 
 import {
+  type CitationSourceKey,
+  citingDecisionIdentityForSource,
+  type DecisionCitationExtraction,
+  type DecisionCitationRejection,
   decisionIdentifiersFromMetadata,
   extractDecisionCitations,
   normalizeDecisionIdentifierIn,
-} from "@/api/handlers/case-law/ingestion/citation-extractor";
-import type {
-  DecisionCitationExtraction,
-  DecisionCitationRejection,
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { withoutSelfCitations } from "@/api/handlers/case-law/ingestion/pipeline/citations";
 import type {
@@ -71,6 +71,7 @@ type DecisionProjectionInput = {
   metadataUrlSchema?: unknown;
   result: IngestionResult;
   sourceId: SafeId<"caseLawSource">;
+  sourceKey: CitationSourceKey;
 };
 
 /** The writer contract without the head-matter order rule, with content. */
@@ -251,12 +252,18 @@ const preparedCitationMetadata = (
 export const readDocumentCitations = ({
   citationScopes,
   country,
+  decisionNumber,
+  decisionYear,
   documentAst,
   language,
   sections,
+  sourceKey,
 }: Pick<IngestionResult, "citationScopes" | "country" | "language"> & {
+  decisionNumber?: number | undefined;
+  decisionYear?: number | undefined;
   documentAst: IngestionResult["documentAst"] | null;
   sections: ReturnType<typeof decisionSections>;
+  sourceKey: CitationSourceKey;
 }): Result<DecisionCitationExtraction, DecisionCitationRejection> => {
   if (citationScopes && !hasPreparedUsableAst(documentAst)) {
     return Result.err(
@@ -270,6 +277,9 @@ export const readDocumentCitations = ({
   return extractDecisionCitations({
     country,
     language,
+    sourceKey,
+    decisionYear,
+    decisionNumber,
     sections: sections.map(({ index, text }) => ({
       index,
       text,
@@ -288,7 +298,11 @@ export const readDocumentCitations = ({
 const prepareDecisionResult = ({
   metadataUrlSchema,
   result,
-}: Pick<DecisionProjectionInput, "metadataUrlSchema" | "result">): Result<
+  sourceKey,
+}: Pick<
+  DecisionProjectionInput,
+  "metadataUrlSchema" | "result" | "sourceKey"
+>): Result<
   {
     citations: DecisionCitationExtraction["citations"];
     /** The metadata before it is made plain text, as the write keys it. */
@@ -300,9 +314,16 @@ const prepareDecisionResult = ({
   DecisionCitationRejection | PlainTextError
 > => {
   const sections = decisionSections(result);
+  const { decisionYear, decisionNumber } = citingDecisionIdentityForSource(
+    sourceKey,
+    result,
+  );
   const extraction = readDocumentCitations({
     country: result.country,
     language: result.language,
+    sourceKey,
+    decisionYear,
+    decisionNumber,
     sections,
     documentAst: result.documentAst,
     citationScopes: result.citationScopes,
@@ -336,6 +357,7 @@ export const planDecisionProjection = ({
   metadataUrlSchema,
   result,
   sourceId,
+  sourceKey,
   onCitations,
 }: DecisionProjectionInput & {
   /** Told the citations the document makes, as soon as they are read. */
@@ -354,7 +376,11 @@ export const planDecisionProjection = ({
   },
   DecisionCitationRejection | PlainTextError | UnpersistableDecisionFieldError
 > => {
-  const prepared = prepareDecisionResult({ metadataUrlSchema, result });
+  const prepared = prepareDecisionResult({
+    metadataUrlSchema,
+    result,
+    sourceKey,
+  });
   if (Result.isError(prepared)) {
     return Result.err(prepared.error);
   }

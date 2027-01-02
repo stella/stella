@@ -1692,6 +1692,7 @@ if (!databaseUrl || !runPostgresTests) {
           scopedDb: ingestionDb,
           country: current.country,
           identity: plan.input,
+          sourceKey: "cz-ns",
           stored: {
             identity: {
               caseNumber: current.caseNumber,

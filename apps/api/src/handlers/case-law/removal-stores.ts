@@ -28,6 +28,7 @@ import {
   caseLawStatuteCitationMemberships,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { italianWithdrawalArchive } from "@/api/handlers/case-law/ingestion/italian-delivery";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { settleReopenedCitations } from "@/api/lib/case-law/citation-resolution";
@@ -380,6 +381,10 @@ const retainedMetadata = (
     first && identifiers ? [first, ...identifiers.slice(1)] : undefined,
   );
   if (event === "withdrawal") {
+    const archive = italianWithdrawalArchive(metadata["italianArchive"]);
+    if (archive) {
+      retained["italianArchive"] = archive;
+    }
     // A second removal must still find this holder until its rebuild commits.
     // Only the publisher IDs participate in discovery, never the source URLs.
     const composed = metadata[DOCUMENT_SUPPLEMENTS_METADATA_KEY];

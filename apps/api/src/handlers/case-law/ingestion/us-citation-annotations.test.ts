@@ -48,6 +48,7 @@ const documentOf = (blocks: Block[]): DocumentAst => ({
 const extract = (ast: DocumentAst) => {
   const result = extractDecisionCitations({
     country: "USA",
+    sourceKey: "us-courtlistener",
     sections: [],
     documentAst: ast,
     citationScopes: [

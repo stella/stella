@@ -105,6 +105,7 @@ export const replacementFixture = (
     const { preparedResult, preparedMetadata } = planDecisionProjection({
       result: observed,
       sourceId,
+      sourceKey: "cz-ns",
       metadataUrlSchema,
       languageIdentity,
     }).unwrap();

@@ -5,6 +5,7 @@ import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-ty
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import { caseLawDecisionIdentifiers, caseLawDecisions } from "@/api/db/schema";
+import { parseDatabaseCitationSourceKey } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import {
   findIdentityRowTx,
   persistedSourceDocumentIdOf,
@@ -43,7 +44,10 @@ export const storeIngestedProjection = async ({
   scopedDb: ScopedDb;
   sourceId: SafeId<"caseLawSource">;
 }): Promise<void> => {
-  const { languageIdentity } = await readSourceContract(sourceId, scopedDb);
+  const { adapterKey, languageIdentity } = await readSourceContract(
+    sourceId,
+    scopedDb,
+  );
   const observation = readObservedDecision({ input: result });
   if (Result.isError(observation)) {
     panic("A fixture's observation must be one the writer accepts", {
@@ -56,6 +60,11 @@ export const storeIngestedProjection = async ({
     languageIdentity,
     result: observed,
     sourceId,
+    sourceKey: parseDatabaseCitationSourceKey(
+      adapterKey,
+      "case-law-ingested-row",
+      id,
+    ),
   });
   if (Result.isError(projected)) {
     panic("A fixture's observation must be one the writer plans", {

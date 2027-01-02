@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] Italian Constitutional Court citation extraction is gated on the it-constitutional source key; all other sources are unchanged.
 // parser-output-unchanged: [case-law-citations] Only matter text opts into occurrence spans before decision-level deduplication.
 // parser-output-unchanged: [case-law-reviews] The decision section path retains its original patterns and aggregation.
 // parser-output-unchanged: [case-law-citations] Appending identifiers individually preserves their order before normalization.
@@ -10,6 +11,7 @@
 // parser-output-unchanged: [case-law-reviews] a competition authority decision number is cited as a reference number; reviews read only CZE dockets.
 import { panic, Result } from "better-result";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import {
   DECISION_DASH_CLASS_SOURCE,
   DECISION_DOCKET_GRAMMARS,
@@ -36,10 +38,17 @@ import {
 } from "@stll/api-contract/us-reporter-citation";
 import type { CitationOpinionScope } from "@stll/case-law-ingestion-core/ingestion-types";
 import {
+  ADAPTER_KEYS,
+  type AdapterKey,
+  IMPORT_SOURCE_KEYS,
+  type ImportSourceKey,
+} from "@stll/case-law-ingestion-core/parser-registry.gen";
+import {
   type CitationScopeIndex,
   type CitationScopesRejectedError,
   indexCitationScopes,
 } from "@stll/case-law-parsers/citation-scopes";
+import { extractItalianConstitutionalCitations } from "@stll/case-law-parsers/it-constitutional-citations";
 import { pushEach } from "@stll/collections";
 import {
   CZ_FILE_NUMBER_PREFIX_SOURCE,
@@ -102,6 +111,7 @@ import {
   primaryDecisionIdentifier,
   primaryReferenceIsDocket,
 } from "@/api/lib/legal-search/decision-primary-reference";
+import { logger } from "@/api/lib/observability/logger";
 
 /**
  * Extracted citation reference found in decision text.
@@ -2335,6 +2345,120 @@ const storageBoundedCitationMatch = ({
   };
 };
 
+export const CITATION_SOURCE_NONE = "none" as const;
+
+export type KnownCitationSourceKey = AdapterKey | ImportSourceKey;
+
+/**
+ * The source of a citing decision: a known adapter or import key, or
+ * `"none"` ONLY when reading text that belongs to no court source.
+ *
+ * Required on decision-level citation entry points so omitting or
+ * misspelling a source key is a compile-time error.
+ */
+export type CitationSourceKey =
+  KnownCitationSourceKey | typeof CITATION_SOURCE_NONE | "unregistered";
+
+const KNOWN_CITATION_SOURCE_KEYS: readonly KnownCitationSourceKey[] = [
+  ...Object.values(ADAPTER_KEYS),
+  ...Object.values(IMPORT_SOURCE_KEYS),
+];
+
+export const parseCitationSourceKey = (
+  raw: string,
+): KnownCitationSourceKey | null =>
+  KNOWN_CITATION_SOURCE_KEYS.find((key) => key === raw) ?? null;
+
+/**
+ * Parse a `case_law_sources.adapter_key` column read from a database row.
+ * Never silently downgrades an unknown key to `"none"`: emits a structured
+ * warning so a renamed or unregistered source is immediately visible.
+ */
+export const parseDatabaseCitationSourceKey = (
+  raw: string,
+  caller: string,
+  decisionId?: string,
+): CitationSourceKey => {
+  const known = parseCitationSourceKey(raw);
+  if (known !== null) {
+    return known;
+  }
+  logger.warn("Unknown citation source key on database row", {
+    unknownSourceCount: 1,
+    sourceKey: raw,
+    caller,
+    ...(decisionId === undefined ? {} : { decisionId }),
+  });
+  return "unregistered";
+};
+
+const IT_CONSTITUTIONAL_CASE_NUMBER_RE = /^[SO]\s+(\d+)\/(\d{4})$/u;
+const IT_CONSTITUTIONAL_SOURCE_ID_RE = /^(\d{4}):(\d+):[SO]$/u;
+
+export type CitingDecisionIdentity = {
+  caseNumber?: string | null | undefined;
+  sourceDocumentId?: string | null | undefined;
+};
+
+/** Extract citing year and number for `it-constitutional` from stored identity fields. */
+const italianConstitutionalDecisionIdentity = ({
+  caseNumber,
+  sourceDocumentId,
+}: CitingDecisionIdentity): {
+  decisionYear?: number;
+  decisionNumber?: number;
+} => {
+  const fromCase = caseNumber
+    ? IT_CONSTITUTIONAL_CASE_NUMBER_RE.exec(caseNumber.trim())
+    : null;
+  if (fromCase?.[1] && fromCase[2]) {
+    const decisionNumber = parseIntegerToken(fromCase[1]).unwrapOr(0);
+    const decisionYear = parseIntegerToken(fromCase[2]).unwrapOr(0);
+    if (decisionNumber > 0 && decisionYear >= 1956) {
+      return { decisionYear, decisionNumber };
+    }
+  }
+  const fromId = sourceDocumentId
+    ? IT_CONSTITUTIONAL_SOURCE_ID_RE.exec(sourceDocumentId.trim())
+    : null;
+  if (fromId?.[1] && fromId[2]) {
+    const decisionYear = parseIntegerToken(fromId[1]).unwrapOr(0);
+    const decisionNumber = parseIntegerToken(fromId[2]).unwrapOr(0);
+    if (decisionNumber > 0 && decisionYear >= 1956) {
+      return { decisionYear, decisionNumber };
+    }
+  }
+  return {};
+};
+
+/**
+ * Derive source-specific citing year and number from a decision's stored
+ * identity. For `it-constitutional`, logs a warning when year or number is
+ * absent so disabled self/future citation filtering is never silent.
+ */
+export const citingDecisionIdentityForSource = (
+  sourceKey: CitationSourceKey,
+  identity: CitingDecisionIdentity,
+): { decisionYear?: number; decisionNumber?: number } => {
+  if (sourceKey !== ADAPTER_KEYS.IT_CONSTITUTIONAL) {
+    return {};
+  }
+  const parsed = italianConstitutionalDecisionIdentity(identity);
+  if (
+    parsed.decisionYear === undefined ||
+    parsed.decisionNumber === undefined
+  ) {
+    logger.warn(
+      "Missing citing year or number for it-constitutional; self and future citation filtering inactive",
+      {
+        caseNumber: identity.caseNumber ?? null,
+        sourceDocumentId: identity.sourceDocumentId ?? null,
+      },
+    );
+  }
+  return parsed;
+};
+
 type ExtractCitationsOptions = {
   /**
    * The text's language, which settles the one word whose meaning differs
@@ -2342,6 +2466,60 @@ type ExtractCitationsOptions = {
    * in Spanish). Without it the word joins, which never invents a case.
    */
   language?: string | undefined;
+  /**
+   * Canonical adapter/source key when known (e.g. `it-constitutional`), or
+   * `"none"` when reading text without a court source.
+   */
+  sourceKey?: CitationSourceKey | undefined;
+  /** Citing decision year when known, used to filter future/self citations. */
+  decisionYear?: number | undefined;
+  /** Citing decision number when known, used to filter self citations. */
+  decisionNumber?: number | undefined;
+};
+
+const appendItalianConstitutionalCitations = (
+  sections: readonly { index: number; text: string }[],
+  base: ExtractedCitation[],
+  {
+    decisionYear,
+    decisionNumber,
+  }: {
+    decisionYear?: number | undefined;
+    decisionNumber?: number | undefined;
+  } = {},
+): ExtractedCitation[] => {
+  const seen = new Set(
+    base.map(
+      ({ identifierType, identifierValue }) =>
+        `${identifierType}:${normalizeDecisionIdentifierValue(identifierType, identifierValue)}`,
+    ),
+  );
+  const out = [...base];
+  for (const item of extractItalianConstitutionalCitations(sections, {
+    decisionYear,
+    decisionNumber,
+  })) {
+    const key = `${item.identifierType}:${normalizeDecisionIdentifierValue(item.identifierType, item.identifierValue)}`;
+    if (seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    // ECLI:IT:COST:<year>:<number> is unique across sentenze and ordinanze
+    // and carries its own IT country segment; DB CHECK hints are Czech/Slovak/
+    // Hungarian/CJEU only, and CitationCourtCountry is CSK/CZE/SVK only.
+    out.push({
+      citationText: item.citationText,
+      sectionIndex: item.sectionIndex,
+      citedDecisionTypeHint: null,
+      identifierType: item.identifierType,
+      identifierValue: item.identifierValue,
+      citedCourtHint: null,
+      citedCourtCountry: null,
+      citedSheetNumber: null,
+      citedDecisionDate: null,
+    });
+  }
+  return out;
 };
 
 /**
@@ -2353,8 +2531,22 @@ type ExtractCitationsOptions = {
  */
 export const extractCitations = (
   sections: { index: number; text: string }[],
-  { language }: ExtractCitationsOptions = {},
-): ExtractedCitation[] => citationsOf(sections, language);
+  {
+    language,
+    sourceKey,
+    decisionYear,
+    decisionNumber,
+  }: ExtractCitationsOptions = {},
+): ExtractedCitation[] => {
+  const base = citationsOf(sections, language);
+  if (sourceKey === ADAPTER_KEYS.IT_CONSTITUTIONAL) {
+    return appendItalianConstitutionalCitations(sections, base, {
+      decisionYear,
+      decisionNumber,
+    });
+  }
+  return base;
+};
 
 /**
  * Where a cue types a reference in `text` as something other than a docket,
@@ -2743,10 +2935,27 @@ export const locateDecisionCitations = (
 /** These identities use whole decision sections for the cue and ECLI pin. */
 export const extractContextualCitationIdentities = (
   sections: readonly { index: number; text: string }[],
-  { country, language }: { country: string; language?: string | undefined },
+  {
+    country,
+    language,
+    sourceKey,
+    decisionYear,
+    decisionNumber,
+  }: {
+    country: string;
+    language?: string | undefined;
+    sourceKey: CitationSourceKey;
+    decisionYear?: number | undefined;
+    decisionNumber?: number | undefined;
+  },
 ): ExtractedCitation[] => {
   if (!readsUsReporterCitations(country)) {
-    return extractCitations([...sections], { language });
+    return extractCitations([...sections], {
+      language,
+      sourceKey,
+      decisionYear,
+      decisionNumber,
+    });
   }
   return citationsOf([...sections], language, {
     patterns: CROSS_JURISDICTION_TYPED_PATTERNS,
@@ -2829,6 +3038,12 @@ export type ExtractDecisionCitationsOptions = {
   country: string;
   /** The decision's language as stored on its row, when known. */
   language?: string | undefined;
+  /** Canonical adapter/source key, or `"none"` when reading text without a source. */
+  sourceKey: CitationSourceKey;
+  /** Citing decision year when known. */
+  decisionYear?: number | undefined;
+  /** Citing decision number when known. */
+  decisionNumber?: number | undefined;
   sections: readonly { index: number; text: string }[];
   documentAst?: DocumentAst | undefined;
   citationScopes?: readonly CitationOpinionScope[] | undefined;
@@ -2886,6 +3101,9 @@ const extractCitationsFromDocument = ({
   citationDocument,
   country,
   language,
+  sourceKey,
+  decisionYear,
+  decisionNumber,
   sections,
 }: Omit<ExtractDecisionCitationsOptions, "documentAst"> & {
   citationDocument: CitationDocument<DocumentAst> | undefined;
@@ -2903,6 +3121,9 @@ const extractCitationsFromDocument = ({
       citations: extractContextualCitationIdentities(sections, {
         country,
         language,
+        sourceKey,
+        decisionYear,
+        decisionNumber,
       }),
       occurrences: [],
       documentAst: undefined,
@@ -2931,7 +3152,11 @@ const extractCitationsFromDocument = ({
   return Result.ok({
     citations: [
       ...citedDecisions.map(extractedCitationOf),
-      ...extractContextualCitationIdentities(sections, { country, language }),
+      ...extractContextualCitationIdentities(sections, {
+        country,
+        language,
+        sourceKey,
+      }),
     ],
     occurrences,
     documentAst: extracted.value.documentAst,

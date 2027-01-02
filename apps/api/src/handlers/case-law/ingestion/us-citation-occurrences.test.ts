@@ -78,6 +78,7 @@ const extract = (
 ): DecisionCitationExtraction => {
   const result = extractDecisionCitations({
     country: "USA",
+    sourceKey: "us-courtlistener",
     sections: blocks.map((block, index) => ({ index, text: block.plainText })),
     documentAst: {
       ...documentOf(blocks),
@@ -103,6 +104,7 @@ test("US extraction reads the same contextual EU and authority identifiers", () 
   const czech = extractDecisionCitations({
     country: "CZE",
     language: "en",
+    sourceKey: "cz-ns",
     sections: [{ index: 0, text: block.plainText }],
   });
   const targets = new Set(["C‑493/10", "AT.99991", "ÚOHS-R0901/2026/VZ"]);
@@ -591,6 +593,7 @@ describe("scopes", () => {
     for (const [defect, citationScopes] of Object.entries(cases)) {
       const result = extractDecisionCitations({
         country: "USA",
+        sourceKey: "us-courtlistener",
         sections: [],
         documentAst: documentOf(blocks),
         citationScopes,
@@ -607,6 +610,7 @@ describe("scopes", () => {
   test("rejects a scope missing its boundary declaration", () => {
     const result = extractDecisionCitations({
       country: "USA",
+      sourceKey: "us-courtlistener",
       sections: [],
       documentAst: documentOf([paragraph("a", "Id."), paragraph("b", "x")]),
       citationScopes: JSON.parse('[{"opinionId":"o","blockIds":["a"]}]'),
@@ -630,6 +634,7 @@ describe("reading the text", () => {
     ];
     const result = extractDecisionCitations({
       country: "USA",
+      sourceKey: "us-courtlistener",
       sections: [
         { index: 4, text: `${text}\n\n${text}` },
         { index: 9, text },
@@ -758,6 +763,7 @@ describe("bounds", () => {
     const text = `347 U.S. 483. ${"Id. ".repeat(US_CITATION_OCCURRENCE_LIMIT)}`;
     const result = extractDecisionCitations({
       country: "USA",
+      sourceKey: "us-courtlistener",
       sections: [],
       documentAst: documentOf([paragraph("p", text)]),
     });
@@ -771,6 +777,7 @@ describe("a reporter-citing decision without an AST", () => {
   test("is reported unread, not as citing nothing", () => {
     const result = extractDecisionCitations({
       country: "USA",
+      sourceKey: "us-courtlistener",
       sections: [{ index: 0, text: "347 U.S. 483." }],
     });
     expect(Result.isOk(result) ? result.value.reading : null).toEqual({
@@ -792,7 +799,11 @@ describe("other countries", () => {
       },
     ];
     for (const country of ["CZE", "POL", "SVK"]) {
-      const result = extractDecisionCitations({ country, sections });
+      const result = extractDecisionCitations({
+        country,
+        sourceKey: "none",
+        sections,
+      });
       expect(Result.isOk(result) ? result.value : null).toEqual({
         citations: extractCitations(sections),
         occurrences: [],

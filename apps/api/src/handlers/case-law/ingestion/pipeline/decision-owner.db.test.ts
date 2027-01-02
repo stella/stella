@@ -37,6 +37,7 @@ import type { ScopedDb } from "@/api/db/safe-db";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   CASE_LAW_DECISION_ALIAS_PAIR_KIND,
+  caseLawCitations,
   caseLawDecisionAliases,
   caseLawDecisionAliasMovedIdentities,
   type CaseLawDecisionAliasPairKind,
@@ -54,7 +55,11 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { buildCzNsSbirkaDecision } from "@/api/handlers/case-law/ingestion/adapters/cz-ns-sbirka";
-import { buildItalianDecision as uncheckedBuildItalianDecision } from "@/api/handlers/case-law/ingestion/adapters/it-constitutional";
+import {
+  buildItalianDecision as uncheckedBuildItalianDecision,
+  itConstitutionalAdapter,
+} from "@/api/handlers/case-law/ingestion/adapters/it-constitutional";
+import { parseDatabaseCitationSourceKey } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import {
   processDecision,
   processRecoveredDecision,
@@ -93,6 +98,14 @@ import {
   DECISION_ROW_WRITE_STATUS,
   FOREIGN_OWNER,
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
+import {
+  CASE_LAW_REPLAY_SCOPE,
+  replayCaseLawSource,
+} from "@/api/handlers/case-law/ingestion/replay";
+import {
+  DOCUMENT_REMOVAL,
+  withdrawCaseLawDecisionDocument,
+} from "@/api/handlers/case-law/withdraw-document";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { DECISION_DATE_OBSERVATION_METADATA_KEY } from "@/api/lib/case-law/decision-date-observation-metadata";
@@ -109,6 +122,7 @@ import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { keepsRulingIdentity } from "@/api/lib/case-law/ruling-identity-match";
 import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
 import { caseLawSearchableText } from "@/api/lib/legal-search/case-law-searchable-text";
+import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { readCaseLawMaterialIdentifiersTx } from "@/api/lib/legal-search/corpus-index-projection-materials";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
 import { openRawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
@@ -118,8 +132,12 @@ import {
   italianConstitutionalFixture,
 } from "@/api/tests/helpers/case-law-enrolled-fixtures";
 import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
-import { createTestPglite } from "@/api/tests/pglite-test-db";
+import {
+  createIngestionRoleScopedDb,
+  createTestPglite,
+} from "@/api/tests/pglite-test-db";
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
@@ -1173,7 +1191,10 @@ describe("an observation reaching another source's decision", () => {
       identity.existing ?? panic("The owner's decision must be stored");
     const plan = (
       await planDecisionWrite({
-        adapterKey: foreign.adapterKey,
+        adapterKey: parseDatabaseCitationSourceKey(
+          foreign.adapterKey,
+          "decision-owner.db.test",
+        ),
         languageIdentity: languageIdentityForAdapter(foreign.adapterKey),
         result: observed.observed,
         existing,
@@ -3025,16 +3046,198 @@ test("a stored input whose row is gone reserves no identity for it", async () =>
   expect(await identityOwner(sourceId, sourceDocumentId)).toEqual([]);
 });
 
+test.each(["old first", "new first"])(
+  "Italian archive delivery order protects the later text and withdrawal (%s)",
+  async (order) => {
+    const ingestionDb = createIngestionRoleScopedDb(db);
+    const fake = startFakeS3();
+    try {
+      const { id: sourceId } = await createSource(
+        "Italian delivery",
+        sourceContractForAdapter(ADAPTER_KEYS.IT_CONSTITUTIONAL),
+      );
+      const fields = italianConstitutionalFixture().rawFieldValues;
+      const xml = fields?.["decisionXml"];
+      const massimeXml = fields?.["massimeXml"];
+      if (typeof xml !== "string" || typeof massimeXml !== "string") {
+        panic("Missing Italian recording");
+      }
+      const delivery = (pronunce: number, massime: number, visible: boolean) =>
+        buildItalianDecision({
+          period: "1956_1980",
+          asOf: "2026-12-19",
+          massimeXml,
+          decisionXml: xml.replace("</dispositivo>", () =>
+            visible
+              ? " Nominativo visibile. Sentenza n. 2 del 1956.</dispositivo>"
+              : " [omesso]</dispositivo>",
+          ),
+          retrieval: {
+            retrievedAt: "2026-12-30T12:00:00.000Z",
+            pronunceSha256: (visible ? "a" : "b").repeat(64),
+            massimeSha256: "c".repeat(64),
+            modifiedAt: { pronunce, massime },
+          },
+        }).unwrap();
+      let sequence = 0;
+      const read = async (input: IngestionResult) => {
+        sequence++;
+        (
+          await processDecision({
+            input,
+            sourceId,
+            scopedDb: ingestionDb,
+            corpus,
+            observedAt: new Date(Date.UTC(2026, 11, 30, 12, 0, sequence)),
+            observationOrder: BigInt(sequence),
+          })
+        ).unwrap();
+        return await onlyRow(sourceId);
+      };
+      const old = delivery(1, 1, true);
+      const newer = delivery(2, 2, false);
+      if (order === "old first") {
+        expect((await read(old)).fulltext).toContain("Nominativo visibile");
+      }
+      const hidden = await read(newer);
+      expect(hidden.fulltext).toContain("[omesso]");
+      for (const candidate of [
+        old,
+        newer,
+        delivery(2, 2, true),
+        delivery(3, 1, true),
+        delivery(1, 3, true),
+      ]) {
+        const stored = await read(candidate);
+        expect(stored.fulltext).toBe(hidden.fulltext);
+        expect(stored.metadata).toMatchObject({
+          italianArchive: {
+            source: { retrieval: { modifiedAt: { pronunce: 2, massime: 2 } } },
+          },
+        });
+      }
+      // Updating the clock must not depend on a change to this decision's XML.
+      const advanced = await read(delivery(4, 4, false));
+      expect(advanced.metadata).toMatchObject({
+        italianArchive: {
+          source: { retrieval: { modifiedAt: { pronunce: 4, massime: 4 } } },
+        },
+      });
+      expect((await read(delivery(3, 3, true))).fulltext).toBe(hidden.fulltext);
+      const originalKey =
+        advanced.sourceRawS3Key ?? panic("Missing original archive object");
+      const withdrawn = (
+        await withdrawCaseLawDecisionDocument({
+          scopedDb: ingestionDb,
+          decisionId: hidden.id,
+          reason: "Publication withdrawn",
+          removal: DOCUMENT_REMOVAL.SUPPLEMENT_ERASED,
+        })
+      ).unwrap();
+      expect(withdrawn.type).toBe("withdrawn");
+      const empty = await onlyRow(sourceId);
+      expect(empty.textWithdrawnAt).not.toBeNull();
+      expect(empty.fulltext).toBeNull();
+      const checkRemoved = async (stored: typeof empty) => {
+        expect(stored.textWithdrawnAt).toEqual(empty.textWithdrawnAt);
+        expect(stored.fulltext).toBeNull();
+        expect(stored.documentAst).toEqual(empty.documentAst);
+        expect(stored.sections).toEqual(empty.sections);
+        expect(stored.sourceRawS3Key).toEqual(empty.sourceRawS3Key);
+        expect(
+          await db
+            .select()
+            .from(caseLawDecisionMassime)
+            .where(eq(caseLawDecisionMassime.decisionId, hidden.id)),
+        ).toEqual([]);
+        expect(
+          await db
+            .select()
+            .from(caseLawCitations)
+            .where(eq(caseLawCitations.citingDecisionId, hidden.id)),
+        ).toEqual([]);
+        expect(stored.metadata?.["italianArchive"]).toEqual({
+          source: {
+            retrieval: {
+              retrievedAt: "2026-12-30T12:00:00.000Z",
+              modifiedAt: { pronunce: 4, massime: 4 },
+              pronunceSha256: "b".repeat(64),
+              massimeSha256: "c".repeat(64),
+            },
+          },
+        });
+      };
+      for (const candidate of [
+        old,
+        delivery(5, 5, true),
+        delivery(4, 4, false),
+        delivery(4, 4, false),
+      ]) {
+        const stored = await read(candidate);
+        await checkRemoved(stored);
+      }
+      const sourceLease = await acquireCaseLawSourceIngestionLease({
+        scopedDb: ingestionDb,
+        sourceId,
+      });
+      if (!sourceLease) {
+        panic("Expected archive lease");
+      }
+      try {
+        const replayed = await replayCaseLawSource({
+          adapter: itConstitutionalAdapter,
+          scopedDb: ingestionDb,
+          sourceId,
+          sourceLease,
+          fieldPreview: false,
+          scope: CASE_LAW_REPLAY_SCOPE.SOURCE,
+          bound: { type: "all" },
+          pageSize: 10,
+          readStoredRaw: async (key) => {
+            expect(key).toBe(originalKey);
+            return await Promise.resolve(
+              new TextEncoder().encode(newer.sourceRaw),
+            );
+          },
+        });
+        expect(replayed.type).toBe("ran");
+        await checkRemoved(await onlyRow(sourceId));
+      } finally {
+        await sourceLease.release();
+      }
+      // A worker might already hold the original when withdrawal clears the
+      // pointer. Submit that re-parsed payload as well as running the real walk.
+      const reparse =
+        itConstitutionalAdapter.reparseStoredRaw ?? panic("Missing replay");
+      const raw = await reparse({
+        raw: new TextEncoder().encode(old.sourceRaw),
+        contentType: old.sourceRawContentType ?? null,
+        sourceDocumentId: old.sourceDocumentId ?? null,
+        caseNumber: old.caseNumber,
+        language: old.language,
+        court: old.court,
+        ecli: old.ecli ?? null,
+        decisionDate: old.decisionDate ?? null,
+        decisionType: old.decisionType ?? null,
+        sourceUrl: old.sourceUrl ?? null,
+        documentUrl: old.documentUrl ?? null,
+        metadata: old.metadata,
+      });
+      if (raw.type !== "parsed") {
+        panic("Expected the archived Italian decision");
+      }
+      await checkRemoved(await read(raw.result));
+    } finally {
+      fake.stop();
+    }
+  },
+);
+
 test("the owning Italian decision replaces only its linked massime under the observation fence", async () => {
-  const [source] = await db
-    .insert(caseLawSources)
-    .values({
-      adapterKey: ADAPTER_KEYS.IT_CONSTITUTIONAL,
-      name: "Italian archive",
-      enabled: false,
-    })
-    .returning({ id: caseLawSources.id });
-  const sourceId = source?.id ?? panic("Expected the archive source");
+  const { id: sourceId } = await createSource(
+    "Italian archive",
+    sourceContractForAdapter(ADAPTER_KEYS.IT_CONSTITUTIONAL),
+  );
   const fixture = italianConstitutionalFixture();
   const decisionXml = fixture.rawFieldValues?.["decisionXml"];
   if (typeof decisionXml !== "string") {

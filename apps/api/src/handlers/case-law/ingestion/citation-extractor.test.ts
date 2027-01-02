@@ -1,7 +1,27 @@
+import { Glob } from "bun";
 import { describe, expect, test } from "bun:test";
 import * as fc from "fast-check";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 
+import { PUBLIC_COUNTRY_CAPABILITIES } from "@stll/api-contract/public-country-capability";
 import { plUokikDecisionIdentifiers } from "@stll/case-law-adapters/pl-uokik";
+import {
+  ADAPTER_MANIFESTS,
+  ADAPTER_SCHEDULE,
+  isAdapterActive,
+  readAdapterActivation,
+} from "@stll/case-law-ingestion-core/adapter-manifest";
+import {
+  absentDecisionTextFields,
+  TEXT_ABSENCE_REASON,
+} from "@stll/case-law-ingestion-core/decision-text";
+import { EMPTY_AST } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  ADAPTER_KEYS,
+  IMPORT_SOURCE_KEYS,
+} from "@stll/case-law-ingestion-core/parser-registry.gen";
+import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import {
   DECISION_IDENTIFIER_STORED_MAX_COUNT,
   DECISION_IDENTIFIER_TYPES,
@@ -13,26 +33,43 @@ import type {
 import { assertProperty } from "@stll/property-testing";
 import { normalizeUnicode, stripUnicodeMarks } from "@stll/text-normalize";
 
+import { citationReferenceIdentity } from "@/api/handlers/case-law/citations/decision-references";
 import { czUohsDecisionIdentifiers } from "@/api/handlers/case-law/ingestion/adapters/cz-uohs";
 import {
   normalizeHuBhgyRow,
   readHuBhgySearch,
 } from "@/api/handlers/case-law/ingestion/adapters/hu-bhgy";
+import { CASE_LAW_CITATION_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/citation-extraction-version";
 import {
   bareCitationKey,
+  CITATION_SOURCE_NONE,
   citationKeyOf,
+  citingDecisionIdentityForSource,
   decisionCitationKeyOf,
   decisionIdentifiersFromMetadata,
   decisionIdentifiersFromStoredMetadata,
   extractCitations,
+  extractContextualCitationIdentities,
+  extractDecisionCitations,
   hungarianCitationForm,
   isSelfCitation,
   normalizeDecisionIdentifier,
   normalizeDecisionIdentifierValue,
   normalizeDecisionIdentifierValueIn,
+  parseDatabaseCitationSourceKey,
+  retainedCitationIdentity,
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
+import { readCitationRows } from "@/api/handlers/case-law/ingestion/decision-identifier-backfill";
+import { planDecisionProjection } from "@/api/handlers/case-law/ingestion/pipeline/decision-projection";
+import { languageIdentityForAdapter } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
+import { createSafeId } from "@/api/lib/branded-types";
 import { CITATION_STORAGE_WIDTHS } from "@/api/lib/case-law/citation-storage-bounds";
 import { storeDecisionIdentifiersInMetadata } from "@/api/lib/legal-search/decision-identifier-metadata";
+import {
+  type LogRecord,
+  resetLogSinkForTesting,
+  setLogSinkForTesting,
+} from "@/api/lib/observability/logger";
 
 describe("extractCitations", () => {
   test("an ÚOHS citation keys as the adapter's emitted identifier", () => {
@@ -4501,4 +4538,392 @@ test("Slovak Special Court branch prefixes remain distinct in the printed citati
     ).toEqual([text]);
     expect(bareCitationKey(text)).not.toBe(bareCitationKey("4 T 13/2007"));
   }
+});
+
+describe("Italian Constitutional Court source-gated citation extraction", () => {
+  const sampleText =
+    "Come affermato da questa Corte nelle sentenze nn. 3 e 4 del 1990 e ordinanze nn. 1-3 del 1995; " +
+    "diversamente dalla sentenza n. 5 del 1990 della Corte di cassazione, " +
+    "dalla sentenza n. 8 del 1992 del T.A.R. Lazio e dalla sentenza n. 10 del 2015 della Corte di giustizia.";
+
+  test("activates only for the it-constitutional source key and rejects non-Constitutional courts", () => {
+    const citations = extractCitations([{ index: 0, text: sampleText }], {
+      language: "it",
+      sourceKey: ADAPTER_KEYS.IT_CONSTITUTIONAL,
+    });
+    expect(citations.map((item) => item.identifierValue)).toEqual([
+      "ECLI:IT:COST:1990:3",
+      "ECLI:IT:COST:1990:4",
+      "ECLI:IT:COST:1995:1",
+      "ECLI:IT:COST:1995:2",
+      "ECLI:IT:COST:1995:3",
+    ]);
+  });
+
+  test("does not activate on language 'it' or country 'ITA' when sourceKey is omitted or belongs to another source", () => {
+    expect(
+      extractCitations([{ index: 0, text: sampleText }], { language: "it" }),
+    ).toEqual([]);
+    expect(
+      extractCitations([{ index: 0, text: sampleText }], {
+        language: "it",
+        sourceKey: ADAPTER_KEYS.EU_ECJ,
+      }),
+    ).toEqual([]);
+    const withoutSource = extractDecisionCitations({
+      country: "ITA",
+      language: "it",
+      sourceKey: CITATION_SOURCE_NONE,
+      sections: [{ index: 0, text: sampleText }],
+    }).unwrap();
+    expect(withoutSource.citations).toEqual([]);
+
+    const withSource = extractDecisionCitations({
+      country: "ITA",
+      language: "it",
+      sourceKey: ADAPTER_KEYS.IT_CONSTITUTIONAL,
+      sections: [{ index: 0, text: sampleText }],
+    }).unwrap();
+    expect(withSource.citations.map((item) => item.identifierValue)).toEqual([
+      "ECLI:IT:COST:1990:3",
+      "ECLI:IT:COST:1990:4",
+      "ECLI:IT:COST:1995:1",
+      "ECLI:IT:COST:1995:2",
+      "ECLI:IT:COST:1995:3",
+    ]);
+
+    const filtered = extractDecisionCitations({
+      country: "ITA",
+      language: "it",
+      sourceKey: ADAPTER_KEYS.IT_CONSTITUTIONAL,
+      decisionYear: 1990,
+      decisionNumber: 3,
+      sections: [{ index: 0, text: sampleText }],
+    }).unwrap();
+    expect(filtered.citations.map((item) => item.identifierValue)).toEqual([
+      "ECLI:IT:COST:1990:4",
+    ]);
+  });
+
+  test("projects Italian links through planDecisionProjection with self and future filtering, while other sources stay unchanged", () => {
+    const decision = plainTextIngestionResult({
+      sourceDocumentId: "1990:3:S",
+      caseNumber: "S 3/1990",
+      caseNumberType: DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
+      court: "Corte costituzionale",
+      country: "ITA",
+      language: "it",
+      decisionDate: "1990-01-18",
+      decisionType: "sentenza",
+      ecli: "ECLI:IT:COST:1990:3",
+      fulltext: sampleText,
+      textFields: absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
+      documentAst: EMPTY_AST,
+      sourceUrl: "https://www.cortecostituzionale.it/",
+      rawHash: "0".repeat(64),
+      metadata: {},
+      parserVersion: 1,
+    });
+    const sourceId = createSafeId<"caseLawSource">();
+    const languageIdentity = languageIdentityForAdapter(
+      ADAPTER_KEYS.IT_CONSTITUTIONAL,
+    );
+
+    const italianPlan = planDecisionProjection({
+      languageIdentity,
+      result: decision,
+      sourceId,
+      sourceKey: ADAPTER_KEYS.IT_CONSTITUTIONAL,
+    }).unwrap();
+    expect(italianPlan.citations.map((item) => item.identifierValue)).toEqual([
+      "ECLI:IT:COST:1990:4",
+    ]);
+
+    const otherSourcePlan = planDecisionProjection({
+      languageIdentity,
+      result: decision,
+      sourceId,
+      sourceKey: ADAPTER_KEYS.EU_ECJ,
+    }).unwrap();
+    expect(otherSourcePlan.citations).toEqual([]);
+
+    const noSourcePlan = planDecisionProjection({
+      languageIdentity,
+      result: decision,
+      sourceId,
+      sourceKey: CITATION_SOURCE_NONE,
+    }).unwrap();
+    expect(noSourcePlan.citations).toEqual([]);
+  });
+
+  test("keeps every non-Italian source identical to sourceKey 'none' through both decision and contextual callers", () => {
+    const multilingualSections = [
+      {
+        index: 0,
+        text:
+          "Viz rozsudek sp. zn. 21 Cdo 1234/2020, rozsudek ve věci C-72/24 (ECLI:EU:C:2024:100), " +
+          "wyrok sygn. akt II CSK 123/20, BGH, Az. VIII ZR 12/20, [2020] UKSC 15, " +
+          "ed anche sentenza n. 4 del 1990 di questa Corte.",
+      },
+    ];
+    const nonItalianSources = [
+      ...Object.values(ADAPTER_KEYS).filter(
+        (key) => key !== ADAPTER_KEYS.IT_CONSTITUTIONAL,
+      ),
+      ...Object.values(IMPORT_SOURCE_KEYS),
+    ];
+
+    // Special-rule sources: US (courtlistener), CJEU (eu-ecj), generic (cz-ns)
+    const cjeuBaseline = extractDecisionCitations({
+      country: "EU",
+      language: "en",
+      sourceKey: CITATION_SOURCE_NONE,
+      sections: multilingualSections,
+    }).unwrap().citations;
+    const cjeuWithSource = extractDecisionCitations({
+      country: "EU",
+      language: "en",
+      sourceKey: ADAPTER_KEYS.EU_ECJ,
+      sections: multilingualSections,
+    }).unwrap().citations;
+    expect(cjeuWithSource).toEqual(cjeuBaseline);
+
+    const usBaseline = extractContextualCitationIdentities(
+      multilingualSections,
+      { country: "USA", language: "en", sourceKey: CITATION_SOURCE_NONE },
+    );
+    const usWithSource = extractContextualCitationIdentities(
+      multilingualSections,
+      {
+        country: "USA",
+        language: "en",
+        sourceKey: IMPORT_SOURCE_KEYS.COURTLISTENER,
+      },
+    );
+    expect(usWithSource).toEqual(usBaseline);
+
+    const genericDecisionBaseline = extractDecisionCitations({
+      country: "CZE",
+      language: "cs",
+      sourceKey: CITATION_SOURCE_NONE,
+      sections: multilingualSections,
+    }).unwrap().citations;
+    const genericContextBaseline = extractContextualCitationIdentities(
+      multilingualSections,
+      { country: "CZE", language: "cs", sourceKey: CITATION_SOURCE_NONE },
+    );
+    for (const sourceKey of nonItalianSources) {
+      const fromDecision = extractDecisionCitations({
+        country: "CZE",
+        language: "cs",
+        sourceKey,
+        sections: multilingualSections,
+      }).unwrap().citations;
+      const fromContext = extractContextualCitationIdentities(
+        multilingualSections,
+        { country: "CZE", language: "cs", sourceKey },
+      );
+      expect(fromDecision).toEqual(genericDecisionBaseline);
+      expect(fromContext).toEqual(genericContextBaseline);
+    }
+  });
+
+  test("logs warnings instead of failing silently on unknown database source keys or missing Italian citing identity", () => {
+    const records: LogRecord[] = [];
+    setLogSinkForTesting((record) => {
+      records.push(record);
+    });
+    try {
+      expect(
+        parseDatabaseCitationSourceKey(
+          "renamed-court-source",
+          "test-backfill",
+          "dec-1",
+        ),
+      ).toBe("unregistered");
+      expect(
+        citingDecisionIdentityForSource(ADAPTER_KEYS.IT_CONSTITUTIONAL, {
+          caseNumber: "unparseable",
+          sourceDocumentId: null,
+        }),
+      ).toEqual({});
+    } finally {
+      resetLogSinkForTesting();
+    }
+    expect(
+      records.some(
+        (r) =>
+          r.severityText === "WARN" &&
+          r.message.includes("Unknown citation source key"),
+      ),
+    ).toBe(true);
+    expect(
+      records.some(
+        (r) =>
+          r.severityText === "WARN" &&
+          r.message.includes("Missing citing year or number"),
+      ),
+    ).toBe(true);
+  });
+
+  test("restricts direct extractCitations() calls in apps/api/src to source-free callers", () => {
+    const srcRoot = path.resolve(import.meta.dir, "../../..");
+    const glob = new Glob("**/*.ts");
+    const callers: string[] = [];
+    for (const rel of glob.scanSync({ cwd: srcRoot })) {
+      if (
+        rel.endsWith(".test.ts") ||
+        rel.includes(".test-support.") ||
+        rel.startsWith("tests/")
+      ) {
+        continue;
+      }
+      const content = readFileSync(path.join(srcRoot, rel), "utf-8");
+      if (/\bextractCitations\s*\(/u.test(content)) {
+        callers.push(rel.replaceAll("\\", "/"));
+      }
+    }
+    expect(callers.toSorted()).toEqual([
+      "handlers/case-law/citation-kind.ts",
+      "handlers/case-law/ingestion/citation-extractor.ts",
+      "lib/library/extract-citations.ts",
+      "scripts/citation-probe-coverage.ts",
+    ]);
+  });
+
+  test("Italian citation 10/2020 emits ECLI:IT:COST:2020:10 (cannot match another country's 10/2020) and projection agrees with backfill", () => {
+    const text =
+      "Come affermato da questa Corte nella sentenza n. 10 del 2020.";
+    const decision = plainTextIngestionResult({
+      sourceDocumentId: "2021:5:S",
+      caseNumber: "S 5/2021",
+      caseNumberType: DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
+      court: "Corte costituzionale",
+      country: "ITA",
+      language: "it",
+      decisionDate: "2021-01-20",
+      decisionType: "sentenza",
+      ecli: "ECLI:IT:COST:2021:5",
+      fulltext: text,
+      textFields: absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
+      documentAst: EMPTY_AST,
+      sourceUrl: "https://www.cortecostituzionale.it/",
+      rawHash: "0".repeat(64),
+      metadata: {},
+      parserVersion: 1,
+    });
+    const planned = planDecisionProjection({
+      languageIdentity: languageIdentityForAdapter(
+        ADAPTER_KEYS.IT_CONSTITUTIONAL,
+      ),
+      result: decision,
+      sourceId: createSafeId<"caseLawSource">(),
+      sourceKey: ADAPTER_KEYS.IT_CONSTITUTIONAL,
+    }).unwrap();
+    expect(planned.citations).toHaveLength(1);
+    const projected = planned.citations[0]!;
+    expect(projected.identifierType).toBe(DECISION_IDENTIFIER_TYPES.ECLI);
+    expect(projected.identifierValue).toBe("ECLI:IT:COST:2020:10");
+    expect(projected.citedCourtCountry).toBeNull();
+    expect(projected.citedDecisionTypeHint).toBeNull();
+
+    // Cannot collide with another country's docket "10/2020"
+    const foreignKey = normalizeDecisionIdentifierValue(
+      DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+      "10/2020",
+    );
+    const projectedIdentity = citationReferenceIdentity({
+      identifierType: projected.identifierType,
+      identifierValue: projected.identifierValue,
+      citationText: projected.citationText,
+      citedCourtCountry: projected.citedCourtCountry,
+      citingJurisdiction: "ITA",
+    });
+    expect(projectedIdentity.normalizedValue).not.toBe(foreignKey);
+
+    // Backfill path agrees on the exact row identity
+    const contextual = extractContextualCitationIdentities(
+      planned.sections.map(({ index, text: body }) => ({ index, text: body })),
+      {
+        country: "ITA",
+        language: "it",
+        sourceKey: ADAPTER_KEYS.IT_CONSTITUTIONAL,
+        ...citingDecisionIdentityForSource(
+          ADAPTER_KEYS.IT_CONSTITUTIONAL,
+          decision,
+        ),
+      },
+    );
+    const retained = retainedCitationIdentity({
+      contextual,
+      citationText: projected.citationText,
+      sectionIndex: projected.sectionIndex,
+      jurisdiction: "ITA",
+      storedType: projected.identifierType,
+    });
+    expect(retained).toBeDefined();
+    const backfillIdentity = citationReferenceIdentity({
+      ...retained!,
+      citationText: projected.citationText,
+      citedCourtCountry: projected.citedCourtCountry,
+      citingJurisdiction: "ITA",
+    });
+    expect(retained!.identifierType).toBe(projected.identifierType);
+    expect(backfillIdentity).toEqual(projectedIdentity);
+  });
+
+  test("keep the Italian archive inactive until target and issuer checks precede the first citation write at version 8", () => {
+    const key = ADAPTER_KEYS.IT_CONSTITUTIONAL;
+    expect(ADAPTER_MANIFESTS[key].runnerActivation).toBe("opt-in");
+    expect(ADAPTER_MANIFESTS[key].schedule).toBe(ADAPTER_SCHEDULE.ON_REQUEST);
+    expect(isAdapterActive(key, readAdapterActivation({}))).toBe(false);
+    expect(isAdapterActive(key, readAdapterActivation(Bun.env))).toBe(false);
+    expect(CASE_LAW_CITATION_EXTRACTION_VERSION).toBe(8);
+    expect(PUBLIC_COUNTRY_CAPABILITIES.ITA.caseLaw).toBe("pending_public");
+  });
+
+  test("readCitationRows counts and logs unexpected rows by reason without stopping valid rows", () => {
+    const records: LogRecord[] = [];
+    setLogSinkForTesting((record) => {
+      records.push(record);
+    });
+    try {
+      const rows = readCitationRows([
+        null,
+        { id: 123 },
+        {
+          id: "cit-1",
+          citationText: "sentenza n. 10 del 2020",
+          citingDecisionId: "dec-1",
+          citingJurisdiction: "ITA",
+          sourceKey: ADAPTER_KEYS.IT_CONSTITUTIONAL,
+          caseNumber: "S 5/2021",
+          sourceDocumentId: "2021:5:S",
+          language: "it",
+          sectionIndex: 0,
+          sections: null,
+          fulltext:
+            "Come affermato da questa Corte nella sentenza n. 10 del 2020.",
+          citedCourtCountry: null,
+          citationKey: null,
+          identifierType: null,
+          normalizedIdentifierValue: null,
+        },
+      ]);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.id).toBe("cit-1");
+    } finally {
+      resetLogSinkForTesting();
+    }
+    const warning = records.find(
+      (r) =>
+        r.severityText === "WARN" &&
+        r.message.includes("Skipped unexpected citation rows"),
+    );
+    expect(warning).toBeDefined();
+    expect(warning?.attributes?.["rejectedCount"]).toBe(2);
+    expect(warning?.attributes?.["rejectedByReason"]).toBe(
+      JSON.stringify({ "not-record": 1, "invalid-id": 1 }),
+    );
+  });
 });

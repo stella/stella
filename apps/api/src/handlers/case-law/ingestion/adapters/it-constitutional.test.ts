@@ -33,6 +33,7 @@ import { assertProperty } from "@stll/property-testing";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import { withProvisionQuotations } from "@/api/handlers/case-law/decisions/provision-quotations";
+import { italianArchiveModifiedAt } from "@/api/handlers/case-law/ingestion/italian-delivery";
 import { italianPeriodZip } from "@/api/tests/helpers/case-law-enrolled-fixtures";
 import { withTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
@@ -84,7 +85,10 @@ test("live Italian archives reject a shared missing tail and accept new years be
       const url = new URL(input instanceof Request ? input.url : String(input));
       return await Promise.resolve(
         new Response(url.pathname.includes("Pronunce") ? documents : notes, {
-          headers: { "Content-Type": "application/zip" },
+          headers: {
+            "Content-Type": "application/zip",
+            "Last-Modified": "Wed, 30 Dec 2026 04:11:48 GMT",
+          },
         }),
       );
     }),
@@ -134,6 +138,212 @@ test("live Italian archives reject a shared missing tail and accept new years be
       ).toBe(true);
     },
   );
+});
+
+test("numbered reasons after a joined heading retain the preceding fact verbatim", () => {
+  for (const heading of [
+    "Considerato, in diritto:",
+    "Motivi della decisione",
+  ]) {
+    const decision = buildItalianDecision({
+      period: "2001_oggi",
+      asOf: "2026-12-30",
+      decisionXml: wrapRound3Decision({
+        tipo: "S",
+        epigrafe:
+          "ha pronunciato la seguente<titolo>SENTENZA</titolo>nel giudizio.",
+        testo: `<fatto>Ritenuto in fatto\n1.- La parte ha concluso.${heading}\n1.- La questione è fondata.\n2.- Si provvede di conseguenza.\n</fatto>`,
+        dispositivo:
+          "per questi motivi\nLA CORTE COSTITUZIONALE\ndichiara illegittimo l'articolo.",
+      }),
+      massimeXml: "",
+    }).unwrap();
+    const blocks = decision.documentAst.blocks;
+    expect(
+      requireParagraphBlock(blocks, `1.- La parte ha concluso.${heading}`).role,
+    ).toBe("history");
+    expect(requireParagraphBlock(blocks, "1.- La questione").anchorId).toBe(
+      "diritto-punto-1",
+    );
+    expect(requireParagraphBlock(blocks, "2.- Si provvede").anchorId).toBe(
+      "diritto-punto-2",
+    );
+  }
+});
+
+test("plain point between dashes and subsequent high numbers survive damaged inline quotation marks", () => {
+  const blocks = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: wrapRound3Decision({
+      tipo: "S",
+      epigrafe:
+        "ha pronunciato la seguente<titolo>SENTENZA</titolo>nel giudizio.",
+      testo:
+        "<fatto>Ritenuto in fatto\n1.- La parte premette.\n1. Gli articoli indicati.\n2. Il principio indicato.\n2.- La difesa conclude.\n</fatto><diritto>Considerato in diritto\n1.- Si osserva che la norma dispone quanto sopra.\n2. La questione è infondata.\n3.- Si discute di ««contenuto analogo» a quello esercitato.\n19.- In conclusione:\n20.- La disposizione ha tale contenuto».\n</diritto>",
+      dispositivo:
+        "per questi motivi\nLA CORTE COSTITUZIONALE\ndichiara non fondata la questione.",
+    }),
+    massimeXml: "",
+  }).unwrap().documentAst.blocks;
+  expect(
+    requireParagraphBlock(blocks, "2. Il principio").anchorId,
+  ).not.toContain("punto");
+  expect(requireParagraphBlock(blocks, "2. La questione").anchorId).toBe(
+    "diritto-punto-2",
+  );
+  expect(requireParagraphBlock(blocks, "19.- In conclusione").anchorId).toBe(
+    "diritto-punto-19",
+  );
+});
+
+test("operative verbs own their results and mixed declarations keep each object", () => {
+  const result = (holding: string): string | undefined => {
+    const outcome = buildItalianDecision({
+      period: "2001_oggi",
+      asOf: "2026-12-30",
+      massimeXml: "",
+      decisionXml: wrapRound3Decision({
+        tipo: "O",
+        epigrafe:
+          "ha pronunciato la seguente<titolo>ORDINANZA</titolo>nel giudizio.",
+        testo: "<fatto>Fatto.</fatto><diritto>Diritto.</diritto>",
+        dispositivo: `per questi motivi\nLA CORTE COSTITUZIONALE\n${holding}`,
+      }),
+    }).unwrap().metadata["outcome"];
+    if (outcome !== undefined && typeof outcome !== "string") {
+      panic("Expected a text outcome");
+    }
+    return outcome;
+  };
+  expect(
+    result(
+      "dichiara manifestamente non fondata la questione già dichiarata non fondata con sentenza n. 2 del 1990.",
+    ),
+  ).toBe("manifestamente infondata");
+  expect(
+    result(
+      "dichiara la manifesta inammissibilità della prima questione; dichiara inammissibile la seconda.",
+    ),
+  ).toBe("manifestamente inammissibile; inammissibile");
+  expect(
+    result(
+      "dichiara rilevante e non manifestamente infondata la questione di illegittimità costituzionale.",
+    ),
+  ).toBeUndefined();
+  expect(
+    result(
+      "respinge l'eccezione di inammissibilità; dichiara non fondata la questione di illegittimità costituzionale della legge (Estinzione dei debiti).",
+    ),
+  ).toBe("non fondata");
+  expect(
+    result(
+      "dispone il rinvio della richiesta di correzione di errore materiale.",
+    ),
+  ).toBeUndefined();
+  expect(
+    result(
+      "dichiara: a) improponibile la prima questione; b) non fondata la seconda; c) l’illegittimità costituzionale della norma.",
+    ),
+  ).toBe("improponibile; non fondata; illegittimità costituzionale");
+});
+
+test("Italian delivery clocks require the publisher's UTC HTTP date", () => {
+  expect(italianArchiveModifiedAt(null)).toBeUndefined();
+  expect(italianArchiveModifiedAt("not a date")).toBeUndefined();
+  expect(italianArchiveModifiedAt("Wed, 30 Dec 2026 04:11:48 GMT")).toBe(
+    Date.UTC(2026, 11, 30, 4, 11, 48),
+  );
+  expect(italianArchiveModifiedAt("Wed, 30 Dec 2026 04:11:48")).toBeUndefined();
+});
+
+const printedPoints = (lines: string[]) =>
+  buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: wrapRound3Decision({
+      tipo: "O",
+      epigrafe:
+        "ha pronunciato la seguente<titolo>ORDINANZA</titolo>nel giudizio.",
+      testo: `<diritto>Considerato in diritto\n${lines.join("\n")}</diritto>`,
+      dispositivo:
+        "per questi motivi\nLA CORTE COSTITUZIONALE\ndichiara non fondata.",
+    }),
+    massimeXml: "",
+  })
+    .unwrap()
+    .documentAst.blocks.filter((b) => b.anchorId.startsWith("diritto-punto-"))
+    .map((b) => b.anchorId);
+
+test("reasons can start above five or at a printed subpoint after the opening", () => {
+  for (const first of [8, 11, 15]) {
+    expect(
+      printedPoints([
+        `${first}. - La questione è stata sollevata con ordinanza.`,
+        `${first + 1}. - La difesa ha chiesto il rigetto della questione.`,
+      ]),
+    ).toEqual([`diritto-punto-${first}`, `diritto-punto-${first + 1}`]);
+  }
+  expect(
+    printedPoints([
+      "7.1. - Con il primo motivo è denunciata la violazione.",
+      "7.2. - Il secondo motivo riguarda il medesimo principio.",
+    ]),
+  ).toEqual(["diritto-punto-7.1", "diritto-punto-7.2"]);
+  expect(printedPoints(["67.59.31. Ettari nel territorio comunale."])).toEqual(
+    [],
+  );
+});
+
+test("a numbered sequence continues across a full stop and lower-case lines, including a comma", () => {
+  expect(
+    printedPoints([
+      "1. - La Corte osserva quanto segue.",
+      "2. - nel giudizio introdotto con ordinanza,",
+      "3. - il Tribunale fa riferimento alla sentenza.",
+      "4. - In conclusione:",
+      "5. - La questione non è fondata.",
+    ]),
+  ).toEqual([1, 2, 3, 4, 5].map((n) => `diritto-punto-${n}`));
+  for (const intro of ["nelle parti in cui:", "in quanto:"]) {
+    expect(
+      printedPoints([
+        intro,
+        "1. - nega rilevanza ai motivi del ricorso;",
+        "2. - non riconosce al locatore il diritto.",
+      ]),
+    ).toEqual([]);
+  }
+  expect(
+    printedPoints([
+      "Considerato che:",
+      "1. - i giudizi devono essere riuniti;",
+      "2. - i giudici richiamano la stessa norma.",
+    ]),
+  ).toHaveLength(2);
+});
+
+test("a printed docket may introduce a point without a second dash", () => {
+  expect(
+    printedPoints([
+      "7. (R. ric. n. 9/1986) La Regione impugna la disposizione.",
+      "8. - Il ricorso è stato depositato.",
+    ]),
+  ).toEqual(["diritto-punto-7", "diritto-punto-8"]);
+});
+
+test("quoted numbered provisions do not become reasons, even across intervening paragraphs", () => {
+  expect(
+    printedPoints([
+      "L'articolo così dispone:",
+      "«(Imposta regionale)",
+      "1. A decorrere dal 2006 è istituita la tassa regionale.",
+      "2. Presupposto dell'imposta sono:",
+      "a) gli atti relativi alla prima operazione.",
+      "3. Soggetto passivo dell'imposta è la persona fisica.",
+      "Le operazioni sono effettuate nel territorio regionale».",
+    ]),
+  ).toEqual([]);
 });
 
 test("annual nested ZIPs replay distinct records with provenance and a dated decision-only total", async () => {
@@ -961,7 +1171,10 @@ test("the archive cursor resumes the same publication year then advances without
       const url = new URL(input instanceof Request ? input.url : String(input));
       return await Promise.resolve(
         new Response(url.pathname.includes("Pronunce") ? documents : notes, {
-          headers: { "Content-Type": "application/zip" },
+          headers: {
+            "Content-Type": "application/zip",
+            "Last-Modified": "Wed, 30 Dec 2026 04:11:48 GMT",
+          },
         }),
       );
     }),
@@ -982,6 +1195,10 @@ test("the archive cursor resumes the same publication year then advances without
               retrievedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T.*Z$/u),
               pronunceSha256: sha256Hex(documents),
               massimeSha256: sha256Hex(notes),
+              modifiedAt: {
+                pronunce: Date.UTC(2026, 11, 30, 4, 11, 48),
+                massime: Date.UTC(2026, 11, 30, 4, 11, 48),
+              },
             },
           },
         },
@@ -1422,7 +1639,10 @@ test("real walk handles cross-year records: only in 1980, in both equal, in both
             : sourcePeriod.massime;
           return await Promise.resolve(
             new Response(bytes, {
-              headers: { "Content-Type": "application/zip" },
+              headers: {
+                "Content-Type": "application/zip",
+                "Last-Modified": "Wed, 30 Dec 2026 04:11:48 GMT",
+              },
             }),
           );
         }),
@@ -1841,7 +2061,10 @@ test("walking many years keeps a constant bounded number of cached periods and a
           new Response(
             url.pathname.includes("Pronunce") ? pronunceZip : massimeZip,
             {
-              headers: { "Content-Type": "application/zip" },
+              headers: {
+                "Content-Type": "application/zip",
+                "Last-Modified": "Wed, 30 Dec 2026 04:11:48 GMT",
+              },
             },
           ),
         );
@@ -1961,7 +2184,12 @@ test("walk rests at the end without refetching, stops on broken archives with cu
         ? valid2001.pronunce
         : valid2001.massime;
       return await Promise.resolve(
-        new Response(bytes, { headers: { "Content-Type": "application/zip" } }),
+        new Response(bytes, {
+          headers: {
+            "Content-Type": "application/zip",
+            "Last-Modified": "Wed, 30 Dec 2026 04:11:48 GMT",
+          },
+        }),
       );
     }),
     async () => {
@@ -2236,12 +2464,18 @@ test("getTotalCount returns no-count-endpoint with zero requests, cursor carries
       if (url.endsWith("CC_OpenPronunce_2001_oggi.zip")) {
         return new Response(
           await makePeriodRangeZip("Pronunce", 2001, 2026, decFor),
-          { status: 200 },
+          {
+            status: 200,
+            headers: { "Last-Modified": "Wed, 30 Dec 2026 04:11:48 GMT" },
+          },
         );
       }
       return new Response(
         await makePeriodRangeZip("Massime", 2001, 2026, masFor),
-        { status: 200 },
+        {
+          status: 200,
+          headers: { "Last-Modified": "Wed, 30 Dec 2026 04:11:48 GMT" },
+        },
       );
     }),
     async () => {
@@ -2487,10 +2721,12 @@ test("transient 503 mid-year keeps cursor without restarting from page 0, real a
       if (url.endsWith("CC_OpenPronunce_2001_oggi.zip")) {
         return new Response(await buildArchive("Pronunce", suffix), {
           status: 200,
+          headers: { "Last-Modified": "Wed, 30 Dec 2026 04:11:48 GMT" },
         });
       }
       return new Response(await buildArchive("Massime", suffix), {
         status: 200,
+        headers: { "Last-Modified": "Wed, 30 Dec 2026 04:11:48 GMT" },
       });
     }),
     async () => {
@@ -2557,4 +2793,1678 @@ test("transient 503 mid-year keeps cursor without restarting from page 0, real a
       expect(fetches - fetchesBeforeAlways503).toBe(1);
     },
   );
+});
+
+test("structured AST preserves Italian XML sections, headings, and roles for Sentenze, 1956 inline Sentenze, and Ordinanze with empty testo", () => {
+  // 1) Standard Sentenza with <fatto> and <diritto>
+  const sentenzaXml = wrap(
+    `<pronuncia>${head}<pronuncia_testo>` +
+      `<collegio><titolo>LA CORTE COSTITUZIONALE</titolo>composta dai signori: Presidente [omesso]</collegio>` +
+      `<epigrafe>ha pronunciato la seguente<titolo>SENTENZA</titolo>nel giudizio di legittimità costituzionale.</epigrafe>` +
+      `<testo><fatto>Ritenuto in fatto\nCon ordinanza del tribunale è stata sollevata la questione.</fatto>` +
+      `<diritto>Considerato in diritto\nLa questione non è fondata.</diritto></testo>` +
+      `<dispositivo>PER QUESTI MOTIVI\nLA CORTE COSTITUZIONALE\ndichiara non fondata la questione.</dispositivo>` +
+      `</pronuncia_testo></pronuncia>`,
+  ).replaceAll(
+    "<tipologia_pronuncia>O</tipologia_pronuncia>",
+    () => "<tipologia_pronuncia>S</tipologia_pronuncia>",
+  );
+
+  const builtS = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: sentenzaXml,
+    massimeXml: "",
+  }).unwrap();
+  const sBlocks = builtS.documentAst.blocks;
+  expect(
+    sBlocks.some(
+      (b) =>
+        b.type === "heading" &&
+        b.role === "decision-title" &&
+        b.plainText === "LA CORTE COSTITUZIONALE",
+    ),
+  ).toBe(true);
+  expect(
+    sBlocks.some((b) => b.type === "paragraph" && b.role === "panel"),
+  ).toBe(true);
+  expect(
+    sBlocks.some((b) => b.type === "paragraph" && b.role === "opening-formula"),
+  ).toBe(true);
+  expect(
+    sBlocks.some(
+      (b) =>
+        b.type === "heading" &&
+        b.role === "decision-title" &&
+        b.plainText === "SENTENZA",
+    ),
+  ).toBe(true);
+  expect(
+    sBlocks.some((b) => b.type === "paragraph" && b.role === "intro"),
+  ).toBe(true);
+  expect(
+    sBlocks.some(
+      (b) =>
+        b.type === "heading" &&
+        b.role === "section-heading" &&
+        b.plainText === "Ritenuto in fatto",
+    ),
+  ).toBe(true);
+  expect(
+    sBlocks.some((b) => b.type === "paragraph" && b.role === "history"),
+  ).toBe(true);
+  expect(
+    sBlocks.some(
+      (b) =>
+        b.type === "heading" &&
+        b.role === "section-heading" &&
+        b.plainText === "Considerato in diritto",
+    ),
+  ).toBe(true);
+  expect(
+    sBlocks.some((b) => b.type === "paragraph" && b.role === "argumentation"),
+  ).toBe(true);
+  expect(
+    sBlocks.some(
+      (b) =>
+        b.type === "heading" &&
+        b.role === "section-heading" &&
+        b.plainText === "PER QUESTI MOTIVI",
+    ),
+  ).toBe(true);
+  expect(
+    sBlocks.some((b) => b.type === "paragraph" && b.role === "holding"),
+  ).toBe(true);
+
+  // 2) Ordinanza with empty <testo> and Ritenuto che / Considerato che inside <epigrafe>
+  const ordXml = wrap(
+    `<pronuncia>${head}<pronuncia_testo>` +
+      `<collegio><titolo>LA CORTE COSTITUZIONALE</titolo>composta dai signori: Presidente [omesso]</collegio>` +
+      `<epigrafe>ha pronunciato la seguente<titolo>ORDINANZA</titolo>nel giudizio di legittimità costituzionale.\nRitenuto che il giudice rimettente ha sollevato la questione.\nConsiderato che la questione è manifestamente infondata.</epigrafe>` +
+      `<testo/>` +
+      `<dispositivo>PER QUESTI MOTIVI\nLA CORTE COSTITUZIONALE\ndichiara la manifesta infondatezza.</dispositivo>` +
+      `</pronuncia_testo></pronuncia>`,
+  );
+  const builtO = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: ordXml,
+    massimeXml: "",
+  }).unwrap();
+  expect(
+    builtO.documentAst.blocks.some(
+      (b) => b.type === "paragraph" && b.role === "intro",
+    ),
+  ).toBe(true);
+  expect(
+    builtO.documentAst.blocks.some(
+      (b) =>
+        b.type === "paragraph" &&
+        b.role === "history" &&
+        b.plainText.startsWith("Ritenuto che"),
+    ),
+  ).toBe(true);
+  expect(
+    builtO.documentAst.blocks.some(
+      (b) =>
+        b.type === "paragraph" &&
+        b.role === "argumentation" &&
+        b.plainText.startsWith("Considerato che"),
+    ),
+  ).toBe(true);
+
+  // 3) 1956 Sentenza without <fatto>/<diritto> tags (inline Ritenuto, in fatto: / Considerato in diritto:)
+  const s1956Xml = wrap(
+    `<pronuncia>${head}<pronuncia_testo>` +
+      `<collegio><titolo>LA CORTE COSTITUZIONALE</titolo>composta dai signori: Presidente [omesso]</collegio>` +
+      `<epigrafe>ha pronunciato la seguente<titolo>SENTENZA</titolo>nel giudizio di legittimità costituzionale.</epigrafe>` +
+      `<testo>Ritenuto, in fatto: La questione riguarda la disciplina impugnata.\nConsiderato in diritto: La Corte è competente a giudicare.</testo>` +
+      `<dispositivo>PER QUESTI MOTIVI\nLA CORTE COSTITUZIONALE\ndichiara l'illegittimità costituzionale.</dispositivo>` +
+      `</pronuncia_testo></pronuncia>`,
+  )
+    .replaceAll("2001", () => "1956")
+    .replaceAll(
+      "<tipologia_pronuncia>O</tipologia_pronuncia>",
+      () => "<tipologia_pronuncia>S</tipologia_pronuncia>",
+    );
+  const built1956 = buildItalianDecision({
+    period: "1956_1980",
+    asOf: "2026-12-30",
+    decisionXml: s1956Xml,
+    massimeXml: "",
+  }).unwrap();
+  expect(
+    built1956.documentAst.blocks.some(
+      (b) =>
+        b.type === "paragraph" &&
+        b.role === "history" &&
+        b.plainText.startsWith("Ritenuto, in fatto:"),
+    ),
+  ).toBe(true);
+  expect(
+    built1956.documentAst.blocks.some(
+      (b) =>
+        b.type === "paragraph" &&
+        b.role === "argumentation" &&
+        b.plainText.startsWith("Considerato in diritto:"),
+    ),
+  ).toBe(true);
+
+  // 4) Untagged <testo> without Ritenuto/Considerato leaves paragraphs without a role
+  const untaggedXml = wrap(
+    `<pronuncia>${head}<pronuncia_testo>` +
+      `<collegio><titolo>LA CORTE COSTITUZIONALE</titolo>composta dai signori: Presidente [omesso]</collegio>` +
+      `<epigrafe>ha pronunciato la seguente<titolo>ORDINANZA</titolo>nel giudizio di legittimità costituzionale.</epigrafe>` +
+      `<testo>Premessa procedurale senza formula di sezione.</testo>` +
+      `<dispositivo>PER QUESTI MOTIVI\nLA CORTE COSTITUZIONALE\ndispone il rinvio.</dispositivo>` +
+      `</pronuncia_testo></pronuncia>`,
+  );
+  const builtUntagged = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: untaggedXml,
+    massimeXml: "",
+  }).unwrap();
+  const untaggedBlock = builtUntagged.documentAst.blocks.find(
+    (b) => b.plainText === "Premessa procedurale senza formula di sezione.",
+  );
+  expect(untaggedBlock?.type).toBe("paragraph");
+  if (untaggedBlock?.type === "paragraph") {
+    expect(untaggedBlock.role).toBeUndefined();
+  }
+});
+
+test("dispositivo separates operative holding from closing formula and signatures", () => {
+  const dispXml = wrap(
+    `<pronuncia>${head}<pronuncia_testo>` +
+      `<collegio><titolo>LA CORTE COSTITUZIONALE</titolo>composta dai signori: Presidente [omesso]</collegio>` +
+      `<epigrafe>ha pronunciato la seguente<titolo>SENTENZA</titolo>nel giudizio di legittimità costituzionale.</epigrafe>` +
+      `<testo><fatto>Ritenuto in fatto\nQuestione sollevata.</fatto><diritto>Considerato in diritto\nMotivi.</diritto></testo>` +
+      `<dispositivo>PER QUESTI MOTIVI\nLA CORTE COSTITUZIONALE\n1) dichiara l'illegittimità costituzionale della norma.\n2) dichiara non fondata la questione residua.\nCosì deciso in Roma, nella sede della Corte costituzionale, Palazzo della Consulta, il 10 giugno 2020.\nF.to:\nNOME UNO, Presidente\nNOME DUE, Redattore\nNOME TRE, Cancelliere\nDepositata in Cancelleria il 25 giugno 2020.</dispositivo>` +
+      `</pronuncia_testo></pronuncia>`,
+  ).replaceAll(
+    "<tipologia_pronuncia>O</tipologia_pronuncia>",
+    () => "<tipologia_pronuncia>S</tipologia_pronuncia>",
+  );
+
+  const built = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: dispXml,
+    massimeXml: "",
+  }).unwrap();
+  const blocks = built.documentAst.blocks;
+  expect(
+    blocks.some(
+      (b) =>
+        b.type === "paragraph" &&
+        b.role === "holding" &&
+        b.plainText.startsWith("1) dichiara l'illegittimità"),
+    ),
+  ).toBe(true);
+  expect(
+    blocks.some(
+      (b) =>
+        b.type === "paragraph" &&
+        b.role === "closing" &&
+        b.plainText.startsWith("Così deciso in Roma"),
+    ),
+  ).toBe(true);
+  expect(
+    blocks.some(
+      (b) =>
+        b.type === "paragraph" &&
+        b.role === "signature" &&
+        b.plainText.startsWith("F.to:"),
+    ),
+  ).toBe(true);
+  expect(
+    blocks.some(
+      (b) =>
+        b.type === "paragraph" &&
+        b.role === "signature" &&
+        b.plainText.startsWith("Depositata in Cancelleria"),
+    ),
+  ).toBe(true);
+});
+
+test("numbered points in fatto and diritto carry part-scoped unique anchors and listDepth while quoted numbered text stays plain", () => {
+  const pointsXml = wrap(
+    `<pronuncia>${head}<pronuncia_testo>` +
+      `<collegio><titolo>LA CORTE COSTITUZIONALE</titolo>composta dai signori: Presidente [omesso]</collegio>` +
+      `<epigrafe>ha pronunciato la seguente<titolo>SENTENZA</titolo>nel giudizio di legittimità costituzionale.</epigrafe>` +
+      `<testo>` +
+      `<fatto>Ritenuto in fatto\n1. – Con ordinanza il giudice rimettente ha sollevato la questione.\n1.1. – La norma impugnata così dispone: «Testo citato:\n2. Il comma citato non è un punto della sentenza».\n2. – Il Presidente del Consiglio è intervenuto.</fatto>` +
+      `<diritto>Considerato in diritto\n1. – La questione riguarda la disciplina regionale.\n«1. Testo normativo tra virgolette.»\n2.1. – Nel merito la censura è fondata.\n3.2.1. – Segue la dichiarazione conseguenziale.</diritto>` +
+      `</testo>` +
+      `<dispositivo>PER QUESTI MOTIVI\nLA CORTE COSTITUZIONALE\ndichiara l'illegittimità costituzionale.</dispositivo>` +
+      `</pronuncia_testo></pronuncia>`,
+  ).replaceAll(
+    "<tipologia_pronuncia>O</tipologia_pronuncia>",
+    () => "<tipologia_pronuncia>S</tipologia_pronuncia>",
+  );
+
+  const built = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: pointsXml,
+    massimeXml: "",
+  }).unwrap();
+  const blocks = built.documentAst.blocks;
+
+  // All anchors unique
+  const anchors = blocks.map((b) => b.anchorId);
+  expect(new Set(anchors).size).toBe(anchors.length);
+
+  // Part-scoped anchors and listDepth
+  const fatto1 = blocks.find((b) => b.anchorId === "fatto-punto-1");
+  const fatto11 = blocks.find((b) => b.anchorId === "fatto-punto-1.1");
+  const fatto2 = blocks.find((b) => b.anchorId === "fatto-punto-2");
+  const diritto1 = blocks.find((b) => b.anchorId === "diritto-punto-1");
+  const diritto21 = blocks.find((b) => b.anchorId === "diritto-punto-2.1");
+  const diritto321 = blocks.find((b) => b.anchorId === "diritto-punto-3.2.1");
+
+  expect(fatto1?.type).toBe("paragraph");
+  if (fatto1?.type === "paragraph") {
+    expect(fatto1.listDepth).toBe(1);
+  }
+  expect(fatto11?.type).toBe("paragraph");
+  if (fatto11?.type === "paragraph") {
+    expect(fatto11.listDepth).toBe(2);
+  }
+  expect(fatto2?.type).toBe("paragraph");
+  expect(diritto1?.type).toBe("paragraph");
+  if (diritto1?.type === "paragraph") {
+    expect(diritto1.listDepth).toBe(1);
+  }
+  expect(diritto21?.type).toBe("paragraph");
+  if (diritto21?.type === "paragraph") {
+    expect(diritto21.listDepth).toBe(2);
+  }
+  expect(diritto321?.type).toBe("paragraph");
+  if (diritto321?.type === "paragraph") {
+    expect(diritto321.listDepth).toBe(3);
+  }
+
+  // Quoted numbered text must NOT become a point
+  const quotedInline = blocks.find((b) =>
+    b.plainText.includes("Testo normativo tra virgolette"),
+  );
+  const quotedMulti = blocks.find((b) =>
+    b.plainText.includes("Il comma citato non è un punto"),
+  );
+  expect(quotedInline?.anchorId).not.toContain("punto-");
+  expect(quotedMulti?.anchorId).not.toContain("punto-");
+  if (quotedInline?.type === "paragraph") {
+    expect(quotedInline.listDepth).toBeUndefined();
+  }
+  if (quotedMulti?.type === "paragraph") {
+    expect(quotedMulti.listDepth).toBeUndefined();
+  }
+
+  // Real archive XML layout: <fatto> and <diritto> are heading markers with sibling #text in <testo>
+  const markerLayoutXml = wrap(
+    `<pronuncia>${head}<pronuncia_testo>` +
+      `<collegio><titolo>LA CORTE COSTITUZIONALE</titolo>composta dai signori: Presidente [omesso]</collegio>` +
+      `<epigrafe>ha pronunciato la seguente<titolo>SENTENZA</titolo>nel giudizio di legittimità costituzionale.</epigrafe>` +
+      `<testo><fatto>Ritenuto in fatto</fatto>\n1. – Prima questione in fatto.\n<diritto>Considerato in diritto</diritto>\n1. – Primo punto in diritto.\n2.1. – Sottopunto in diritto.</testo>` +
+      `<dispositivo>PER QUESTI MOTIVI\nLA CORTE COSTITUZIONALE\ndichiara non fondata la questione.</dispositivo>` +
+      `</pronuncia_testo></pronuncia>`,
+  ).replaceAll(
+    "<tipologia_pronuncia>O</tipologia_pronuncia>",
+    () => "<tipologia_pronuncia>S</tipologia_pronuncia>",
+  );
+  const builtMarker = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: markerLayoutXml,
+    massimeXml: "",
+  }).unwrap();
+  expect(
+    builtMarker.documentAst.blocks.some(
+      (b) =>
+        b.anchorId === "fatto-punto-1" &&
+        b.type === "paragraph" &&
+        b.role === "history" &&
+        b.listDepth === 1,
+    ),
+  ).toBe(true);
+  expect(
+    builtMarker.documentAst.blocks.some(
+      (b) =>
+        b.anchorId === "diritto-punto-1" &&
+        b.type === "paragraph" &&
+        b.role === "argumentation" &&
+        b.listDepth === 1,
+    ),
+  ).toBe(true);
+  expect(
+    builtMarker.documentAst.blocks.some(
+      (b) =>
+        b.anchorId === "diritto-punto-2.1" &&
+        b.type === "paragraph" &&
+        b.role === "argumentation" &&
+        b.listDepth === 2,
+    ),
+  ).toBe(true);
+});
+
+test("Italian orders split facts and reasons only on unambiguous paragraph-initial Ritenuto/Considerato wording with no invented heading", () => {
+  const makeOrder = (epigrafeBody: string) =>
+    wrap(
+      `<pronuncia>${head}<pronuncia_testo>` +
+        `<collegio><titolo>LA CORTE COSTITUZIONALE</titolo>composta dai signori: Presidente [omesso]</collegio>` +
+        `<epigrafe>ha pronunciato la seguente<titolo>ORDINANZA</titolo>${epigrafeBody}</epigrafe>` +
+        `<testo></testo>` +
+        `<dispositivo>PER QUESTI MOTIVI\nLA CORTE COSTITUZIONALE\ndichiara la manifesta infondatezza.</dispositivo>` +
+        `</pronuncia_testo></pronuncia>`,
+    );
+
+  // 1. Clean split: paragraph-initial Ritenuto che + Considerato che -> roles only, no heading invented, exact words preserved
+  const cleanXml = makeOrder(
+    "nel giudizio di legittimità costituzionale.\n" +
+      "Ritenuto che il giudice rimettente ha sollevato la questione;\n" +
+      "che la difesa ha chiesto il rigetto;\n" +
+      "Considerato che la questione è manifestamente infondata;\n" +
+      "che non emergono nuovi profili.",
+  );
+  const cleanBuilt = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: cleanXml,
+    massimeXml: "",
+  }).unwrap();
+  const cleanBlocks = cleanBuilt.documentAst.blocks;
+  // No section-heading invented for facts or reasons
+  expect(
+    cleanBlocks.filter(
+      (b) =>
+        b.type === "heading" &&
+        (/ritenuto/iu.test(b.plainText) || /considerato/iu.test(b.plainText)),
+    ),
+  ).toHaveLength(0);
+  expect(
+    cleanBlocks
+      .filter((b) => b.type === "paragraph" && b.role === "history")
+      .map((b) => b.plainText),
+  ).toEqual([
+    "Ritenuto che il giudice rimettente ha sollevato la questione;",
+    "che la difesa ha chiesto il rigetto;",
+  ]);
+  expect(
+    cleanBlocks
+      .filter((b) => b.type === "paragraph" && b.role === "argumentation")
+      .map((b) => b.plainText),
+  ).toEqual([
+    "Considerato che la questione è manifestamente infondata;",
+    "che non emergono nuovi profili.",
+  ]);
+
+  // 2. Printed variants: lowercase "ritenuto che," and standalone "Considerato:"
+  const variantBuilt = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: makeOrder(
+      "nel giudizio di legittimità costituzionale.\n" +
+        "ritenuto che, con ordinanza in epigrafe, è stata sollevata la questione;\n" +
+        "Considerato:\n" +
+        "che la questione è già stata decisa.",
+    ),
+    massimeXml: "",
+  }).unwrap();
+  expect(
+    variantBuilt.documentAst.blocks.some(
+      (b) => b.type === "paragraph" && b.role === "history",
+    ),
+  ).toBe(true);
+  expect(
+    variantBuilt.documentAst.blocks.some(
+      (b) => b.type === "paragraph" && b.role === "argumentation",
+    ),
+  ).toBe(true);
+
+  // 3. Mid-sentence and doubtful cases: NO split (no history, no argumentation)
+  const unsplitCases = [
+    // Mid-sentence only
+    "nel giudizio di legittimità.\nIl giudice, ritenuto che la questione sia rilevante, ha considerato che la norma contrasti con la Costituzione.",
+    // Inverted order: Considerato before Ritenuto
+    "nel giudizio di legittimità.\nConsiderato che con ordinanza in epigrafe è stata sollevata la questione;\nRitenuto che tale questione è già stata decisa.",
+    // Interleaved / closing Ritenuto after Considerato
+    "nel giudizio di legittimità.\nRitenuto che la questione è stata sollevata;\nConsiderato che la norma è mutata;\nRitenuto che occorre restituire gli atti.",
+    // Only Ritenuto che (no Considerato che)
+    "nel giudizio di legittimità.\nRitenuto che la questione è stata già decisa.\nche non sussistono ragioni diverse.",
+    // Only Considerato che (no Ritenuto che)
+    "nel giudizio di legittimità.\nConsiderato che la questione è manifestamente infondata.",
+    // Quoted Considerato che inside open guillemets
+    "nel giudizio di legittimità.\nRitenuto che il giudice ha scritto «testo aperto\nConsiderato che la parte citata prosegue».",
+  ];
+  for (const body of unsplitCases) {
+    const built = buildItalianDecision({
+      period: "2001_oggi",
+      asOf: "2026-12-30",
+      decisionXml: makeOrder(body),
+      massimeXml: "",
+    }).unwrap();
+    expect(
+      built.documentAst.blocks.some(
+        (b) =>
+          b.type === "paragraph" &&
+          (b.role === "history" || b.role === "argumentation"),
+      ),
+    ).toBe(false);
+  }
+});
+
+test("Italian dispositivo resets on renewed rulings and attached orders after signatures (2000:511:S, 2007:344:S, 2014:244:S patterns)", () => {
+  const makeSentenza = (dispositivo: string) =>
+    wrap(
+      `<pronuncia>${head}<pronuncia_testo>` +
+        `<collegio><titolo>LA CORTE COSTITUZIONALE</titolo>composta dai signori: Presidente [omesso]</collegio>` +
+        `<epigrafe>ha pronunciato la seguente<titolo>SENTENZA</titolo>nel giudizio di legittimità.</epigrafe>` +
+        `<testo><fatto>Ritenuto in fatto</fatto>\n1.- Fatto.\n<diritto>Considerato in diritto</diritto>\n1.- Diritto.</testo>` +
+        `<dispositivo>${dispositivo}</dispositivo>` +
+        `</pronuncia_testo></pronuncia>`,
+    ).replaceAll(
+      "<tipologia_pronuncia>O</tipologia_pronuncia>",
+      () => "<tipologia_pronuncia>S</tipologia_pronuncia>",
+    );
+
+  // 2000:511:S pattern: renewed ruling after an intervention signature
+  const renewed = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: makeSentenza(
+      "per questi motivi\nLA CORTE COSTITUZIONALE\nDichiara irricevibile l'atto di intervento.\nIl Presidente: [omesso]\n" +
+        "Per questi motivi\nLA CORTE COSTITUZIONALE\na) Dichiara che spetta allo Stato.\nCosì deciso in Roma, il 13 novembre 2000.\nIl Presidente: [omesso]\nDepositata in cancelleria il 20 novembre 2000.",
+    ),
+    massimeXml: "",
+  }).unwrap();
+  const renewedBlocks = renewed.documentAst.blocks;
+  const mainHolding = renewedBlocks.find((b) =>
+    b.plainText.includes("a) Dichiara che spetta allo Stato."),
+  );
+  const mainClosing = renewedBlocks.find((b) =>
+    b.plainText.startsWith("Così deciso in Roma"),
+  );
+  expect(mainHolding?.type).toBe("paragraph");
+  if (mainHolding?.type === "paragraph") {
+    expect(mainHolding.role).toBe("holding");
+  }
+  expect(mainClosing?.type).toBe("paragraph");
+  if (mainClosing?.type === "paragraph") {
+    expect(mainClosing.role).toBe("closing");
+  }
+
+  // 2007:344:S pattern: multi-line attached order after main signatures
+  const attached = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: makeSentenza(
+      "per questi motivi\nLA CORTE COSTITUZIONALE\ndichiara che non spettava allo Stato.\nCosì deciso in Roma, il 10 ottobre 2007.\nF.to: [omesso]\nDepositata in Cancelleria il 19 ottobre 2007.\n" +
+        "Allegato:\nOrdinanza letta all'udienza del 25 settembre 2007\nORDINANZA\nVisto l'intervento.\nConsiderato che è inammissibile.\nPer questi motivi\nLA CORTE COSTITUZIONALE\ndichiara inammissibile l'intervento.\nF.to: [omesso], Presidente",
+    ),
+    massimeXml: "",
+  }).unwrap();
+  const attachedBlocks = attached.documentAst.blocks;
+  const allegatoHeading = attachedBlocks.find(
+    (b) => b.plainText === "Allegato:",
+  );
+  const attachedBody = attachedBlocks.find((b) =>
+    b.plainText.includes("Considerato che è inammissibile."),
+  );
+  const attachedHolding = attachedBlocks.find((b) =>
+    b.plainText.includes("dichiara inammissibile l'intervento."),
+  );
+  expect(allegatoHeading?.type).toBe("heading");
+  expect(attachedBody?.type).toBe("paragraph");
+  if (attachedBody?.type === "paragraph") {
+    expect(attachedBody.role).toBeUndefined();
+  }
+  expect(attachedHolding?.type).toBe("paragraph");
+  if (attachedHolding?.type === "paragraph") {
+    expect(attachedHolding.role).toBe("holding");
+  }
+
+  // 2014:244:S pattern: single-line attached order after signatures
+  const oneLine = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: makeSentenza(
+      "per questi motivi\nLA CORTE COSTITUZIONALE\ndichiara non fondata la questione.\nCosì deciso in Roma, il 22 ottobre 2014.\nF.to: [omesso]\n" +
+        "Allegato:Ordinanza emessa all'udienza del 7 ottobre 2014ORDINANZAVisti gli atti relativi al giudizio.",
+    ),
+    massimeXml: "",
+  }).unwrap();
+  const oneLineBlock = oneLine.documentAst.blocks.find((b) =>
+    b.plainText.startsWith("Allegato:Ordinanza"),
+  );
+  expect(oneLineBlock?.type).toBe("paragraph");
+  if (oneLineBlock?.type === "paragraph") {
+    expect(oneLineBlock.role).toBeUndefined();
+  }
+});
+
+test("Italian quoted orders do not switch parts and unexplained point restarts drop roles (1957:34:S, 1956:3:S, 1993:350:S patterns)", () => {
+  const makeSentenza = (testo: string) =>
+    wrap(
+      `<pronuncia>${head}<pronuncia_testo>` +
+        `<collegio><titolo>LA CORTE COSTITUZIONALE</titolo>composta dai signori: Presidente [omesso]</collegio>` +
+        `<epigrafe>ha pronunciato la seguente<titolo>SENTENZA</titolo>nel giudizio di legittimità.</epigrafe>` +
+        `<testo>${testo}</testo>` +
+        `<dispositivo>PER QUESTI MOTIVI\nLA CORTE COSTITUZIONALE\ndichiara non fondata la questione.</dispositivo>` +
+        `</pronuncia_testo></pronuncia>`,
+    ).replaceAll(
+      "<tipologia_pronuncia>O</tipologia_pronuncia>",
+      () => "<tipologia_pronuncia>S</tipologia_pronuncia>",
+    );
+
+  // 1957:34:S pattern: quoted referring order starting with "considerato che" inside Ritenuto in fatto stays history
+  const quotedOrder = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: makeSentenza(
+      "<fatto>Ritenuto in fatto</fatto>\nIl giudice pronunciò la seguente ordinanza:\nconsiderato che l'eccezione non è manifestamente infondata;\nritenuto che il giudizio va sospeso.\n<diritto>Considerato in diritto</diritto>\n1. - La questione non è fondata.",
+    ),
+    massimeXml: "",
+  }).unwrap();
+  const quotedCons = quotedOrder.documentAst.blocks.find((b) =>
+    b.plainText.startsWith("considerato che"),
+  );
+  expect(quotedCons?.type).toBe("paragraph");
+  if (quotedCons?.type === "paragraph") {
+    expect(quotedCons.role).toBe("history");
+  }
+
+  // 1956:3:S / 1993:350:S pattern: unexplained restart to 1. - without Considerato in diritto drops role and point anchor
+  const restart = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: makeSentenza(
+      "<fatto>Ritenuto in fatto</fatto>\n1. - Prima deduzione.\n2. - Seconda deduzione.\n1. - Della eccezione di incompetenza.\n2. - Nel merito la questione è infondata.",
+    ),
+    massimeXml: "",
+  }).unwrap();
+  const beforeRestart = restart.documentAst.blocks.find((b) =>
+    b.plainText.includes("Seconda deduzione"),
+  );
+  const atRestart = restart.documentAst.blocks.find((b) =>
+    b.plainText.includes("Della eccezione di incompetenza"),
+  );
+  const afterRestart = restart.documentAst.blocks.find((b) =>
+    b.plainText.includes("Nel merito la questione"),
+  );
+  expect(beforeRestart?.type).toBe("paragraph");
+  if (beforeRestart?.type === "paragraph") {
+    expect(beforeRestart.role).toBe("history");
+    expect(beforeRestart.anchorId).toBe("fatto-punto-2");
+  }
+  expect(atRestart?.type).toBe("paragraph");
+  if (atRestart?.type === "paragraph") {
+    expect(atRestart.role).toBeUndefined();
+    expect(atRestart.anchorId).not.toContain("punto-");
+  }
+  expect(afterRestart?.type).toBe("paragraph");
+  if (afterRestart?.type === "paragraph") {
+    expect(afterRestart.role).toBeUndefined();
+    expect(afterRestart.anchorId).not.toContain("punto-");
+  }
+
+  // 2001:30:S / 2002:376:S pattern: XML <fatto>/<diritto> tag ALWAYS wins over line-initial "ritenuto che" / "considerato che"
+  const xmlTagWins = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: makeSentenza(
+      "<fatto>Ritenuto in fatto</fatto>\n1.- Il giudice ha\nconsiderato che la norma contrasta.\n<diritto>Considerato in diritto</diritto>\n1.- Questa Corte ha\nritenuto che la questione non è fondata.\n2.- Conclusione in diritto.",
+    ),
+    massimeXml: "",
+  }).unwrap();
+  const consInFatto = requireParagraphBlock(
+    xmlTagWins.documentAst.blocks,
+    "considerato che",
+  );
+  const ritInDiritto = requireParagraphBlock(
+    xmlTagWins.documentAst.blocks,
+    "ritenuto che",
+  );
+  const pt2InDiritto = requireParagraphBlock(
+    xmlTagWins.documentAst.blocks,
+    "Conclusione in diritto",
+  );
+  expect(consInFatto.role).toBe("history");
+  expect(ritInDiritto.role).toBe("argumentation");
+  expect(pt2InDiritto.role).toBe("argumentation");
+  expect(pt2InDiritto.anchorId).toBe("diritto-punto-2");
+
+  // 1956:3:S / 1956:15:S pattern: "Considerato, in diritto:" at the end of a facts paragraph drops role from there on without altering text
+  const trailingDiritto = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: makeSentenza(
+      "<fatto>Ritenuto in fatto</fatto>\nLa difesa ha concluso.Considerato, in diritto:\nLa Corte osserva che la questione non è fondata.",
+    ),
+    massimeXml: "",
+  }).unwrap();
+  const afterTrailing = requireParagraphBlock(
+    trailingDiritto.documentAst.blocks,
+    "La Corte osserva",
+  );
+  expect(afterTrailing.role).toBeUndefined();
+});
+
+test("Italian citable points exclude inner lists, straight quotes, and sums while supporting duplicates, mixed quotes, spaced decimals, and &#8210;", () => {
+  const makeSentenza = (testo: string) =>
+    wrap(
+      `<pronuncia>${head}<pronuncia_testo>` +
+        `<collegio><titolo>LA CORTE COSTITUZIONALE</titolo>composta dai signori: Presidente [omesso]</collegio>` +
+        `<epigrafe>ha pronunciato la seguente<titolo>SENTENZA</titolo>nel giudizio di legittimità.</epigrafe>` +
+        `<testo>${testo}</testo>` +
+        `<dispositivo>PER QUESTI MOTIVI\nLA CORTE COSTITUZIONALE\ndichiara non fondata la questione.</dispositivo>` +
+        `</pronuncia_testo></pronuncia>`,
+    ).replaceAll(
+      "<tipologia_pronuncia>O</tipologia_pronuncia>",
+      () => "<tipologia_pronuncia>S</tipologia_pronuncia>",
+    );
+
+  // 2015:186:S + 1991:203:S + 1987:168:S + 1970:193:S + 2024:153:S
+  const built1 = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: makeSentenza(
+      "<fatto>Ritenuto in fatto</fatto>\n" +
+        "1.&amp;#8210; Con ricorso sono censurati:\n" +
+        "1. Gli artt. 1 e 4 Cost.\n" +
+        "2. L'art. 2 Cost.\n" +
+        "2.- Nel giudizio è intervenuto il Presidente.\n" +
+        "1.500.000 lire di risarcimento.\n" +
+        "368.44.61 ettari di terreno.\n" +
+        "<diritto>Considerato in diritto</diritto>\n" +
+        "1. - La norma recita:\n" +
+        '"2. Se la violenza consiste in altro fatto."\n' +
+        "2. - La questione non è fondata.\n" +
+        "2.1 - Sottopunto senza punto finale.\n" +
+        '3. - Un passaggio con «virgolette miste non chiuse".\n' +
+        "4. 1. – Sottopunto con spazio nel decimale.\n" +
+        "4.2. - Primo punto quattro punto due.\n" +
+        "4.2. - Secondo punto quattro punto due.\n" +
+        "5. - Punto cinque dopo virgolette miste.",
+    ),
+    massimeXml: "",
+  }).unwrap();
+  const blocks = built1.documentAst.blocks;
+
+  // 2024:153:S: 1.&#8210; recognized as fatto-punto-1 with verbatim text
+  expect(blocks.find((b) => b.anchorId === "fatto-punto-1")?.plainText).toBe(
+    "1.&#8210; Con ricorso sono censurati:",
+  );
+
+  // 2015:186:S: inner space-only list items do NOT take fatto-punto-2
+  const innerList2 = blocks.find((b) => b.plainText === "2. L'art. 2 Cost.");
+  expect(innerList2?.anchorId).not.toContain("punto-");
+  expect(blocks.find((b) => b.anchorId === "fatto-punto-2")?.plainText).toBe(
+    "2.- Nel giudizio è intervenuto il Presidente.",
+  );
+
+  // 1987:168:S / 1970:193:S: sums of money and land areas are NEVER points
+  expect(
+    blocks.find((b) => b.plainText.startsWith("1.500.000"))?.anchorId,
+  ).not.toContain("punto-");
+  expect(
+    blocks.find((b) => b.plainText.startsWith("368.44.61"))?.anchorId,
+  ).not.toContain("punto-");
+
+  // 1991:203:S: straight-quoted statutory item stays plain; real point 2 gets diritto-punto-2
+  expect(
+    blocks.find((b) => b.plainText.includes("Se la violenza"))?.anchorId,
+  ).not.toContain("punto-");
+  expect(blocks.find((b) => b.anchorId === "diritto-punto-2")?.plainText).toBe(
+    "2. - La questione non è fondata.",
+  );
+
+  // 1987:346:S: 2.1 - without trailing dot
+  expect(
+    blocks.find((b) => b.anchorId === "diritto-punto-2.1")?.plainText,
+  ).toBe("2.1 - Sottopunto senza punto finale.");
+
+  // 2007:350:S: 4. 1. – normalized to diritto-punto-4.1
+  expect(
+    blocks.find((b) => b.anchorId === "diritto-punto-4.1")?.plainText,
+  ).toBe("4. 1. – Sottopunto con spazio nel decimale.");
+
+  // 1988:332:S: repeated 4.2 -> neither gets plain diritto-punto-4.2; both visible as -dup-1 and -dup-2
+  expect(blocks.some((b) => b.anchorId === "diritto-punto-4.2")).toBe(false);
+  expect(
+    blocks.find((b) => b.anchorId === "diritto-punto-4.2-dup-1")?.plainText,
+  ).toBe("4.2. - Primo punto quattro punto due.");
+  expect(
+    blocks.find((b) => b.anchorId === "diritto-punto-4.2-dup-2")?.plainText,
+  ).toBe("4.2. - Secondo punto quattro punto due.");
+
+  // 1998:200:S / 2004:17:S: mixed/unclosed quote does not hide point 5
+  expect(blocks.find((b) => b.anchorId === "diritto-punto-5")?.plainText).toBe(
+    "5. - Punto cinque dopo virgolette miste.",
+  );
+});
+
+test("Italian parser recognizes alternate fact headings, ruling inside testo, and leaves unmarked pre-1980 judge names unroled", () => {
+  const makeSentenza = (testo: string, dispositivo: string) =>
+    wrap(
+      `<pronuncia>${head}<pronuncia_testo>` +
+        `<collegio><titolo>LA CORTE COSTITUZIONALE</titolo>composta dai signori: Presidente [omesso]</collegio>` +
+        `<epigrafe>ha pronunciato la seguente<titolo>SENTENZA</titolo>nel giudizio di legittimità.</epigrafe>` +
+        `<testo>${testo}</testo>` +
+        `<dispositivo>${dispositivo}</dispositivo>` +
+        `</pronuncia_testo></pronuncia>`,
+    ).replaceAll(
+      "<tipologia_pronuncia>O</tipologia_pronuncia>",
+      () => "<tipologia_pronuncia>S</tipologia_pronuncia>",
+    );
+
+  // Alternate fact headings: Cenni del fatto, Cenno del fatto, Rilevato in fatto, standalone Ritenuto:
+  for (const heading of [
+    "Cenni del fatto",
+    "Cenno del fatto",
+    "Rilevato in fatto",
+    "Ritenuto:",
+  ]) {
+    const built = buildItalianDecision({
+      period: "2001_oggi",
+      asOf: "2026-12-30",
+      decisionXml: makeSentenza(
+        `${heading}\n1. - Esposizione del fatto.\nConsiderato in diritto\n1. - Motivazione.`,
+        "PER QUESTI MOTIVI\nLA CORTE COSTITUZIONALE\ndichiara non fondata la questione.",
+      ),
+      massimeXml: "",
+    }).unwrap();
+    expect(
+      built.documentAst.blocks.some(
+        (b) => b.type === "heading" && b.plainText === heading,
+      ),
+    ).toBe(true);
+    expect(
+      built.documentAst.blocks.some(
+        (b) =>
+          b.type === "paragraph" &&
+          b.role === "history" &&
+          b.plainText.includes("Esposizione del fatto"),
+      ),
+    ).toBe(true);
+  }
+
+  // 2008:385:O pattern: ruling and signatures inside epigrafe/testo when dispositivo is empty
+  const inlineRulingXml = wrap(
+    `<pronuncia>${head}<pronuncia_testo>` +
+      `<collegio><titolo>LA CORTE COSTITUZIONALE</titolo>composta dai signori: Presidente [omesso]</collegio>` +
+      `<epigrafe>ha pronunciato la seguente<titolo>ORDINANZA</titolo>nel giudizio.\n` +
+      `Ritenuto che il giudice ha sollevato la questione.\n` +
+      `Considerato che la questione è manifestamente infondata.\n` +
+      `per questi motivi\nLA CORTE COSTITUZIONALE\ndichiara la manifesta infondatezza.\n` +
+      `Così deciso in Roma, il 17 novembre 2008.\nF.to:\n[omesso], Presidente</epigrafe>` +
+      `<testo></testo><dispositivo></dispositivo>` +
+      `</pronuncia_testo></pronuncia>`,
+  );
+  const inlineRuling = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: inlineRulingXml,
+    massimeXml: "",
+  }).unwrap();
+  expect(
+    requireParagraphBlock(
+      inlineRuling.documentAst.blocks,
+      "dichiara la manifesta infondatezza",
+    ).role,
+  ).toBe("holding");
+  expect(
+    requireParagraphBlock(
+      inlineRuling.documentAst.blocks,
+      "Così deciso in Roma",
+    ).role,
+  ).toBe("closing");
+  expect(
+    requireParagraphBlock(
+      inlineRuling.documentAst.blocks,
+      "[omesso], Presidente",
+    ).role,
+  ).toBe("signature");
+
+  // 1968:103:S pattern: unmarked judge names after "Così deciso" get NO role (not closing, not unproven signature)
+  const pre1980 = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: makeSentenza(
+      "<fatto>Ritenuto in fatto</fatto>\nFatto.\n<diritto>Considerato in diritto</diritto>\nDiritto.",
+      "PER QUESTI MOTIVI\nLA CORTE COSTITUZIONALE\ndichiara non fondata.\nCosì deciso in Roma, il 15 giugno 1956.\nGIUDICE UNO - GIUDICE DUE.",
+    ),
+    massimeXml: "",
+  }).unwrap();
+  expect(
+    requireParagraphBlock(pre1980.documentAst.blocks, "Così deciso").role,
+  ).toBe("closing");
+  expect(
+    requireParagraphBlock(pre1980.documentAst.blocks, "GIUDICE UNO").role,
+  ).toBeUndefined();
+
+  // 2026 pattern: "Così deciso ... 2026.F.to:" transitions following lines to signature
+  const inlineFto = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: makeSentenza(
+      "<fatto>Ritenuto in fatto</fatto>\nFatto.\n<diritto>Considerato in diritto</diritto>\nDiritto.",
+      "PER QUESTI MOTIVI\nLA CORTE COSTITUZIONALE\ndichiara non fondata.\nCosì deciso in Roma, il 10 gennaio 2026.F.to:\n[omesso], Presidente",
+    ),
+    massimeXml: "",
+  }).unwrap();
+  expect(
+    requireParagraphBlock(inlineFto.documentAst.blocks, "[omesso], Presidente")
+      .role,
+  ).toBe("signature");
+});
+
+const requireParagraphBlock = (
+  blocks: readonly {
+    type: string;
+    plainText: string;
+    role?: string | undefined;
+    anchorId?: string | undefined;
+  }[],
+  needle: string,
+) => {
+  const found = blocks.find((b) => b.plainText.includes(needle));
+  expect(found).toBeDefined();
+  expect(found?.type).toBe("paragraph");
+  if (!found || found.type !== "paragraph") {
+    return panic(`Expected paragraph containing: ${needle}`);
+  }
+  return found;
+};
+
+const wrapRound3Decision = ({
+  tipo,
+  epigrafe,
+  testo,
+  dispositivo,
+}: {
+  tipo: "S" | "O";
+  epigrafe: string;
+  testo: string;
+  dispositivo: string;
+}) =>
+  wrap(
+    `<pronuncia>${head}<pronuncia_testo>` +
+      `<collegio><titolo>LA CORTE COSTITUZIONALE</titolo>composta dai signori: Presidente [omesso]</collegio>` +
+      `<epigrafe>${epigrafe}</epigrafe><testo>${testo}</testo><dispositivo>${dispositivo}</dispositivo>` +
+      `</pronuncia_testo></pronuncia>`,
+  ).replaceAll(
+    "<tipologia_pronuncia>O</tipologia_pronuncia>",
+    () => `<tipologia_pronuncia>${tipo}</tipologia_pronuncia>`,
+  );
+
+test("round 3 class A: trailing heading quote state (1956:19:S), XML-tag authority (1957:44:S, 2014:141:S), short Ritenuto/Considerato judgments (1981:63:S), and standalone order headings (2020:182:O)", () => {
+  // 1956:19:S (real shortened text): earlier paragraph has an odd straight quote, and the heading line closes its own quote before "Considerato, in diritto:"
+  const s1956_19 = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: wrapRound3Decision({
+      tipo: "S",
+      epigrafe:
+        "ha pronunciato la seguente<titolo>SENTENZA</titolo>sul ricorso proposto dalla Regione autonoma della Sardegna.",
+      testo:
+        "<fatto>Ritenuto, in fatto:\n" +
+        'Con ricorso notificato al Presidente del Consiglio dei Ministri, dedusse "un primo mezzo senza chiusura.\n' +
+        'La Regione ha replicato con note depositate il 16 maggio 1956, dichiarando di essere "d\'accordo sul principio costituzionale".Considerato, in diritto:\n' +
+        "Le parti sono d'accordo nel riconoscere che l'intervento di una legge statale in materia.\n" +
+        "È anche improponibile il secondo motivo del ricorso, con il quale si deduce la violazione.\n</fatto>",
+      dispositivo:
+        "per questi motivi\nLA CORTE COSTITUZIONALE\nDichiara improponibile il ricorso.",
+    }),
+    massimeXml: "",
+  }).unwrap();
+  expect(
+    requireParagraphBlock(s1956_19.documentAst.blocks, "Con ricorso notificato")
+      .role,
+  ).toBe("history");
+  expect(
+    requireParagraphBlock(
+      s1956_19.documentAst.blocks,
+      "Le parti sono d'accordo",
+    ).role,
+  ).toBeUndefined();
+  expect(
+    requireParagraphBlock(
+      s1956_19.documentAst.blocks,
+      "È anche improponibile il secondo motivo",
+    ).role,
+  ).toBeUndefined();
+
+  // 1957:44:S (real shortened text): XML <fatto> + <diritto>; restarted 1. - list inside <fatto> drops points only, keeps role="history"
+  const s1957_44 = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: wrapRound3Decision({
+      tipo: "S",
+      epigrafe:
+        "ha pronunziato la seguente<titolo>SENTENZA</titolo>nel giudizio di legittimità costituzionale.",
+      testo:
+        "<fatto>Ritenuto in fatto\n" +
+        "1. - La Regione siciliana non ha alcuna potestà legislativa.\n" +
+        "2. - Quand'anche, in via di mera ipotesi, si volesse ritenere.\n" +
+        "Si è costituito in giudizio il Presidente della Regione:\n" +
+        "1. - Sostiene, anzitutto, la Regione, che il ricorso è inammissibile.\n" +
+        "2. - Il ricorso è, poi, inammissibile per difetto di legittimazione.\n</fatto>" +
+        "<diritto>Considerato in diritto\nCon sentenza n. 38 del 27 febbraio 1957 è stato deciso.\n</diritto>",
+      dispositivo:
+        "per questi motivi\nLA CORTE COSTITUZIONALE\n1) respinge l'eccezione.",
+    }),
+    massimeXml: "",
+  }).unwrap();
+  expect(
+    requireParagraphBlock(
+      s1957_44.documentAst.blocks,
+      "1. - La Regione siciliana",
+    ).role,
+  ).toBe("history");
+  const restartedFact = requireParagraphBlock(
+    s1957_44.documentAst.blocks,
+    "1. - Sostiene, anzitutto, la Regione",
+  );
+  expect(restartedFact.role).toBe("history");
+  expect(restartedFact.anchorId).toBe("fatto-punto-1-dup-2");
+
+  // 2014:141:S pattern (real shortened text): XML <fatto> + <diritto>; sentence ending with "nel Considerato in diritto." stays history
+  const s2014_141 = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: wrapRound3Decision({
+      tipo: "S",
+      epigrafe:
+        "ha pronunciato la seguente<titolo>SENTENZA</titolo>nel giudizio di legittimità costituzionale.",
+      testo:
+        "<fatto>Ritenuto in fatto\n" +
+        "1.- Come si dirà nel Considerato in diritto.\n" +
+        "2.- La difesa regionale ha depositato memoria insistendo per il rigetto.\n</fatto>" +
+        "<diritto>Considerato in diritto\n1.- Le questioni non sono fondate.\n</diritto>",
+      dispositivo:
+        "per questi motivi\nLA CORTE COSTITUZIONALE\ndichiara non fondate le questioni.",
+    }),
+    massimeXml: "",
+  }).unwrap();
+  expect(
+    requireParagraphBlock(
+      s2014_141.documentAst.blocks,
+      "2.- La difesa regionale",
+    ).role,
+  ).toBe("history");
+
+  // 1981:63:S (real shortened text): judgment in epigrafe with unambiguous Ritenuto che / Considerato che
+  const s1981_63 = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: wrapRound3Decision({
+      tipo: "S",
+      epigrafe:
+        "ha pronunciato la seguente<titolo>SENTENZA</titolo>nel giudizio promosso con ricorso della Regione siciliana.\n" +
+        "Ritenuto che con ricorso 2 luglio 1977 il Presidente della Regione siciliana ha sollevato questione.\n" +
+        "Ritenuto che il Presidente della Regione ha rinunziato al ricorso con atto 10 agosto 1978.\n" +
+        "Considerato che, in conseguenza dei regolari atti di rinunzia e di accettazione suindicati, si deve dichiarare estinto il processo.\n" +
+        "Visto l'art. 27, quarto comma, delle Norme integrative.",
+      testo: "",
+      dispositivo:
+        "per questi motivi\nLA CORTE COSTITUZIONALE\ndichiara estinto il processo per rinunzia.",
+    }),
+    massimeXml: "",
+  }).unwrap();
+  expect(
+    requireParagraphBlock(
+      s1981_63.documentAst.blocks,
+      "Ritenuto che con ricorso 2 luglio 1977",
+    ).role,
+  ).toBe("history");
+  expect(
+    requireParagraphBlock(
+      s1981_63.documentAst.blocks,
+      "Considerato che, in conseguenza dei regolari atti",
+    ).role,
+  ).toBe("argumentation");
+
+  // 2020:182:O (real shortened text): order with standalone "Considerato in diritto" line and no Ritenuto line
+  const o2020_182 = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: wrapRound3Decision({
+      tipo: "O",
+      epigrafe:
+        "ha pronunciato la seguente<titolo>ORDINANZA</titolo>nei giudizi di legittimità costituzionale dell'art. 1, comma 125.\n" +
+        "deliberato nella camera di consiglio dell'8 luglio 2020.\n" +
+        "Considerato in diritto\n" +
+        "1.- Questa Corte è chiamata a pronunciarsi sulla compatibilità dell'art. 1, comma 125.\n" +
+        "2.- Pur tenendo conto delle peculiarità delle prestazioni esaminate.",
+      testo: "",
+      dispositivo:
+        "per questi motivi\nLA CORTE COSTITUZIONALE\ndispone di sottoporre alla Corte di giustizia.",
+    }),
+    massimeXml: "",
+  }).unwrap();
+  const heading2020 = o2020_182.documentAst.blocks.find(
+    (b) =>
+      b.type === "heading" && b.plainText.trim() === "Considerato in diritto",
+  );
+  expect(heading2020).toBeDefined();
+  const pt1_2020 = requireParagraphBlock(
+    o2020_182.documentAst.blocks,
+    "1.- Questa Corte è chiamata",
+  );
+  expect(pt1_2020.role).toBe("argumentation");
+  expect(pt1_2020.anchorId).toBe("diritto-punto-1");
+  const pt2_2020 = requireParagraphBlock(
+    o2020_182.documentAst.blocks,
+    "2.- Pur tenendo conto",
+  );
+  expect(pt2_2020.role).toBe("argumentation");
+  expect(pt2_2020.anchorId).toBe("diritto-punto-2");
+});
+
+test("round 3 class B: mixed Ritenut*/Considerat*/Rilevat* wording prevents order split (1987:421:O, 1982:194:O, 1983:17:O, 1980:88:O, 1984:21:O)", () => {
+  const mixedCases = [
+    // 1987:421:O (real shortened text): "Considerato quanto alla questione sub a):" before "Considerato che"
+    "ha pronunciato la seguente<titolo>ORDINANZA</titolo>nei giudizi di legittimità costituzionale.\n" +
+      "Ritenuto che con le ordinanze in epigrafe è stata sollevata questione;\n" +
+      "Considerato quanto alla questione sub a):\n" +
+      "1) che l'ipotesi del concorso formale;\n" +
+      "Considerato che per le ragioni esposte entrambe le questioni risultano manifestamente infondate;",
+    // 1982:194:O (real shortened text): "Rilevato che" opens facts before "ritenuto che i giudizi vanno riuniti"
+    "ha pronunciato la seguente<titolo>ORDINANZA</titolo>nei giudizi riuniti di legittimità costituzionale.\n" +
+      "Rilevato che il Tribunale di Venezia, con ordinanza 10 giugno 1981, ha denunciato l'art. 688 c.p.;\n" +
+      "ritenuto che i giudizi vanno riuniti e congiuntamente decisi;\n" +
+      "considerato che la questione è stata già dichiarata non fondata.",
+    // 1983:17:O (real shortened text): "Ritenuto, inoltre, che" after "Considerato che"
+    "ha pronunciato la seguente<titolo>ORDINANZA</titolo>nei giudizi riuniti di legittimità costituzionale.\n" +
+      "Ritenuto che con le ordinanze indicate in epigrafe i giudici hanno sollevato questione.\n" +
+      "Considerato che tali questioni sono state dichiarate non fondate.\n" +
+      "Ritenuto, inoltre, che con l'ordinanza in epigrafe il giudice istruttore ha denunciato altra norma.\n" +
+      "Considerato che l'eventuale responsabilità è manifestamente infondata.",
+    // 1980:88:O (real shortened text): "Considerata la connessione" before "Considerato che"
+    "ha pronunciato la seguente<titolo>ORDINANZA</titolo>nei giudizi riuniti di legittimità costituzionale.\n" +
+      "Ritenuto:\n" +
+      "1) che con trenta delle ordinanze indicate in epigrafe è stata sollevata questione;\n" +
+      "Considerata la connessione delle questioni proposte con le ordinanze di rimessione.\n" +
+      "Considerato che ambedue le questioni sono già state prospettate.",
+    // 1984:21:O (real shortened text): "rilevato che" with Court's own view before "considerato che"
+    "ha pronunciato la seguente<titolo>ORDINANZA</titolo>nel giudizio di legittimità costituzionale.\n" +
+      "Ritenuto che il Presidente del Tribunale di Firenze ha sollevato questione;\n" +
+      "rilevato che l'art. 8 è sicuramente inapplicabile nel giudizio a quo;\n" +
+      "considerato che di conseguenza una pronuncia della Corte non avrebbe alcuna influenza.",
+  ];
+
+  for (const epigrafe of mixedCases) {
+    const built = buildItalianDecision({
+      period: "2001_oggi",
+      asOf: "2026-12-30",
+      decisionXml: wrapRound3Decision({
+        tipo: "O",
+        epigrafe,
+        testo: "",
+        dispositivo:
+          "per questi motivi\nLA CORTE COSTITUZIONALE\ndichiara manifestamente infondata la questione.",
+      }),
+      massimeXml: "",
+    }).unwrap();
+    expect(
+      built.documentAst.blocks.some(
+        (b) =>
+          b.type === "paragraph" &&
+          (b.role === "history" || b.role === "argumentation"),
+      ),
+    ).toBe(false);
+  }
+});
+
+test("round 3 class C: misprinted/glued closings (1966:25:S, 1975:33:S, 1975:127:S, 1975:244:O, 2005:231:S), Avvertenza notices (1993:390:O), and Allegato hearing-order reasoning (2005:378:S)", () => {
+  // 1966:25:S, 1975:127:S, 1975:244:O, 2005:231:S (real shortened closings)
+  for (const closingLine of [
+    "Casi' deciso in Roma, nella sede della Corte costituzionale, il 17 marzo 1966.",
+    "Cos' deciso in Roma, in camera di consiglio, il 21 maggio 1975.",
+    "Così dociso in Roma, in camera di consiglio, 10 dicembre 1975.",
+    "\\     Così deciso in Roma, nella sede della Corte costituzionale, l'8 giugno 2005.",
+  ]) {
+    const built = buildItalianDecision({
+      period: "2001_oggi",
+      asOf: "2026-12-30",
+      decisionXml: wrapRound3Decision({
+        tipo: "S",
+        epigrafe:
+          "ha pronunciato la seguente<titolo>SENTENZA</titolo>nel giudizio.",
+        testo:
+          "<fatto>Ritenuto in fatto\nFatto.</fatto><diritto>Considerato in diritto\nDiritto.</diritto>",
+        dispositivo: `per questi motivi\nLA CORTE COSTITUZIONALE\ndichiara non fondata.\n${closingLine}\nGIUDICE UNO - GIUDICE DUE.\n[omesso] - Cancelliere`,
+      }),
+      massimeXml: "",
+    }).unwrap();
+    expect(
+      requireParagraphBlock(built.documentAst.blocks, "in Roma").role,
+    ).toBe("closing");
+    expect(
+      requireParagraphBlock(built.documentAst.blocks, "GIUDICE UNO").role,
+    ).toBeUndefined();
+    expect(
+      requireParagraphBlock(built.documentAst.blocks, "Cancelliere").role,
+    ).toBeUndefined();
+  }
+
+  // 1975:33:S (real shortened text): "Così deciso in Roma" glued to ruling 2
+  const glued = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: wrapRound3Decision({
+      tipo: "S",
+      epigrafe:
+        "ha pronunciato la seguente<titolo>SENTENZA</titolo>nel giudizio.",
+      testo:
+        "<fatto>Ritenuto in fatto\nFatto.</fatto><diritto>Considerato in diritto\nDiritto.</diritto>",
+      dispositivo:
+        "per questi motivi\nLA CORTE COSTITUZIONALE\n" +
+        "2) dichiara non fondate le questioni di legittimità costituzionale sollevate in epigrafe. Così deciso in Roma, nella sede della Corte costituzionale, il 19 febbraio 1975.\n" +
+        "GIUDICE UNO - GIUDICE DUE.\n" +
+        "[omesso] - Cancelliere",
+    }),
+    massimeXml: "",
+  }).unwrap();
+  expect(
+    requireParagraphBlock(glued.documentAst.blocks, "2) dichiara non fondate")
+      .role,
+  ).toBe("holding");
+  expect(
+    requireParagraphBlock(glued.documentAst.blocks, "GIUDICE UNO").role,
+  ).toBeUndefined();
+  expect(
+    requireParagraphBlock(glued.documentAst.blocks, "Cancelliere").role,
+  ).toBeUndefined();
+
+  // 1993:390:O (real shortened text): post-deposit Avvertenza is not signature
+  const avv = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: wrapRound3Decision({
+      tipo: "O",
+      epigrafe:
+        "ha pronunciato la seguente<titolo>ORDINANZA</titolo>nel giudizio.",
+      testo: "",
+      dispositivo:
+        "per questi motivi\nLA CORTE COSTITUZIONALE\ndichiara ammissibile.\n" +
+        "Così deciso in Roma, il 15 ottobre 1993.\n" +
+        "F.to: [omesso], Presidente\n" +
+        "Depositata in cancelleria il 28 ottobre 1993.\n" +
+        "AVVERTENZA: La decisione sopra pubblicata è relativa al ricorso n. 49 reg. unico amm. confl.",
+    }),
+    massimeXml: "",
+  }).unwrap();
+  expect(
+    requireParagraphBlock(avv.documentAst.blocks, "Depositata in cancelleria")
+      .role,
+  ).toBe("signature");
+  expect(
+    requireParagraphBlock(
+      avv.documentAst.blocks,
+      "AVVERTENZA: La decisione sopra pubblicata",
+    ).role,
+  ).toBeUndefined();
+
+  // 2005:378:S (real shortened text): Allegato hearing order reasoning stays unassigned; ruling after P.Q.M. is holding
+  const allegato = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: wrapRound3Decision({
+      tipo: "S",
+      epigrafe:
+        "ha pronunciato la seguente<titolo>SENTENZA</titolo>nei giudizi.",
+      testo:
+        "<fatto>Ritenuto in fatto\nFatto.</fatto><diritto>Considerato in diritto\nDiritto.</diritto>",
+      dispositivo:
+        "per questi motivi\nLA CORTE COSTITUZIONALE\ndichiara non fondata.\n" +
+        "Così deciso in Roma, il 28 settembre 2005.\n" +
+        "F.to:\n[omesso], Presidente\n" +
+        "Allegato\n" +
+        "Ordinanza letta all'udienza del 7 giugno 2005\n" +
+        "LA CORTE COSTITUZIONALE\n" +
+        "Ritenuto che, secondo la sua costante giurisprudenza, è inammissibile l'intervento;\n" +
+        "P.Q.M.\n" +
+        "dichiara inammissibili gli interventi spiegati.\n" +
+        "F.to:\n[omesso], Presidente",
+    }),
+    massimeXml: "",
+  }).unwrap();
+  expect(
+    requireParagraphBlock(
+      allegato.documentAst.blocks,
+      "Ritenuto che, secondo la sua costante giurisprudenza",
+    ).role,
+  ).toBeUndefined();
+  expect(
+    requireParagraphBlock(
+      allegato.documentAst.blocks,
+      "dichiara inammissibili gli interventi spiegati",
+    ).role,
+  ).toBe("holding");
+});
+
+test("round 3 class D: continuation line (1988:589:S), NBSP point (2014:151:S), unclosed straight quote in space points (1957:47:S), quoted statute (2012:221:S), and rule-coverage red tests", () => {
+  // 1988:589:S (real shortened text): "1. — verrebbe" continues previous unfinished sentence; real point 1 keeps plain anchor
+  const s1988_589 = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: wrapRound3Decision({
+      tipo: "S",
+      epigrafe:
+        "ha pronunciato la seguente<titolo>SENTENZA</titolo>nel giudizio promosso con ricorso.",
+      testo:
+        "<fatto>Ritenuto in fatto\n1. \u2014 Con ricorso la Regione ha promosso conflitto.\n</fatto>" +
+        "<diritto>Considerato in diritto\n" +
+        "1. \u2014 La Regione Liguria solleva conflitto di attribuzione.\n" +
+        "Ad avviso della ricorrente tale disciplina \u2014 per il fatto di non prevedere alcuna presenza della Regione nei vari procedimenti\n" +
+        "1. \u2014 verrebbe a incorrere nella violazione degli artt. 117 e 118 Cost.\n" +
+        "2. \u2014 Il ricorso è infondato.\n</diritto>",
+      dispositivo:
+        "per questi motivi\nLA CORTE COSTITUZIONALE\ndichiara che spetta allo Stato.",
+    }),
+    massimeXml: "",
+  }).unwrap();
+  expect(
+    requireParagraphBlock(
+      s1988_589.documentAst.blocks,
+      "La Regione Liguria solleva",
+    ).anchorId,
+  ).toBe("diritto-punto-1");
+  expect(
+    requireParagraphBlock(s1988_589.documentAst.blocks, "verrebbe a incorrere")
+      .anchorId,
+  ).not.toContain("diritto-punto-1");
+
+  // 2014:151:S (real shortened text): NBSP (\u00a0) after "3.1.-"
+  const s2014_151 = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: wrapRound3Decision({
+      tipo: "S",
+      epigrafe:
+        "ha pronunciato la seguente<titolo>SENTENZA</titolo>nel giudizio.",
+      testo:
+        "<fatto>Ritenuto in fatto\n" +
+        "3.- Il collegio rimettente riferisce che la società ha impugnato.\n" +
+        "3.1.-\u00a0Il collegio rimettente indica, altresì, che con primi motivi aggiunti.\n" +
+        "3.2.- Il collegio rimettente ritiene di dovere prendere atto.\n</fatto>" +
+        "<diritto>Considerato in diritto\n1.- La questione è inammissibile.\n</diritto>",
+      dispositivo:
+        "per questi motivi\nLA CORTE COSTITUZIONALE\ndichiara inammissibile.",
+    }),
+    massimeXml: "",
+  }).unwrap();
+  expect(
+    requireParagraphBlock(
+      s2014_151.documentAst.blocks,
+      "3.1.-\u00a0Il collegio rimettente",
+    ).anchorId,
+  ).toBe("fatto-punto-3.1");
+
+  // 1957:47:S (real shortened text): unclosed straight quote in space-numbered reasons does not hide points 2 and 3
+  const s1957_47 = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: wrapRound3Decision({
+      tipo: "S",
+      epigrafe:
+        "ha pronunziato la seguente<titolo>SENTENZA</titolo>nel giudizio.",
+      testo:
+        "<fatto>Ritenuto in fatto\nL'Ente ha notificato l'accertamento.\n</fatto>" +
+        "<diritto>Considerato in diritto\n" +
+        "1. La difesa della Società ha sollevato eccezione di inammissibilità.\n" +
+        "Il ricordato comma precisa che l'ordinanza è stata pubblicata nella \"Gazzetta Ufficiale n. 316 del 15 dicembre 1956.\n" +
+        '2. La "Liquigas" in sede di appello ha sollevato eccezione.\n' +
+        "3. Nel merito, giova innanzi tutto fare un sommario cenno.\n</diritto>",
+      dispositivo:
+        "per questi motivi\nLA CORTE COSTITUZIONALE\ndichiara la illegittimità costituzionale.",
+    }),
+    massimeXml: "",
+  }).unwrap();
+  expect(
+    requireParagraphBlock(s1957_47.documentAst.blocks, "1. La difesa").anchorId,
+  ).toBe("diritto-punto-1");
+  expect(
+    requireParagraphBlock(s1957_47.documentAst.blocks, '2. La "Liquigas"')
+      .anchorId,
+  ).toBe("diritto-punto-2");
+  expect(
+    requireParagraphBlock(s1957_47.documentAst.blocks, "3. Nel merito")
+      .anchorId,
+  ).toBe("diritto-punto-3");
+
+  // 2012:221:S (real shortened text): quoted statute comma "2.-" inside «...» does not steal plain diritto-punto-2
+  const s2012_221 = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: wrapRound3Decision({
+      tipo: "S",
+      epigrafe:
+        "ha pronunciato la seguente<titolo>SENTENZA</titolo>nel giudizio.",
+      testo:
+        "<fatto>Ritenuto in fatto\n1.- La Regione Toscana ha promosso ricorso.\n</fatto>" +
+        "<diritto>Considerato in diritto\n" +
+        "1.- La Regione Toscana ha promosso questioni di legittimità.\n" +
+        "2.- Riservata a separate pronunce la decisione sulle altre questioni.\n" +
+        "«1.- I contratti collettivi di lavoro sottoscritti a livello aziendale.\n" +
+        "2.- Le specifiche intese di cui al comma 1 possono riguardare la regolazione.\n" +
+        "2-bis.- Fermo restando il rispetto della Costituzione».\n" +
+        "3.- Le censure mosse dalla ricorrente non sono fondate.\n</diritto>",
+      dispositivo:
+        "per questi motivi\nLA CORTE COSTITUZIONALE\ndichiara non fondata.",
+    }),
+    massimeXml: "",
+  }).unwrap();
+  expect(
+    requireParagraphBlock(
+      s2012_221.documentAst.blocks,
+      "2.- Riservata a separate pronunce",
+    ).anchorId,
+  ).toBe("diritto-punto-2");
+  expect(
+    requireParagraphBlock(
+      s2012_221.documentAst.blocks,
+      "2.- Le specifiche intese",
+    ).anchorId,
+  ).not.toContain("diritto-punto-2");
+  expect(
+    requireParagraphBlock(s2012_221.documentAst.blocks, "3.- Le censure mosse")
+      .anchorId,
+  ).toBe("diritto-punto-3");
+
+  // Point 13 rule-coverage red tests:
+  // (a) prevEndedParagraph in order split: unfinished previous line prevents split
+  const unfinishedPrevOrder = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: wrapRound3Decision({
+      tipo: "O",
+      epigrafe:
+        "ha pronunciato la seguente<titolo>ORDINANZA</titolo>nel giudizio di legittimità\n" +
+        "Ritenuto che la questione riguarda la norma censurata\n" +
+        "Considerato che il ricorso è manifestamente infondato.",
+      testo: "",
+      dispositivo:
+        "per questi motivi\nLA CORTE COSTITUZIONALE\ndichiara manifestamente infondata.",
+    }),
+    massimeXml: "",
+  }).unwrap();
+  expect(
+    unfinishedPrevOrder.documentAst.blocks.some(
+      (b) =>
+        b.type === "paragraph" &&
+        (b.role === "history" || b.role === "argumentation"),
+    ),
+  ).toBe(false);
+
+  // (b) quoted Ritenuto/Considerato inside an order does not split
+  const quotedOrder = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: wrapRound3Decision({
+      tipo: "O",
+      epigrafe:
+        "ha pronunciato la seguente<titolo>ORDINANZA</titolo>nel giudizio di legittimità.\n" +
+        "«Ritenuto che il giudice ha disposto.\n" +
+        "Considerato che la norma va disapplicata».",
+      testo: "",
+      dispositivo:
+        "per questi motivi\nLA CORTE COSTITUZIONALE\ndichiara manifestamente infondata.",
+    }),
+    massimeXml: "",
+  }).unwrap();
+  expect(
+    quotedOrder.documentAst.blocks.some(
+      (b) =>
+        b.type === "paragraph" &&
+        (b.role === "history" || b.role === "argumentation"),
+    ),
+  ).toBe(false);
+
+  // (c) unclosed straight quote suppresses a quoted "1. - ..." item
+  const straightQuotePoint = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: wrapRound3Decision({
+      tipo: "S",
+      epigrafe:
+        "ha pronunciato la seguente<titolo>SENTENZA</titolo>nel giudizio.",
+      testo:
+        "<fatto>Ritenuto in fatto\nFatto.\n</fatto>" +
+        "<diritto>Considerato in diritto\n" +
+        'La norma dispone quanto segue: "Il testo prevede:\n' +
+        "1. - Primo comma della norma trascritta.\n" +
+        '2. - Secondo comma della norma trascritta".\n</diritto>',
+      dispositivo:
+        "per questi motivi\nLA CORTE COSTITUZIONALE\ndichiara non fondata.",
+    }),
+    massimeXml: "",
+  }).unwrap();
+  expect(
+    requireParagraphBlock(
+      straightQuotePoint.documentAst.blocks,
+      "1. - Primo comma",
+    ).anchorId,
+  ).not.toContain("diritto-punto-1");
+
+  // (d) XML tag guard: when <fatto>/<diritto> exist, inline "Considerato in diritto" in <epigrafe> does not switch role
+  const xmlTagEpigrafeGuard = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: wrapRound3Decision({
+      tipo: "S",
+      epigrafe:
+        "ha pronunciato la seguente<titolo>SENTENZA</titolo>nel giudizio.\n" +
+        "Considerato in diritto che il ricorso è stato depositato.",
+      testo:
+        "<fatto>Ritenuto in fatto\nFatto.\n</fatto>" +
+        "<diritto>Considerato in diritto\nDiritto.\n</diritto>",
+      dispositivo:
+        "per questi motivi\nLA CORTE COSTITUZIONALE\ndichiara non fondata.",
+    }),
+    massimeXml: "",
+  }).unwrap();
+  expect(
+    requireParagraphBlock(
+      xmlTagEpigrafeGuard.documentAst.blocks,
+      "Considerato in diritto che il ricorso",
+    ).role,
+  ).toBe("intro");
+});
+
+test("round 4: global point scoring, broken signs, order quotation/heading guards, and testo XML tag guard", () => {
+  // 1. Order quotation rule: « opened in preceding line suppresses quoted "Considerato che ...»",
+  // while an unclosed stray quote earlier in Ritenuto che does NOT block a clean unquoted "Considerato che"
+  const quotedConsiderato = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: wrapRound3Decision({
+      tipo: "O",
+      epigrafe:
+        "ha pronunciato la seguente<titolo>ORDINANZA</titolo>nel giudizio.\n" +
+        "Ritenuto che il giudice riporta il passo «Premessa della difesa.\n" +
+        "Considerato che il ricorso non è ammissibile».",
+      testo: "",
+      dispositivo:
+        "per questi motivi\nLA CORTE COSTITUZIONALE\ndichiara la manifesta inammissibilità.",
+    }),
+    massimeXml: "",
+  }).unwrap();
+  expect(
+    requireParagraphBlock(
+      quotedConsiderato.documentAst.blocks,
+      "Considerato che il ricorso",
+    ).role,
+  ).not.toBe("argumentation");
+
+  const strayQuoteOrder = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: wrapRound3Decision({
+      tipo: "O",
+      epigrafe:
+        "ha pronunciato la seguente<titolo>ORDINANZA</titolo>nel giudizio.\n" +
+        'Ritenuto che il rimettente cita la "legge regionale n. 4 del 2008.\n' +
+        "Considerato che la questione è manifestamente infondata.",
+      testo: "",
+      dispositivo:
+        "per questi motivi\nLA CORTE COSTITUZIONALE\ndichiara la manifesta infondatezza.",
+    }),
+    massimeXml: "",
+  }).unwrap();
+  expect(
+    requireParagraphBlock(strayQuoteOrder.documentAst.blocks, "Ritenuto che")
+      .role,
+  ).toBe("history");
+  expect(
+    requireParagraphBlock(
+      strayQuoteOrder.documentAst.blocks,
+      "Considerato che la questione",
+    ).role,
+  ).toBe("argumentation");
+
+  // 2. Second half of XML tag guard (<testo>): when <fatto>/<diritto> exist,
+  // an inline "Considerato in diritto" in <testo> outside <diritto> does not switch role
+  const xmlTagTestoGuard = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: wrapRound3Decision({
+      tipo: "S",
+      epigrafe:
+        "ha pronunciato la seguente<titolo>SENTENZA</titolo>nel giudizio.",
+      testo:
+        "<fatto>Ritenuto in fatto\nFatto.\n</fatto>" +
+        "Considerato in diritto che il testo residuo sta fuori tag.\n" +
+        "<diritto>Considerato in diritto\nDiritto.\n</diritto>",
+      dispositivo:
+        "per questi motivi\nLA CORTE COSTITUZIONALE\ndichiara non fondata.",
+    }),
+    massimeXml: "",
+  }).unwrap();
+  expect(
+    requireParagraphBlock(
+      xmlTagTestoGuard.documentAst.blocks,
+      "Considerato in diritto che il testo residuo",
+    ).role,
+  ).toBe("history");
+
+  // 3. Order with standalone "Ritenuto in fatto" heading + inline "Considerato che" (1988:586 / 1988:910 / 2000:66)
+  const mixedHeadingOrder = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: wrapRound3Decision({
+      tipo: "O",
+      epigrafe:
+        "ha pronunciato la seguente<titolo>ORDINANZA</titolo>nel giudizio.",
+      testo:
+        "Ritenuto in fatto\n" +
+        "Con ordinanza del 10 gennaio 1987 il Pretore ha sollevato la questione.\n" +
+        "Considerato che la questione è manifestamente inammissibile.",
+      dispositivo:
+        "per questi motivi\nLA CORTE COSTITUZIONALE\ndichiara la manifesta inammissibilità.",
+    }),
+    massimeXml: "",
+  }).unwrap();
+  expect(
+    requireParagraphBlock(
+      mixedHeadingOrder.documentAst.blocks,
+      "Con ordinanza del 10 gennaio 1987",
+    ).role,
+  ).toBe("history");
+  expect(
+    requireParagraphBlock(
+      mixedHeadingOrder.documentAst.blocks,
+      "Considerato che la questione",
+    ).role,
+  ).toBe("argumentation");
+
+  // 4. Broken dash forms (2009:316 "(", 2002:237 "&#9472;", 2003:125 "¨D", 1987:64 "(Reg. ...) -")
+  // + sub-points after unclosed quote (2010:325) + continuous 2026 numbering across fatto -> diritto
+  const brokenAndSubpoints = buildItalianDecision({
+    period: "2001_oggi",
+    asOf: "2026-12-30",
+    decisionXml: wrapRound3Decision({
+      tipo: "S",
+      epigrafe:
+        "ha pronunciato la seguente<titolo>SENTENZA</titolo>nel giudizio.",
+      testo:
+        "<fatto>Ritenuto in fatto\n" +
+        "1. ( Con ricorso depositato il 10 maggio 2009 la Regione impugna la legge.\n" +
+        "2. (Reg. ric. 7/1985) - La Provincia autonoma di Trento impugna la norma.\n" +
+        "3. &amp;#9472; Preliminarmente la resistente deduce l'inammissibilità.\n" +
+        "4. ¨D Il Presidente del Consiglio dei ministri si è costituito.\n" +
+        "</fatto>" +
+        "<diritto>Considerato in diritto\n" +
+        "5. - Il giudice cita «una disposizione senza chiusura.\n" +
+        "5.1. - Prima sottoquestione dopo virgoletta aperta.\n" +
+        "5.2. - Seconda sottoquestione dopo virgoletta aperta.\n" +
+        "6. - Conclusione nel merito.\n" +
+        "</diritto>",
+      dispositivo:
+        "per questi motivi\nLA CORTE COSTITUZIONALE\ndichiara non fondata.\n" +
+        "Cosí deciso in Roma, nella sede della Corte costituzionale, il 10 gennaio 2010.",
+    }),
+    massimeXml: "",
+  }).unwrap();
+  expect(
+    requireParagraphBlock(
+      brokenAndSubpoints.documentAst.blocks,
+      "1. ( Con ricorso",
+    ).anchorId,
+  ).toBe("fatto-punto-1");
+  expect(
+    requireParagraphBlock(
+      brokenAndSubpoints.documentAst.blocks,
+      "2. (Reg. ric.",
+    ).anchorId,
+  ).toBe("fatto-punto-2");
+  expect(
+    requireParagraphBlock(brokenAndSubpoints.documentAst.blocks, "3. &#9472;")
+      .anchorId,
+  ).toBe("fatto-punto-3");
+  expect(
+    requireParagraphBlock(brokenAndSubpoints.documentAst.blocks, "4. ¨D")
+      .anchorId,
+  ).toBe("fatto-punto-4");
+  expect(
+    requireParagraphBlock(brokenAndSubpoints.documentAst.blocks, "5.1. -")
+      .anchorId,
+  ).toBe("diritto-punto-5.1");
+  expect(
+    requireParagraphBlock(brokenAndSubpoints.documentAst.blocks, "5.2. -")
+      .anchorId,
+  ).toBe("diritto-punto-5.2");
+  expect(
+    requireParagraphBlock(brokenAndSubpoints.documentAst.blocks, "Cosí deciso")
+      .role,
+  ).toBe("closing");
+
+  // 5. Closing-line misprints (cos;, Cosl', Cos", Cosi', Cos¨¬, Cosi`)
+  for (const formula of [
+    "cos; deciso in Roma, 5 giugno 1984.",
+    "Cosl' deciso in Roma, l'8 gennaio 1986.",
+    'Cos" deciso in Roma, il 17 giugno 1997.',
+    "Cosi' deciso in Roma, il 17 gennaio 2000.",
+    "Cos¨¬ deciso in Roma, il 5 giugno 2006.",
+    "Cosi` deciso in Roma, il 5 aprile 2022.",
+  ]) {
+    const built = buildItalianDecision({
+      period: "2001_oggi",
+      asOf: "2026-12-30",
+      decisionXml: wrapRound3Decision({
+        tipo: "S",
+        epigrafe:
+          "ha pronunciato la seguente<titolo>SENTENZA</titolo>nel giudizio.",
+        testo: "<fatto>Fatto.</fatto><diritto>Diritto.</diritto>",
+        dispositivo: `per questi motivi\nLA CORTE COSTITUZIONALE\ndichiara non fondata.\n${formula}`,
+      }),
+      massimeXml: "",
+    }).unwrap();
+    expect(requireParagraphBlock(built.documentAst.blocks, formula).role).toBe(
+      "closing",
+    );
+  }
 });

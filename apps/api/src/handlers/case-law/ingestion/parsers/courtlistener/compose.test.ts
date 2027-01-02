@@ -700,6 +700,7 @@ describe("short forms across unproven note boundaries", () => {
     const { blocks, citationScopes } = parsed(outcome);
     const extracted = extractDecisionCitations({
       country: "USA",
+      sourceKey: "us-courtlistener",
       documentAst: asDocument(blocks),
       citationScopes,
       sections: [],
@@ -897,6 +898,7 @@ test("marked HTML notes outside the opinion container keep their own contiguous 
   });
   const extracted = extractDecisionCitations({
     country: "USA",
+    sourceKey: "us-courtlistener",
     documentAst: asDocument(result.blocks),
     citationScopes: result.citationScopes,
     sections: result.sections,

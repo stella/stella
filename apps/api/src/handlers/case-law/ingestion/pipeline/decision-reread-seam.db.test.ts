@@ -224,6 +224,7 @@ describe("stored replacement admission", () => {
           const plan = planDecisionProjection({
             result,
             sourceId,
+            sourceKey: "cz-ns",
             metadataUrlSchema,
             languageIdentity,
           }).unwrap();

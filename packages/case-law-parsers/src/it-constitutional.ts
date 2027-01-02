@@ -1,10 +1,12 @@
-import { Result, TaggedError } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import {
   type Element,
   Node,
   parseXmlDocument,
   serializeToWellFormedString,
 } from "slimdom";
+
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 
 import { italianProvisionSpans } from "./it-provision-clauses";
 import { ParseXmlError } from "./parse-xml-error";
@@ -248,20 +250,1619 @@ const unwrapFixedWidthRun = (run: string, decisionUsualWidth: number) => {
   };
 };
 
+type ItalianRunOrigin =
+  | "collegio-title"
+  | "collegio"
+  | "epigrafe-title"
+  | "epigrafe"
+  | "fatto"
+  | "diritto"
+  | "testo"
+  | "dispositivo";
+
+export type ItalianStructuredBlock =
+  | {
+      kind: "heading";
+      level: 1 | 2;
+      role: "decision-title" | "section-heading";
+      text: string;
+    }
+  | {
+      kind: "paragraph";
+      role?:
+        | "opening-formula"
+        | "panel"
+        | "intro"
+        | "history"
+        | "argumentation"
+        | "holding"
+        | "closing"
+        | "signature"
+        | undefined;
+      pointNumber?: string | undefined;
+      /** One-based printed occurrence when the number recurs within the part. */
+      printedOccurrence?: number;
+      listDepth?: 1 | 2 | 3 | 4 | undefined;
+      text: string;
+    };
+
+const OPENING_FORMULA_LINE = /^ha\s+pronunciato\s+la\s+seguente$/iu;
+const STANDALONE_FATTO_HEADING =
+  /^(?:Ritenuto(?:(?:\s*,\s*|\s+)in\s+fatto)?|Rilevato(?:\s*,\s*|\s+)in\s+fatto|Cenn[io]\s+del\s+fatto)\s*[:.;]?$/iu;
+const STANDALONE_DIRITTO_HEADING =
+  /^Considerato(?:(?:\s*,\s*|\s+)in\s+diritto)?\s*[:.;]?$/iu;
+const STANDALONE_EXPLICIT_BODY_HEADING =
+  /^(?:(?:Ritenuto|Rilevato)(?:\s*,\s*|\s+)in\s+fatto|Considerato(?:\s*,\s*|\s+)in\s+diritto|Cenn[io]\s+del\s+fatto)\s*[:.;]?$/iu;
+const STANDALONE_PER_QUESTI_MOTIVI = /^per\s+questi\s+motivi\s*[:.;]?$/iu;
+const STANDALONE_PQM_HEADING =
+  /^(?:per\s+questi\s+motivi|P\.?\s*Q\.?\s*M\.?)\s*[:.;]?$/iu;
+const STANDALONE_DISPOSITIVO_HEADING =
+  /^(?:per\s+questi\s+motivi|la\s+corte\s+costituzionale)\s*[:.;]?$/iu;
+const STANDALONE_ALLEGATO_HEADING = /^Allegato\s*[:.;]?$/iu;
+const ALLEGATO_START =
+  /^(?:Allegato(?:\b|Ordinanza\b)|Ordinanza\s+(?:letta|emessa)\s+all['’]udienza\b)/iu;
+const STANDALONE_ORDINANZA_TITLE = /^ORDINANZA\s*[:.;]?$/u;
+const ORDER_FATTO_START =
+  /^Ritenuto(?:(?:\s*[:,-]\s*|\s+)che\b|(?:\s*,\s*|\s+)in\s+fatto\b|\s*[:.;]?$)/iu;
+const ORDER_DIRITTO_START =
+  /^Considerato(?:(?:\s*[:,-]\s*|\s+)che\b|(?:\s*,\s*|\s+)in\s+diritto\b|\s*[:.;]?$)/iu;
+const ANY_RITENUTO_START = /^Ritenut[oaei]\b/iu;
+const ANY_CONSIDERATO_START = /^Considerat[oaei]\b/iu;
+const ANY_RILEVATO_START = /^Rilevat[oaei]\b/iu;
+const INLINE_FATTO_START = /^Ritenuto(?:\s*,\s*|\s+)in\s+fatto\b/iu;
+const INLINE_DIRITTO_START = /^Considerato(?:\s*,\s*|\s+)in\s+diritto\b/iu;
+const TRAILING_DIRITTO_HEADING =
+  /Considerato(?:\s*,\s*|\s+)in\s+diritto\s*[:.;]?$/iu;
+const PREV_LINE_END_MARK = /[.;:!?»"”\])]$/u;
+const DASH_TOP_POINT_PREFIX =
+  /^(\d{1,3})\.[ \t\u00a0]*(?:[-–\u2014\u2012]|&#8210;)[ \t\u00a0]*(?=\S)/u;
+const LOWERCASE_AFTER_DASH =
+  /^\d{1,3}(?:\.[ \t\u00a0]*\d{1,3})*\.?[ \t\u00a0]*(?:[-–\u2014\u2012]|&#8210;)[ \t\u00a0]*[a-zà-öø-ÿ]/u;
+const CLOSING_LINE_START =
+  /^(?:\\[ \t]+)?(?:Cos(?:[ìíi';"]|i['’`]|l['’]|¨¬)|Casi['’]?)(?:,[ \t]+|[ \t]+)d[eo]ciso\b/iu;
+const INLINE_CLOSING_FORMULA =
+  /\bCos[ìíi][ \t]+d[eo]ciso[ \t]+in[ \t]+Roma\b/iu;
+const POST_SIGNATURE_NOTICE_START = /^(?:Avvertenza[ \t]*:|[-_*]{3,}[ \t]*$)/iu;
+const TRAILING_FTO_MARK = /F\.to\s*:?$/iu;
+const SIGNATURE_LINE_START =
+  /^(?:F\.to\b|Depositat[ao]\s+in\s+[Cc]ancelleria\b|(?:Il\s+)?(?:Presidente|Redattore|Relatore|Cancelliere|Direttore\s+(?:della|di)\s+cancelleria)\s*:)/iu;
+const DASH_POINT_DOT =
+  /^([1-9]\d?(?:\.[ \t\u00a0]*[1-9]\d?)*)\.[ \t\u00a0]*(?:[-–\u2014\u2012]|&#8210;)[ \t\u00a0]*(?=\S)/u;
+const DASH_SUBPOINT_NODOT =
+  /^([1-9]\d?(?:\.[ \t\u00a0]*[1-9]\d?)+)[ \t\u00a0]+(?:[-–\u2014\u2012]|&#8210;)[ \t\u00a0]*(?=\S)/u;
+const BROKEN_DASH_PAREN =
+  /^([1-9]\d?(?:\.[ \t\u00a0]*[1-9]\d?)*)\.[ \t\u00a0]*\([ \t\u00a0]+(?=[A-ZÀ-ÖØ-Þ«"“'‘])/u;
+const BROKEN_DASH_ENTITY =
+  /^([1-9]\d?(?:\.[ \t\u00a0]*[1-9]\d?)*)\.[ \t\u00a0]*(?:&#9472;|¨D)[ \t\u00a0]*(?=\S)/u;
+const BROKEN_DASH_DOCKET =
+  /^([1-9]\d?(?:\.[ \t\u00a0]*[1-9]\d?)*)\.[ \t\u00a0]*\((?:Reg\.|R\.\s*(?:ric|ord|confl)\.)[^)]+\)[ \t\u00a0]*(?:[-–\u2014][ \t\u00a0]*)?(?=\S)/iu;
+const SPACE_POINT_PREFIX =
+  /^([1-9]\d?(?:\.[ \t\u00a0]*[1-9]\d?)*)\.[ \t\u00a0]+(?=[A-ZÀ-ÖØ-Þ])/u;
+const OPENING_QUOTE_CHAR = /^[«"“'‘]/u;
+
+const normalizePointNumber = (raw: string): string =>
+  raw.replace(/[ \t\u00a0]+/gu, "");
+
+const matchDashPoint = (trimmed: string): string | null => {
+  const m = DASH_POINT_DOT.exec(trimmed) ?? DASH_SUBPOINT_NODOT.exec(trimmed);
+  return m?.[1] ? normalizePointNumber(m[1]) : null;
+};
+
+const matchBrokenDashPoint = (trimmed: string): string | null => {
+  const m =
+    BROKEN_DASH_PAREN.exec(trimmed) ??
+    BROKEN_DASH_ENTITY.exec(trimmed) ??
+    BROKEN_DASH_DOCKET.exec(trimmed);
+  return m?.[1] ? normalizePointNumber(m[1]) : null;
+};
+
+const matchSpacePoint = (trimmed: string): string | null => {
+  const m = SPACE_POINT_PREFIX.exec(trimmed);
+  return m?.[1] ? normalizePointNumber(m[1]) : null;
+};
+
+const closesPriorQuote = (trimmed: string): boolean => {
+  const firstOpenGuil = trimmed.indexOf("«");
+  const firstCloseGuil = trimmed.indexOf("»");
+  if (
+    firstCloseGuil !== -1 &&
+    (firstOpenGuil === -1 || firstCloseGuil < firstOpenGuil)
+  ) {
+    return true;
+  }
+  const firstOpenCurly = trimmed.indexOf("“");
+  const firstCloseCurly = trimmed.indexOf("”");
+  if (
+    firstCloseCurly !== -1 &&
+    (firstOpenCurly === -1 || firstCloseCurly < firstOpenCurly)
+  ) {
+    return true;
+  }
+  let straightCount = 0;
+  for (const ch of trimmed) {
+    if (ch === '"') {
+      straightCount++;
+    }
+  }
+  return straightCount % 2 === 1 && !trimmed.startsWith('"');
+};
+
+const topPointNumber = (pointNumber: string): number => {
+  const dot = pointNumber.indexOf(".");
+  return parseIntegerToken(
+    dot === -1 ? pointNumber : pointNumber.slice(0, dot),
+  ).unwrapOr(0);
+};
+
+const pointDepth = (pointNumber: string): 1 | 2 | 3 | 4 => {
+  let dots = 0;
+  for (const char of pointNumber) {
+    if (char === ".") {
+      dots++;
+    }
+  }
+  if (dots === 0) {
+    return 1;
+  }
+  if (dots === 1) {
+    return 2;
+  }
+  if (dots === 2) {
+    return 3;
+  }
+  return 4;
+};
+
+type QuoteState = { guillemet: number; curly: number; straight: boolean };
+
+const emptyQuotes = (): QuoteState => ({
+  guillemet: 0,
+  curly: 0,
+  straight: false,
+});
+
+const updateQuoteDepth = (text: string, current: QuoteState): QuoteState => {
+  let { guillemet, curly, straight } = current;
+  for (const char of text) {
+    if (char === "«") {
+      guillemet++;
+    } else if (char === "»") {
+      guillemet = Math.max(0, guillemet - 1);
+    } else if (char === "“") {
+      curly++;
+    } else if (char === "”") {
+      curly = Math.max(0, curly - 1);
+    } else if (char === '"') {
+      straight = !straight;
+    }
+  }
+  return { guillemet, curly, straight };
+};
+
+type OrderSplitMarkers = {
+  firstFattoIdx: number;
+  firstAnyRitenutoIdx: number;
+  lastAnyRitenutoIdx: number;
+  firstDirittoIdx: number;
+  firstAnyConsideratoIdx: number;
+  firstAnyRilevatoIdx: number;
+};
+
+const recordOrderSplitMarker = (
+  markers: OrderSplitMarkers,
+  bodyIndex: number,
+  trimmed: string,
+) => {
+  if (ANY_RITENUTO_START.test(trimmed)) {
+    if (markers.firstAnyRitenutoIdx === -1) {
+      markers.firstAnyRitenutoIdx = bodyIndex;
+    }
+    markers.lastAnyRitenutoIdx = bodyIndex;
+    if (ORDER_FATTO_START.test(trimmed) && markers.firstFattoIdx === -1) {
+      markers.firstFattoIdx = bodyIndex;
+    }
+  } else if (ANY_CONSIDERATO_START.test(trimmed)) {
+    if (markers.firstAnyConsideratoIdx === -1) {
+      markers.firstAnyConsideratoIdx = bodyIndex;
+    }
+    if (ORDER_DIRITTO_START.test(trimmed) && markers.firstDirittoIdx === -1) {
+      markers.firstDirittoIdx = bodyIndex;
+    }
+  } else if (
+    ANY_RILEVATO_START.test(trimmed) &&
+    markers.firstAnyRilevatoIdx === -1
+  ) {
+    markers.firstAnyRilevatoIdx = bodyIndex;
+  }
+};
+
+const findUnambiguousOrderSplit = (
+  taggedRuns: readonly { text: string; origin: ItalianRunOrigin }[],
+): { fattoStart: number; dirittoStart: number } | null => {
+  if (
+    taggedRuns.some(
+      ({ origin, text }) =>
+        (origin === "fatto" || origin === "diritto") && text.trim().length > 0,
+    )
+  ) {
+    return null;
+  }
+  const hasDispositivoRun = taggedRuns.some(
+    ({ origin, text }) => origin === "dispositivo" && text.trim().length > 0,
+  );
+  let bodyIndex = 0;
+  const markers: OrderSplitMarkers = {
+    firstFattoIdx: -1,
+    firstAnyRitenutoIdx: -1,
+    lastAnyRitenutoIdx: -1,
+    firstDirittoIdx: -1,
+    firstAnyConsideratoIdx: -1,
+    firstAnyRilevatoIdx: -1,
+  };
+  let lastOrigin: ItalianRunOrigin | undefined;
+  let prevTrimmed = "";
+  let quotes = emptyQuotes();
+
+  for (const { text: runText, origin } of taggedRuns) {
+    if (origin !== lastOrigin) {
+      quotes = emptyQuotes();
+      lastOrigin = origin;
+    }
+    if (origin !== "epigrafe" && origin !== "testo") {
+      continue;
+    }
+    for (const rawLine of runText.split(/\r?\n/u)) {
+      const trimmed = rawLine.trim();
+      if (!trimmed.length) {
+        continue;
+      }
+      if (!hasDispositivoRun && STANDALONE_PER_QUESTI_MOTIVI.test(trimmed)) {
+        break;
+      }
+      if (origin === "epigrafe" && OPENING_FORMULA_LINE.test(trimmed)) {
+        prevTrimmed = trimmed;
+        continue;
+      }
+      const prevEndedParagraph =
+        bodyIndex === 0 || PREV_LINE_END_MARK.test(prevTrimmed);
+      let unquoted =
+        isUnquotedState(quotes) && !OPENING_QUOTE_CHAR.test(trimmed);
+      if (
+        !unquoted &&
+        !OPENING_QUOTE_CHAR.test(trimmed) &&
+        prevEndedParagraph &&
+        markers.firstFattoIdx !== -1 &&
+        ORDER_DIRITTO_START.test(trimmed) &&
+        !closesPriorQuote(trimmed)
+      ) {
+        quotes = emptyQuotes();
+        unquoted = true;
+      }
+      if (unquoted && prevEndedParagraph) {
+        recordOrderSplitMarker(markers, bodyIndex, trimmed);
+      }
+      quotes = updateQuoteDepth(trimmed, quotes);
+      prevTrimmed = trimmed;
+      bodyIndex++;
+    }
+  }
+
+  if (
+    markers.firstFattoIdx !== -1 &&
+    markers.firstDirittoIdx !== -1 &&
+    markers.firstFattoIdx < markers.firstDirittoIdx &&
+    markers.firstAnyRitenutoIdx === markers.firstFattoIdx &&
+    markers.lastAnyRitenutoIdx < markers.firstDirittoIdx &&
+    markers.firstAnyConsideratoIdx === markers.firstDirittoIdx &&
+    (markers.firstAnyRilevatoIdx === -1 ||
+      markers.firstAnyRilevatoIdx > markers.firstDirittoIdx)
+  ) {
+    return {
+      fattoStart: markers.firstFattoIdx,
+      dirittoStart: markers.firstDirittoIdx,
+    };
+  }
+  return null;
+};
+
+type DispositivoState = "holding" | "post-closing" | "signature" | "attachment";
+
+const pushDispositivoLine = (
+  blocks: InternalBlock[],
+  state: DispositivoState,
+  rawLine: string,
+  trimmed: string,
+): DispositivoState => {
+  if (STANDALONE_PQM_HEADING.test(trimmed)) {
+    blocks.push({
+      kind: "heading",
+      level: 2,
+      role: "section-heading",
+      text: rawLine,
+    });
+    return "holding";
+  }
+  if (STANDALONE_DISPOSITIVO_HEADING.test(trimmed)) {
+    blocks.push({
+      kind: "heading",
+      level: 2,
+      role: "section-heading",
+      text: rawLine,
+    });
+    return state === "attachment" ? "attachment" : "holding";
+  }
+  if (STANDALONE_ALLEGATO_HEADING.test(trimmed)) {
+    blocks.push({
+      kind: "heading",
+      level: 2,
+      role: "section-heading",
+      text: rawLine,
+    });
+    return "attachment";
+  }
+  if (ALLEGATO_START.test(trimmed)) {
+    blocks.push({
+      kind: "paragraph",
+      role: undefined,
+      text: rawLine,
+    });
+    return "attachment";
+  }
+  if (CLOSING_LINE_START.test(trimmed)) {
+    blocks.push({ kind: "paragraph", role: "closing", text: rawLine });
+    return TRAILING_FTO_MARK.test(trimmed) ? "signature" : "post-closing";
+  }
+  if (
+    (state === "signature" || state === "post-closing") &&
+    POST_SIGNATURE_NOTICE_START.test(trimmed)
+  ) {
+    blocks.push({ kind: "paragraph", role: undefined, text: rawLine });
+    return "post-closing";
+  }
+  if (SIGNATURE_LINE_START.test(trimmed)) {
+    blocks.push({ kind: "paragraph", role: "signature", text: rawLine });
+    return "signature";
+  }
+  if (state === "attachment") {
+    if (STANDALONE_ORDINANZA_TITLE.test(trimmed)) {
+      blocks.push({
+        kind: "heading",
+        level: 2,
+        role: "section-heading",
+        text: rawLine,
+      });
+      return "attachment";
+    }
+    blocks.push({ kind: "paragraph", role: undefined, text: rawLine });
+    return "attachment";
+  }
+  if (state === "post-closing") {
+    blocks.push({ kind: "paragraph", role: undefined, text: rawLine });
+    return "post-closing";
+  }
+  blocks.push({
+    kind: "paragraph",
+    role: state,
+    text: rawLine,
+  });
+  if (state === "holding" && INLINE_CLOSING_FORMULA.test(trimmed)) {
+    return TRAILING_FTO_MARK.test(trimmed) ? "signature" : "post-closing";
+  }
+  return state;
+};
+
+type InternalBlock =
+  | Extract<ItalianStructuredBlock, { kind: "heading" }>
+  | (Extract<ItalianStructuredBlock, { kind: "paragraph" }> & {
+      pointStyle?: "dash" | "space" | undefined;
+    });
+
+type BodyTracker = {
+  quotes: QuoteState;
+  activePart: "history" | "argumentation" | undefined;
+  maxTopDashPoint: number;
+  maxTopPoint: number;
+  prevEndedSentence: boolean;
+  partDoubtful: boolean;
+  pointDoubtful: boolean;
+  hasDirittoMarker: boolean;
+  hasXmlBodySections: boolean;
+};
+
+const resetBodyTracker = (
+  tracker: BodyTracker,
+  part: "history" | "argumentation" | undefined,
+) => {
+  tracker.activePart = part;
+  tracker.maxTopDashPoint = 0;
+  tracker.maxTopPoint = 0;
+  tracker.prevEndedSentence = true;
+  tracker.partDoubtful = false;
+  tracker.pointDoubtful = false;
+  tracker.quotes = emptyQuotes();
+};
+
+const updatePartProgress = ({
+  tracker,
+  role,
+  trimmed,
+  dashPoint,
+}: {
+  tracker: BodyTracker;
+  role: "history" | "argumentation";
+  trimmed: string;
+  dashPoint: string | null;
+}) => {
+  const dashTopMatch = DASH_TOP_POINT_PREFIX.exec(trimmed);
+  if (dashTopMatch?.[1]) {
+    const topNum = parseIntegerToken(dashTopMatch[1]).unwrapOr(0);
+    const unexplainedRestart =
+      topNum === 1 &&
+      (tracker.maxTopDashPoint >= 2 ||
+        (tracker.maxTopDashPoint === 1 &&
+          role === "history" &&
+          !tracker.hasDirittoMarker));
+    if (unexplainedRestart) {
+      if (tracker.hasDirittoMarker || role === "argumentation") {
+        tracker.pointDoubtful = true;
+      } else {
+        tracker.partDoubtful = true;
+      }
+    } else if (topNum > tracker.maxTopDashPoint) {
+      tracker.maxTopDashPoint = topNum;
+    }
+    return;
+  }
+  if (dashPoint !== null) {
+    const topNum = topPointNumber(dashPoint);
+    if (topNum > tracker.maxTopDashPoint) {
+      tracker.maxTopDashPoint = topNum;
+    }
+  }
+};
+
+const isUnquotedState = (quotes: QuoteState): boolean =>
+  quotes.guillemet === 0 && quotes.curly === 0 && !quotes.straight;
+
+const markTrailingDirittoHeadingIfUnquoted = (
+  tracker: BodyTracker,
+  effectiveRole: "intro" | "history" | "argumentation" | undefined,
+  trimmed: string,
+) => {
+  if (effectiveRole !== "history" || tracker.hasDirittoMarker) {
+    return;
+  }
+  const trailingMatch = TRAILING_DIRITTO_HEADING.exec(trimmed);
+  if (!trailingMatch) {
+    return;
+  }
+  const quotesAtHeading = updateQuoteDepth(
+    trimmed.slice(0, trailingMatch.index),
+    emptyQuotes(),
+  );
+  if (isUnquotedState(quotesAtHeading)) {
+    tracker.partDoubtful = true;
+  }
+};
+
+const pushTrackedBodyParagraph = ({
+  blocks,
+  tracker,
+  role,
+  rawLine,
+  trimmed,
+}: {
+  blocks: InternalBlock[];
+  tracker: BodyTracker;
+  role: "intro" | "history" | "argumentation" | undefined;
+  rawLine: string;
+  trimmed: string;
+}) => {
+  const startsQuoted = OPENING_QUOTE_CHAR.test(trimmed);
+  const unquoted = isUnquotedState(tracker.quotes) && !startsQuoted;
+  let effectiveRole = role;
+  const isDashContinuation =
+    !tracker.prevEndedSentence && LOWERCASE_AFTER_DASH.test(trimmed);
+  const dashPoint =
+    !startsQuoted && !isDashContinuation ? matchDashPoint(trimmed) : null;
+
+  if (role === "history" || role === "argumentation") {
+    if (role !== tracker.activePart) {
+      tracker.activePart = role;
+      tracker.maxTopDashPoint = 0;
+      tracker.maxTopPoint = 0;
+      tracker.prevEndedSentence = true;
+      tracker.partDoubtful = false;
+      tracker.pointDoubtful = false;
+    }
+    if (unquoted && !tracker.partDoubtful && !tracker.pointDoubtful) {
+      updatePartProgress({ tracker, role, trimmed, dashPoint });
+    }
+    if (tracker.partDoubtful) {
+      effectiveRole = undefined;
+    }
+  }
+
+  blocks.push({
+    kind: "paragraph",
+    role: effectiveRole,
+    text: rawLine,
+  });
+  markTrailingDirittoHeadingIfUnquoted(tracker, effectiveRole, trimmed);
+  tracker.quotes = updateQuoteDepth(trimmed, tracker.quotes);
+  tracker.prevEndedSentence = PREV_LINE_END_MARK.test(trimmed);
+};
+
+const LIST_INTRO_END =
+  /(?:seguenti\s+conseguenze|informazioni|quanto\s+segue)\s*:$/iu;
+const COURT_COLON_LEAD_RE =
+  /\b(?:Ritenuto|Considerato|Rilevato|Osservato|Premesso)\s+che\s*:$/iu;
+const STATUTE_CONTEXT_RE =
+  /\b(?:art(?:icolo|\.)|comma|commi|testo|recita|dispone|prevede|stabilisce)\b/iu;
+const STATUTE_SELF_REF_RE =
+  /\b(?:di\s+cui\s+al\s+comma|del\s+presente\s+(?:articolo|comma)|sono\s+abrogati|è\s+sostituit[ao]\s+dall[ao]\s+seguente)\b/iu;
+const SHORT_COURT_FORMULA_RE =
+  /^(?:La\s+questione|Le\s+questioni|Il\s+ricorso|I\s+ricorsi)\b/iu;
+
+type PointCandidateKind = "dash" | "broken-dash" | "space-sub" | "space-top";
+
+type ScoredCandidate = {
+  blockIndex: number;
+  pointNumber: string;
+  tuple: readonly number[];
+  kind: PointCandidateKind;
+  score: number;
+};
+
+const parsePointTuple = (pointNumber: string): readonly number[] =>
+  pointNumber.split(".").map((part) => parseIntegerToken(part).unwrapOr(0));
+
+const compareTuples = (a: readonly number[], b: readonly number[]): number => {
+  const len = Math.min(a.length, b.length);
+  for (let i = 0; i < len; i++) {
+    const diff = (a[i] ?? 0) - (b[i] ?? 0);
+    if (diff !== 0) {
+      return diff;
+    }
+  }
+  return a.length - b.length;
+};
+
+const transitionBonus = (
+  prev: readonly number[],
+  curr: readonly number[],
+  currKind: PointCandidateKind,
+): number | null => {
+  const cmp = compareTuples(curr, prev);
+  if (cmp < 0) {
+    return null;
+  }
+  if (cmp === 0) {
+    return currKind === "dash" || currKind === "broken-dash" ? 1 : null;
+  }
+  const p0 = prev[0] ?? 0;
+  const c0 = curr[0] ?? 0;
+  // Exact next top-level point (e.g. 1 -> 2, 1.3 -> 2, 2.1.2 -> 3)
+  if (curr.length === 1 && c0 === p0 + 1) {
+    return 5;
+  }
+  // Exact first child sub-point (e.g. 2 -> 2.1, 3.1 -> 3.1.1)
+  if (
+    curr.length === prev.length + 1 &&
+    prev.every((v, idx) => curr[idx] === v) &&
+    curr.at(-1) === 1
+  ) {
+    return 5;
+  }
+  // Exact sibling or ancestor-pop increment (e.g. 2.1 -> 2.2, 2.1.3 -> 2.2)
+  if (curr.length <= prev.length && curr.length >= 2) {
+    const prefixMatch = curr
+      .slice(0, -1)
+      .every((v, idx) => (prev[idx] ?? 0) === v);
+    const lastPrev = prev[curr.length - 1] ?? 0;
+    const lastCurr = curr.at(-1) ?? 0;
+    if (prefixMatch && lastCurr === lastPrev + 1) {
+      return 5;
+    }
+    if (prefixMatch && lastCurr === lastPrev + 2) {
+      return -1;
+    }
+  }
+  // Allow rare skip-by-1 at top level (e.g. 1 -> 3) or opening child at .2
+  if (curr.length === 1 && c0 === p0 + 2) {
+    return -1;
+  }
+  if (
+    curr.length === prev.length + 1 &&
+    prev.every((v, idx) => curr[idx] === v) &&
+    curr.at(-1) === 2
+  ) {
+    return -1;
+  }
+  // Allow jump from e.g. 2 -> 2.1.1 or 1.2 -> 2.1
+  if (curr.length >= 2 && c0 === p0 + 1 && curr.at(-1) === 1) {
+    return 1;
+  }
+  // Allow rare larger forward jump (e.g. missing numbers in original XML, such as 1993:243:S 1 -> 7)
+  if (c0 >= p0 && c0 <= p0 + 6) {
+    return -2;
+  }
+  return null;
+};
+
+const startBonus = (
+  tuple: readonly number[],
+  expectedContinuationTop = 0,
+  kind: PointCandidateKind = "space-top",
+): number | null => {
+  const first = tuple[0] ?? 0;
+  if (first === 1 && (tuple.length === 1 || tuple[1] === 1)) {
+    return 5;
+  }
+  if (
+    expectedContinuationTop > 0 &&
+    first === expectedContinuationTop + 1 &&
+    (tuple.length === 1 || tuple[1] === 1)
+  ) {
+    return 5;
+  }
+  if (first === 2 && tuple.length === 1) {
+    return 1;
+  }
+  if (first >= 3 && first <= 5 && tuple.length === 1) {
+    return -4;
+  }
+  if (kind === "dash" || kind === "broken-dash") {
+    return -4;
+  }
+  return null;
+};
+
+const classifyCandidate = (
+  trimmed: string,
+  prevEndedSentence: boolean,
+): {
+  pointNumber: string;
+  kind: PointCandidateKind;
+  lowercaseAfterDash: boolean;
+} | null => {
+  if (OPENING_QUOTE_CHAR.test(trimmed)) {
+    return null;
+  }
+  const lowercaseAfterDash = LOWERCASE_AFTER_DASH.test(trimmed);
+  if (lowercaseAfterDash && !prevEndedSentence) {
+    return null;
+  }
+  const dash = matchDashPoint(trimmed);
+  if (dash !== null) {
+    return { pointNumber: dash, kind: "dash", lowercaseAfterDash };
+  }
+  const broken = matchBrokenDashPoint(trimmed);
+  if (broken !== null) {
+    return { pointNumber: broken, kind: "broken-dash", lowercaseAfterDash };
+  }
+  const space = matchSpacePoint(trimmed);
+  if (space !== null) {
+    return {
+      pointNumber: space,
+      kind: space.includes(".") ? "space-sub" : "space-top",
+      lowercaseAfterDash: false,
+    };
+  }
+  return null;
+};
+
+const computeOptimalPredecessors = (
+  candidates: readonly ScoredCandidate[],
+  expectedContinuationTop: number,
+): { bestEnds: number[]; dpPrevs: number[][] } => {
+  const n = candidates.length;
+  const dpScore = Array.from({ length: n }, () => Number.NEGATIVE_INFINITY);
+  const dpPrevs: number[][] = Array.from({ length: n }, () => []);
+
+  for (let i = 0; i < n; i++) {
+    const curr = candidates[i];
+    if (!curr) {
+      continue;
+    }
+    const sb = startBonus(curr.tuple, expectedContinuationTop, curr.kind);
+    if (sb !== null) {
+      dpScore[i] = curr.score + sb;
+      dpPrevs[i] = [-1];
+    }
+    for (let j = 0; j < i; j++) {
+      const prevScore = dpScore[j] ?? Number.NEGATIVE_INFINITY;
+      const prevCand = candidates[j];
+      if (!prevCand || !Number.isFinite(prevScore)) {
+        continue;
+      }
+      const tb = transitionBonus(prevCand.tuple, curr.tuple, curr.kind);
+      if (tb === null) {
+        continue;
+      }
+      const nextScore = prevScore + curr.score + tb;
+      const curBest = dpScore[i] ?? Number.NEGATIVE_INFINITY;
+      if (nextScore > curBest) {
+        dpScore[i] = nextScore;
+        dpPrevs[i] = [j];
+      } else if (nextScore === curBest && Number.isFinite(curBest)) {
+        dpPrevs[i]?.push(j);
+      }
+    }
+  }
+
+  let bestScore = 0;
+  let bestEnds: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const s = dpScore[i] ?? Number.NEGATIVE_INFINITY;
+    if (s > bestScore) {
+      bestScore = s;
+      bestEnds = [i];
+    } else if (s === bestScore && bestScore > 0) {
+      bestEnds.push(i);
+    }
+  }
+  return { bestEnds, dpPrevs };
+};
+
+const collectReachableNodes = (
+  bestEnds: readonly number[],
+  dpPrevs: readonly (readonly number[])[],
+): number[] => {
+  const reachable = new Set<number>();
+  const stack = [...bestEnds];
+  while (stack.length > 0) {
+    const cur = stack.pop();
+    if (cur === undefined || cur === -1 || reachable.has(cur)) {
+      continue;
+    }
+    reachable.add(cur);
+    for (const p of dpPrevs[cur] ?? []) {
+      if (p !== -1) {
+        stack.push(p);
+      }
+    }
+  }
+  return [...reachable].toSorted((a, b) => a - b);
+};
+
+const selectBestSequence = (
+  candidates: readonly ScoredCandidate[],
+  expectedContinuationTop = 0,
+): Map<number, string> => {
+  if (candidates.length === 0) {
+    return new Map();
+  }
+  const { bestEnds, dpPrevs } = computeOptimalPredecessors(
+    candidates,
+    expectedContinuationTop,
+  );
+  if (bestEnds.length === 0) {
+    return new Map();
+  }
+
+  const sortedNodes = collectReachableNodes(bestEnds, dpPrevs);
+  const waysTo = new Map<number, bigint>();
+  for (const node of sortedNodes) {
+    let w = 0n;
+    for (const p of dpPrevs[node] ?? []) {
+      w += p === -1 ? 1n : (waysTo.get(p) ?? 0n);
+    }
+    waysTo.set(node, w);
+  }
+  const totalPaths = bestEnds.reduce(
+    (acc, e) => acc + (waysTo.get(e) ?? 0n),
+    0n,
+  );
+  const waysFrom = new Map<number, bigint>();
+  for (const e of bestEnds) {
+    waysFrom.set(e, 1n);
+  }
+  for (const node of sortedNodes.toReversed()) {
+    const w = waysFrom.get(node) ?? 0n;
+    for (const p of dpPrevs[node] ?? []) {
+      if (p !== -1) {
+        waysFrom.set(p, (waysFrom.get(p) ?? 0n) + w);
+      }
+    }
+  }
+
+  const chosen = new Map<number, string>();
+  for (const node of sortedNodes) {
+    if ((waysTo.get(node) ?? 0n) * (waysFrom.get(node) ?? 0n) === totalPaths) {
+      const cand = candidates[node];
+      if (cand) {
+        chosen.set(cand.blockIndex, cand.pointNumber);
+      }
+    }
+  }
+  return chosen;
+};
+
+type RawPointCandidate = {
+  blockIndex: number;
+  role: "history" | "argumentation";
+  pointNumber: string;
+  kind: PointCandidateKind;
+  lowercaseAfterDash: boolean;
+  trimmed: string;
+  prevTrimmed: string;
+  openQuote: boolean;
+};
+
+const baseScoreForCandidate = (
+  c: RawPointCandidate,
+  hasPartDashStyle: boolean,
+  dashNumbers: ReadonlySet<string>,
+): number => {
+  if (c.kind === "dash") {
+    return 6;
+  }
+  if (c.kind === "broken-dash") {
+    return 5;
+  }
+  if (c.kind === "space-sub") {
+    return 4;
+  }
+  if (!hasPartDashStyle) {
+    return 5;
+  }
+  const fillsGapUnquoted =
+    !dashNumbers.has(c.pointNumber) &&
+    !(c.prevTrimmed.length > 1 && c.prevTrimmed.endsWith(":")) &&
+    !(c.openQuote && closesPriorQuote(c.trimmed));
+  return fillsGapUnquoted ? 5 : -10;
+};
+
+const scoreSingleCandidate = (
+  c: RawPointCandidate,
+  hasPartDashStyle: boolean,
+  dashNumbers: ReadonlySet<string>,
+): number => {
+  let score = baseScoreForCandidate(c, hasPartDashStyle, dashNumbers);
+  if (c.openQuote) {
+    score -= 3;
+    if (closesPriorQuote(c.trimmed)) {
+      score -= 5;
+    }
+    if (c.prevTrimmed.endsWith(":")) {
+      score -= 3;
+    }
+  }
+  if (c.prevTrimmed.length > 1 && c.prevTrimmed.endsWith(":")) {
+    score -= 3;
+  } else if (
+    c.kind === "space-top" &&
+    c.openQuote &&
+    STATUTE_CONTEXT_RE.test(c.prevTrimmed)
+  ) {
+    score -= 1;
+  }
+  if (c.trimmed.length >= 80) {
+    score += 1;
+  } else if (
+    c.trimmed.length < 35 &&
+    !SHORT_COURT_FORMULA_RE.test(
+      c.trimmed.replace(
+        /^\d+(?:\.\d+)*\.?\s*(?:[-–\u2014\u2012(]|&#8210;|&#9472;|¨D)?\s*/u,
+        "",
+      ),
+    )
+  ) {
+    score -= 2;
+  }
+  return score;
+};
+
+// A stray opening sign in a damaged transcription is not enough to
+// discard the rest of the judgment. Look for its matching close in the
+// same part, including across paragraphs and nested quotations.
+const closingGuillemets = (blocks: readonly InternalBlock[]) => {
+  const closers = new Set<number>();
+  let depth = 0;
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const block = blocks[i];
+    if (
+      !block ||
+      block.kind !== "paragraph" ||
+      (block.role !== "history" && block.role !== "argumentation")
+    ) {
+      depth = 0;
+      continue;
+    }
+    if (block.role !== blocks[i + 1]?.role) {
+      depth = 0;
+    }
+    for (let j = block.text.length - 1; j >= 0; j--) {
+      if (block.text[j] === "»") {
+        depth++;
+      }
+      if (block.text[j] === "«" && depth > 0) {
+        depth--;
+      }
+    }
+    if (depth > 0) {
+      closers.add(i);
+    }
+  }
+  return closers;
+};
+
+const outsideEmbeddedLists = (
+  partCands: readonly RawPointCandidate[],
+  dashNumbers: ReadonlySet<string>,
+) => {
+  const candidates: RawPointCandidate[] = [];
+  let inListAfterIntro = false;
+  let inPlainList = false;
+  let inLowercaseColonList = false;
+  for (const c of partCands) {
+    if (
+      c.trimmed.length < 32 &&
+      c.trimmed.endsWith(":") &&
+      (c.kind !== "dash" ||
+        /\b(?:Sul(?:le)?|Nel|In via)\s+(?:merito|pregiudizial[ei]):$/iu.test(
+          c.trimmed,
+        ))
+    ) {
+      continue;
+    }
+    if (c.lowercaseAfterDash) {
+      if (
+        !c.pointNumber.includes(".") &&
+        c.prevTrimmed.length > 1 &&
+        c.prevTrimmed.endsWith(":") &&
+        !COURT_COLON_LEAD_RE.test(c.prevTrimmed)
+      ) {
+        inLowercaseColonList = true;
+      }
+      if (inLowercaseColonList) {
+        continue;
+      }
+    } else {
+      inLowercaseColonList = false;
+    }
+    if (
+      c.kind === "space-top" &&
+      c.pointNumber === "1" &&
+      dashNumbers.has("1")
+    ) {
+      inPlainList = true;
+    } else if (c.kind !== "space-top") {
+      inPlainList = false;
+    }
+    if (inPlainList) {
+      continue;
+    }
+    if (LIST_INTRO_END.test(c.prevTrimmed)) {
+      inListAfterIntro = true;
+    } else if (
+      inListAfterIntro &&
+      (c.pointNumber === "1" || c.pointNumber.startsWith("1."))
+    ) {
+      inListAfterIntro = false;
+    }
+    if (inListAfterIntro && !c.pointNumber.includes(".")) {
+      continue;
+    }
+    if (
+      STATUTE_SELF_REF_RE.test(c.trimmed) &&
+      c.kind === "space-top" &&
+      c.openQuote
+    ) {
+      continue;
+    }
+    candidates.push(c);
+  }
+  return candidates;
+};
+
+const markJoinedReasons = (blocks: InternalBlock[]) => {
+  // Some early transcriptions join the reasons heading to the last fact.
+  // Require a numbered restart before interpreting the following untagged run.
+  let joinedReasons = false;
+  for (const [i, block] of blocks.entries()) {
+    if (block.kind !== "paragraph" || block.role !== undefined) {
+      joinedReasons = false;
+      continue;
+    }
+    const previous = blocks[i - 1];
+    if (
+      previous?.kind === "paragraph" &&
+      previous.role === "history" &&
+      /[.]\s*(?:Considerato,?\s+in\s+diritto|Motivi\s+della\s+decisione)\s*[:.]?$/iu.test(
+        previous.text.trim(),
+      ) &&
+      matchDashPoint(block.text.trim()) === "1"
+    ) {
+      joinedReasons = true;
+    }
+    if (joinedReasons) {
+      blocks[i] = { ...block, role: "argumentation" };
+    }
+  }
+};
+
+const finalizeStructuredBlocks = (
+  blocks: readonly InternalBlock[],
+): ItalianStructuredBlock[] => {
+  const rawCands: RawPointCandidate[] = [];
+  let standaloneQuote = false;
+  const closers = closingGuillemets(blocks);
+  const repeated = new Map<number, number>();
+  let quotes = emptyQuotes();
+  let prevTrimmed = "";
+  let prevEndedSentence = true;
+  let activePart: "history" | "argumentation" | undefined;
+
+  for (let idx = 0; idx < blocks.length; idx++) {
+    const block = blocks[idx];
+    if (!block) {
+      continue;
+    }
+    if (block.kind === "heading") {
+      standaloneQuote = false;
+      quotes = emptyQuotes();
+      prevTrimmed = "";
+      prevEndedSentence = true;
+      continue;
+    }
+    const trimmed = block.text.trim();
+    if (block.role === "history" || block.role === "argumentation") {
+      if (block.role !== activePart) {
+        standaloneQuote = false;
+        activePart = block.role;
+        quotes = emptyQuotes();
+        prevTrimmed = "";
+        prevEndedSentence = true;
+      }
+      const matched = classifyCandidate(
+        trimmed,
+        prevEndedSentence || prevTrimmed.endsWith(","),
+      );
+      const insideQuotation = quotes.guillemet > 0 && closers.has(idx);
+      if (
+        matched !== null &&
+        !(
+          insideQuotation &&
+          (standaloneQuote || matched.kind.startsWith("space"))
+        )
+      ) {
+        rawCands.push({
+          blockIndex: idx,
+          role: block.role,
+          pointNumber: matched.pointNumber,
+          kind: matched.kind,
+          lowercaseAfterDash: matched.lowercaseAfterDash,
+          trimmed,
+          prevTrimmed,
+          openQuote: !isUnquotedState(quotes),
+        });
+      }
+      quotes = updateQuoteDepth(trimmed, quotes);
+      standaloneQuote =
+        quotes.guillemet > 0 &&
+        (standaloneQuote || trimmed.startsWith("«") || trimmed.endsWith("«"));
+      prevTrimmed = trimmed;
+      prevEndedSentence = PREV_LINE_END_MARK.test(trimmed);
+    } else {
+      quotes = emptyQuotes();
+      prevTrimmed = "";
+      prevEndedSentence = true;
+    }
+  }
+
+  const scorePart = (
+    role: "history" | "argumentation",
+    expectedContinuationTop = 0,
+  ): Map<number, string> => {
+    const partCands = rawCands.filter((c) => c.role === role);
+    const dashNumbers = new Set(
+      partCands
+        .filter((c) => c.kind === "dash" || c.kind === "broken-dash")
+        .map((c) => c.pointNumber),
+    );
+    const hasPartDashStyle = partCands.some(
+      (c) =>
+        (c.kind === "dash" || c.kind === "broken-dash") &&
+        !(c.trimmed.length < 32 && c.trimmed.endsWith(":")) &&
+        !LIST_INTRO_END.test(c.prevTrimmed),
+    );
+    const scored: ScoredCandidate[] = [];
+    for (const c of outsideEmbeddedLists(partCands, dashNumbers)) {
+      const score = scoreSingleCandidate(c, hasPartDashStyle, dashNumbers);
+      if (
+        score > 0 ||
+        ((c.kind === "dash" || c.kind === "broken-dash") &&
+          !(c.openQuote && c.prevTrimmed.endsWith(":")))
+      ) {
+        scored.push({
+          blockIndex: c.blockIndex,
+          pointNumber: c.pointNumber,
+          tuple: parsePointTuple(c.pointNumber),
+          kind: c.kind,
+          score,
+        });
+      }
+    }
+    // Number the printed occurrences before choosing the sequence. A single surviving
+    // paragraph cannot claim an ambiguous reference to this part.
+    const printed = new Map<string, number[]>();
+    for (const c of scored) {
+      const prior = printed.get(c.pointNumber);
+      if (prior === undefined) {
+        printed.set(c.pointNumber, [c.blockIndex]);
+      } else {
+        prior.push(c.blockIndex);
+      }
+    }
+    for (const indices of printed.values()) {
+      if (indices.length > 1) {
+        for (const [ordinal, index] of indices.entries()) {
+          repeated.set(index, ordinal + 1);
+        }
+      }
+    }
+    const selected = selectBestSequence(scored, expectedContinuationTop);
+    // A restart in an explicitly marked part or a skipped numeral does not
+    // erase the printed dash points on either side of it.
+    for (const c of scored) {
+      if (c.kind === "dash" && c.score > 0) {
+        selected.set(c.blockIndex, c.pointNumber);
+      }
+    }
+    return selected;
+  };
+
+  const chosenHistory = scorePart("history");
+  let lastHistoryTop = 0;
+  for (const pt of chosenHistory.values()) {
+    const top = topPointNumber(pt);
+    if (top > lastHistoryTop) {
+      lastHistoryTop = top;
+    }
+  }
+  const chosenArg = scorePart("argumentation", lastHistoryTop);
+
+  return blocks.map((block, idx): ItalianStructuredBlock => {
+    if (block.kind === "heading") {
+      return block;
+    }
+    let pointNumber: string | undefined;
+    if (block.role === "history") {
+      pointNumber = chosenHistory.get(idx);
+    } else if (block.role === "argumentation") {
+      pointNumber = chosenArg.get(idx);
+    }
+    if (pointNumber === undefined) {
+      return {
+        kind: "paragraph",
+        role: block.role,
+        text: block.text,
+      };
+    }
+    const printedOccurrence = repeated.get(idx);
+    return {
+      kind: "paragraph",
+      role: block.role,
+      pointNumber,
+      ...(printedOccurrence === undefined ? {} : { printedOccurrence }),
+      listDepth: pointDepth(pointNumber),
+      text: block.text,
+    };
+  });
+};
+
+const pushTestoLine = ({
+  blocks,
+  tracker,
+  testoState,
+  hasXmlBodySections,
+  decisionType,
+  hasDirittoMarker,
+  rawLine,
+  trimmed,
+}: {
+  blocks: InternalBlock[];
+  tracker: BodyTracker;
+  testoState: "history" | "argumentation" | undefined;
+  hasXmlBodySections: boolean;
+  decisionType: "S" | "O";
+  hasDirittoMarker: boolean;
+  rawLine: string;
+  trimmed: string;
+}): "history" | "argumentation" | undefined => {
+  if (STANDALONE_FATTO_HEADING.test(trimmed)) {
+    resetBodyTracker(tracker, "history");
+    blocks.push({
+      kind: "heading",
+      level: 2,
+      role: "section-heading",
+      text: rawLine,
+    });
+    return "history";
+  }
+  if (STANDALONE_DIRITTO_HEADING.test(trimmed)) {
+    resetBodyTracker(tracker, "argumentation");
+    blocks.push({
+      kind: "heading",
+      level: 2,
+      role: "section-heading",
+      text: rawLine,
+    });
+    return "argumentation";
+  }
+  let nextState = testoState;
+  const unquoted =
+    tracker.quotes.guillemet === 0 &&
+    tracker.quotes.curly === 0 &&
+    !tracker.quotes.straight &&
+    !OPENING_QUOTE_CHAR.test(trimmed);
+  if (!hasXmlBodySections && unquoted && INLINE_DIRITTO_START.test(trimmed)) {
+    nextState = "argumentation";
+    resetBodyTracker(tracker, "argumentation");
+  } else if (
+    !hasXmlBodySections &&
+    decisionType === "O" &&
+    !hasDirittoMarker &&
+    nextState === "history" &&
+    tracker.prevEndedSentence &&
+    !OPENING_QUOTE_CHAR.test(trimmed) &&
+    (unquoted || !closesPriorQuote(trimmed)) &&
+    ORDER_DIRITTO_START.test(trimmed)
+  ) {
+    nextState = "argumentation";
+    resetBodyTracker(tracker, "argumentation");
+  } else if (
+    !hasXmlBodySections &&
+    unquoted &&
+    nextState === undefined &&
+    INLINE_FATTO_START.test(trimmed)
+  ) {
+    nextState = "history";
+    resetBodyTracker(tracker, "history");
+  }
+  pushTrackedBodyParagraph({
+    blocks,
+    tracker,
+    role: nextState,
+    rawLine,
+    trimmed,
+  });
+  return nextState;
+};
+
+const pushEpigrafeBodyLine = ({
+  blocks,
+  tracker,
+  epigrafeState,
+  hasXmlBodySections,
+  decisionType,
+  hasDirittoMarker,
+  rawLine,
+  trimmed,
+}: {
+  blocks: InternalBlock[];
+  tracker: BodyTracker;
+  epigrafeState: "intro" | "history" | "argumentation" | undefined;
+  hasXmlBodySections: boolean;
+  decisionType: "S" | "O";
+  hasDirittoMarker: boolean;
+  rawLine: string;
+  trimmed: string;
+}): "intro" | "history" | "argumentation" | undefined => {
+  if (!hasXmlBodySections && STANDALONE_FATTO_HEADING.test(trimmed)) {
+    resetBodyTracker(tracker, "history");
+    blocks.push({
+      kind: "heading",
+      level: 2,
+      role: "section-heading",
+      text: rawLine,
+    });
+    return "history";
+  }
+  if (!hasXmlBodySections && STANDALONE_DIRITTO_HEADING.test(trimmed)) {
+    resetBodyTracker(tracker, "argumentation");
+    blocks.push({
+      kind: "heading",
+      level: 2,
+      role: "section-heading",
+      text: rawLine,
+    });
+    return "argumentation";
+  }
+  let nextState = epigrafeState;
+  const unquoted =
+    isUnquotedState(tracker.quotes) && !OPENING_QUOTE_CHAR.test(trimmed);
+  if (!hasXmlBodySections && INLINE_DIRITTO_START.test(trimmed)) {
+    nextState = "argumentation";
+    resetBodyTracker(tracker, "argumentation");
+  } else if (
+    !hasXmlBodySections &&
+    decisionType === "O" &&
+    !hasDirittoMarker &&
+    nextState === "history" &&
+    tracker.prevEndedSentence &&
+    !OPENING_QUOTE_CHAR.test(trimmed) &&
+    (unquoted || !closesPriorQuote(trimmed)) &&
+    ORDER_DIRITTO_START.test(trimmed)
+  ) {
+    nextState = "argumentation";
+    resetBodyTracker(tracker, "argumentation");
+  } else if (
+    !hasXmlBodySections &&
+    nextState === "intro" &&
+    INLINE_FATTO_START.test(trimmed)
+  ) {
+    nextState = "history";
+    resetBodyTracker(tracker, "history");
+  }
+  pushTrackedBodyParagraph({
+    blocks,
+    tracker,
+    role: nextState,
+    rawLine,
+    trimmed,
+  });
+  return nextState;
+};
+
+const buildStructuredBlocks = (
+  taggedRuns: readonly { text: string; origin: ItalianRunOrigin }[],
+  decisionType: "S" | "O",
+): ItalianStructuredBlock[] => {
+  const blocks: InternalBlock[] = [];
+  const hasXmlBodySections = taggedRuns.some(
+    ({ origin, text }) =>
+      (origin === "fatto" || origin === "diritto") && text.trim().length > 0,
+  );
+  const hasStandaloneBodyHeading = taggedRuns.some(
+    ({ origin, text }) =>
+      (origin === "epigrafe" || origin === "testo") &&
+      text
+        .split(/\r?\n/u)
+        .some((line) => STANDALONE_EXPLICIT_BODY_HEADING.test(line.trim())),
+  );
+  const orderSplit =
+    !hasXmlBodySections && !hasStandaloneBodyHeading
+      ? findUnambiguousOrderSplit(taggedRuns)
+      : null;
+  const useOrderWordingSplit =
+    orderSplit !== null ||
+    (decisionType === "O" && !hasXmlBodySections && !hasStandaloneBodyHeading);
+  const hasDirittoMarker = taggedRuns.some(
+    ({ origin, text }) =>
+      (origin === "diritto" && text.trim().length > 0) ||
+      ((origin === "epigrafe" || origin === "testo") &&
+        text
+          .split(/\r?\n/u)
+          .some((line) => STANDALONE_DIRITTO_HEADING.test(line.trim()))),
+  );
+  const hasDispositivoRun = taggedRuns.some(
+    ({ origin, text }) => origin === "dispositivo" && text.trim().length > 0,
+  );
+  let inInlineDispositivo = false;
+  let orderBodyIndex = 0;
+  let epigrafeState: "intro" | "history" | "argumentation" | undefined =
+    "intro";
+  let testoState: "history" | "argumentation" | undefined;
+  let dispositivoState: DispositivoState = "holding";
+  let lastOrigin: ItalianRunOrigin | undefined;
+  const tracker: BodyTracker = {
+    quotes: emptyQuotes(),
+    activePart: undefined,
+    maxTopDashPoint: 0,
+    maxTopPoint: 0,
+    prevEndedSentence: true,
+    partDoubtful: false,
+    pointDoubtful: false,
+    hasDirittoMarker,
+    hasXmlBodySections,
+  };
+
+  const orderBodyRole = (
+    origin: "epigrafe" | "testo",
+  ): "intro" | "history" | "argumentation" | undefined => {
+    const idx = orderBodyIndex++;
+    if (orderSplit === null || idx < orderSplit.fattoStart) {
+      return origin === "epigrafe" ? "intro" : undefined;
+    }
+    if (idx < orderSplit.dirittoStart) {
+      return "history";
+    }
+    return "argumentation";
+  };
+
+  const pushBodyParagraph = (
+    role: "intro" | "history" | "argumentation" | undefined,
+    rawLine: string,
+    trimmed: string,
+  ) => pushTrackedBodyParagraph({ blocks, tracker, role, rawLine, trimmed });
+
+  for (const { text: runText, origin } of taggedRuns) {
+    if (origin !== lastOrigin) {
+      tracker.quotes = emptyQuotes();
+      lastOrigin = origin;
+    }
+    for (const rawLine of runText.split(/\r?\n/u)) {
+      const trimmed = rawLine.trim();
+      if (!trimmed.length) {
+        continue;
+      }
+      switch (origin) {
+        case "collegio-title":
+        case "epigrafe-title":
+          blocks.push({
+            kind: "heading",
+            level: 1,
+            role: "decision-title",
+            text: rawLine,
+          });
+          break;
+        case "collegio":
+          blocks.push({ kind: "paragraph", role: "panel", text: rawLine });
+          break;
+        case "epigrafe":
+          if (
+            !hasDispositivoRun &&
+            (inInlineDispositivo || STANDALONE_PER_QUESTI_MOTIVI.test(trimmed))
+          ) {
+            inInlineDispositivo = true;
+            dispositivoState = pushDispositivoLine(
+              blocks,
+              dispositivoState,
+              rawLine,
+              trimmed,
+            );
+          } else if (OPENING_FORMULA_LINE.test(trimmed)) {
+            blocks.push({
+              kind: "paragraph",
+              role: "opening-formula",
+              text: rawLine,
+            });
+          } else if (useOrderWordingSplit) {
+            pushBodyParagraph(orderBodyRole("epigrafe"), rawLine, trimmed);
+          } else {
+            epigrafeState = pushEpigrafeBodyLine({
+              blocks,
+              tracker,
+              epigrafeState,
+              hasXmlBodySections,
+              decisionType,
+              hasDirittoMarker,
+              rawLine,
+              trimmed,
+            });
+          }
+          break;
+        case "fatto":
+          testoState = "history";
+          if (STANDALONE_FATTO_HEADING.test(trimmed)) {
+            resetBodyTracker(tracker, "history");
+            blocks.push({
+              kind: "heading",
+              level: 2,
+              role: "section-heading",
+              text: rawLine,
+            });
+          } else {
+            pushBodyParagraph("history", rawLine, trimmed);
+          }
+          break;
+        case "diritto":
+          testoState = "argumentation";
+          if (STANDALONE_DIRITTO_HEADING.test(trimmed)) {
+            resetBodyTracker(tracker, "argumentation");
+            blocks.push({
+              kind: "heading",
+              level: 2,
+              role: "section-heading",
+              text: rawLine,
+            });
+          } else {
+            pushBodyParagraph("argumentation", rawLine, trimmed);
+          }
+          break;
+        case "testo":
+          if (
+            !hasDispositivoRun &&
+            (inInlineDispositivo || STANDALONE_PER_QUESTI_MOTIVI.test(trimmed))
+          ) {
+            inInlineDispositivo = true;
+            dispositivoState = pushDispositivoLine(
+              blocks,
+              dispositivoState,
+              rawLine,
+              trimmed,
+            );
+          } else if (useOrderWordingSplit) {
+            pushBodyParagraph(orderBodyRole("testo"), rawLine, trimmed);
+          } else {
+            testoState = pushTestoLine({
+              blocks,
+              tracker,
+              testoState,
+              hasXmlBodySections,
+              decisionType,
+              hasDirittoMarker,
+              rawLine,
+              trimmed,
+            });
+          }
+          break;
+        case "dispositivo":
+          dispositivoState = pushDispositivoLine(
+            blocks,
+            dispositivoState,
+            rawLine,
+            trimmed,
+          );
+          break;
+        default: {
+          origin satisfies never;
+          panic("Unhandled Italian section origin");
+        }
+      }
+    }
+  }
+  markJoinedReasons(blocks);
+  return finalizeStructuredBlocks(blocks);
+};
+
 // Boundaries belong to structural elements. Inline descendants, including
 // their surrounding text nodes, contribute to the same run of prose.
-const bodyContent = (body: Element, unwrapFixedWidth = false) => {
+const bodyContent = (
+  body: Element,
+  {
+    unwrapFixedWidth = false,
+    decisionType = "S",
+  }: { unwrapFixedWidth?: boolean; decisionType?: "S" | "O" } = {},
+) => {
   const sections = [];
-  const runs: string[] = [];
+  const runs: { text: string; origin: ItalianRunOrigin }[] = [];
   let pending = "";
+  let pendingOrigin: ItalianRunOrigin = "testo";
   const flush = () => {
     if (pending.trim()) {
-      runs.push(pending);
+      runs.push({ text: pending, origin: pendingOrigin });
     }
     pending = "";
   };
-  const walk = (node: Node) => {
+  const originFor = (
+    name: string,
+    parentOrigin: ItalianRunOrigin,
+  ): ItalianRunOrigin => {
+    if (name === "collegio") {
+      return "collegio";
+    }
+    if (name === "epigrafe") {
+      return "epigrafe";
+    }
+    if (name === "fatto") {
+      return "fatto";
+    }
+    if (name === "diritto") {
+      return "diritto";
+    }
+    if (name === "dispositivo") {
+      return "dispositivo";
+    }
+    if (name === "testo") {
+      return "testo";
+    }
+    if (name === "titolo") {
+      if (parentOrigin === "collegio") {
+        return "collegio-title";
+      }
+      if (parentOrigin === "epigrafe") {
+        return "epigrafe-title";
+      }
+    }
+    return parentOrigin;
+  };
+  const walk = (node: Node, currentOrigin: ItalianRunOrigin) => {
     if (isText(node)) {
+      pendingOrigin = currentOrigin;
       pending += node.nodeValue ?? "";
       return;
     }
@@ -269,21 +1870,23 @@ const bodyContent = (body: Element, unwrapFixedWidth = false) => {
       return;
     }
     if (node.nodeName === "br") {
+      pendingOrigin = currentOrigin;
       pending += "\n";
       return;
     }
+    const nextOrigin = originFor(node.nodeName, currentOrigin);
     const block = BLOCK_NAMES.has(node.nodeName);
     if (block) {
       flush();
     }
     const start = runs.length;
     for (const child of node.childNodes) {
-      walk(child);
+      walk(child, nextOrigin);
     }
     if (block) {
       flush();
       if (runs.length === start) {
-        runs.push("");
+        runs.push({ text: "", origin: nextOrigin });
       }
     }
   };
@@ -291,24 +1894,25 @@ const bodyContent = (body: Element, unwrapFixedWidth = false) => {
     if (child.nodeType === Node.ELEMENT_NODE || isText(child)) {
       const status = child.textContent?.trim() ? "present" : "empty";
       sections.push({ name: child.nodeName, status } as const);
-      walk(child);
+      walk(child, originFor(child.nodeName, "testo"));
     }
   }
   flush();
-  const rawFullText = runs.join("\n");
+  const rawFullText = runs.map((r) => r.text).join("\n");
   const decisionUsualWidth = unwrapFixedWidth
     ? usualPrintedWidth(rawFullText.split(/\r?\n/u))
     : DEFAULT_USUAL_WIDTH;
   let hyphenatedLineBreaks = 0;
   let joinedSentenceEndBreaks = 0;
-  const finalRuns = unwrapFixedWidth
+  const finalTaggedRuns = unwrapFixedWidth
     ? runs.map((run) => {
-        const unwrapped = unwrapFixedWidthRun(run, decisionUsualWidth);
+        const unwrapped = unwrapFixedWidthRun(run.text, decisionUsualWidth);
         hyphenatedLineBreaks += unwrapped.hyphenatedLineBreaks;
         joinedSentenceEndBreaks += unwrapped.joinedSentenceEndBreaks;
-        return unwrapped.text;
+        return { text: unwrapped.text, origin: run.origin };
       })
     : runs;
+  const finalRuns = finalTaggedRuns.map((r) => r.text);
   const fullText = finalRuns.join("\n");
   return {
     sections,
@@ -320,6 +1924,7 @@ const bodyContent = (body: Element, unwrapFixedWidth = false) => {
     paragraphs: fullText
       .split(/\r?\n/u)
       .filter((line) => line.trim().length > 0),
+    structuredBlocks: buildStructuredBlocks(finalTaggedRuns, decisionType),
   };
 };
 
@@ -554,10 +2159,12 @@ export const parseItalianDecisions = (xml: string) =>
         rawFullText,
         fullText,
         paragraphs,
+        structuredBlocks,
         hyphenatedLineBreaks,
         joinedSentenceEndBreaks,
       } = yield* Result.try({
-        try: () => bodyContent(body, unwrapFixedWidth),
+        try: () =>
+          bodyContent(body, { unwrapFixedWidth, decisionType: identity.type }),
         catch: (cause) =>
           new ParseXmlError({ message: "Invalid decision body", cause }),
       });
@@ -581,6 +2188,7 @@ export const parseItalianDecisions = (xml: string) =>
         missing,
         fullText,
         paragraphs,
+        structuredBlocks,
         hyphenatedLineBreaks,
         joinedSentenceEndBreaks,
         sourceXml: yield* serialize(entry),

@@ -203,6 +203,7 @@ test(
           }
           const decision = extractDecisionCitations({
             country: "CZE",
+            sourceKey: "none",
             sections,
           });
           if (Result.isError(decision)) {
@@ -230,6 +231,7 @@ test(
         const extract = (value: string) =>
           extractDecisionCitations({
             country: "USA",
+            sourceKey: "us-courtlistener",
             sections: [{ index: 0, text: value }],
             documentAst: documentOf(value),
           });

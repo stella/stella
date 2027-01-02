@@ -72,6 +72,7 @@ const opinions = [
 const extract = (documentAst: DocumentAst) => {
   const result = extractDecisionCitations({
     country: "USA",
+    sourceKey: "us-courtlistener",
     sections: [],
     documentAst,
     citationScopes: opinions,

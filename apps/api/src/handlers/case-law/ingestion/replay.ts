@@ -78,6 +78,10 @@ import {
   CASE_LAW_CITATION_EXTRACTION_VERSION,
   writeRewritesCitations,
 } from "@/api/handlers/case-law/ingestion/citation-extraction-version";
+import {
+  type CitationSourceKey,
+  parseDatabaseCitationSourceKey,
+} from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { metadataUrlSchemaForAdapter } from "@/api/handlers/case-law/ingestion/metadata-url-schemas";
 import {
   caseLawCanonicalPayload,
@@ -2506,6 +2510,7 @@ const readReplayRowChange = async ({
   row,
   scopedDb,
   sourceId,
+  sourceKey,
 }: {
   corpus: CaseLawCorpusDependencies;
   explain: boolean;
@@ -2517,6 +2522,7 @@ const readReplayRowChange = async ({
   row: ReplayDecisionRow;
   scopedDb: ScopedDb;
   sourceId: SafeId<"caseLawSource">;
+  sourceKey: CitationSourceKey;
 }): Promise<Result<ReplayRowReading, unknown>> => {
   const observation = readObservedDecision({
     heldDecisionAttachment,
@@ -2575,6 +2581,7 @@ const readReplayRowChange = async ({
     metadataUrlSchema,
     result: composed,
     sourceId,
+    sourceKey,
   });
   if (Result.isError(projected)) {
     return projected;
@@ -2918,12 +2925,14 @@ const readStoredRederivation = async ({
   behind,
   completeDerives,
   identity,
+  sourceKey,
   ...options
 }: HeldRowReadOptions & {
   /** The versions the reading found behind. */
   behind: DerivedOutputVersions;
   completeDerives: CompleteWriteDerives;
   identity: IngestionResult;
+  sourceKey: CitationSourceKey;
 }): Promise<Result<StoredRederivationReading, ReplayStageError>> => {
   const { row, scopedDb } = options;
   const held = await readHeldDocument(options);
@@ -2979,6 +2988,7 @@ const readStoredRederivation = async ({
     decisionId: row.id,
     country: row.country,
     identity,
+    sourceKey,
     stored: {
       sections,
       documentAst: tree.value,
@@ -3416,6 +3426,7 @@ const settleBeforeWrite = async ({
   changed,
   previews,
   reading,
+  sourceKey,
   sourceLease,
   ...options
 }: Omit<HeldRowReadOptions, "underBrake"> & {
@@ -3423,6 +3434,7 @@ const settleBeforeWrite = async ({
   changed: boolean;
   previews: boolean;
   reading: ReplayRowReading;
+  sourceKey: CitationSourceKey;
   sourceLease: CaseLawSourceIngestionLease | null;
 }): Promise<
   Result<
@@ -3467,6 +3479,7 @@ const settleBeforeWrite = async ({
           completeDerives: reading.completeDerives,
           behind: reading.heldAtRead,
           identity: reading.result,
+          sourceKey,
         });
   if (stored.isErr()) {
     return Result.err(stored.error);
@@ -3577,7 +3590,7 @@ const verifyReplayRowIdentity = async ({
     reparsed.adoptedSourceDocumentId === reparsed.result.sourceDocumentId
       ? reparsed.adoptedSourceDocumentId
       : null;
-  const { heldDecisionAttachment, languageIdentity } =
+  const { adapterKey, heldDecisionAttachment, languageIdentity } =
     await resolveSourceContract(sourceId);
   const regeneratedIdentity = decisionReplayIdentity(languageIdentity, {
     caseNumber: replayCaseNumber ?? reparsed.result.caseNumber,
@@ -3602,6 +3615,7 @@ const verifyReplayRowIdentity = async ({
   }
   return {
     type: "matched" as const,
+    adapterKey,
     replayCaseNumber,
     heldDecisionAttachment,
     languageIdentity,
@@ -3751,6 +3765,9 @@ const previewReplayWouldApply = async ({
  * own dedup asks only whether the publisher's document moved, and here it
  * did not: the payload the parser derives from it did.
  */
+const replaySourceKey = (key: string, id: string) =>
+  parseDatabaseCitationSourceKey(key, "replay", id);
+
 const replayRow = async ({
   resolveSourceContract,
   metadataUrlSchema,
@@ -3832,7 +3849,9 @@ const replayRow = async ({
   if (identityCheck.type === "rejected") {
     return Result.ok(identityCheck.report);
   }
-  const { heldDecisionAttachment, languageIdentity } = identityCheck;
+  const { adapterKey, heldDecisionAttachment, languageIdentity } =
+    identityCheck;
+  const sourceKey = replaySourceKey(adapterKey, row.id);
 
   // Only a dry run previews, and only when its caller asked: a write, and
   // the inspection that precedes one, pay for no reading beyond the first
@@ -3848,6 +3867,7 @@ const replayRow = async ({
     row,
     scopedDb,
     sourceId,
+    sourceKey,
   });
   if (reading.isErr()) {
     // The same refusal can first surface in the projection of the composed
@@ -3873,6 +3893,7 @@ const replayRow = async ({
     reading: reading.value,
     row,
     scopedDb,
+    sourceKey,
     sourceLease,
     ...readOptions,
   });

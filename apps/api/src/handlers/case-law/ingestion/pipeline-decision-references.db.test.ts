@@ -406,7 +406,7 @@ const plannedContent = async (
   reviews: ReadonlyMap<string, string>,
 ): Promise<string[]> => {
   const planned = await planDecisionWrite({
-    adapterKey: "test",
+    adapterKey: "none",
     languageIdentity: languageIdentityForAdapter("test"),
     result: input,
     existing: undefined,

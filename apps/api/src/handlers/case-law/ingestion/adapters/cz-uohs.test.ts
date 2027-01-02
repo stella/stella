@@ -1395,6 +1395,7 @@ describe("ÚOHS JSON-LD", () => {
       languageIdentity: languageIdentityForAdapter(ADAPTER_KEYS.CZ_UOHS),
       result: decision,
       sourceId: createSafeId<"caseLawSource">(),
+      sourceKey: ADAPTER_KEYS.CZ_UOHS,
     }).unwrap();
     const cited = planned.citations.map(({ citationText }) => citationText);
     // The text cites both own numbers; the plan's identifiers drop them.
