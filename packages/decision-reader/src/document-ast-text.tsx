@@ -25,7 +25,7 @@ import type {
 } from "@stll/legal-ast/document-ast";
 import { getParagraphNumberPieceId } from "@stll/legal-ast/document-search-pieces";
 import { IMAGE_PLACEHOLDER } from "@stll/legal-ast/inline";
-import type { InlineTextGap, TextGapKind } from "@stll/legal-ast/inline";
+import type { InlineTextGap } from "@stll/legal-ast/inline";
 import type { StatuteAnchorScheme } from "@stll/legal-ast/statute-anchor-scheme";
 import {
   statuteListMarkerEnd,
@@ -62,6 +62,7 @@ import type { SourceLinkPolicy } from "./source-link-policy";
 import { isAmount } from "./table-amount.logic";
 import { tableFullRowSpans } from "./table-full-row-spans.logic";
 import { TableScroller, tableScrollerLabel } from "./table-scroller";
+import { TextGapSentence } from "./text-gap-sentence";
 import "./reader.css";
 
 /**
@@ -623,22 +624,6 @@ const ImagePlaceholder = () => {
   );
 };
 
-const TEXT_GAP_MESSAGE_KEYS = {
-  picture: "statutes.textGap.picture",
-  table: "statutes.textGap.table",
-  formula: "statutes.textGap.formula",
-  characters: "statutes.textGap.characters",
-  "unclear-boundary": "statutes.textGap.unclearBoundary",
-  "separate-file": "statutes.textGap.separateFile",
-  "left-out": "statutes.textGap.leftOut",
-  "amends-other-act": "statutes.textGap.amendsOtherAct",
-  "printed-elsewhere": "statutes.textGap.printedElsewhere",
-  "note-only": "statutes.textGap.noteOnly",
-  "nothing-printed": "statutes.textGap.nothingPrinted",
-  "title-page-only": "statutes.textGap.titlePageOnly",
-  other: "statutes.textGap.other",
-} as const satisfies Record<TextGapKind, ReaderMessageKey>;
-
 /**
  * Where words of the source are missing: a sentence that says so in the
  * text's own line, and the way to the official wording.
@@ -654,44 +639,18 @@ const TextGapNote = ({
 }: {
   gap: InlineTextGap;
   insideLink: boolean;
-}) => {
-  const messages = useReaderMessages();
-  const sourceLinks = useSourceLinkPolicy();
-  const file = readerHref(gap.file, sourceLinks);
-  const href = file ?? sourceLinks.officialUrl;
-  return (
-    <span data-reader-gap="">
-      <span className="sr-only select-none" aria-hidden>
-        {plainTextOf([gap])}
-      </span>
-      <span className="text-muted-foreground" data-reader-chrome="">
-        {" ["}
-        {messages[TEXT_GAP_MESSAGE_KEYS[gap.kind]]}
-        {gap.page !== undefined && ` ${messages.textGapPage(gap.page)}`}
-        {href !== null && !insideLink && (
-          <>
-            {" "}
-            <a
-              className="decoration-border underline underline-offset-2 hover:decoration-current"
-              href={href}
-              rel="noopener noreferrer"
-              target="_blank"
-            >
-              {
-                messages[
-                  file === undefined
-                    ? "statutes.textGap.openOfficialText"
-                    : "statutes.textGap.openFile"
-                ]
-              }
-            </a>
-          </>
-        )}
-        {"] "}
-      </span>
+}) => (
+  <span data-reader-gap="">
+    <span className="sr-only select-none" aria-hidden>
+      {plainTextOf([gap])}
     </span>
-  );
-};
+    <span className="text-muted-foreground" data-reader-chrome="">
+      {" ["}
+      <TextGapSentence gap={gap} insideLink={insideLink} />
+      {"] "}
+    </span>
+  </span>
+);
 
 const renderInline = ({
   context,

@@ -2,6 +2,8 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { drizzle } from "drizzle-orm/pglite";
 
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
+import { OBJECT_SIGN } from "@stll/legal-ast/inline";
+import { textGapInline } from "@stll/legal-ast/text-gap";
 import { Temporal } from "@stll/time";
 
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
@@ -19,11 +21,13 @@ import {
 } from "@/api/tests/pglite-test-db";
 
 import { actProvisionsReaderFor } from "./act-provisions";
+import type { ActProvisions } from "./cited-acts";
 import { extractLibraryRevisionCitations } from "./extract-citations";
 import { nothingStated } from "./section-statements";
 
 const ELI = "https://www.e-sbirka.cz/eli/cz/sb/2090/12";
 const OTHER_ELI = "https://www.e-sbirka.cz/eli/cz/sb/2090/34";
+const PART_ELI = "https://www.e-sbirka.cz/eli/cz/sb/2090/56";
 
 const wording = (anchors: readonly string[]): DocumentAst => ({
   version: 1,
@@ -78,19 +82,38 @@ beforeAll(async () => {
     windowDisposition: "effective" as const,
     documentAst,
   });
-  await db
-    .insert(legislationDocuments)
-    .values([
-      version("2090-01-01", "2091-01-01", null),
-      version("2091-01-01", "2092-01-01", wording(["par_1"])),
-      version(
-        "2092-01-01",
-        "2094-01-01",
-        wording(["par_1", "par_2-odst_3-pism_a"]),
-      ),
-      version("2094-01-01", null, asTestRaw<DocumentAst>({ blocks: "torn" })),
-      version("2090-01-01", null, wording(["par_1"]), OTHER_ELI),
-    ]);
+  await db.insert(legislationDocuments).values([
+    version("2090-01-01", "2091-01-01", null),
+    version("2091-01-01", "2092-01-01", wording(["par_1"])),
+    version(
+      "2092-01-01",
+      "2094-01-01",
+      wording(["par_1", "par_2-odst_3-pism_a"]),
+    ),
+    version("2094-01-01", null, asTestRaw<DocumentAst>({ blocks: "torn" })),
+    version("2090-01-01", null, wording(["par_1"]), OTHER_ELI),
+    version(
+      "2090-01-01",
+      null,
+      {
+        ...wording([]),
+        blocks: [
+          {
+            id: "part",
+            anchorId: "cast_1",
+            type: "heading",
+            level: 2,
+            inlines: [
+              { type: "text", text: "Part one" },
+              textGapInline({ kind: "missing-in-source-part" }),
+            ],
+            plainText: `Part one${OBJECT_SIGN}`,
+          },
+        ],
+      },
+      PART_ELI,
+    ),
+  ]);
   legislationDb = async (read) =>
     await withPublicLawReaderRole(
       db,
@@ -102,6 +125,10 @@ afterAll(async () => {
   await client.close();
 });
 
+/** The provisions a read found, or the answer it gave instead. */
+const anchorsIn = (answer: ActProvisions) =>
+  answer.type === "provisions" ? answer.anchors : answer;
+
 test("an act's provisions are those of its wording on the day, with what they sit under", async () => {
   const read = async (citedOn: string, eli = ELI) =>
     (
@@ -111,14 +138,10 @@ test("an act's provisions are those of its wording on the day, with what they si
         citedOn,
       })
     ).unwrap();
-  expect(await read("2091-06-01")).toEqual({
-    type: "provisions",
-    anchors: new Set(["par_1"]),
-  });
-  expect(await read("2093-01-01")).toEqual({
-    type: "provisions",
-    anchors: new Set(["par_1", "par_2", "par_2-odst_3", "par_2-odst_3-pism_a"]),
-  });
+  expect(anchorsIn(await read("2091-06-01"))).toEqual(new Set(["par_1"]));
+  expect(anchorsIn(await read("2093-01-01"))).toEqual(
+    new Set(["par_1", "par_2", "par_2-odst_3", "par_2-odst_3-pism_a"]),
+  );
   // Held as plain text, which does not mark its provisions.
   expect(await read("2090-06-01")).toEqual({ type: "unreadable" });
   expect(await read("2089-06-01")).toEqual({ type: "no_text_on_date" });
@@ -218,6 +241,21 @@ const connectionLost = () =>
     }),
   });
 
+test("an act with a part missing leaves open whether it has a provision", async () => {
+  const absenceIn = async (eli: string) => {
+    const act = (
+      await actProvisionsReaderFor(legislationDb)({
+        eli,
+        jurisdiction: "CZE",
+        citedOn: "2091-06-01",
+      })
+    ).unwrap();
+    return act.type === "provisions" ? act.absenceOf("par_9") : act.type;
+  };
+  expect(await absenceIn(PART_ELI)).toBe("unknown");
+  expect(await absenceIn(OTHER_ELI)).toBe("absent");
+});
+
 test("a read that fails for the moment is made again", async () => {
   let failures = 2;
   const recovering: LegislationReadDb = async (read) => {
@@ -232,10 +270,7 @@ test("a read that fails for the moment is made again", async () => {
     jurisdiction: "CZE",
     citedOn: "2091-06-01",
   });
-  expect(read.unwrap()).toEqual({
-    type: "provisions",
-    anchors: new Set(["par_1"]),
-  });
+  expect(anchorsIn(read.unwrap())).toEqual(new Set(["par_1"]));
 });
 
 test("a read that keeps failing is no answer about the act", async () => {

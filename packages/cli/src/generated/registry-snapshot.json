@@ -273,7 +273,7 @@
                 }
               },
               "required": ["here", "elsewhere", "places"],
-              "description": "Places with missing words: here, in the text of this answer, each marked [stella: text missing here ...]; elsewhere, in the rest of the section (read_statute: of the act). fileUrl: the missing part's own file."
+              "description": "Places with missing words: here, in the text of this answer, each marked [stella: text missing ...]; elsewhere, in the rest of the section (read_statute: of the act). missing-in-source-part: anywhere in the part `anchor` opens, so never call any text of that part complete. most-of-act: most of the act is missing here. fileUrl: the missing part's own file."
             }
           },
           "required": ["kind", "charCount", "source", "truncated"]
@@ -3303,6 +3303,27 @@
             },
             "required": ["id", "anchorId", "text"]
           }
+        },
+        "otherGaps": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string"
+              },
+              "file": {
+                "type": "string"
+              },
+              "page": {
+                "type": "number"
+              },
+              "anchorId": {
+                "type": ["string", "null"]
+              }
+            },
+            "required": ["kind", "anchorId"]
+          }
         }
       },
       "required": [
@@ -3417,7 +3438,7 @@
       "feature": "FEATURE_PUBLIC_LAW"
     },
     "name": "search_legislation",
-    "description": "Search legislation in one country: ELI, title, language, document type, publication status, effective date and a matched snippet. Filters: document type, status, language, and an effective-date range (ISO YYYY-MM-DD). `as_of` selects stored wording by date. Undated hits carry date_unchecked. No facets are returned; `total` is not counted, so page with nextCursor. A hit is metadata only: pass its `eli` to read_statute for the text, the outline of anchors and the consolidated versions. `versionValidTo`, `windowEnd.on` are exclusive: first day not covered. Use `url` for the stella reader when served, otherwise the publisher; `source_url` is the publisher source.",
+    "description": "Search legislation in one country: ELI, title, language, document type, publication status, effective date and a matched snippet. Filters: document type, status, language, and an effective-date range (ISO YYYY-MM-DD). `as_of` selects stored wording by date. Undated hits carry date_unchecked. No facets are returned; `total` is not counted, so page with nextCursor. Snippets are excerpts: before quoting or using one, read the provision (`eli` to read_statute: text, anchors, versions). `versionValidTo`, `windowEnd.on` are exclusive: first day not covered. Use `url` for the stella reader when served, otherwise the publisher; `source_url` is the publisher source.",
     "inputSchema": {
       "type": "object",
       "required": ["query", "country"],
@@ -3870,7 +3891,7 @@
                 }
               },
               "required": ["here", "elsewhere", "places"],
-              "description": "Places with missing words: here, in the text of this answer, each marked [stella: text missing here ...]; elsewhere, in the rest of the section (read_statute: of the act). fileUrl: the missing part's own file."
+              "description": "Places with missing words: here, in the text of this answer, each marked [stella: text missing ...]; elsewhere, in the rest of the section (read_statute: of the act). missing-in-source-part: anywhere in the part `anchor` opens, so never call any text of that part complete. most-of-act: most of the act is missing here. fileUrl: the missing part's own file."
             },
             "textWithheldReason": {
               "type": "string"

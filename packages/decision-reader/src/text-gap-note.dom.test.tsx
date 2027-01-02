@@ -5,12 +5,17 @@ import type { Block, Inline } from "@stll/legal-ast/document-ast";
 import { OBJECT_SIGN, TEXT_GAP_KINDS } from "@stll/legal-ast/inline";
 import type { TextGap } from "@stll/legal-ast/inline";
 import { E_SBIRKA_ANCHORS } from "@stll/legal-ast/statute-anchor-scheme";
-import { textGapInline } from "@stll/legal-ast/text-gap";
+import {
+  inlinesOfTextWithGaps,
+  officialTextLacks,
+  textGapInline,
+} from "@stll/legal-ast/text-gap";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { renderReaderFixture } from "../tests/reader-adapters";
 import { BlockRenderer, inlinesToPlainText } from "./document-ast-text";
 import { SourceLinkPolicyProvider } from "./source-link-policy";
+import { GapsAroundLines } from "./text-gap-sentence";
 
 GlobalRegistrator.register();
 
@@ -89,6 +94,17 @@ describe("a place where words of the source are missing", () => {
     expect(linkOf({ kind: "picture" }, [])).toBeUndefined();
   });
 
+  test("sends nobody to the official text for words it lacks itself", () => {
+    const linkOf = (kind: TextGap["kind"]) =>
+      render(between({ kind })).querySelector("a");
+    for (const kind of TEXT_GAP_KINDS) {
+      expect({ kind, linked: linkOf(kind) !== null }).toEqual({
+        kind,
+        linked: !officialTextLacks({ kind }),
+      });
+    }
+  });
+
   test("names the page of the official PDF, where one is known", () => {
     // Not every browser opens a PDF at the page its address names.
     const file = "https://acts.example.gov/2012/fees.pdf#page=390";
@@ -118,4 +134,43 @@ describe("a place where words of the source are missing", () => {
     }
     expect(root.textContent).toBe(`The fee is${OBJECT_SIGN}a day.`);
   });
+});
+
+describe("a mark of a kind a later release adds", () => {
+  // A server newer than the open page sends kinds the page does not know.
+  const later: TextGap = JSON.parse('{ "kind": "added-later" }');
+  const general = "Text missing";
+
+  test("reads as the general sentence in a passage", () => {
+    const text = `The fee is ${OBJECT_SIGN} a day.`;
+    const gaps = [{ ...later, at: text.indexOf(OBJECT_SIGN) }];
+    expect(spoken(render(inlinesOfTextWithGaps({ gaps, text })))).toContain(
+      general,
+    );
+  });
+
+  test("reads as the general sentence before a passage", () => {
+    const html = renderReaderFixture(
+      <SourceLinkPolicyProvider urls={[ACT]}>
+        <GapsAroundLines gaps={[{ ...later, anchorId: "part" }]} />
+      </SourceLinkPolicyProvider>,
+    );
+    expect(html).toContain(general);
+  });
+});
+
+test("marks around a passage that say the same are one line", () => {
+  const html = renderReaderFixture(
+    <SourceLinkPolicyProvider urls={[ACT]}>
+      <GapsAroundLines
+        gaps={[
+          { kind: "missing-in-source-part", anchorId: "par_1" },
+          { kind: "missing-in-source-part", anchorId: "par_1" },
+          { kind: "missing-in-source-part", anchorId: "par_2" },
+          { kind: "most-of-act", anchorId: "act" },
+        ]}
+      />
+    </SourceLinkPolicyProvider>,
+  );
+  expect(html.match(/data-slot="gap-around"/gu)).toHaveLength(2);
 });

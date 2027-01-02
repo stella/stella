@@ -170,6 +170,7 @@ class EveryProvision extends Set<string> {
 const EVERY_PROVISION = {
   type: "provisions",
   anchors: new EveryProvision(),
+  absenceOf: () => "absent",
 } as const satisfies ActProvisions;
 
 const NOT_HELD = { type: "not_held" } as const satisfies ActProvisions;
@@ -236,6 +237,7 @@ const heldProvisions = fc.oneof(
     .map((anchors): ActProvisions => ({
       type: "provisions",
       anchors: new Set(anchors),
+      absenceOf: () => "absent",
     })),
 );
 
@@ -704,7 +706,11 @@ describe("the act a bare provision reference is linked to", () => {
     const [found] = await extract({
       locale: CZECH,
       text: "Srov. § 2 odst. 9.",
-      provisions: { type: "provisions", anchors: new Set(["par_2"]) },
+      provisions: {
+        type: "provisions",
+        anchors: new Set(["par_2"]),
+        absenceOf: () => "absent",
+      },
     });
     expect(found).toMatchObject({
       resolutionStatus: "unresolved",
@@ -716,6 +722,7 @@ describe("the act a bare provision reference is linked to", () => {
     const provisions = {
       type: "provisions",
       anchors: new Set(["par_1", "par_2", "par_2-odst_1"]),
+      absenceOf: () => "absent",
     } as const satisfies ActProvisions;
     const found = await extract({
       locale: CZECH,
@@ -741,6 +748,22 @@ describe("the act a bare provision reference is linked to", () => {
         targetProvisionAnchor: null,
       },
     ]);
+  });
+
+  test("stays the book's act where the provision may be in a missing part", async () => {
+    const [found] = await extract({
+      locale: CZECH,
+      text: "Srov. § 3.",
+      provisions: {
+        type: "provisions",
+        anchors: new Set(["par_1"]),
+        absenceOf: () => "unknown",
+      },
+    });
+    expect(found).toMatchObject({
+      targetEli: CZECH.eli,
+      targetProvisionAnchor: "par_3",
+    });
   });
 
   test.each([

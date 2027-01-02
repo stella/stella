@@ -1,8 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import type { PgliteDatabase } from "drizzle-orm/pglite";
 
 import type { PublicCountryCapability } from "@stll/api-contract/public-country-capability";
+import type { Block } from "@stll/legal-ast/document-ast";
+import { OBJECT_SIGN } from "@stll/legal-ast/inline";
+import type { TextGapKind } from "@stll/legal-ast/inline";
+import { textGapInline } from "@stll/legal-ast/text-gap";
 
 import {
   legislationAmendments,
@@ -35,6 +39,7 @@ import {
 } from "@/api/tests/helpers/legislation-test-db";
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import {
+  actAst,
   EU_ACT,
   EU_ACT_WORDS,
   insertRoadActs,
@@ -136,6 +141,29 @@ const readLive = (answers: Record<string, string>) =>
     Object.entries(answers).filter(([name]) => !STORED_LISTS.has(name)),
   );
 
+/** Marks that stand at their own place in the text. */
+const BESIDE = ["picture", "table", "missing-in-source"] as const;
+
+/** Roads that name the kind of text an open act lacks. */
+const ROADS_NAMING_GAPS: readonly string[] = [
+  "MCP fetch",
+  "MCP preview_cited_provision",
+  "MCP read_provision_history",
+  "MCP read_statute",
+  "MCP read_statute_provisions",
+  "agentAnnotations",
+  "byEli",
+  "byId",
+  "byOtherAddress",
+  "bySlug",
+  "citedProvisionsOfDecision",
+  "comparison",
+  "libraryProvisions",
+  "memberRead",
+  "provisionHistory",
+  "provisionPreview",
+];
+
 describe("an EU act in the database", () => {
   // The lists as they ship, with nothing set: first and last, so a helper that
   // leaves a list changed is seen too.
@@ -176,6 +204,71 @@ describe("an EU act in the database", () => {
     await withEuLegislation("admitted", async () => {
       expect(await roadsWithoutTheirEvidence(roadsTo(EU_ACT))).toEqual([]);
     });
+  });
+
+  // What a text lacks is told beside it, so a closed act may not show in that
+  // either: neither as a gap nor as a text said to be whole.
+  test.each([
+    { lacks: "words in some places", before: [], roads: ROADS_NAMING_GAPS },
+    {
+      lacks: "most of its text",
+      before: ["most-of-act"],
+      // A library is told by a code that the text cannot tell.
+      roads: ROADS_NAMING_GAPS.filter((name) => name !== "libraryProvisions"),
+    },
+  ] as const)("is shown by no road when it lacks $lacks", async (text) => {
+    const acts = inArray(legislationDocuments.id, [EU_ACT.id, EU_ACT.recentId]);
+    const whole = {
+      documentAst: actAst(EU_ACT),
+      fulltext: `1. ${EU_ACT.text}`,
+    };
+    const marked = (kind: TextGapKind): Block => ({
+      id: kind,
+      anchorId: kind,
+      type: "paragraph",
+      inlines: [textGapInline({ kind })],
+      plainText: OBJECT_SIGN,
+    });
+    const blocks: Block[] = [
+      ...text.before.map(marked),
+      ...whole.documentAst.blocks,
+      ...BESIDE.map(marked),
+    ];
+    await db
+      .update(legislationDocuments)
+      .set({
+        documentAst: { ...whole.documentAst, blocks },
+        fulltext: blocks.map(({ plainText }) => plainText).join("\n"),
+      })
+      .where(acts);
+    try {
+      const open = await withEuLegislation(
+        "admitted",
+        async () => await answersOf(roadsTo(EU_ACT)),
+      );
+      for (const kind of [...text.before, ...BESIDE]) {
+        expect(
+          Object.keys(open)
+            .filter((name) => open[name]?.includes(`"${kind}"`))
+            .toSorted(),
+          kind,
+        ).toEqual([...text.roads]);
+      }
+
+      await expectClosed();
+      for (const capability of ["pending_public", "withdrawn"] as const) {
+        await withEuLegislation(capability, expectClosed);
+      }
+      await setSource("revoked");
+      await withEuLegislation("admitted", async () => {
+        expect(readLive(await answersOf(roadsTo(EU_ACT)))).toEqual(
+          readLive(await neverStored()),
+        );
+      });
+    } finally {
+      await setSource("granted");
+      await db.update(legislationDocuments).set(whole).where(acts);
+    }
   });
 
   test("takes no place on a page of one result while it is closed", async () => {

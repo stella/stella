@@ -67,8 +67,12 @@ test("defined terms recognize their served wording", () => {
 });
 test("active statute selection preserves the wording in chat", () => {
   expectProvision(
-    selectStatuteProvisions({ blocks, annotatedAnchorIds: [], maxChars: 5000 })
-      .text,
+    selectStatuteProvisions({
+      blocks,
+      annotatedAnchorIds: [],
+      maxChars: 5000,
+      scheme: E_SBIRKA_ANCHORS,
+    }).text,
   );
 });
 

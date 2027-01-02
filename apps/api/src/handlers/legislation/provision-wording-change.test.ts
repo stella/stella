@@ -20,13 +20,16 @@ const PROVISION = printedAnchor({
   plainText: "",
 });
 
+const NO_OTHER_GAPS: ProvisionReading["otherGaps"] = { around: [], beside: [] };
+
 const reading = (
   text: string,
   governing: ProvisionReading["governing"] = [],
   gaps: ProvisionReading["body"]["gaps"] = [],
+  otherGaps: ProvisionReading["otherGaps"] = NO_OTHER_GAPS,
 ): ProvisionReading => ({
   body: { text, gaps },
-  otherGaps: [],
+  otherGaps,
   anchor: PROVISION,
   provisionAnchor: PROVISION,
   governing,
@@ -150,10 +153,18 @@ describe("how a wording relates to the consolidation before it", () => {
   });
 
   test("a consolidation without the provision before it means it was added", () => {
-    expect(provisionWordingChange(current, { type: "absent" })).toBe("added");
+    expect(provisionWordingChange(current, { type: "absent", gaps: [] })).toBe(
+      "added",
+    );
   });
 
   test("an unreadable consolidation before it is neither a change nor no change", () => {
+    expect(
+      provisionWordingChange(current, {
+        type: "unknown",
+        gaps: [{ kind: "most-of-act", anchorId: "act" }],
+      }),
+    ).toBe("unknown");
     expect(provisionWordingChange(current, { type: "unavailable" })).toBe(
       "unknown",
     );
@@ -217,6 +228,47 @@ describe("how a wording relates to the consolidation before it", () => {
         newer: marked,
         older: rate("The rate was ", " of the wage."),
         change: "changed",
+      },
+      ...(["most-of-act", "missing-in-source-part"] as const).flatMap(
+        (kind) => {
+          const text = "The rate is 5.";
+          const around = reading(text, [], [], {
+            around: [{ kind, anchorId: "above" }],
+            beside: [],
+          });
+          return [
+            {
+              name: `equal words under a mark of the kind ${kind} in both`,
+              newer: around,
+              older: around,
+              change: "unknown" as const,
+            },
+            {
+              name: `equal words under a mark of the kind ${kind} in one`,
+              newer: reading(text),
+              older: around,
+              change: "unknown" as const,
+            },
+          ];
+        },
+      ),
+      {
+        name: "most of the act missing in one, a picture in the other",
+        newer: reading("The rate is 5.", [], [], {
+          around: [{ kind: "most-of-act", anchorId: "act" }],
+          beside: [],
+        }),
+        older: rate("The rate is ", "."),
+        change: "unknown",
+      },
+      {
+        name: "a gap elsewhere in the provision leaves the words compared",
+        newer: reading("The rate is 5.", [], [], {
+          around: [],
+          beside: [{ kind: "picture", anchorId: "par_1-odst_2" }],
+        }),
+        older: reading("The rate is 5."),
+        change: "unchanged",
       },
     ] as const)("$name", ({ change, newer, older }) => {
       expect(

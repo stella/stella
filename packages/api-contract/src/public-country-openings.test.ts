@@ -21,7 +21,7 @@ import {
 const OPENINGS = path.join(import.meta.dir, "..", "public-country-openings");
 const openingSchema = v.strictObject({
   capability: v.string(),
-  /** The release whose readers say that text is missing for any kind of mark. */
+  /** The release whose readers show every mark of missing text they are sent. */
   readsUnknownGapsSince: v.optional(
     v.pipe(v.string(), v.regex(/^v\d+\.\d+\.\d+$/u)),
   ),
@@ -29,11 +29,34 @@ const openingSchema = v.strictObject({
 type Opening = v.InferOutput<typeof openingSchema>;
 
 const REPOSITORY = path.join(import.meta.dir, "..", "..", "..");
-/** What turns a kind of mark a reader does not know into the general one. */
-const UNKNOWN_GAP_READER = {
-  file: "packages/legal-ast/src/inline.ts",
-  name: "readableTextGapKind",
-} as const;
+/**
+ * What each reader of a statute needs to show a mark of missing text, by the
+ * module it comes from. A release without one of them keeps its readers open
+ * in browsers and hosts: the card prints an empty mark, the timeline refuses
+ * its page and the embedded preview its provision.
+ */
+const MARK_READERS = [
+  {
+    reader: "a mark of an unknown kind",
+    file: "packages/legal-ast/src/inline.ts",
+    needs: ["readableTextGapKind"],
+  },
+  {
+    reader: "the card of a cited provision",
+    file: "packages/decision-reader/src/cited-provision.tsx",
+    needs: ["GapsAroundLines"],
+  },
+  {
+    reader: "the timeline of a provision",
+    file: "apps/api/src/lib/chat/legislation-result-projections.ts",
+    needs: ["missing-in-source", "missing-in-source-part", "most-of-act"],
+  },
+  {
+    reader: "the embedded preview of a provision",
+    file: "apps/api/src/lib/chat/decision-reader-projections.ts",
+    needs: ["otherGaps"],
+  },
+] as const;
 /** Public before a mark could be of a kind an open page does not know. */
 const OPEN_BEFORE_THE_READER: ReadonlySet<string> = new Set([
   "CZE.legislation.json",
@@ -46,6 +69,26 @@ const git = (repository: string, args: readonly string[]) =>
     stdout: "pipe",
     timeout: 60_000,
   });
+
+const holdsTag = (release: string, repository = REPOSITORY): boolean =>
+  git(repository, ["rev-parse", "--verify", "--quiet", `refs/tags/${release}`])
+    .exitCode === 0;
+
+/** The last release whose card, timeline and preview lose a mark. */
+const BEFORE_THE_READERS = "v0.10.1";
+
+/** Whether the code, its comments and types aside, has all a reader needs. */
+const holdsAll = (
+  { file, needs }: Pick<(typeof MARK_READERS)[number], "file" | "needs">,
+  source: string,
+): boolean => {
+  const code = new Bun.Transpiler({
+    loader: file.endsWith(".tsx") ? "tsx" : "ts",
+  }).transformSync(source);
+  return needs.every((word) =>
+    new RegExp(`(?<![\\w-])${word}(?![\\w-])`, "u").test(code),
+  );
+};
 
 /** Why an opening has to wait for a release, or null where it does not. */
 const waitsForRelease = (
@@ -61,19 +104,21 @@ const waitsForRelease = (
   }
   // The checkout brings the tags: a test asks no network, and a release that
   // is not here opens nothing.
-  const source = git(repository, [
-    "show",
-    `refs/tags/${release}:${UNKNOWN_GAP_READER.file}`,
-  ]);
-  if (source.exitCode !== 0) {
+  if (!holdsTag(release, repository)) {
     return `${file}: ${release} is no release this checkout holds`;
   }
-  const { exports } = new Bun.Transpiler({ loader: "ts" }).scan(
-    source.stdout.toString(),
-  );
-  return exports.includes(UNKNOWN_GAP_READER.name)
+  const lacking = MARK_READERS.flatMap((mark) => {
+    const source = git(repository, [
+      "show",
+      `refs/tags/${release}:${mark.file}`,
+    ]);
+    return source.exitCode === 0 && holdsAll(mark, source.stdout.toString())
+      ? []
+      : [mark.reader];
+  });
+  return lacking.length === 0
     ? null
-    : `${file}: ${release} does not read unknown marks`;
+    : `${file}: ${release} does not show marks in ${lacking.join(", ")}`;
 };
 
 const isOpenSomewhere = (capability: PublicCountryCapability) =>
@@ -145,45 +190,86 @@ describe("opening a country to the public", () => {
     }
   });
 
-  test("its laws wait for a release that reads marks of unknown kinds", async () => {
+  test("its laws wait for a release that shows every mark", async () => {
     const waiting = Object.entries(await statedOpenings()).flatMap(
       ([file, opening]) => waitsForRelease(file, opening) ?? [],
     );
     expect(waiting).toEqual([]);
   });
 
-  test("a release without that reader, or none, opens no laws", async () => {
+  test("this tree has what each reader of a mark needs", async () => {
+    for (const mark of MARK_READERS) {
+      const source = await Bun.file(path.join(REPOSITORY, mark.file)).text();
+      expect(holdsAll(mark, source), mark.reader).toBe(true);
+    }
+  });
+
+  // Skipped, and reported so, in a checkout without its tags.
+  test.skipIf(!holdsTag(BEFORE_THE_READERS))(
+    "the release before these readers opens no laws",
+    () => {
+      expect(
+        waitsForRelease("EU.legislation.json", {
+          capability: "pages_public",
+          readsUnknownGapsSince: BEFORE_THE_READERS,
+        }),
+      ).toMatch(
+        /does not show marks in the card .*, the timeline .*, the embedded preview/u,
+      );
+    },
+  );
+
+  test("a release that lacks one of the readers, or none, opens no laws", async () => {
     const repository = mkdtempSync(path.join(tmpdir(), "openings-"));
-    const release = async (tag: string, source: string) => {
-      const file = path.join(repository, UNKNOWN_GAP_READER.file);
-      mkdirSync(path.dirname(file), { recursive: true });
-      await Bun.write(file, source);
+    const release = async (
+      tag: string,
+      codeOf: (mark: (typeof MARK_READERS)[number]) => string,
+    ) => {
+      for (const mark of MARK_READERS) {
+        const file = path.join(repository, mark.file);
+        mkdirSync(path.dirname(file), { recursive: true });
+        await Bun.write(file, codeOf(mark));
+      }
       const identity = ["-c", "user.name=Test", "-c", "user.email=t@e.test"];
       for (const args of [
         ["add", "."],
-        [...identity, "commit", "--quiet", "--no-verify", "-m", tag],
+        [
+          ...identity,
+          "commit",
+          "--quiet",
+          "--allow-empty",
+          "--no-verify",
+          "-m",
+          tag,
+        ],
         ["tag", "--no-sign", tag],
       ]) {
         expect(git(repository, args).exitCode).toBe(0);
       }
     };
+    const whole = ({ needs }: (typeof MARK_READERS)[number]) =>
+      `export const shown = ${JSON.stringify(needs)};\n`;
+    const ask = (since: string | undefined, file = "EU.legislation.json") =>
+      waitsForRelease(
+        file,
+        { capability: "pages_public", readsUnknownGapsSince: since },
+        repository,
+      );
     try {
       expect(git(repository, ["init", "--quiet"]).exitCode).toBe(0);
-      await release("v1.0.0", "export const kinds = [];\n");
-      const reader = `export const ${UNKNOWN_GAP_READER.name} = 1;\n`;
-      await release("v1.0.1", `/*\n${reader}*/\n// ${reader}`);
-      await release("v1.1.0", reader);
-      const ask = (since: string | undefined, file = "EU.legislation.json") =>
-        waitsForRelease(
-          file,
-          { capability: "pages_public", readsUnknownGapsSince: since },
-          repository,
+      await release("v1.0.0", whole);
+      await release("v1.0.1", (mark) => `/*\n${whole(mark)}*/\n`);
+      for (const [index, { reader }] of MARK_READERS.entries()) {
+        const tag = `v1.1.${String(index)}`;
+        await release(tag, (mark) =>
+          mark.reader === reader ? "export const shown = [];\n" : whole(mark),
         );
+        expect(ask(tag)).toEndWith(`does not show marks in ${reader}`);
+      }
+      expect(ask("v1.0.0")).toBeNull();
+      expect(ask("v1.0.1")).toContain("does not show marks");
       expect(ask(undefined)).toContain("names no release");
-      expect(ask("v1.0.0")).toContain("does not read unknown marks");
-      expect(ask("v1.0.1")).toContain("does not read unknown marks");
       expect(ask("v9.9.9")).toContain("is no release this checkout holds");
-      expect(ask("v1.1.0")).toBeNull();
       expect(ask(undefined, "CZE.legislation.json")).toBeNull();
       expect(ask(undefined, "EU.caseLaw.json")).toBeNull();
     } finally {

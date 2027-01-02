@@ -666,6 +666,7 @@
     "scripts/staging-source-provenance.test.ts": ["**"],
     "scripts/staging-wake.test.ts": ["**"],
     "scripts/status-write-shapes.test.ts": ["**"],
+    "scripts/statute-gap-exceptions.test.ts": ["**"],
     "scripts/stella-shared-ref.test.ts": ["**"],
     "scripts/stll-registry-resolutions.test.ts": ["**"],
     "scripts/stylelint.test.ts": ["**"],

@@ -1,5 +1,7 @@
 import { panic, Result, TaggedError } from "better-result";
 
+import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
+import { provisionAbsence } from "@stll/legal-ast/provision-preview";
 import { blockGaps, concernsWholeAct } from "@stll/legal-ast/text-gap";
 
 import { provisionAnchorLineage } from "@/api/lib/case-law/provision-anchor-lineage";
@@ -112,24 +114,25 @@ export const actProvisionsReaderFor =
     }
     const structure = read.value;
     switch (structure.type) {
-      case "blocks":
+      case "blocks": {
+        const { blocks } = structure;
+        const scheme = statuteAnchorSchemeFor(jurisdiction);
         // An act whose text as a whole is missing names no provision, and
         // that says nothing about which ones it has.
-        if (
-          structure.blocks.some((block) =>
-            blockGaps(block).some(concernsWholeAct),
-          )
-        ) {
+        if (blocks.some((block) => blockGaps(block).some(concernsWholeAct))) {
           return Result.ok({ type: "unreadable" });
         }
         return Result.ok({
           type: "provisions",
           anchors: new Set(
-            structure.blocks.flatMap(({ anchorId }) =>
+            blocks.flatMap(({ anchorId }) =>
               provisionAnchorLineage({ jurisdiction, anchor: anchorId }),
             ),
           ),
+          absenceOf: (anchor) =>
+            provisionAbsence({ blocks, scheme }, anchor).type,
         });
+      }
       case "no-act":
         return Result.ok({ type: "not_held" });
       case "no-text-on-date":

@@ -5,6 +5,7 @@ import type { LegislationWindowDispositionBasis } from "@stll/api-contract/legis
 import { legalToday } from "@stll/api-contract/public-country-legal-day";
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
 import { wordingDayOf } from "@stll/api-contract/statute-version";
+import { provisionAbsence } from "@stll/legal-ast/provision-preview";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import { allOf } from "@/api/db/predicates";
@@ -41,7 +42,8 @@ import {
   type VersionStructure,
 } from "@/api/lib/legal-search/legislation-version-blocks";
 import {
-  gapMarkerCount,
+  gapMarker,
+  gapMarkersIn,
   servedText,
 } from "@/api/lib/legal-search/statute-text-gaps";
 import type { LegislationReadDb } from "@/api/lib/legislation-public-read-db";
@@ -76,18 +78,18 @@ const provisionWording = (
   if (structure.type !== "blocks") {
     return structure;
   }
-  const reading = everyPrintedReading(
-    readProvision({ blocks: structure.blocks, scheme }, provision),
-  );
+  const statute = { blocks: structure.blocks, scheme };
+  const reading = everyPrintedReading(readProvision(statute, provision));
   if (reading === null) {
-    return { type: "absent" } as const;
+    return provisionAbsence(statute, provision.anchorId);
   }
   if (reading.governingTruncated) {
     return { type: "unreadable" } as const;
   }
-  // A wording is stored, compared and shown to a model, so it states the
-  // places where words are missing itself.
+  // A wording is stored, compared and shown to a model, so it states itself
+  // where words are missing, and that the act or the part around it lacks some.
   const text = [
+    ...reading.otherGaps.around.map(gapMarker),
     ...reading.governing
       .filter((part) => part.position === "lead-in")
       .map((part) => servedText(part.body)),
@@ -272,7 +274,7 @@ export const sameProvisionWording = (left: string, right: string): boolean =>
 const wordingChanged = (older: string, newer: string): boolean =>
   compareMarkedWordings({
     same: sameProvisionWording(older, newer),
-    gaps: { older: gapMarkerCount(older), newer: gapMarkerCount(newer) },
+    gaps: { older: gapMarkersIn(older), newer: gapMarkersIn(newer) },
   }) === "changed";
 
 type SkillLawChange = {

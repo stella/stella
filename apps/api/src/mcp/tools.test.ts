@@ -188,6 +188,7 @@ import {
   corpusSearchGroupToken,
   encodeCorpusSearchCursor,
 } from "@/api/lib/legal-search/corpus-search-cursor";
+import { provisionMiss } from "@/api/lib/legal-search/legal-answer-basis";
 import type { LegalMiss } from "@/api/lib/legal-search/legal-answer-basis";
 import { resolveLegislationAmendmentEffect } from "@/api/lib/legal-search/legislation-amendment-observations";
 import { AMENDMENTS_NOT_TRACKED } from "@/api/lib/legal-search/legislation-amendments";
@@ -9930,7 +9931,10 @@ describe("OpenAI-compatible MCP tools", () => {
     });
     readProvisionHistoryHandlerMock.mockResolvedValue({
       code: 404,
-      response: { message: "Provision not found" },
+      response: provisionMiss(STATUTE_ID, "par_9999", {
+        type: "absent",
+        gaps: [],
+      }),
     });
 
     expectErrorEnvelope(

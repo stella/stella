@@ -8,6 +8,7 @@ import {
   SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
   SEARCH_TOTAL_NOT_COUNTED,
 } from "@stll/api-contract/search";
+import { OBJECT_SIGN } from "@stll/legal-ast/inline";
 import { lawBlockText } from "@stll/legal-ast/text-gap";
 import { assertProperty } from "@stll/property-testing";
 
@@ -62,6 +63,17 @@ const hitWithText = (text: string, headline: string) =>
     headline,
     score: -Number.MAX_VALUE,
   }) as const;
+
+test.each(["CZE", "SVK"])(
+  "an excerpt of an act of %s keeps the sign of a picture as it is printed",
+  (country) => {
+    const headline = `<mark>Vzor značky</mark> ${OBJECT_SIGN} je v příloze.`;
+    expect(
+      projectLegislationSearchHit({ ...hitWithText("Act", headline), country })
+        .headline,
+    ).toBe(headline);
+  },
+);
 
 test("quoted statute titles stay literal in search and highlighted excerpts", () => {
   const title = "<<i diritti>> <</script>> <<img src=x onerror=1>>";

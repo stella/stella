@@ -201,4 +201,15 @@ export const provisionPreviewOutput = v.strictObject({
       gaps: previewGaps,
     }),
   ),
+  /** Words missing in the act or the part around the blocks. */
+  otherGaps: v.optional(
+    v.array(
+      v.strictObject({
+        kind: v.string(),
+        file: v.optional(v.string()),
+        page: v.optional(v.number()),
+        anchorId: v.nullable(v.string()),
+      }),
+    ),
+  ),
 });

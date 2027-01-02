@@ -14,6 +14,7 @@ import {
 import type { StoredStatuteVersionChanges } from "@stll/api-contract/statute-version-changes";
 import { compareCodeUnit } from "@stll/collation";
 import { chunk } from "@stll/concurrency/chunk";
+import { wideGapsOf } from "@stll/legal-ast/provision-preview";
 import {
   compareStatuteBlocks,
   countStatuteChanges,
@@ -254,6 +255,10 @@ const computeSummary = (
   }
   if (older.type === "no-blocks" || newer.type === "no-blocks") {
     return notCompared("no-blocks");
+  }
+  // Every provision in what is missing would count as added or removed.
+  if (wideGapsOf(older.blocks).length + wideGapsOf(newer.blocks).length > 0) {
+    return notCompared("missing-text");
   }
   const rows = compareStatuteBlocks({
     adapter: statuteComparisonAdapter,

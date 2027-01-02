@@ -230,6 +230,7 @@ test("provision history pages keep each preview wording inside its byte budget",
       } as const;
       const count = LIMITS.legislationProvisionHistoryPageSizeMax;
       const item = projectProvisionHistoryItem({
+        otherGaps: [],
         ...row,
         governingText: [{ anchor: text, position: "closing", text }],
         country: "CZE",
@@ -256,6 +257,7 @@ test("citation previews cap block count and serialize within their derived byte 
       const text = fragment.repeat(8000);
       const heading = { id: text, anchorId: text, level: 1 as const, text };
       const result = projectProvisionPreview({
+        otherGaps: [],
         country: text,
         url: text,
         documentId: id,
@@ -298,8 +300,7 @@ test("citation previews preserve their metadata through response encoding", asyn
       { id: "paragraph-1", anchorId: "par_1", text: "Text ustanovení." },
     ],
   };
-  const projected = projectProvisionPreview(preview);
-  const encoded = projectProvisionPreview(projected);
+  const encoded = projectProvisionPreview({ ...preview, otherGaps: [] });
   await using server = serveForTest(
     createHttpApp({
       routes: routes({
@@ -334,6 +335,7 @@ test("reader plain text keeps literal markup and entities as text", async () => 
       (tokens, repeat) => {
         const text = tokens.join("").repeat(repeat);
         const preview = projectProvisionPreview({
+          otherGaps: [],
           country: "CZE",
           url: null,
           documentId: id,
@@ -346,6 +348,7 @@ test("reader plain text keeps literal markup and entities as text", async () => 
           blocks: [{ id: "1", anchorId: "par_1", text }],
         }).blocks.at(0)?.text;
         const history = projectProvisionHistoryItem({
+          otherGaps: [],
           country: "CZE",
           slug: "89-2012-sb",
           sourceUrl: "https://www.e-sbirka.cz/sb/2012/89",
@@ -876,7 +879,11 @@ test("ordinary legislation keeps the recorded public response fields", async () 
             claimCutoff,
             statusDay,
           }),
-          history: projectProvisionHistoryItem({ ...history, claimCutoff }),
+          history: projectProvisionHistoryItem({
+            ...history,
+            claimCutoff,
+            otherGaps: [],
+          }),
           listing: projectStatuteListItem({ ...listing, claimCutoff }),
           resolved: projectResolveStatutesResponse({
             items: [{ ...work, statute: { ...statute, claimCutoff } }],
@@ -894,6 +901,7 @@ test("ordinary legislation keeps the recorded public response fields", async () 
           preview: projectProvisionPreview({
             ...preview,
             headings: [],
+            otherGaps: [],
             blocks: [],
             ...statedUntilFields({ ...dates, ...expression, claimCutoff }),
           }),
@@ -932,6 +940,7 @@ test("provision history keeps the limits and the table boundaries of the printed
     throw new TypeError("No provision for § 5a");
   }
   const item = projectProvisionHistoryItem({
+    otherGaps: [],
     documentId: id,
     allowsDerivedAi: true,
     claimCutoff: null,

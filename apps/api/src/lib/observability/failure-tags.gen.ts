@@ -700,6 +700,7 @@ export const FAILURE_TAGS = [
   "TestProcessSignalError",
   "TestProcessSpawnError",
   "TestStderrError",
+  "TextGapsRefusedError",
   "TiffPagesError",
   "TimeoutError",
   "TimerActivityRejectedError",

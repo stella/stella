@@ -326,7 +326,8 @@ const statuteTargetFields = (
         basis !== "explicit" &&
         !provisionAnchorLineage({ jurisdiction, anchor }).some((held) =>
           provisions.anchors.has(held),
-        )
+        ) &&
+        provisions.absenceOf(anchor) === "absent"
       ) {
         return UNKNOWN_ACT;
       }

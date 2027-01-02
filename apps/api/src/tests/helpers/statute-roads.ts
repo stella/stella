@@ -36,6 +36,7 @@ import {
 } from "@/api/handlers/case-law/provisions/previews-for-decision";
 import { buildActiveStatuteSection } from "@/api/handlers/chat/chat-prompt";
 import { resolveAnnotationTarget } from "@/api/handlers/legal-reader/annotations/document-blocks";
+import * as lawCitations from "@/api/handlers/legal-resolve/law";
 import { readStatuteByEliHandler } from "@/api/handlers/legislation/by-eli";
 import { readStatuteBySlugHandler } from "@/api/handlers/legislation/by-slug";
 import { readLegislationFacetsHandler } from "@/api/handlers/legislation/facets";
@@ -57,10 +58,10 @@ import {
   listStatuteSitemapStatutesHandler,
 } from "@/api/handlers/legislation/sitemap";
 import { listStatuteVersionsHandler } from "@/api/handlers/legislation/versions";
+import { prepareSkillCitationBatch } from "@/api/lib/agent-skills/citations";
 import {
   readReviewWordings,
   readSkillLawChanges,
-  readSkillProvision,
 } from "@/api/lib/agent-skills/law-history";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -126,6 +127,8 @@ export type RoadDbs = {
   legislationDb: LegislationReadDb;
   /** The act the roads ask for. */
   act?: RoadAct;
+  /** The provision the roads that ask for one ask for. */
+  anchor?: string;
 };
 
 type RoadAct = {
@@ -262,7 +265,8 @@ const AST_FRAME = {
   },
 } satisfies Omit<DocumentAst, "blocks">;
 
-const actAst = ({ anchor, text }: RoadAct) =>
+/** The text both works of an act are stored with. */
+export const actAst = ({ anchor, text }: RoadAct) =>
   ({
     ...AST_FRAME,
     blocks: [
@@ -647,7 +651,12 @@ const searchRoads = ({ act = EU_ACT, caseLawDb, legislationDb }: RoadDbs) =>
   }) as const satisfies Record<string, StatuteRoad>;
 
 /** Every public MCP tool that answers with a statute, by its registered name. */
-const mcpRoads = ({ act = EU_ACT, caseLawDb, legislationDb }: RoadDbs) =>
+const mcpRoads = ({
+  act = EU_ACT,
+  anchor = act.anchor,
+  caseLawDb,
+  legislationDb,
+}: RoadDbs) =>
   ({
     search_legislation: {
       holds: act.eli,
@@ -678,7 +687,7 @@ const mcpRoads = ({ act = EU_ACT, caseLawDb, legislationDb }: RoadDbs) =>
           LEGISLATION_TOOL_SET,
           "read_statute_provisions",
         )({
-          args: { items: [{ eli: act.eli, anchor: act.anchor }] },
+          args: { items: [{ eli: act.eli, anchor }] },
           context: mcpContext({ caseLawDb, legislationDb }),
         }),
     },
@@ -689,7 +698,7 @@ const mcpRoads = ({ act = EU_ACT, caseLawDb, legislationDb }: RoadDbs) =>
           LEGISLATION_TOOL_SET,
           "read_provision_history",
         )({
-          args: { eli: act.eli, anchor: act.anchor },
+          args: { eli: act.eli, anchor },
           context: mcpContext({ caseLawDb, legislationDb }),
         }),
     },
@@ -723,7 +732,7 @@ const mcpRoads = ({ act = EU_ACT, caseLawDb, legislationDb }: RoadDbs) =>
           "preview_cited_provision",
         )({
           args: {
-            provision: { document_id: act.id, anchor: act.anchor },
+            provision: { document_id: act.id, anchor },
           },
           context: mcpContext({ caseLawDb, legislationDb }),
         }),
@@ -755,7 +764,12 @@ const mcpRoads = ({ act = EU_ACT, caseLawDb, legislationDb }: RoadDbs) =>
   }) as const satisfies Record<string, StatuteRoad>;
 
 /** The act's own pages: open once the pages are. */
-const pageRoads = ({ act = EU_ACT, caseLawDb, legislationDb }: RoadDbs) =>
+const pageRoads = ({
+  act = EU_ACT,
+  anchor = act.anchor,
+  caseLawDb,
+  legislationDb,
+}: RoadDbs) =>
   ({
     byId: {
       holds: act.text,
@@ -814,7 +828,7 @@ const pageRoads = ({ act = EU_ACT, caseLawDb, legislationDb }: RoadDbs) =>
       read: async () =>
         await readProvisionHistoryHandler({
           documentId: act.id,
-          anchor: act.anchor,
+          anchor,
           query: {},
           legislationDb,
           surface: "pages",
@@ -827,7 +841,7 @@ const pageRoads = ({ act = EU_ACT, caseLawDb, legislationDb }: RoadDbs) =>
           asOf: null,
           citedAnchor: undefined,
           documentId: act.id,
-          anchor: act.anchor,
+          anchor,
           legislationDb,
         }),
     },
@@ -911,7 +925,11 @@ const linkRoads = ({ act = EU_ACT, caseLawDb, legislationDb }: RoadDbs) =>
   }) as const satisfies Record<string, StatuteRoad>;
 
 /** What a signed-in person, or a job on their behalf, reads of the act. */
-const memberRoads = ({ act = EU_ACT, legislationDb }: RoadDbs) =>
+const memberRoads = ({
+  act = EU_ACT,
+  anchor = act.anchor,
+  legislationDb,
+}: RoadDbs) =>
   ({
     /** The signed-in entries read through the public reader, as it stands. */
     memberRead: {
@@ -974,7 +992,7 @@ const memberRoads = ({ act = EU_ACT, legislationDb }: RoadDbs) =>
           items: [
             {
               statuteId: act.eli,
-              provisionId: act.anchor,
+              provisionId: anchor,
               version: act.validFrom,
               jurisdiction: act.country,
             },
@@ -984,8 +1002,8 @@ const memberRoads = ({ act = EU_ACT, legislationDb }: RoadDbs) =>
     },
     libraryProvisions: {
       holds: `"${act.anchor}"`,
-      read: async () =>
-        (
+      read: async () => {
+        const provisions = (
           await actProvisionsReaderFor(legislationDb)({
             eli: act.eli,
             // No citation grammar reads EU acts yet, so the type leaves the
@@ -993,24 +1011,46 @@ const memberRoads = ({ act = EU_ACT, legislationDb }: RoadDbs) =>
             jurisdiction: asTestRaw<AdmittedProvisionJurisdiction>(act.country),
             citedOn: "2020-01-01",
           })
-        ).unwrap(),
+        ).unwrap();
+        return provisions.type === "provisions"
+          ? { ...provisions, asked: provisions.absenceOf(anchor) }
+          : provisions;
+      },
     },
     skillReview: {
       holds: act.text,
       read: async () =>
         await readReviewWordings(
-          [{ documentId: act.id, anchor: act.anchor }],
+          [{ documentId: act.id, anchor }],
           legislationDb,
         ),
     },
     skillCitation: {
-      holds: act.text,
-      read: async () =>
-        await readSkillProvision({
-          documentId: act.id,
-          anchor: act.anchor,
-          legislationDb,
-        }),
+      holds: act.id,
+      read: async () => {
+        // No citation grammar reads EU acts yet, so the citation is given; the
+        // save of a skill does the rest as it is. The body is read before the
+        // first await, so no other road meets the stand-in.
+        const located = spyOn(
+          lawCitations,
+          "locateLawCitations",
+        ).mockReturnValue([
+          {
+            start: 0,
+            target: {
+              // The same type leaves the EU out.
+              country: asTestRaw<AdmittedProvisionJurisdiction>(act.country),
+              asOf: "2026-01-01",
+              eli: act.citedEli,
+              anchor,
+              provision: anchor,
+            },
+          },
+        ]);
+        const prepared = prepareSkillCitationBatch(["cited"], legislationDb);
+        located.mockRestore();
+        return await prepared;
+      },
     },
     skillLawWatch: {
       holds: act.text,
@@ -1019,7 +1059,7 @@ const memberRoads = ({ act = EU_ACT, legislationDb }: RoadDbs) =>
           await readSkillLawChanges(
             {
               documentId: act.id,
-              anchor: act.anchor,
+              anchor,
               kind: "undated",
               appliedVersion: null,
               snapshotText: "Other words.",

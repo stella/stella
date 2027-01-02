@@ -1,9 +1,9 @@
 {
   "name": "search_legislation",
   "nameChars": 18,
-  "descriptionChars": 667,
+  "descriptionChars": 665,
   "inputSchemaChars": 2334,
-  "totalChars": 3019,
+  "totalChars": 3017,
   "estimatedTokens": 1201,
-  "modelVisibleTokens": 1242
+  "modelVisibleTokens": 1241
 }
