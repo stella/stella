@@ -210,7 +210,6 @@
     "user-journeys.yml/local-stack": "main",
     "user-journeys.yml/scheduled": "main",
     "provenance-nightly.yml/provenance-update": "main",
-    "deploy-landing.yml/daily": "main",
     "deploy-landing.yml/scope": "main",
     "deploy-landing.yml/build": "main",
     "deploy-landing.yml/deploy": "main",

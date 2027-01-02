@@ -19,15 +19,15 @@ function npmRow(url: string) {
 
 test("reads searchable decisions and sums each package once for the preceding calendar month in UTC", async () => {
   const requests: string[] = [];
-  const stats = await collect(now, (url) => {
+  const stats = await collect(now, async (url) => {
     requests.push(url);
     if (url === coverageUrl) {
-      return Promise.resolve(coverage);
+      return coverage;
     }
-    return Promise.resolve({
+    return {
       ...npmRow(url),
       downloads: url.endsWith("%2Fcli") ? 0 : 3,
-    });
+    };
   });
   expect(requests).toEqual([
     coverageUrl,
@@ -49,14 +49,14 @@ test("rejects a failed coverage request or package instead of publishing partial
   for (const suffix of [coverageUrl, "%2Fcli"]) {
     expect(
       await rejectionOf(
-        collect(now, (url) => {
+        collect(now, async (url) => {
           if (url.endsWith(suffix)) {
-            return Promise.reject(failure);
+            throw failure;
           }
           if (url === coverageUrl) {
-            return Promise.resolve(coverage);
+            return coverage;
           }
-          return Promise.resolve(npmRow(url));
+          return npmRow(url);
         }),
       ),
     ).toBe(failure);
@@ -73,9 +73,7 @@ test("rejects partial, unavailable or invalid coverage", async () => {
       totals: { searchable },
     })),
   ]) {
-    expect(
-      await rejectionOf(collect(now, () => Promise.resolve(data))),
-    ).toMatchObject({
+    expect(await rejectionOf(collect(now, async () => data))).toMatchObject({
       message: expect.stringMatching(
         /Incomplete case law coverage|Empty case law coverage|Invalid community count/u,
       ),
@@ -94,10 +92,8 @@ test("rejects mismatched npm data, invalid counts and empty totals", async () =>
   ]) {
     expect(
       await rejectionOf(
-        collect(now, (url) =>
-          Promise.resolve(
-            url === coverageUrl ? coverage : { ...npmRow(url), ...override },
-          ),
+        collect(now, async (url) =>
+          url === coverageUrl ? coverage : { ...npmRow(url), ...override },
         ),
       ),
     ).toMatchObject({

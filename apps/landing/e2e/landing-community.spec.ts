@@ -8,10 +8,11 @@ test("community counts are in the page before any script runs", async ({
 }) => {
   const page = await browser.newPage({
     javaScriptEnabled: false,
-    baseURL: test.info().project.use.baseURL,
   });
   try {
-    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await page.goto(new URL("/", test.info().project.use.baseURL).href, {
+      waitUntil: "domcontentloaded",
+    });
     const stats = page.locator("#community .metrics > *");
     await expect(stats).toHaveCount(3);
     await expect(stats.first().locator("strong")).toHaveText(

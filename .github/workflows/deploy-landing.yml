@@ -23,25 +23,11 @@ permissions:
   contents: read
 
 jobs:
-  # Only main pushes and main dispatches can produce publishable artifacts.
-  daily:
-    if: github.event_name == 'schedule' && github.repository == 'stella/stella'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    permissions:
-      actions: write
-    steps:
-      - name: Request the daily landing build
-        timeout-minutes: 1
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run deploy-landing.yml --repo "$GITHUB_REPOSITORY" --ref main
-
   scope:
     # Belt-and-suspenders: the trigger above already restricts to
     # main, but a manual dispatch via API can pass a feature ref.
     # The private workflow refuses non-main refs as well.
-    if: github.ref == 'refs/heads/main' && github.event_name != 'schedule'
+    if: github.ref == 'refs/heads/main' && github.repository == 'stella/stella'
     runs-on: ubuntu-24.04
     timeout-minutes: 16
     permissions:
@@ -90,7 +76,7 @@ jobs:
           fi
           echo "affected=${affected}" >> "$GITHUB_OUTPUT"
 
-  # The site is built here, from the pushed commit, with no secrets in reach.
+  # The site is built here, from the main commit, with no secrets in reach.
   # The private deploy downloads this job's artifact and checks where it came
   # from before publishing it.
   build:
@@ -159,7 +145,7 @@ jobs:
           fi
 
       - name: Cache the complete community snapshot
-        if: steps.refresh.outputs.complete == 'true'
+        if: github.ref == 'refs/heads/main' && steps.refresh.outputs.complete == 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/landing/src/data/community-stats.json
