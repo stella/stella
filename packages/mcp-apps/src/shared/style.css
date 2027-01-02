@@ -36,6 +36,7 @@
 @source "../../../decision-reader/src/table-amount.logic.ts";
 @source "../../../decision-reader/src/table-full-row-spans.logic.ts";
 @source "../../../decision-reader/src/table-scroller.tsx";
+@source "../../../decision-reader/src/text-gap-sentence.tsx";
 @source "../../../ui/src/components/accordion.tsx";
 @source "../../../ui/src/components/bidi-text.tsx";
 @source "../../../ui/src/components/breadcrumb.tsx";

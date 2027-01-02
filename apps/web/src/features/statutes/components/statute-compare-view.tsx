@@ -10,11 +10,11 @@ import { legislationWindowEnd } from "@stll/api-contract/legislation-expression"
 import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-schemes";
 import {
   documentTargets,
-  GapsAroundLines,
   ReaderDocumentTargets,
 } from "@stll/decision-reader/document-ast-text";
 import { documentLanguageProps } from "@stll/decision-reader/document-language";
 import { SourceLinkPolicyProvider } from "@stll/decision-reader/source-link-policy";
+import { GapsAroundLines } from "@stll/decision-reader/text-gap-sentence";
 import {
   parseDocumentAst,
   resolveDocumentHeadingAnchor,

@@ -19,7 +19,6 @@ import { LEGAL_CITATION_LINK_CLASS_NAME } from "./citation-link";
 import {
   BlockRenderer,
   documentTargets,
-  GapsAroundLines,
   ReaderDocumentTargets,
 } from "./document-ast-text";
 import { PrintedWordingDateLine } from "./printed-wording-date";
@@ -57,6 +56,7 @@ import {
 import type { PeekActionPresence, PeekMetaPart } from "./reference-peek";
 import type { ReferencePeekTarget } from "./reference-peek.logic";
 import { SourceLinkPolicyProvider } from "./source-link-policy";
+import { GapsAroundLines } from "./text-gap-sentence";
 
 /** The card a revealed header action belongs to (`PEEK_ACTION_PRESENCE`). */
 const PROVISION_CARD_GROUP = "group/provision-card";

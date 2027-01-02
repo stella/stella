@@ -6,7 +6,6 @@ import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { legislationWindowEnd } from "@stll/api-contract/legislation-expression";
-import { GapsAroundLines } from "@stll/decision-reader/document-ast-text";
 import { PrintedWordingDateLine } from "@stll/decision-reader/printed-wording-date";
 import {
   lacksCitedPart,
@@ -19,6 +18,7 @@ import {
 import type { ProvisionPreviewData } from "@stll/decision-reader/reader-types";
 import { ReferencePeek } from "@stll/decision-reader/reference-peek";
 import { SourceLinkPolicyProvider } from "@stll/decision-reader/source-link-policy";
+import { GapsAroundLines } from "@stll/decision-reader/text-gap-sentence";
 import { provisionHeadingAnchor } from "@stll/legal-ast/provision-preview";
 import type { StatuteAnchorNesting } from "@stll/legal-ast/statute-anchor-scheme";
 import { textWithGapEllipsis } from "@stll/legal-ast/text-gap";

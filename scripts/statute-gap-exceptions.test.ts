@@ -217,11 +217,11 @@ const TAKES_THE_MARKS: Record<string, string> = {
   "packages/api-contract/src/statute-version-changes.ts": "shape of an answer",
   "packages/decision-reader/src/cited-provision.tsx":
     "shows what the card's logic gives it",
-  "packages/decision-reader/src/document-ast-text.tsx":
-    "prints the sentence of each mark",
   "packages/decision-reader/src/reader-outline.ts":
     "shortens a mark in the name of a place",
   "packages/decision-reader/src/reader-types.ts": "shape of an answer",
+  "packages/decision-reader/src/text-gap-sentence.tsx":
+    "prints the sentence of each mark",
   "packages/legal-ast/src/provision-preview.ts": "decides what is absent",
   "packages/legal-ast/src/statute-list.ts": "keeps them in the lines of a list",
   "packages/mcp-apps/src/decision-reader/controller.ts":
@@ -346,7 +346,6 @@ const markReaders = async (): Promise<string[]> => {
   return [...readers].toSorted();
 };
 
-// timeout: reads every source file of the repository once.
 test("every module that reads the marks takes them in or is accepted by name", async () => {
   const accepted = new Set<string>(ACCEPTED.flatMap(({ readers }) => readers));
   const named = { ...TAKES_THE_MARKS, ...READS_NO_STATUTE };
@@ -376,7 +375,7 @@ test("every module that reads the marks takes them in or is accepted by name", a
       `${file} stays accepted beside ${source ?? "itself"}`,
     ).toBe(true);
   }
-}, 60_000);
+});
 
 test("a module is found by any sign of the marks, and not by a comment", () => {
   for (const code of [

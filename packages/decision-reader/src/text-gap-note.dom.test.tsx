@@ -13,12 +13,9 @@ import {
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import { renderReaderFixture } from "../tests/reader-adapters";
-import {
-  BlockRenderer,
-  GapsAroundLines,
-  inlinesToPlainText,
-} from "./document-ast-text";
+import { BlockRenderer, inlinesToPlainText } from "./document-ast-text";
 import { SourceLinkPolicyProvider } from "./source-link-policy";
+import { GapsAroundLines } from "./text-gap-sentence";
 
 GlobalRegistrator.register();
 

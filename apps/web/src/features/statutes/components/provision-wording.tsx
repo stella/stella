@@ -8,11 +8,11 @@ import { statuteAnchorSchemeFor } from "@stll/api-contract/statute-anchor-scheme
 import {
   BlockRenderer,
   documentTargets,
-  GapsAroundLines,
   ReaderDocumentTargets,
 } from "@stll/decision-reader/document-ast-text";
 import { documentLanguageProps } from "@stll/decision-reader/document-language";
 import { SourceLinkPolicyProvider } from "@stll/decision-reader/source-link-policy";
+import { GapsAroundLines } from "@stll/decision-reader/text-gap-sentence";
 import {
   parseDocumentAst,
   resolveDocumentAnchor,

@@ -10,7 +10,6 @@ import { DecisionIdentity } from "@stll/decision-reader/decision-identity";
 import {
   BlockRenderer,
   documentTargets,
-  GapsAroundLines,
   ReaderDocumentTargets,
 } from "@stll/decision-reader/document-ast-text";
 import type { TextAnchor } from "@stll/decision-reader/document-ast-text";
@@ -26,6 +25,7 @@ import {
 } from "@stll/decision-reader/reader-adapters";
 import { ReaderDisclosure } from "@stll/decision-reader/reader-disclosure";
 import { SourceLinkPolicyProvider } from "@stll/decision-reader/source-link-policy";
+import { GapsAroundLines } from "@stll/decision-reader/text-gap-sentence";
 import type { Block } from "@stll/legal-ast/document-ast";
 import { readableTextGapKind } from "@stll/legal-ast/inline";
 import { paragraphFromPreview } from "@stll/legal-ast/statute-list";
