@@ -1,6 +1,7 @@
 // The rows a release is checked by in Safari, each once, judged by the stored
 // file. The record says "ok" or "not ok" and technical lines only.
 import { execFile } from "node:child_process";
+import { readdirSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { promisify } from "node:util";
 
@@ -24,7 +25,7 @@ import { readPdfPages, textPdf } from "../../apps/web/e2e/helpers/pdf";
 import { createTestWorkspace } from "../../apps/web/e2e/helpers/workspace";
 import { openApi } from "./api.mjs";
 import { say, screen, wait } from "./driver.mjs";
-import { openPage, signIn, until } from "./page.mjs";
+import { openPage, signIn, until, WEB } from "./page.mjs";
 
 const run = promisify(execFile);
 const PERSON = "test@stella.dev";
@@ -472,6 +473,43 @@ const rows = {
     await tellPageStarts();
     return true;
   },
+  "R what reads a PDF": async (build) => {
+    const dist = `${process.env[`DIST_${build}`] ?? DISTS[build]}/client/assets`;
+    const worker = (name) => {
+      const file = readdirSync(dist).find(
+        (each) =>
+          each.startsWith(`${name}-`) &&
+          !each.startsWith(`${name}-client-`) &&
+          each.endsWith(".js"),
+      );
+      return `/assets/${file}`;
+    };
+    await safari.go(`${WEB}/safari-runner/open`);
+    await until(
+      "an empty page of the app",
+      async () =>
+        (await safari.evaluate("return location.pathname")) ===
+        "/safari-runner/open",
+    );
+    const { value, error } = await safari.evaluateAsync(
+      READ_PDF,
+      textPdf([["Rent 100"]]).toString("base64"),
+      {
+        viewer: worker("pdf-viewer-worker"),
+        search: worker("pdf-search-worker"),
+        pageText: worker("pdf-page-text-worker"),
+      },
+    );
+    for (const [name, answer] of Object.entries(value ?? { error })) {
+      say(`  ${name}: ${answer}`);
+    }
+    return (
+      value !== undefined &&
+      [value.glyphs, value.search, value.pageText].every(
+        (answer) => !answer.includes("error"),
+      )
+    );
+  },
   "P which PDF can be edited": async () => {
     const pages = (count) =>
       Array.from({ length: count }, (_, index) => [
@@ -584,6 +622,39 @@ const rows = {
   },
 };
 
+const DISTS = { candidate: "apps/web/dist", second: "apps/web/dist-second" };
+// Asks the app's own PDF workers of this build, as the app asks them.
+const READ_PDF = `
+  const bytes = () => Uint8Array.from(atob(args[0]), (letter) => letter.charCodeAt(0));
+  const ask = (url, messages) => new Promise((resolve) => {
+    const worker = new Worker(url, { type: "module" });
+    const answers = [];
+    const end = (last) => { clearTimeout(timer); worker.terminate(); resolve([...answers, ...last]); };
+    const timer = setTimeout(() => end(["error: no answer in 15 s"]), 15000);
+    worker.onerror = (event) => end(["error: " + event.message]);
+    worker.onmessage = ({ data }) => {
+      answers.push(JSON.stringify(data, (key, value) => ArrayBuffer.isView(value) ? value.length + " numbers" : value).slice(0, 300));
+      if (answers.length === messages.length) { end([]); } else { worker.postMessage(messages[answers.length]); }
+    };
+    worker.postMessage(messages[0]);
+  });
+  const viewer = await ask(args[1].viewer, [
+    { id: 1, file: 1, request: { op: "open", bytes: bytes() } },
+    { id: 2, file: 1, request: { op: "lines", page: 0 } },
+    { id: 3, file: 1, request: { op: "glyphs", page: 0 } },
+  ]);
+  const search = await ask(args[1].search, [{ bytes: bytes().buffer, pageSource: "document", requestId: 1, searchText: "Rent" }]);
+  const pageText = await ask(args[1].pageText, [{ bytes: bytes().buffer, pageNumbers: [1] }]);
+  return {
+    "Symbol.dispose": typeof Symbol.dispose,
+    open: viewer[0],
+    lines: viewer[1] ?? "error: not asked",
+    glyphs: viewer[2] ?? "error: not asked",
+    search: search.join(" "),
+    pageText: pageText.join(" "),
+  };
+`;
+
 // Reading one pixel on a page without the app and without help.
 const CANVAS = `
   const read = (size, options) => {
@@ -605,7 +676,7 @@ const CANVAS = `
 `;
 // The plain edits, the quick rows, then the two that sleep; a step names its
 // own in ROWS. Each row runs on the release and on the build before it, with the same steps.
-const ORDER = ["2", "3", "S1", "S3", "S2", "6", "V", "4", "1", "8", "P"];
+const ORDER = ["2", "3", "S1", "S3", "S2", "6", "V", "4", "1", "8", "P", "R"];
 const BUILDS = (process.env.BUILDS ?? "candidate,second").split(",");
 const wanted = process.env.ROWS?.split(",") ?? ORDER;
 const results = [];
@@ -617,7 +688,7 @@ const runRow = async (number, build) => {
   say(`${build}, row ${name} starts`);
   let result = "not ok";
   try {
-    result = (await row()) ? "ok" : "not ok";
+    result = (await row(build)) ? "ok" : "not ok";
   } catch (error) {
     say(`row ${number} stopped: ${String(error.message).slice(0, 300)}`);
   }

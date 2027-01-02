@@ -178,22 +178,20 @@ jobs:
           OPEN_PAGE: ${{ runner.temp }}/open.html
         run: bun scripts/safari-runner/signed-out.mjs
 
-      - name: Edit three PDFs in Safari
+      - name: Read a PDF in Safari
         if: always() && env.PART == 'pdf'
         timeout-minutes: 7
         env:
           OUT_DIR: ${{ runner.temp }}/out
-          ROWS: "P"
-          BUILDS: "candidate"
+          ROWS: "R"
         run: bun scripts/safari-runner/rows.mjs
 
-      - name: Edit three PDFs in Chrome
+      - name: Read a PDF in Chrome
         if: always() && env.PART == 'pdf'
         timeout-minutes: 7
         env:
           OUT_DIR: ${{ runner.temp }}/out/chrome
-          ROWS: "P"
-          BUILDS: "candidate"
+          ROWS: "R"
           BROWSER_NAME: chrome
         run: bun scripts/safari-runner/rows.mjs
 
