@@ -22,10 +22,11 @@ const openTables = async (page: Page) => {
   const tables = page.locator(
     '[data-playground-section="reader-tables"] table',
   );
-  await expect(tables).toHaveCount(4);
+  await expect(tables).toHaveCount(5);
   await waitForStableGeometry(page, tables);
   return {
     amounts: tables.nth(3),
+    grades: tables.nth(4),
     spans: tables.nth(1),
     tables,
     units: tables.nth(0),
@@ -618,6 +619,167 @@ test.describe("with a column that stays, on a phone", () => {
   }
 });
 
+/** How many lines cross a picture down the column of pixels at each place. */
+const linesIn = async (page: Page, picture: Buffer, places: number[]) =>
+  await page.evaluate(
+    async ({ at, source }) => {
+      const image = new Image();
+      image.src = source;
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const context = canvas.getContext("2d");
+      if (context === null) {
+        throw new TypeError("The browser draws no canvas");
+      }
+      context.drawImage(image, 0, 0);
+      return at.map((x) => {
+        const { data } = context.getImageData(x, 0, 1, image.height);
+        const ground = data[0] ?? 0;
+        const isLine = (y: number) =>
+          Math.abs((data[y * 4] ?? ground) - ground) > 3;
+        return Array.from({ length: image.height }, (_, y) => y).filter(
+          (y) => isLine(y) && !isLine(y - 1),
+        ).length;
+      });
+    },
+    {
+      at: places,
+      source: `data:image/png;base64,${picture.toString("base64")}`,
+    },
+  );
+
+test.describe("with two columns that stay, on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("two columns stay side by side, and the fade stands beside the second", async ({
+    page,
+  }) => {
+    const { grades } = await openTables(page);
+    const box = boxOf(grades);
+    await expect(box).toHaveAttribute("data-reader-held", "both");
+    const placesAt = async (share: number) =>
+      await box.evaluate(async (node, part) => {
+        const isRtl = getComputedStyle(node).direction === "rtl";
+        const end = (node.scrollWidth - node.clientWidth) * part;
+        node.scrollTo({ behavior: "instant", left: isRtl ? -end : end });
+        await new Promise((resolve) => {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(resolve);
+          });
+        });
+        const row = node.querySelectorAll("tr").item(2);
+        const view = node.getBoundingClientRect();
+        const [first, second] = [...row.children].map((cell) => {
+          const { left, right, width } = cell.getBoundingClientRect();
+          return {
+            start: isRtl ? view.right - right : left - view.left,
+            width,
+          };
+        });
+        if (first === undefined || second === undefined) {
+          throw new TypeError("The row has no two columns");
+        }
+        const fadeOf = (cell: Element | null) =>
+          cell === null ? "" : getComputedStyle(cell, "::after").content;
+        return {
+          // At most a rounded pixel of the second goes under the first.
+          isClosed: Math.abs(second.start - first.start - first.width) < 1.01,
+          firstFades: fadeOf(row.children.item(0)) !== "none",
+          secondFades: fadeOf(row.children.item(1)) !== "none",
+          start: Math.round(first.start),
+          style: node.getAttribute("style"),
+        };
+      }, share);
+    const still = { firstFades: false, isClosed: true, start: 0 };
+    expect(await placesAt(0)).toMatchObject({ ...still, secondFades: false });
+    const middle = await placesAt(0.4);
+    expect(middle).toMatchObject({ ...still, secondFades: true });
+    // Every cell inherits the box's style: between its ends it does not change.
+    expect((await placesAt(0.6)).style).toBe(middle.style);
+    expect(await placesAt(1)).toMatchObject({ ...still, secondFades: true });
+  });
+
+  test("every row keeps its line where the first columns stay", async ({
+    page,
+  }) => {
+    const { grades } = await openTables(page);
+    const box = boxOf(grades);
+    await grades.evaluate((table) => {
+      for (const cell of table.querySelectorAll<HTMLElement>("td, th")) {
+        cell.style.color = "transparent";
+      }
+    });
+    // The rows are no whole number of pixels high, so where they start decides
+    // which of them would cover the line above.
+    for (const offset of [0, 0.35, 0.7]) {
+      await box.evaluate((node, top) => {
+        node.style.marginTop = `${top}px`;
+        node.scrollIntoView({ behavior: "instant", block: "center" });
+        const isRtl = getComputedStyle(node).direction === "rtl";
+        node.scrollTo({ behavior: "instant", left: isRtl ? -140 : 140 });
+      }, offset);
+      await expect(box).toHaveAttribute("data-reader-scrolled", "");
+      const picture = await box.screenshot({ scale: "css" });
+      // In the padding of the first column, and in the middle of the others.
+      const places = await box.evaluate((node) => {
+        const { clientWidth: width } = node;
+        const isRtl = getComputedStyle(node).direction === "rtl";
+        return [isRtl ? width - 6 : 6, Math.round(width * 0.6)];
+      });
+      const [held, middle] = await linesIn(page, picture, places);
+      expect({ held, middle, offset }).toEqual({
+        held: 4,
+        middle: 4,
+        offset,
+      });
+    }
+  });
+});
+
+test("amounts line up by their last digit, under a heading that does too", async ({
+  page,
+}) => {
+  const { grades } = await openTables(page);
+  const ends = await grades.evaluate((table) =>
+    [...table.querySelectorAll("tr")].map((row) =>
+      [...row.children].slice(2).map((cell) => {
+        const range = document.createRange();
+        range.selectNodeContents(cell);
+        return Math.round(
+          cell.getBoundingClientRect().right -
+            range.getBoundingClientRect().right,
+        );
+      }),
+    ),
+  );
+  expect(ends).toHaveLength(4);
+  // The cell's own padding, and nothing beside it.
+  expect(new Set(ends.flat())).toEqual(new Set([12]));
+});
+
+test("the row under the pointer is marked, its column that stays too", async ({
+  browserName,
+  page,
+}) => {
+  test.skip(browserName === "firefox", "a headless Firefox has no pointer");
+  const { grades } = await openTables(page);
+  const rows = grades.locator("tr");
+  const marked = async () =>
+    await rows.evaluateAll((elements) =>
+      elements.map((row) =>
+        [...row.children].every(
+          (cell) => getComputedStyle(cell).backgroundImage !== "none",
+        ),
+      ),
+    );
+  await page.mouse.move(0, 0);
+  expect(await marked()).toEqual([false, false, false, false]);
+  await rows.nth(2).locator("td").nth(1).hover();
+  await expect.poll(marked).toEqual([false, false, true, false]);
+});
+
 test("a copied table reaches the clipboard with its spans, as text and as HTML", async ({
   browserName,
   context,
@@ -637,9 +799,13 @@ test("a copied table reaches the clipboard with its spans, as text and as HTML",
     .getByRole("button")
     .first();
   const label = (await button.getAttribute("aria-label")) ?? "";
+  // Each of a law's tables has a name of its own, which its box has as well.
+  expect(label).toContain(": Položka, Základ, Sazba, Částka v Kč");
   await button.click();
   // The button says so once the clipboard is written.
   await expect(button).not.toHaveAttribute("aria-label", label);
+  const spoken = button.locator("xpath=following-sibling::*[@aria-live]");
+  await expect(spoken).not.toBeEmpty();
   const { cells, plain, styleOfFormula } = await page.evaluate(async () => {
     const [item] = await navigator.clipboard.read();
     const textOf = async (type: string) =>
