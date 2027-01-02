@@ -430,7 +430,7 @@ test("a document whose page is not left after all opens again and is saved", asy
 }) => {
   await openLease(page, matter, "panel");
   const step = await startLeaving(page, LAW_DATA);
-  await page.goBack();
+  await page.goBack({ waitUntil: "commit" });
   await expect(page).toHaveURL(/\/workspaces\//u, ready);
   await typeIntoFirstLine(page);
   step.arrive();
