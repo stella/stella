@@ -79,6 +79,7 @@ export const CliMcpPreview = ({
     }
     const slug = slugForWindow(window);
     return {
+      slug,
       href: openingScene.productHrefs[slug],
       label: openingScene.productLabels[slug],
     };
@@ -122,10 +123,10 @@ export const CliMcpPreview = ({
     return () => window.clearTimeout(timeout);
   }, [isAutoPlaying, isInViewport, storyPhase.durationMs, storyPhase.id]);
 
+  const loopCompanions = isInViewport && showCompanions && !openingScene;
   useExternalSyncEffect(() => {
     if (
-      !showCompanions ||
-      !isInViewport ||
+      !loopCompanions ||
       window.matchMedia("(prefers-reduced-motion: reduce)").matches
     ) {
       return undefined;
@@ -137,12 +138,11 @@ export const CliMcpPreview = ({
     }, durationMs);
 
     return () => window.clearTimeout(timeout);
-  }, [isInViewport, showCompanions, teamsLoopFrame]);
+  }, [loopCompanions, teamsLoopFrame]);
 
   useExternalSyncEffect(() => {
     if (
-      !showCompanions ||
-      !isInViewport ||
+      !loopCompanions ||
       window.matchMedia("(prefers-reduced-motion: reduce)").matches
     ) {
       return undefined;
@@ -153,7 +153,7 @@ export const CliMcpPreview = ({
     }, TERMINAL_LOOP_DURATION_MS);
 
     return () => window.clearTimeout(timeout);
-  }, [isInViewport, showCompanions, terminalLoopFrame]);
+  }, [loopCompanions, terminalLoopFrame]);
 
   const activateWindow = (window: PreviewWindow) => {
     setActiveWindow(window);
@@ -380,7 +380,11 @@ export const CliMcpPreview = ({
           children: (
             <TeamsWindow
               compact={openingScene !== undefined}
-              showAnswer={!isAutoPlaying || teamsLoopFrame % 2 === 1}
+              showAnswer={
+                openingScene !== undefined ||
+                !isAutoPlaying ||
+                teamsLoopFrame % 2 === 1
+              }
             />
           ),
         })}
@@ -468,7 +472,10 @@ export const CliMcpPreview = ({
           >
             <RecordedStellaScene
               crop="document"
-              isActive={isInViewport}
+              isActive={
+                isInViewport &&
+                (!openingScene || selection?.window === "source")
+              }
               sceneId="editor"
               variant="portrait"
             />
@@ -643,6 +650,7 @@ export const CliMcpPreview = ({
               ? undefined
               : positions[selection.window]
           }
+          slug={slugForWindow(selection.window)}
           href={openingScene.productHrefs[slugForWindow(selection.window)]}
           label={openingScene.productLabels[slugForWindow(selection.window)]}
           onPointerEnter={cancelSelectionClear}
@@ -679,7 +687,10 @@ const ChatGptWindow = ({ prompt, document, notice }: ChatGptWindowProps) => (
         {CLI_DEMO_TOOLS.searchAcrossMatters}
       </span>
     </div>
-    <div className="border-border flex items-center gap-[.65em] rounded-lg border p-[.7em]">
+    <div
+      data-cli-reply
+      className="border-border flex items-center gap-[.65em] rounded-lg border p-[.7em]"
+    >
       <DocumentMark kind="word" className="size-[1.7em] shrink-0" />
       <p className="min-w-0 font-medium">
         {document}
@@ -743,6 +754,7 @@ const TeamsWindow = ({
         </div>
       </div>
       <div
+        data-cli-reply
         className={cn(
           "story-step flex gap-2",
           showAnswer && "story-step-visible",
@@ -1064,10 +1076,16 @@ const DISCOVER_WINDOW_SLUGS = {
   terminal: "cli-mcp",
 } as const satisfies Record<DraggableWindow, ProductSlug>;
 
+// Astro dev preloads client-only islands in an iframe. The editor demo
+// uses one, and the landing page disallows framing.
+function editorDevReload(slug: ProductSlug) {
+  return import.meta.env.DEV && slug === "editor" ? "" : undefined;
+}
+
 type WindowBodyLinkProps = {
   children: ReactNode;
   className?: string;
-  discover?: { href: string; label: string } | undefined;
+  discover?: { slug: ProductSlug; href: string; label: string } | undefined;
   onBlur: () => void;
   onFocus: (event: FocusEvent<HTMLElement>) => void;
   style?: CSSProperties;
@@ -1098,6 +1116,7 @@ const WindowBodyLink = ({
         "block cursor-pointer text-inherit no-underline",
         className,
       )}
+      data-astro-reload={editorDevReload(discover.slug)}
       href={discover.href}
       onBlur={onBlur}
       onFocus={onFocus}
@@ -1109,6 +1128,7 @@ const WindowBodyLink = ({
 };
 
 type DiscoverTagProps = {
+  slug: ProductSlug;
   dragOffset?: { x: number; y: number } | undefined;
   href: string;
   label: string;
@@ -1124,6 +1144,7 @@ type DiscoverTagProps = {
 // design-tool selection frame. The tag is the only link surface; the frame
 // itself is the `cli-selected` outline on the window.
 const DiscoverTag = ({
+  slug,
   dragOffset,
   href,
   label,
@@ -1136,6 +1157,7 @@ const DiscoverTag = ({
     onPointerLeave={onPointerLeave}
     className="cli-discover-tag absolute z-[70] inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold whitespace-nowrap no-underline shadow-md"
     dir="auto"
+    data-astro-reload={editorDevReload(slug)}
     href={href}
     style={{
       left: position.left,
@@ -1481,6 +1503,16 @@ const CLI_STYLES = `
   .cli-result { animation: cli-result-enter 420ms var(--ease-out) both; }
   .cli-response { animation: cli-side-end-reveal 820ms var(--ease-out) 460ms backwards; }
   .cli-cursor { animation: cli-cursor 900ms steps(1, end) infinite; }
+  /* Show the finished command at rest. Selecting the terminal starts one take. */
+  .cli-story-with-scroll-reveal .cli-window:not(.cli-selected) :is(.cli-command-character, .cli-result, .cli-cursor) {
+    animation: none;
+    opacity: 1;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .cli-selected [data-cli-reply] {
+      animation: cli-result-enter 320ms var(--ease-out);
+    }
+  }
   @supports (animation-timeline: scroll()) {
     /* Root distance keeps the opening frame independent of viewport height.
        Animate transform so dragging via translate remains independent. */

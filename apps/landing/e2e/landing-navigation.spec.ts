@@ -22,9 +22,7 @@ type OpeningSceneHealth = {
   // The Teams window occupies its designed fraction of the scene, not an
   // unconstrained auto width.
   teamsProportional: boolean;
-  // The auto-playing Teams loop reaches the answer step: the agent answer
-  // message fades in (its reveal is opacity-driven, so visibility checks
-  // alone cannot see it).
+  // The reply stays readable even when the pointer is elsewhere.
   deviationCardShown: boolean;
 };
 
@@ -260,6 +258,55 @@ for (const viewport of CARD_FIT_VIEWPORTS) {
       .toEqual([]);
   });
 }
+
+test("only the selected hero companion animates", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  const story = page.locator("#opening-product-story");
+  await story.scrollIntoViewIfNeeded();
+  const editor = story.locator(".cli-response");
+  const command = story.locator(".cli-command-character").first();
+  const reply = story.locator(".cli-client .story-step").last();
+  const result = story.locator(".cli-chatgpt [data-cli-reply]");
+  await expect(story.locator(".cli-main-window video")).toHaveCount(1);
+  await expect(editor.locator("video")).toHaveCount(0);
+  await expect(command).toHaveCSS("animation-name", "none");
+  await expect(reply).toHaveCSS("opacity", "1");
+  await expect(result).toHaveCSS("animation-name", "none");
+  await editor.hover();
+  await expect(editor.locator("video")).toHaveCount(1);
+  await story.locator(".cli-window a").focus();
+  await expect(editor.locator("video")).toHaveCount(0);
+  await expect(command).toHaveCSS("animation-name", "cli-character-enter");
+  await story.locator(".cli-client a").focus();
+  await expect(command).toHaveCSS("animation-name", "none");
+  await expect(reply).toHaveCSS("animation-name", "cli-result-enter");
+  await story.locator(".cli-chatgpt a").focus();
+  await expect(result).toHaveCSS("animation-name", "cli-result-enter");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(result).toHaveCSS("animation-name", "none");
+  await editor.locator("a").focus();
+  await expect(editor.locator("video")).toHaveCount(0);
+});
+
+test.describe("touch navigation", () => {
+  test.use({ hasTouch: true });
+
+  test("one tap on the editor preview opens the product page", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await page.evaluate(() =>
+      window.scrollTo({ top: 600, behavior: "instant" }),
+    );
+    const story = page.locator("#opening-product-story");
+    await expect(story.locator(".cli-main-window video")).toHaveCount(1);
+    await story.locator(".cli-response a").tap();
+    await expect(page).toHaveURL(/\/product\/editor\//u);
+  });
+});
 
 test("opening scene stays healthy after a navigation round-trip", async ({
   page,
