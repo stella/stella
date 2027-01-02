@@ -18,7 +18,6 @@ import { AT_VERG_SOURCE } from "@stll/case-law-adapters/at-verg";
 import { AT_VFGH_SOURCE } from "@stll/case-law-adapters/at-vfgh";
 import { AT_VWGH_SOURCE } from "@stll/case-law-adapters/at-vwgh";
 import { readGatedResponseText } from "@stll/case-law-adapters/publisher-read";
-import { ADAPTER_TIMEOUT } from "@stll/case-law-ingestion-core/ingestion-constants";
 import {
   encodeSourceRawEnvelope,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
@@ -35,6 +34,7 @@ import {
 } from "@/api/lib/errors/read-outcome";
 import { requireReconciliation } from "@/api/tests/helpers/case-law-adapter-test-utils";
 import { withTestFetch } from "@/api/tests/helpers/test-fetch";
+import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 const SOURCES = [
   {
@@ -767,7 +767,7 @@ describe("a RIS document page served damaged", () => {
             adapterKey: AT_BVWG_SOURCE.key,
             fetchStage: "listing",
             refusalScope: "part",
-            timeoutMs: ADAPTER_TIMEOUT.LIST,
+            timeoutMs: HAPPY_PATH_TIMEOUT_MS,
           },
         ),
     );
@@ -781,7 +781,7 @@ describe("a RIS document page served damaged", () => {
             adapterKey: AT_BVWG_SOURCE.key,
             fetchStage: "document",
             refusalScope: "document",
-            timeoutMs: ADAPTER_TIMEOUT.REQUEST,
+            timeoutMs: HAPPY_PATH_TIMEOUT_MS,
           },
         ),
     );
