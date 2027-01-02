@@ -10,7 +10,8 @@ import type { InlinePdfReceipt } from "./use-inline-pdf-save";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
 const originalFetch = globalThis.fetch;
-const { act, cleanup, renderHook } = await import("@testing-library/react");
+const { act, cleanup, renderHook, waitFor } =
+  await import("@testing-library/react");
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
@@ -179,6 +180,60 @@ test("autosaves the latest edit, retries a receipt without writing twice and pin
   expect(bases).toEqual([source.fieldId, id(31), id(32), id(32)]);
   expect(uploaded).toEqual([[2], [1], [3]]);
   expect(hook.result.current.dirty).toBe(false);
+});
+
+test("an edit made without a connection is stored once there is one", async () => {
+  const uploaded: number[][] = [];
+  let connected = false;
+  globalThis.fetch = Object.assign(
+    async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (!connected) {
+        throw new TypeError("Failed to fetch");
+      }
+      const path = new URL(input instanceof Request ? input.url : input)
+        .pathname;
+      if (path.endsWith("/open")) {
+        return Response.json({
+          sessionId: id(10),
+          sessionToken: "first",
+          fileType: "pdf",
+          fileName: source.fileName,
+          resumedFromCheckpoint: false,
+        });
+      }
+      if (path.endsWith("/events")) {
+        return new Response(null, { status: 204 });
+      }
+      if (path.endsWith("/checkpoint")) {
+        const file = init?.body instanceof FormData && init.body.get("file");
+        if (!(file instanceof Blob)) {
+          return panic("Missing PDF");
+        }
+        uploaded.push([...new Uint8Array(await file.arrayBuffer())]);
+        return Response.json({ rotatedSessionToken: "next" });
+      }
+      return panic("Unexpected PDF save request", path);
+    },
+    { preconnect: () => undefined },
+  );
+  const { hook, props } = renderSave();
+  act(() => hook.result.current.commit(Uint8Array.of(1)));
+  await act(async () => expect(await hook.result.current.flush()).toBe(false));
+  expect(hook.result.current.status).toBe("failed");
+
+  connected = true;
+  hook.rerender({ ...props, canUpdateEntity: false });
+  act(() => {
+    globalThis.dispatchEvent(new Event("online"));
+  });
+  expect(hook.result.current.status).toBe("failed");
+
+  hook.rerender(props);
+  act(() => {
+    globalThis.dispatchEvent(new Event("online"));
+  });
+  await waitFor(() => expect(hook.result.current.status).toBe("checkpointed"));
+  expect(uploaded).toEqual([[1]]);
 });
 
 test.each([{ expire: false }, { expire: true }])(

@@ -555,6 +555,7 @@ export const InspectorPdfViewer = ({
   entity,
   editOriginal,
   canUpdateEntity,
+  onError,
   ...viewer
 }: InspectorPdfViewerProps) => {
   const editorRef = useRef<InlinePdfEditorHandle>(null);
@@ -606,14 +607,15 @@ export const InspectorPdfViewer = ({
       useInlinePdfTabs.setState({ [tab.id]: { ...session, receipt } });
     }
   };
-  useMountEffect(() => () => {
+  const openSavedFile = () => {
     const receipt = releaseInlinePdfTab(tab.id);
     if (receipt) {
       useInspectorTabsStore
         .getState()
         .replaceFileFieldId(tab.id, receipt.fieldId);
     }
-  });
+  };
+  useMountEffect(() => openSavedFile);
   const inlineEditor =
     source && editOriginal
       ? {
@@ -638,6 +640,12 @@ export const InspectorPdfViewer = ({
         workspaceId={tab.workspaceId}
         savedPdfFieldId={activeSession?.receipt?.fieldId}
         inlineEditor={inlineEditor}
+        onError={(error) => {
+          // The editor is gone with the pages; trying again on the file this
+          // tab was opened with would show it as it was before the edits.
+          openSavedFile();
+          onError?.(error);
+        }}
       />
     </>
   );
