@@ -182,7 +182,11 @@ const holdMatter = async ({ holder, columnId, workspaceId }: Scene) => {
   };
 };
 
-if (databaseUrl && runPostgresTests) {
+if (!databaseUrl || !runPostgresTests) {
+  describe.skip("recording a run on PostgreSQL", () => {
+    test("requires DATABASE_URL and STELLA_RUN_POSTGRES_TESTS=true", () => {});
+  });
+} else {
   test("a run that starts during a change of the matter reads what it left", async () => {
     await withMatter(async (scene) => {
       const matter = await holdMatter(scene);
@@ -290,7 +294,7 @@ if (databaseUrl && runPostgresTests) {
       const joined = Promise.withResolvers<boolean>();
       const release = Promise.withResolvers<undefined>();
       const over = holder.db.transaction(async (tx) => {
-        const goesOn = await joinActiveRun(tx, runId);
+        const goesOn = (await joinActiveRun(tx, runId)).unwrap();
         if (goesOn) {
           const entityId = createSafeId<"entity">();
           const entityVersionId = createSafeId<"entityVersion">();
@@ -514,8 +518,4 @@ if (databaseUrl && runPostgresTests) {
       });
     },
   );
-} else {
-  describe.skip("recording a run on PostgreSQL", () => {
-    test("requires DATABASE_URL and STELLA_RUN_POSTGRES_TESTS=true", () => {});
-  });
 }

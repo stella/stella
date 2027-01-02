@@ -299,6 +299,7 @@ export const FAILURE_TAGS = [
   "EuCompletionStop",
   "ExecutorSavepointError",
   "ExportCorpusSliceArgumentsError",
+  "ExtractionRunUnseenError",
   "ExtractionStartRefusedError",
   "ExtractionWorkerError",
   "FactExtractionReconcileError",

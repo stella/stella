@@ -1992,6 +1992,22 @@ export const processWorkflowEntityRun = async ({
     if (Result.isError(drained)) {
       throw drained.error;
     }
+    if (drained.value.includes("run-over")) {
+      logger.warn("workflow.run_over", {
+        entityId,
+        runId: actor.runId,
+        workspaceId: actor.workspaceId,
+      });
+      // Not read to its end, so its columns stay for the next run.
+      await onEntityCompleted({
+        actor,
+        extractionRuns,
+        entityId: brandedEntityId,
+        readVersionId: null,
+        runLockTtlSec: data.runLockTtlSec ?? RUNNING_LOCK_TTL_SEC,
+      });
+      return;
+    }
   }
 
   // Final checkpoint — if abort fired between the last batch and
@@ -2144,7 +2160,7 @@ const processOneBatch = async ({
   forcedPropertyIds,
   recoveryAttempt,
   now,
-}: ProcessOneBatchArgs): Promise<void> => {
+}: ProcessOneBatchArgs): Promise<"done" | "run-over"> => {
   const { workspaceId, organizationId, userId, runId: requestId } = actor;
   signal.throwIfAborted();
   const isCurrentRequest = await isCurrentWorkflowRequest({
@@ -2152,7 +2168,7 @@ const processOneBatch = async ({
     workspaceId,
   });
   if (!isCurrentRequest) {
-    return;
+    return "done";
   }
 
   const version = await actor.inputDb((tx) =>
@@ -2167,7 +2183,7 @@ const processOneBatch = async ({
   );
 
   if (!version) {
-    return; // The document, or this version of it, was deleted mid-workflow
+    return "done"; // The document, or this version of it, was deleted mid-workflow
   }
 
   const propertyIds = rawBatch.properties.map((p) => p.id);
@@ -2220,7 +2236,7 @@ const processOneBatch = async ({
     forcedPropertyIds,
   );
   if (prepared.properties.length === 0) {
-    return;
+    return "done";
   }
 
   const reading = await readBatch({
@@ -2257,7 +2273,7 @@ const processOneBatch = async ({
   }
 
   if (batch.properties.length === 0) {
-    return;
+    return "done";
   }
 
   const previewPublisher = createBatchPreviewPublisher({
@@ -2287,7 +2303,7 @@ const processOneBatch = async ({
       writeDb: actor.writeDb,
     });
     if (claimed === "run-over") {
-      return;
+      return claimed;
     }
 
     // Broadcast so the frontend shows pending state.
@@ -2552,7 +2568,7 @@ const processOneBatch = async ({
         ownerRunId: requestId,
         writeDb: actor.writeDb,
       });
-      return;
+      return "done";
     }
 
     if (erroredProperties.length > 0) {
@@ -2705,6 +2721,7 @@ const processOneBatch = async ({
 
     // Broadcast so the frontend shows updated fields.
     broadcastWorkspaceResourceSetUpdated(workspaceId, RESOURCE_TYPE.ENTITY);
+    return "done";
   } finally {
     previewPublisher.clear();
   }
@@ -3058,8 +3075,14 @@ const setFieldsStatus = async ({
   const propertyIds = batch.properties.map((p) => p.id);
 
   return await writeDb(async (tx) => {
-    if (owner && !(await joinActiveRun(tx, owner.runId))) {
-      return "run-over";
+    if (owner) {
+      const joined = await joinActiveRun(tx, owner.runId);
+      if (Result.isError(joined)) {
+        throw joined.error;
+      }
+      if (!joined.value) {
+        return "run-over";
+      }
     }
     // Re-check locks under the per-cell advisory lock. The
     // lockedPropertyIds snapshot above (line ~1007) is taken

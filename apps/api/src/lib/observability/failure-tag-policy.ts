@@ -842,6 +842,7 @@ export const TAGGED_FAILURE_REASON = {
   OwedWorkUnreadableError: "tagged_failure",
   TokenRevocationError: "upstream_unavailable",
   RequiredRepairBlockedError: "tagged_failure",
+  ExtractionRunUnseenError: "tagged_failure",
 } as const satisfies Record<FailureTag, FailureReason>;
 
 const reasons = new Map<string, FailureReason>(

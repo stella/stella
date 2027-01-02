@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import { and, eq, inArray, isNull, lte, notExists, or, sql } from "drizzle-orm";
 
 import type { rootDb } from "@/api/db/root";
@@ -68,15 +68,20 @@ type EndAbandonedExtractionRunsOptions = {
   limit: number;
 };
 
+/** A run is recorded before its first job, so its workers always find it. */
+class ExtractionRunUnseenError extends TaggedError("ExtractionRunUnseenError")<{
+  message: string;
+}> {}
+
 /**
  * Whether the run still goes on, for a worker about to claim cells in `tx`.
  * Until `tx` ends nobody ends the run from outside, and its claims then speak
- * for it.
+ * for it. A run that `tx` cannot see is a fault, not an ended run.
  */
 export const joinActiveRun = async (
   tx: Pick<Transaction, "execute" | "select">,
   id: SafeId<"extractionRun">,
-): Promise<boolean> => {
+): Promise<Result<boolean, ExtractionRunUnseenError>> => {
   await withAggregateLock({
     aggregate: "extractionRun",
     id,
@@ -85,16 +90,20 @@ export const joinActiveRun = async (
   });
   // A statement of its own: it sees who ended the run while the lock waited.
   const [run] = await tx
-    .select({ id: extractionRuns.id })
+    .select({ status: extractionRuns.status })
     .from(extractionRuns)
-    .where(
-      and(
-        eq(extractionRuns.id, id),
-        inArray(extractionRuns.status, ACTIVE_EXTRACTION_RUN_STATUSES),
-      ),
-    )
+    .where(eq(extractionRuns.id, id))
     .limit(1);
-  return run !== undefined;
+  if (run === undefined) {
+    return Result.err(
+      new ExtractionRunUnseenError({
+        message: "The worker cannot see the run it works for",
+      }),
+    );
+  }
+  return Result.ok(
+    ACTIVE_EXTRACTION_RUN_STATUSES.some((active) => active === run.status),
+  );
 };
 
 const runKeyPredicate = ({
