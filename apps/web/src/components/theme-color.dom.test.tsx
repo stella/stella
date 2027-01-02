@@ -19,11 +19,12 @@ const canvasContextDescriptor =
 const canvasReads = { refused: false };
 Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
   configurable: true,
-  value: () => ({
+  value: (_kind: string, options?: CanvasRenderingContext2DSettings) => ({
     fillStyle: "",
     fillRect: () => undefined,
     getImageData() {
-      if (canvasReads.refused) {
+      // A browser may hand out a canvas that can only be painted on.
+      if (canvasReads.refused || options?.willReadFrequently !== true) {
         throw new DOMException("The canvas is not readable", "SecurityError");
       }
       switch (this.fillStyle) {
