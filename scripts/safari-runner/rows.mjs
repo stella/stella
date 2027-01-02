@@ -45,11 +45,16 @@ const ASLEEP_MS = 5 * 60_000 + 10_000;
 
 // The app cannot start where a pixel cannot be read, so the proxy helps there;
 // "canvas helped" stands over every result of this run.
-for (const what of ["help", "notes"]) {
+const control = async (what) =>
   await fetch(`http://127.0.0.1:3445/${what}`, {
     signal: AbortSignal.timeout(5000),
   });
-}
+/** Starts the proxy's notes anew, with the help and without the recorder. */
+const clearNotes = async () => {
+  await control("help");
+  await control("notes");
+};
+await clearNotes();
 say("canvas helped");
 
 const api = await openApi(PERSON);
@@ -197,10 +202,6 @@ const searchByKey = async () => {
   return false;
 };
 
-const control = async (what) =>
-  await fetch(`http://127.0.0.1:3445/${what}`, {
-    signal: AbortSignal.timeout(5000),
-  });
 const editsSince = async (start) =>
   (await (await control("edits")).json()).filter(({ at }) => at >= start);
 /** Whether the bytes of the last save hold the text. */
@@ -471,6 +472,62 @@ const rows = {
     await tellPageStarts();
     return true;
   },
+  "P which PDF can be edited": async () => {
+    const pages = (count) =>
+      Array.from({ length: count }, (_, index) => [
+        "Rent 100",
+        `Page ${index + 1} of the schedule`,
+      ]);
+    const files = [
+      ["one line", textPdf([["Rent 100"]])],
+      ["five pages", textPdf(pages(5))],
+      ["five pages again", textPdf(pages(5))],
+    ];
+    const green = [];
+    for (const [index, [label, buffer]] of files.entries()) {
+      const matter = await newMatter("pdf");
+      const name = `Schedule ${index + 1}.pdf`;
+      const { entityId } = await apiUploadDocx(
+        api,
+        matter.id,
+        matter.filePropertyId,
+        { name, mimeType: PDF_MIME_TYPE, buffer },
+      );
+      await clearNotes();
+      await page.openMatter(matter);
+      await page.openFile(name);
+      await page.click("[data-text-layer] span", "Rent 100");
+      const box = await until(
+        "the box",
+        async () => await page.see("[data-pdf-edit] textarea"),
+        20_000,
+      ).catch(() => undefined);
+      await wait(1000);
+      for (const told of await (await control("seen")).json()) {
+        const { worker } = JSON.parse(told);
+        if (worker !== undefined) {
+          say(`  worker ${JSON.stringify(worker)}`);
+        }
+      }
+      say(
+        `${label}: box ${box !== undefined}, refused ${(await page.panelText()).includes("cannot be edited")}`,
+      );
+      if (box === undefined) {
+        green.push(false);
+        continue;
+      }
+      await safari.chord("\uE03D", "a");
+      await safari.keys("Rent 200", "\uE007");
+      await wait(8000);
+      await page.closePanel();
+      await wait(8000);
+      const { versions, file } = await stored({ ...matter, entityId });
+      const words = (await readPdfPages(file)).map(({ text }) => text.trim());
+      say(`${label}: file ${versions} versions, page 1 "${words[0]}"`);
+      green.push(words[0].includes("Rent 200"));
+    }
+    return green.every(Boolean);
+  },
   "8 PDF in the panel, line cut while away": async () => {
     const matter = await newMatter("panel");
     const file = {
@@ -548,8 +605,8 @@ const CANVAS = `
 `;
 // The plain edits, the quick rows, then the two that sleep; a step names its
 // own in ROWS. Each row runs on the release and on the build before it, with the same steps.
-const ORDER = ["2", "3", "S1", "S3", "S2", "6", "V", "4", "1", "8"];
-const BUILDS = ["candidate", "second"];
+const ORDER = ["2", "3", "S1", "S3", "S2", "6", "V", "4", "1", "8", "P"];
+const BUILDS = (process.env.BUILDS ?? "candidate,second").split(",");
 const wanted = process.env.ROWS?.split(",") ?? ORDER;
 const results = [];
 const runRow = async (number, build) => {

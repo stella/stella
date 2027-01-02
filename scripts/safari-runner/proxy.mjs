@@ -69,6 +69,16 @@ const answered = (request, status) => {
   }
 };
 
+// The worker answers an exception like a file it refuses; this copy of it also
+// tells which of the two it was. What it answers stays the same.
+const withReason = (source) =>
+  source.replace(
+    /return await (\w+)\((\w+)\)\}catch\{return\{type:/u,
+    (_found, run, data) =>
+      `const answer=await ${run}(${data});tellReason({asked:${data}.command.type,bytes:${data}.bytes.byteLength,answer:answer.type});return answer}catch(caught){tellReason({asked:${data}.command.type,bytes:${data}.bytes.byteLength,caught:String(caught),stack:String(caught?.stack).slice(0,600)});return{type:`,
+  ) +
+  ';function tellReason(what){fetch("/safari-runner/note",{method:"POST",body:JSON.stringify({worker:what})}).catch(()=>{})}';
+
 const forward = (door, ownPort) => (request, response) => {
   // A page at the web app's address, the only one the API signs people in from.
   if (door === "web" && request.url === "/safari-runner/open") {
@@ -167,6 +177,15 @@ const forward = (door, ownPort) => (request, response) => {
               ),
             )
             .pipe(response);
+          return;
+        }
+        if (helping && request.url.includes("/pdf-content-worker-")) {
+          const source = Buffer.concat(await answer.toArray()).toString("utf8");
+          const told = withReason(source);
+          note(`worker tells its reason: ${told !== source}`);
+          delete sent["content-length"];
+          response.writeHead(answer.statusCode, sent);
+          response.end(told);
           return;
         }
         response.writeHead(answer.statusCode, sent);
