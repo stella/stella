@@ -1,18 +1,20 @@
 #!/usr/bin/env bash
-# Checks the fetched web build against the target and gives it the addresses
+# Usage: web-build.sh <archive> <artifact> <digest> <folder>
+# Checks a fetched web build against its digest and gives it the addresses
 # of the HTTPS proxy. Every other byte stays as CI built it.
 set -euo pipefail
 
-. scripts/safari-runner/target.env
 archive=$1
-build=apps/web/dist
+artifact=$2
+wanted=$3
+build=$4
 
 digest=$(shasum -a 256 "$archive" | cut -d ' ' -f 1)
-if [[ "$digest" != "$WEB_DIGEST" ]]; then
-  echo "::error::the web build is $digest, expected $WEB_DIGEST"
+if [[ "$digest" != "$wanted" ]]; then
+  echo "::error::the web build is $digest, expected $wanted"
   exit 1
 fi
-echo "web build $WEB_ARTIFACT, digest as GitHub gives it: $digest"
+echo "web build $artifact, digest as GitHub gives it: $digest"
 
 mkdir -p "$build"
 unzip -q "$archive" -d "$build"

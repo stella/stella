@@ -46,6 +46,7 @@ const agent = new Agent({ keepAlive: true });
 const cuttable = new Set();
 const unanswered = new Set();
 let cut = false;
+let webPort = 3000;
 
 const forward = (door, ownPort) => (request, response) => {
   // A page at the web app's address, the only one the API signs people in from.
@@ -64,7 +65,7 @@ const forward = (door, ownPort) => (request, response) => {
   response.on("close", () => unanswered.delete(asked));
   const authority = request.headers[":authority"] ?? request.headers.host;
   const storage = authority === STORAGE_HOST;
-  const port = storage ? 9000 : ownPort;
+  const port = storage ? 9000 : door === "web" ? webPort : ownPort;
   const name = storage ? "storage" : door;
   const headers = { host: `localhost:${port}` };
   for (const [key, value] of Object.entries(request.headers)) {
@@ -146,7 +147,8 @@ serve("web", 3443, 3000);
 serve("api", API_PORT, 3001);
 
 // /cut closes the lines to the API and storage, /join lets them in again,
-// /open tells what kinds of requests have no whole answer yet.
+// /open tells what kinds of requests have no whole answer yet, /released and
+// /candidate choose the web build behind the same address.
 createServer((request, response) => {
   if (request.url === "/open") {
     const now = Date.now();
@@ -155,6 +157,12 @@ createServer((request, response) => {
         .map(({ kind, since }) => `${kind} ${now - since} ms`)
         .join("; "),
     );
+    return;
+  }
+  if (request.url === "/released" || request.url === "/candidate") {
+    webPort = request.url === "/released" ? 3010 : 3000;
+    note(`control ${request.url}`);
+    response.end("ok");
     return;
   }
   cut = request.url === "/cut";

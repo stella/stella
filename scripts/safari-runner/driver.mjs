@@ -69,6 +69,35 @@ export const pageHolds = async (text) => {
   return answer.ok && answer.text === "found";
 };
 
+/** How busy Safari's page processes are, and the main thread's calls if shown. */
+export const pagesAtWork = async (label) => {
+  const { stdout } = await run("ps", ["-Ao", "pid=,pcpu=,time=,comm="]);
+  const pages = stdout
+    .split("\n")
+    .filter((row) => /com\.apple\.WebKit\.(?:WebContent|GPU)/u.test(row));
+  for (const row of pages) {
+    const [pid, load, time, name] = row.trim().split(/\s+/u);
+    say(
+      `${label}: ${name.split(".").at(-1)} ${pid} at ${load} %, used ${time}`,
+    );
+    try {
+      const sampled = await run("sample", [pid, "2", "-mayDie"], {
+        timeout: 30_000,
+        maxBuffer: 32 * 1024 * 1024,
+      });
+      const calls = sampled.stdout.split("\n");
+      const main = calls.findIndex((call) => call.includes("main-thread"));
+      for (const call of calls.slice(Math.max(main, 0), main + 60)) {
+        say(call.split("[0x")[0].trimEnd().slice(0, 170));
+      }
+    } catch (error) {
+      say(
+        `no calls shown: ${String(error.stderr || error.message).slice(0, 160)}`,
+      );
+    }
+  }
+};
+
 /** A key of the system, pressed in the window in front. */
 export const pressKey = async (key, modifiers = "") =>
   await script(events(`set frontmost to true\nkeystroke "${key}"${modifiers}`));
