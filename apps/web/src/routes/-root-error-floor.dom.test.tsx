@@ -17,6 +17,7 @@ for (const [name, value] of Object.entries(BUILD_CONSTANTS)) {
 }
 
 const originalFetch = globalThis.fetch;
+const { Profiler } = await import("react");
 const { hydrateRoot } = await import("react-dom/client");
 const { renderToString } = await import("react-dom/server");
 const { act, cleanup, render, waitFor, within } =
@@ -47,6 +48,7 @@ const { createRootCaughtErrorHandler } =
 const { createRouteCatchHandler, createRouteErrorLifecycleController } =
   await import("@/lib/analytics/route-error-lifecycle");
 const { createAppQueryClient } = await import("@/lib/react-query");
+const { RootErrorFloorHost } = await import("@/routes/-root-error-floor");
 const { Route: rootRoute } = await import("@/routes/__root");
 
 initializeBrowserPresentationPrefs(
@@ -71,6 +73,8 @@ afterAll(async () => {
 });
 
 const FIRST_PAGE = "The first page";
+const MENDED_PAGE = "The mended page";
+const brokenPage = { isBroken: true };
 const staticData = { appFrame: APP_FRAME_SCOPE.none };
 const pages = [
   createRoute({
@@ -81,7 +85,10 @@ const pages = [
   }),
   createRoute({
     component: () => {
-      throw new TypeError("This page is broken");
+      if (brokenPage.isBroken) {
+        throw new TypeError("This page is broken");
+      }
+      return <main>{MENDED_PAGE}</main>;
     },
     getParentRoute: () => rootRoute,
     path: "/law/broken",
@@ -255,6 +262,15 @@ for (const path of ["/law/coverage", "/law/missing"]) {
       const messages = reportedMessages(reports);
       expect(messages.length).toBeGreaterThan(0);
       expect(new Set(messages).size).toBe(messages.length);
+
+      // A step clears the router's own error boundary, not this page.
+      const { rounds } = fault;
+      await act(async () => {
+        await router.navigate({ href: "/law/coverage?step=1" });
+      });
+      await expectBarePageOnce(fault);
+      expect(fault.rounds).toBe(rounds);
+
       expect(reload).not.toHaveBeenCalled();
       act(() => page().getByText(en.common.reload).click());
       expect(reload).toHaveBeenCalledTimes(1);
@@ -293,19 +309,64 @@ test("a report that fails too leaves the bare page standing", async () => {
   await expectBarePageOnce(fault);
 });
 
+const showServerDrawnPage = async () => {
+  const drawn = await createApp("/law/coverage", noopAnalytics, true);
+  initializeRenderedLocale({
+    locale: "en",
+    messages: await loadLocaleMessages("en"),
+    prefs: defaultPresentationPrefs,
+  });
+  const html = renderToString(<RouterProvider router={drawn} />);
+  const parsed = new DOMParser().parseFromString(html, "text/html");
+  // safe-html: markup this test rendered above from its own route tree.
+  document.documentElement.innerHTML = parsed.documentElement.innerHTML;
+};
+
+test("on a healthy page the floor adds no markup and no drawing", async () => {
+  const drawn = mock(() => undefined);
+  const Healthy = () => <main>{FIRST_PAGE}</main>;
+  const html = renderToString(<Healthy />);
+  const htmlOnFloor = renderToString(
+    <RootErrorFloorHost>
+      <Healthy />
+    </RootErrorFloorHost>,
+  );
+  expect(htmlOnFloor).toBe(html);
+
+  const container = document.createElement("div");
+  // safe-html: markup this test rendered above from its own component.
+  container.innerHTML = htmlOnFloor;
+  const main = container.querySelector("main");
+  const mismatches: unknown[] = [];
+  const root = await act(async () =>
+    hydrateRoot(
+      container,
+      <Profiler id="floor" onRender={drawn}>
+        <RootErrorFloorHost>
+          <Healthy />
+        </RootErrorFloorHost>
+      </Profiler>,
+      {
+        onRecoverableError: (error) => {
+          mismatches.push(error);
+        },
+      },
+    ),
+  );
+  try {
+    await settle();
+    expect(mismatches).toEqual([]);
+    expect(container.querySelector("main")).toBe(main);
+    expect(drawn).toHaveBeenCalledTimes(1);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 test.each(FAULTS)(
   "a page the server drew gives way to the bare page when its first drawing in the browser fails $when",
   async ({ install }) => {
-    const drawn = await createApp("/law/coverage", noopAnalytics, true);
-    initializeRenderedLocale({
-      locale: "en",
-      messages: await loadLocaleMessages("en"),
-      prefs: defaultPresentationPrefs,
-    });
-    const html = renderToString(<RouterProvider router={drawn} />);
-    const parsed = new DOMParser().parseFromString(html, "text/html");
-    // safe-html: markup this test rendered above from its own route tree.
-    document.documentElement.innerHTML = parsed.documentElement.innerHTML;
+    await showServerDrawnPage();
     expect(document.body.textContent).toContain(FIRST_PAGE);
 
     const fault = createFault();
@@ -339,4 +400,15 @@ test("an ordinary fault of a page keeps the error page that tries again", async 
   await waitFor(() => page().getByRole("button", { name: en.common.tryAgain }));
   await settle();
   expect(page().queryByText(en.common.reload)).toBeNull();
+
+  brokenPage.isBroken = false;
+  try {
+    await act(async () => {
+      page().getByRole("button", { name: en.common.tryAgain }).click();
+      await Promise.resolve();
+    });
+    await waitFor(() => page().getByText(MENDED_PAGE));
+  } finally {
+    brokenPage.isBroken = true;
+  }
 });
