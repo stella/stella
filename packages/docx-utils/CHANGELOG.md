@@ -1,5 +1,11 @@
 # @stll/docx-utils
 
+## 0.6.2
+
+### Patch Changes
+
+- [#14031](https://github.com/stella/stella/pull/14031) [`9e305a6`](https://github.com/stella/stella/commit/9e305a64cb2b82d12a61591eb3d0295b9d3b21ad) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Use docx-core 0.68.0 for Word document utilities.
+
 ## 0.6.1
 
 ### Patch Changes

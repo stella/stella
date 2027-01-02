@@ -1,5 +1,25 @@
 # @stll/cli
 
+## 11.5.2
+
+### Patch Changes
+
+- [#14068](https://github.com/stella/stella/pull/14068) [`af25057`](https://github.com/stella/stella/commit/af25057c24ee8cf22954ec4ccf0ea0a6b58d4153) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Statute reads can return `taken-down` as the basis on which a version was withdrawn.
+
+- [#14090](https://github.com/stella/stella/pull/14090) [`4e1b2b9`](https://github.com/stella/stella/commit/4e1b2b968226cf3281579c69353c72bcfc52b5f3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Statute reads with `--all` keep the `inlineScriptWarning` of every window, not only the first. A table shows the warning of a resolved citation, and of a read without a text, in full. `annotation list` and `annotation create` show the warning for marks on a statute.
+
+- [#14066](https://github.com/stella/stella/pull/14066) [`c9c8cfe`](https://github.com/stella/stella/commit/c9c8cfebbe2fd08ff66efe2995e670a7cc4bf3ea) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella legislation history` prints the note on powers and indices for each wording in its table form.
+
+- [#14082](https://github.com/stella/stella/pull/14082) [`87e6f42`](https://github.com/stella/stella/commit/87e6f420ecc3f0eae53a6c928f6f0931045f8ed1) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Allow creating an IBAN settlement account from a Czech or Slovak domestic account number without passing `iban` explicitly.
+
+- [#14070](https://github.com/stella/stella/pull/14070) [`04d8793`](https://github.com/stella/stella/commit/04d8793cc9de5bf0137d68b25e56618e0e87c801) Thanks [@jz850](https://github.com/jz850)! - `stella capability uploads create` accepts `importOrigin` for a new version of an existing document, so a version imported from another system keeps its source, id, original dates and author.
+
+- [#14004](https://github.com/stella/stella/pull/14004) [`5990e77`](https://github.com/stella/stella/commit/5990e771632f487986b5330aefead4fe1bf35cea) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add seller profile settlement account capabilities and invoice settlement account fields to the CLI contract.
+
+- [#14016](https://github.com/stella/stella/pull/14016) [`a441dec`](https://github.com/stella/stella/commit/a441dec17c23fbe0500efcad4c6af5b2ee4c2e94) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella capability document-types list` gives each document type's former names, and a renamed type keeps them, so documents classified under a former name still belong to it. Adding or renaming a type is refused when another type has or had the name.
+
+- [#14028](https://github.com/stella/stella/pull/14028) [`a579633`](https://github.com/stella/stella/commit/a579633e4855c39e9cd6e5444088fbb822ac10e5) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Statute text reads include `inlineScriptWarning`, a note that powers and indices may be missing; plain text and table output send it to stderr so copied quotations stay intact.
+
 ## 11.5.1
 
 ### Patch Changes
