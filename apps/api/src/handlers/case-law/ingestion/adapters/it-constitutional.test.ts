@@ -198,8 +198,8 @@ test("plain point between dashes and subsequent high numbers survive damaged inl
 });
 
 test("operative verbs own their results and mixed declarations keep each object", () => {
-  const result = (holding: string) =>
-    buildItalianDecision({
+  const result = (holding: string): string | undefined => {
+    const outcome = buildItalianDecision({
       period: "2001_oggi",
       asOf: "2026-12-30",
       massimeXml: "",
@@ -211,6 +211,11 @@ test("operative verbs own their results and mixed declarations keep each object"
         dispositivo: `per questi motivi\nLA CORTE COSTITUZIONALE\n${holding}`,
       }),
     }).unwrap().metadata["outcome"];
+    if (outcome !== undefined && typeof outcome !== "string") {
+      panic("Expected a text outcome");
+    }
+    return outcome;
+  };
   expect(
     result(
       "dichiara manifestamente non fondata la questione già dichiarata non fondata con sentenza n. 2 del 1990.",
