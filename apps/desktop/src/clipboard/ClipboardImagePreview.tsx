@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { invoke } from "@tauri-apps/api/core";
 import { useTranslations } from "use-intl";
@@ -67,6 +67,8 @@ export const ClipboardImagePreview = ({
   showRetry = false,
   surface,
 }: ClipboardImagePreviewProps) => {
+  const imageRef = useRef<HTMLImageElement>(null);
+  const lensRef = useRef<HTMLSpanElement>(null);
   const t = useTranslations("clipboard");
   const [localRetryToken, setLocalRetryToken] = useState(0);
   const requestKey = `${id}:${localRetryToken}:${retryToken}`;
@@ -163,16 +165,86 @@ export const ClipboardImagePreview = ({
     );
   }
 
-  return (
+  const image = (
     <img
       alt={alt}
       className={cn(
         "outline-border-subtle size-full object-contain outline",
         className,
       )}
+      ref={imageRef}
       draggable={false}
       src={currentPreview.dataUrl}
       style={maxSize && { maxHeight: maxSize.height, maxWidth: maxSize.width }}
     />
   );
+
+  if (surface === "editor") {
+    return image;
+  }
+  return (
+    <div
+      className="relative size-full"
+      dir="ltr"
+      onPointerMove={({ currentTarget, clientX, clientY, pointerType }) => {
+        const lens = lensRef.current;
+        const source = imageRef.current;
+        if (
+          !lens ||
+          !source ||
+          source.naturalWidth === 0 ||
+          pointerType !== "mouse"
+        ) {
+          return;
+        }
+        const { left, top, width, height } =
+          currentTarget.getBoundingClientRect();
+        const x = clientX - left;
+        const y = clientY - top;
+        // Match object-contain, excluding the letterbox from the lens.
+        const scale = Math.min(
+          width / source.naturalWidth,
+          height / source.naturalHeight,
+        );
+        const fittedWidth = source.naturalWidth * scale;
+        const fittedHeight = source.naturalHeight * scale;
+        const imageX = x - (width - fittedWidth) / 2;
+        const imageY = y - (height - fittedHeight) / 2;
+        if (
+          imageX < 0 ||
+          imageX > fittedWidth ||
+          imageY < 0 ||
+          imageY > fittedHeight
+        ) {
+          lens.hidden = true;
+          return;
+        }
+        const radius = Math.min(width, height) * 0.4;
+        const centerX = Math.max(radius, Math.min(width - radius, x));
+        const centerY = Math.max(radius, Math.min(height - radius, y));
+        lens.hidden = false;
+        lens.style.width = `${2 * radius}px`;
+        lens.style.transform = `translate(${centerX - radius}px, ${centerY - radius}px)`;
+        lens.style.backgroundPosition = `${radius - imageX * MAGNIFICATION}px ${radius - imageY * MAGNIFICATION}px`;
+        lens.style.backgroundSize = `${fittedWidth * MAGNIFICATION}px ${fittedHeight * MAGNIFICATION}px`;
+      }}
+      onPointerLeave={() => {
+        if (lensRef.current) {
+          lensRef.current.hidden = true;
+        }
+      }}
+    >
+      {image}
+      <span
+        aria-hidden="true"
+        className="bg-card ring-border pointer-events-none absolute start-0 top-0 aspect-square rounded-full bg-no-repeat shadow-lg ring-1"
+        data-clipboard-lens=""
+        hidden
+        ref={lensRef}
+        style={{ backgroundImage: `url("${currentPreview.dataUrl}")` }}
+      />
+    </div>
+  );
 };
+
+const MAGNIFICATION = 2.5;

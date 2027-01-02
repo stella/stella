@@ -183,7 +183,7 @@ describe("clipboardSearchPreviewText", () => {
     const text = "Purchase price is payable at closing.";
     expect(clipboardSearchPreviewText({ plainText: text }, "closing")).toEqual({
       text,
-      truncated: false,
+      start: 0,
     });
   });
 
@@ -194,7 +194,7 @@ describe("clipboardSearchPreviewText", () => {
       "indemnity",
     );
 
-    expect(preview.truncated).toBe(true);
+    expect(preview.start).toBeGreaterThan(0);
     expect(preview.text.startsWith("ipsum dolor sit amet indemnity cap")).toBe(
       true,
     );
@@ -204,7 +204,7 @@ describe("clipboardSearchPreviewText", () => {
     const text = `a\nb\nc\nd\ne\nf\ng\nh\ni\nfinal clause`;
     const preview = clipboardSearchPreviewText({ plainText: text }, "clause");
 
-    expect(preview.truncated).toBe(true);
+    expect(preview.start).toBeGreaterThan(0);
     expect(preview.text.startsWith("final clause")).toBe(true);
   });
 
@@ -214,7 +214,7 @@ describe("clipboardSearchPreviewText", () => {
       clipboardSearchPreviewText({ plainText: text }, "acquisition"),
     ).toEqual({
       text,
-      truncated: false,
+      start: 0,
     });
   });
 
@@ -225,7 +225,7 @@ describe("clipboardSearchPreviewText", () => {
       "indemnity",
     );
 
-    expect(preview.truncated).toBe(true);
+    expect(preview.start).toBeGreaterThan(0);
     expect(preview.text.startsWith("INDEMNITY tail")).toBe(true);
   });
 
@@ -247,7 +247,7 @@ describe("clipboardSearchPreviewText", () => {
       "indemnity",
     );
 
-    expect(preview.truncated).toBe(true);
+    expect(preview.start).toBeGreaterThan(0);
     expect(preview.text).toHaveLength(CLIPBOARD_CARD_PREVIEW_MAX_CHARACTERS);
     expect(preview.text).toContain("indemnity");
   });
@@ -256,7 +256,7 @@ describe("clipboardSearchPreviewText", () => {
     const text = `${"x".repeat(200)} rozsudek o čerpání úvěru`;
     const preview = clipboardSearchPreviewText({ plainText: text }, "cerpani");
 
-    expect(preview.truncated).toBe(true);
+    expect(preview.start).toBeGreaterThan(0);
     expect(preview.text).toContain("čerpání");
   });
 });
@@ -355,7 +355,7 @@ describe("clipboard search options", () => {
     const plainText = `${"čepec ".repeat(30)}ČEP`;
     expect(clipboardSearchPreviewText({ plainText }, "čep", options)).toEqual({
       text: `${"čepec ".repeat(3)}ČEP`,
-      truncated: true,
+      start: "čepec ".length * 27,
     });
   });
 
