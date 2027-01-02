@@ -5,7 +5,6 @@ import {
   chmodSync,
   mkdirSync,
   mkdtempSync,
-  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -13,7 +12,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { GITLEAKS_VERSION } from "./gitleaks-pins";
+import { resolveBetterleaks } from "./betterleaks";
+import { BETTERLEAKS_VERSION } from "./betterleaks-pins";
 
 const SCRIPT = fileURLToPath(
   new URL("check-staged-secrets.ts", import.meta.url),
@@ -49,77 +49,71 @@ const ALNUM = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 const token = (): string =>
   `ghp_${Array.from({ length: 36 }, () => ALNUM[randomInt(ALNUM.length)]).join("")}`;
 
-// The fake scanner reads the staged diff, as the real one does, reports every
-// added line holding the token shape as a JSON finding at its line in the
-// staged file, and logs its arguments. A behavior file next to it can make it
-// fail before scanning (`exit`) or write a given report text (`report`).
+// The fake scanner reads the patch on stdin, as the real one does, and reports
+// every added line holding the token shape at its line in the new file. A
+// behavior file next to it can make it fail before scanning (`exit`) or print a
+// given report text (`report`).
 const fakeBin = path.join(root, "fake-bin");
-const argsLog = path.join(root, "args.log");
+const fakeScanner = path.join(fakeBin, "betterleaks");
 const fakeBehavior = path.join(fakeBin, "behavior.json");
 type FakeBehavior = { exit?: number; report?: string };
 mkdirSync(fakeBin);
 writeFileSync(
-  path.join(fakeBin, "gitleaks"),
+  fakeScanner,
   `#!/usr/bin/env bun
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
-const args = process.argv.slice(2);
-if (args[0] === "version") { console.log(${JSON.stringify(GITLEAKS_VERSION)}); process.exit(0); }
-appendFileSync(${JSON.stringify(argsLog)}, JSON.stringify(args) + "\\n");
+import { readFileSync } from "node:fs";
 const behavior = JSON.parse(readFileSync(${JSON.stringify(fakeBehavior)}, "utf-8"));
 if (behavior.exit !== undefined) process.exit(behavior.exit);
-const option = (name) => args.find((arg) => arg.startsWith(name + "="))?.slice(name.length + 1);
-const diff = Bun.spawnSync(["git", "diff", "--cached", "-U0", "--no-ext-diff", "--no-color"]);
-if (diff.exitCode !== 0) process.exit(1);
+const patch = await Bun.stdin.text();
 const findings = [];
 let file = "";
 let line = 0;
-for (const text of diff.stdout.toString().split("\\n")) {
+let bytes = 0;
+for (const text of patch.split("\\n")) {
   if (text.startsWith("+++ ")) { file = text.slice(6); continue; }
   const hunk = /^@@ -\\S+ \\+(\\d+)/.exec(text);
   if (hunk) { line = Number(hunk[1]); continue; }
   if (text.startsWith("+")) {
-    const match = /ghp_[A-Za-z0-9]{36}/.exec(text.slice(1));
-    if (match) findings.push({
-      File: file, RuleID: "github-pat", Description: "token",
-      StartLine: line, EndLine: line,
-      StartColumn: match.index + 1, EndColumn: match.index + match[0].length,
-      Match: "REDACTED", Secret: "REDACTED",
+    bytes += Buffer.byteLength(text);
+    if (/ghp_[A-Za-z0-9]{36}/.test(text)) findings.push({
+      rule_id: "github-pat",
+      location: { path: file, start_line: line, end_line: line },
     });
     line += 1;
   }
 }
-const report = option("--report-path");
-if (report) writeFileSync(report, behavior.report ?? JSON.stringify(findings));
-if (findings.length > 0) console.error("WRN leaks found: " + findings.length);
-process.exit(findings.length > 0 ? Number(option("--exit-code") ?? 1) : 0);
+console.log(behavior.report ?? JSON.stringify({
+  findings, scan: { state: "complete", bytes_scanned: bytes },
+}));
+process.exit(findings.length > 0 ? 42 : 0);
 `,
 );
-chmodSync(path.join(fakeBin, "gitleaks"), 0o755);
+chmodSync(fakeScanner, 0o755);
 
 // Inject only the scanner transport for staged-diff cases. Provisioning and
-// executable attestation are exercised by gitleaks.test.ts and the CLI cases.
+// executable attestation are exercised by betterleaks.test.ts and the CLI cases.
 const fakeDriver = path.join(root, "fake-driver.ts");
 writeFileSync(
   fakeDriver,
   `import { checkStagedSecrets } from ${JSON.stringify(SCRIPT)};
-process.exit(checkStagedSecrets(${JSON.stringify(path.join(fakeBin, "gitleaks"))}));
+process.exit(checkStagedSecrets(${JSON.stringify(fakeScanner)}));
 `,
 );
 
 type Scanner = "fake" | "real";
+type ScanOverrides = FakeBehavior & { env?: Record<string, string> };
 
-const scan = (repo: string, scanner: Scanner, behavior: FakeBehavior = {}) => {
+const scan = (
+  repo: string,
+  scanner: Scanner,
+  { env = {}, ...behavior }: ScanOverrides = {},
+) => {
   writeFileSync(fakeBehavior, JSON.stringify(behavior));
   const result = Bun.spawnSync(
     [process.execPath, scanner === "fake" ? fakeDriver : SCRIPT],
     {
       cwd: repo,
-      env: {
-        ...baseEnv,
-        ...(scanner === "fake"
-          ? { PATH: `${fakeBin}:${baseEnv["PATH"] ?? ""}` }
-          : {}),
-      },
+      env: { ...baseEnv, ...env },
       stdout: "pipe",
       stderr: "pipe",
     },
@@ -155,8 +149,8 @@ test.each([{}, { CLAUDE_CODE_REMOTE: "true" }, { CODEX_CI: "1" }])(
     const archive = path.join(
       repo,
       "stella",
-      "gitleaks",
-      GITLEAKS_VERSION,
+      "betterleaks",
+      BETTERLEAKS_VERSION,
       `${process.platform}-${process.arch}`,
     );
     mkdirSync(archive, { recursive: true });
@@ -191,8 +185,14 @@ const mergingRepo = (): string => {
   return repo;
 };
 
-const scanners: Scanner[] =
-  Bun.which("gitleaks") === null ? ["fake"] : ["fake", "real"];
+// The pinned scanner runs too when this host already has it; tests never
+// download it.
+const pinned = await resolveBetterleaks({
+  download: () => {
+    throw new Error("tests do not download the scanner");
+  },
+});
+const scanners: Scanner[] = pinned.isOk() ? ["fake", "real"] : ["fake"];
 
 describe.each(scanners)("staged secret scan with the %s scanner", (scanner) => {
   test("a secret staged in a plain commit fails", () => {
@@ -200,6 +200,31 @@ describe.each(scanners)("staged secret scan with the %s scanner", (scanner) => {
     appendFileSync(path.join(repo, "app.ts"), `const key = "${token()}";\n`);
     run(repo, ["git", "add", "."]);
     expect(scan(repo, scanner).exitCode).not.toBe(0);
+  });
+
+  test.each([
+    { config: "3", env: {} },
+    { config: "0", env: { GIT_DIFF_OPTS: "--unified=3" } },
+  ])("a secret between unchanged lines fails: %j", ({ config, env }) => {
+    const repo = initRepo();
+    const file = path.join(repo, "app.ts");
+    writeFileSync(file, "old\nkeep\nlast\n");
+    run(repo, ["git", "commit", "-q", "-am", "lines"]);
+    run(repo, ["git", "config", "diff.interHunkContext", config]);
+    writeFileSync(file, `keep\nconst key = "${token()}";\nlast\n`);
+    run(repo, ["git", "add", "."]);
+    expect(scan(repo, scanner, { env }).exitCode).toBe(1);
+  });
+
+  test("a merge fails a new secret in a file a text converter empties", () => {
+    const repo = mergingRepo();
+    run(repo, ["git", "config", "diff.empty.textconv", "true"]);
+    writeFileSync(path.join(repo, ".gitattributes"), "*.ts diff=empty\n");
+    writeFileSync(path.join(repo, "new.ts"), `const k = "${token()}";\n`);
+    run(repo, ["git", "add", "."]);
+    const result = scan(repo, scanner);
+    expect(result.exitCode).toBe(1);
+    expect(result.output).toContain("new.ts:1");
   });
 
   test("a plain commit without secrets passes", () => {
@@ -235,24 +260,10 @@ describe.each(scanners)("staged secret scan with the %s scanner", (scanner) => {
 });
 
 describe("staged secret scan fails closed", () => {
-  test("a plain commit runs the staged scan unchanged", () => {
-    const repo = initRepo();
-    writeFileSync(argsLog, "");
-    expect(scan(repo, "fake").exitCode).toBe(0);
-    expect(readFileSync(argsLog, "utf-8").trim()).toBe(
-      JSON.stringify([
-        "git",
-        "--staged",
-        "--redact",
-        "--no-banner",
-        "--no-color",
-        ".",
-      ]),
-    );
-  });
-
   test("a plain commit fails when the scanner fails", () => {
     const repo = initRepo();
+    appendFileSync(path.join(repo, "app.ts"), "export const b = 2;\n");
+    run(repo, ["git", "add", "."]);
     expect(scan(repo, "fake", { exit: 2 }).exitCode).not.toBe(0);
   });
 
@@ -267,16 +278,19 @@ describe("staged secret scan fails closed", () => {
     const repo = mergingRepo();
     const result = scan(repo, "fake", { report: "not json" });
     expect(result.exitCode).toBe(1);
-    expect(result.output).toContain("cannot read the gitleaks report");
+    expect(result.output).toContain("cannot read the scanner's report");
   });
 
   test("a merge fails when a finding lacks its location", () => {
     const repo = mergingRepo();
     const result = scan(repo, "fake", {
-      report: JSON.stringify([{ File: "app.ts", RuleID: "github-pat" }]),
+      report: JSON.stringify({
+        findings: [{ rule_id: "github-pat" }],
+        scan: { state: "complete", bytes_scanned: 1_000_000 },
+      }),
     });
     expect(result.exitCode).toBe(1);
-    expect(result.output).toContain("the gitleaks report is malformed");
+    expect(result.output).toContain("the scanner's report is malformed");
   });
 
   test("a merge fails when a merge head does not resolve", () => {
@@ -291,6 +305,23 @@ describe("staged secret scan fails closed", () => {
     const result = scan(repo, "fake");
     expect(result.exitCode).toBe(1);
     expect(result.output).toContain("cannot resolve merge parent");
+  });
+
+  test("a merge fails a finding whose path the index does not hold", () => {
+    const repo = mergingRepo();
+    const result = scan(repo, "fake", {
+      report: JSON.stringify({
+        findings: [
+          {
+            rule_id: "github-pat",
+            location: { path: "unknown.ts", start_line: 1, end_line: 1 },
+          },
+        ],
+        scan: { state: "complete", bytes_scanned: 1_000_000 },
+      }),
+    });
+    expect(result.exitCode).toBe(1);
+    expect(result.output).toContain("unknown.ts:1");
   });
 
   test("a merge passes only what is new relative to every merge head", () => {

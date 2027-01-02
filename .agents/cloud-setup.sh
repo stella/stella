@@ -676,45 +676,14 @@ fetch_verified() {
   printf '%s  %s\n' "$2" "$3" | sha256sum --strict -c - >/dev/null
 }
 
-verify_gitleaks() {
-  [[ -x '/opt/stll-cloud/tools/gitleaks/8.30.1/gitleaks' ]] || return 1
-  [[ "$( '/opt/stll-cloud/tools/gitleaks/8.30.1/gitleaks' --version)" == 'gitleaks version 8.30.1' || "$( '/opt/stll-cloud/tools/gitleaks/8.30.1/gitleaks' --version)" == 'gitleaks version 8.30.1 '* ]]
-}
-install_gitleaks() (
-  local artifact_url artifact_sha
-  # Subshell scope retains scratch for EXIT cleanup after a failed command.
-  if ! verify_gitleaks; then
-    scratch="$(mktemp -d)"
-    trap 'rm -rf -- "$scratch"' EXIT
-    case "$ARCH" in
-  amd64) artifact_url='https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz'; artifact_sha='551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb' ;;
-  arm64) artifact_url='https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_arm64.tar.gz'; artifact_sha='e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080' ;;
-esac
-    fetch_verified "$artifact_url" "$artifact_sha" "$scratch/archive.tar.gz"
-    tar -xzf "$scratch/archive.tar.gz" -C "$scratch"
-    install -d -m 755 '/opt/stll-cloud/tools/gitleaks/8.30.1'
-    case "$ARCH" in
-      amd64)
-        [[ ! -d '/opt/stll-cloud/tools/gitleaks/8.30.1/gitleaks' ]] || fail 'Install target is a directory; remove it and rerun install:' '/opt/stll-cloud/tools/gitleaks/8.30.1/gitleaks'
-        install -m 755 "$scratch/gitleaks" '/opt/stll-cloud/tools/gitleaks/8.30.1/gitleaks'
-        ;;
-      arm64)
-        [[ ! -d '/opt/stll-cloud/tools/gitleaks/8.30.1/gitleaks' ]] || fail 'Install target is a directory; remove it and rerun install:' '/opt/stll-cloud/tools/gitleaks/8.30.1/gitleaks'
-        install -m 755 "$scratch/gitleaks" '/opt/stll-cloud/tools/gitleaks/8.30.1/gitleaks'
-        ;;
-    esac
-    verify_gitleaks || fail 'Installed gitleaks version differs from its pin'
-  fi
-  ln -sfnT -- '/opt/stll-cloud/tools/gitleaks/8.30.1/gitleaks' '/usr/local/bin/gitleaks'
-)
 
 install_tools() {
   :
-  install_gitleaks
+
 }
 verify_tools() {
   :
-  verify_gitleaks || fail 'Pinned gitleaks is unavailable; run install'
+
 }
 install_shell_environment() (
   # Subshell scope retains temporary for EXIT cleanup after a failed command.

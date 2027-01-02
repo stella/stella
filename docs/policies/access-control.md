@@ -100,7 +100,7 @@ operations runbook (private).
   enforcement.
 - Branch protection rules are enforced by GitHub and audited
   weekly.
-- Lefthook's staged Gitleaks scan helps block commits
+- Lefthook's staged Betterleaks scan helps block commits
   containing tokens or credentials before they are written to
   Git history.
 

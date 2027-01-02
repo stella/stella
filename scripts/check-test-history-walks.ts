@@ -54,11 +54,6 @@ export const ALLOWED_HISTORY_WALKS: Readonly<
     walks: 19,
     reason: "planted fixtures for this guard; nothing is spawned",
   },
-  "scripts/check-pushed-secrets.test.ts": {
-    walks: 1,
-    reason:
-      "the walk runs in a stub hook inside a fixture repository the test creates",
-  },
   "scripts/history-reads-fail-closed.test.ts": {
     walks: 1,
     reason:

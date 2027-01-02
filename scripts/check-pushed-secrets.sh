@@ -13,22 +13,17 @@
 # Everything else is validated in CI.
 set -euo pipefail
 
-# A scanner on PATH is used as is. Without one, the pinned release is
-# provisioned the way the staged hook does it (scripts/gitleaks.ts: official
-# archive, repository-pinned SHA-256, per-user cache), so a host without a
-# preinstalled scanner still scans instead of refusing every push.
-if command -v gitleaks >/dev/null 2>&1; then
-  scanner="gitleaks"
-elif ! command -v bun >/dev/null 2>&1; then
-  echo "error: gitleaks is required for pre-push secret scanning, and Bun is needed to provision it." >&2
-  echo "Install it from https://github.com/gitleaks/gitleaks/releases" >&2
-  echo "  macOS (Homebrew): brew install gitleaks" >&2
-  exit 1
-elif ! scanner="$(bun "$(dirname -- "${BASH_SOURCE[0]}")/gitleaks.ts")" ||
-  [[ ! -x "${scanner}" ]]; then
-  echo "error: cannot provision the pinned gitleaks; secret scanning refused." >&2
+# scripts/secret-scan.ts provisions the pinned scanner (official archive,
+# repository-pinned SHA-256, per-user cache) and refuses a scan that did not
+# read every added byte.
+if ! command -v bun >/dev/null 2>&1; then
+  echo "error: Bun is required for pre-push secret scanning." >&2
   exit 1
 fi
+scan_script="$(dirname -- "${BASH_SOURCE[0]}")/secret-scan.ts"
+
+# It would override the patch options below.
+unset GIT_DIFF_OPTS
 
 zero_oid="0000000000000000000000000000000000000000"
 ranges=()
@@ -42,8 +37,8 @@ if [[ ! -t 0 ]]; then
     [[ "${local_oid}" == "${zero_oid}" ]] && continue
     if [[ "${remote_oid}" == "${zero_oid}" ]] ||
       ! git cat-file -e "${remote_oid}^{commit}" 2>/dev/null; then
-      # New remote ref, or a remote tip this clone has not fetched (gitleaks
-      # reads an unknown range as zero commits and exits 0): everything not
+      # New remote ref, or a remote tip this clone has not fetched (its
+      # range cannot be resolved): everything not
       # already on any remote-tracking ref.
       ranges+=("${local_oid} --not --remotes")
     else
@@ -66,8 +61,7 @@ if [[ ${#ranges[@]} -eq 0 ]]; then
   fi
 fi
 
-# A scanner can exit 0 when Git cannot resolve the commits it was asked to
-# read, so every range must resolve before any scan result is trusted.
+# Every range must resolve before any scan runs.
 for range in "${ranges[@]}"; do
   read -r -a revisions <<<"${range}"
   if ! git rev-list "${revisions[@]}" >/dev/null 2>&1; then
@@ -76,83 +70,51 @@ for range in "${ranges[@]}"; do
   fi
 done
 
-# Git before 2.36 rejects --remerge-diff; gitleaks may then read no commits
-# and pass, so refuse instead.
+# Git before 2.36 rejects --remerge-diff, which reads what a merge adds.
 if ! git log --remerge-diff -n 0 HEAD >/dev/null 2>&1; then
   echo "error: git log --remerge-diff is unsupported (Git 2.36+ required); secret scanning refused." >&2
   exit 1
 fi
 
-# A resolvable range can still fail to print its patches (a blob a partial
-# clone must fetch lazily, and the fetch fails); the scanner then reads no
-# commits and exits 0, so every patch must be readable before the scan.
+patch="$(mktemp)"
+patch_errors="$(mktemp)"
+trap 'rm -f "${patch}" "${patch_errors}"' EXIT
+
+# PATCH_OPTIONS of scripts/secret-scan.ts; its test compares the two.
+patch_options=(-p -U0 --inter-hunk-context=0 --no-ext-diff --no-textconv --no-color
+  --src-prefix=a/ --dst-prefix=b/)
+
+# Writes a merge's patch to ${patch}. Git can exit 0 and still miss a blob the
+# replay needs (a partial clone whose lazy fetch fails), so anything it reports
+# counts as a failure.
+read_merge_patch() {
+  git "$@" >"${patch}" 2>"${patch_errors}" && [[ ! -s "${patch_errors}" ]]
+}
+
+scan_patch() {
+  bun "${scan_script}" <"${patch}" || exit 1
+}
+
 for range in "${ranges[@]}"; do
   read -r -a revisions <<<"${range}"
-  if ! git log -p --remerge-diff "${revisions[@]}" >/dev/null 2>&1; then
+  if ! git log "${patch_options[@]}" --format= --no-merges "${revisions[@]}" >"${patch}"; then
     echo "error: cannot read the patches of pushed commit range ${range}; secret scanning refused." >&2
     exit 1
   fi
-done
-
-# Every changed commit must be read by the scanner. It counts a commit whose
-# patch changes text lines in a file the commit keeps (not deleted); the scan
-# passes only when its reported count covers the same count of the range.
-# Merge commits are scanned one at a time after the rest of the range.
-scanner_log="$(mktemp)"
-merge_patch="$(mktemp)"
-merge_errors="$(mktemp)"
-trap 'rm -f "${scanner_log}" "${merge_patch}" "${merge_errors}"' EXIT
-
-count_changed_commits() {
-  awk '
-    /^\001/ { counted = 0; next }
-    /^diff --git / { deleted = 0; next }
-    /^deleted file mode / { deleted = 1; next }
-    /^@@ / && !deleted && !counted { commits++; counted = 1 }
-    END { print commits + 0 }
-  '
-}
-
-# Runs the scanner over Git history and checks it read `expected` commits.
-scan_history() {
-  local log_opts="$1" expected="$2" label="$3" status=0 scanned
-  "${scanner}" git --redact --no-banner --no-color --log-opts="${log_opts}" . 2>"${scanner_log}" || status=$?
-  cat "${scanner_log}" >&2
-  if [[ ${status} -ne 0 ]]; then
-    exit "${status}"
-  fi
-  scanned="$(sed -n 's/.* \([0-9][0-9]*\) commits scanned.*/\1/p' "${scanner_log}" | tail -n 1)"
-  if [[ -z "${scanned}" ]]; then
-    echo "error: the scanner did not report how many commits of ${label} it read; secret scanning refused." >&2
-    exit 1
-  fi
-  if ((scanned < expected)); then
-    echo "error: the scanner read ${scanned} of ${expected} changed commits in ${label}; secret scanning refused." >&2
-    exit 1
-  fi
-}
-
-for range in "${ranges[@]}"; do
-  read -r -a revisions <<<"${range}"
-  expected="$(
-    git log -p --no-merges --no-ext-diff --no-color --format=%x01 "${revisions[@]}" |
-      count_changed_commits
-  )"
-  scan_history "--no-merges ${range}" "${expected}" "${range}"
+  scan_patch
 
   # A merge's remerge-diff is what it adds beyond Git's automatic merge: a
-  # conflict resolution or any other edit made while merging. Git still exits
-  # 0 when it cannot read a blob that diff needs (a partial clone whose lazy
-  # fetch fails), and the scanner then reads nothing, so any error falls back
-  # to a diff against a published parent (first parent if none is published).
+  # conflict resolution or any other edit made while merging. When Git cannot
+  # replay the merge, it falls back to a diff against a published parent (first
+  # parent if none is published).
   merges="$(git rev-list --merges "${revisions[@]}")"
   while read -r merge; do
     [[ -n "${merge}" ]] || continue
-    merge_diff="--remerge-diff"
-    if ! git show -p --remerge-diff --no-ext-diff --no-color --format=%x01 "${merge}" \
-      >"${merge_patch}" 2>"${merge_errors}" || [[ -s "${merge_errors}" ]]; then
-      parents="$(git show -s --format=%P "${merge}")"
-      read -r -a parent_oids <<<"${parents}"
+    parents="$(git show -s --format=%P "${merge}")"
+    read -r -a parent_oids <<<"${parents}"
+    # Git replays only two-parent merges and prints nothing for the others.
+    if ((${#parent_oids[@]} > 2)) ||
+      ! read_merge_patch show "${patch_options[@]}" --format= --remerge-diff "${merge}"; then
       # Any published parent is sound: whatever it lacks is scanned. Merging
       # main into an already pushed branch publishes both parents, and the
       # first parent's diff would rescan all of main, so take the published
@@ -170,23 +132,11 @@ for range in "${ranges[@]}"; do
         fi
       done
       echo "secrets: cannot replay merge ${merge}; scanning its diff against parent ${fallback_parent}." >&2
-      if [[ "${fallback_parent}" == "${parent_oids[0]}" ]]; then
-        merge_diff="--diff-merges=first-parent"
-      else
-        # A single-parent commit with the merge's tree lets gitleaks read
-        # exactly this diff, retaining paths, added lines and scan accounting.
-        # Only an unreachable object is written: no refs or index are changed.
-        merge="$(git -c user.name=secret-scan -c user.email=secret-scan@example.invalid \
-          commit-tree "${merge}^{tree}" -p "${fallback_parent}" <<<"Secret scan merge fallback")"
-        merge_diff="--no-merges"
-      fi
-      if ! git show -p "${merge_diff}" --no-ext-diff --no-color --format=%x01 "${merge}" \
-        >"${merge_patch}" 2>"${merge_errors}" || [[ -s "${merge_errors}" ]]; then
+      if ! read_merge_patch diff "${patch_options[@]}" "${fallback_parent}" "${merge}"; then
         echo "error: cannot read the fallback patch; secret scanning refused." >&2
         exit 1
       fi
     fi
-    expected="$(count_changed_commits <"${merge_patch}")"
-    scan_history "${merge_diff} -n 1 ${merge}" "${expected}" "merge ${merge}"
+    scan_patch
   done <<<"${merges}"
 done

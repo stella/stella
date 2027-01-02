@@ -3,36 +3,20 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import toolchain from "../stll-toolchain.json" with { type: "json" };
-import { GITLEAKS_SHA256, GITLEAKS_VERSION } from "./gitleaks-pins";
-
 const root = path.resolve(import.meta.dir, "..");
 const script = path.join(root, "scripts/cloud-env-secret-scanner-setup.sh");
-
-test("cloud setup pins agree with the scanner provisioner", async () => {
-  expect(toolchain.cloud.tools.gitleaks).toBe(GITLEAKS_VERSION);
-  const generated = await readFile(
-    path.join(root, ".agents/cloud-setup.sh"),
-    "utf-8",
-  );
-  for (const arch of ["x64", "arm64"] as const) {
-    expect(generated).toContain(
-      `gitleaks_${GITLEAKS_VERSION}_linux_${arch}.tar.gz'; artifact_sha='${GITLEAKS_SHA256[`linux-${arch}`]}'`,
-    );
-  }
-});
 
 type StubOptions = { provision: string; install?: string };
 
 const runWithStubs = async ({ provision, install = "exit 0" }: StubOptions) => {
   const bin = await mkdtemp(path.join(tmpdir(), "secret-scanner-setup-"));
   const log = path.join(bin, "install.log");
-  const scanner = path.join(bin, "verified-gitleaks");
+  const scanner = path.join(bin, "verified-betterleaks");
   const stubs: Record<string, string> = {
     bun: provision.replaceAll("SCANNER_PATH", () => scanner),
     id: "echo 0",
     install: `echo "$*" >> '${log}'\n${install}`,
-    "verified-gitleaks": "exit 0",
+    "verified-betterleaks": "exit 0",
   };
   try {
     for (const [name, body] of Object.entries(stubs)) {
@@ -62,7 +46,7 @@ test("a provisioning failure installs nothing and keeps the environment usable",
   const result = await runWithStubs({ provision: "exit 1" });
   expect(result.exitCode).toBe(0);
   expect(result.output).toContain(
-    "gitleaks NOT installed: provisioning failed",
+    "betterleaks NOT installed: provisioning failed",
   );
   expect(result.installs).toBe("");
 });
@@ -78,10 +62,10 @@ test("setup installs the executable returned by the shared provisioner", async (
   const result = await runWithStubs({ provision: "echo SCANNER_PATH" });
   expect(result.exitCode).toBe(0);
   expect(result.output).toContain(
-    "gitleaks installed at /usr/local/bin/gitleaks",
+    "betterleaks installed at /usr/local/bin/betterleaks",
   );
   expect(result.installs).toContain(
-    `-m 755 ${result.scanner} /usr/local/bin/gitleaks`,
+    `-m 755 ${result.scanner} /usr/local/bin/betterleaks`,
   );
 });
 
@@ -92,6 +76,6 @@ test("an installation failure keeps the environment usable", async () => {
   });
   expect(result.exitCode).toBe(0);
   expect(result.output).toContain(
-    "gitleaks NOT installed: cannot create /usr/local/bin",
+    "betterleaks NOT installed: cannot create /usr/local/bin",
   );
 });
