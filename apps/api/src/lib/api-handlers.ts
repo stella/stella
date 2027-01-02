@@ -25,7 +25,7 @@ import type { PermissionInput } from "@stll/permissions";
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import type { UsageActionType, UsageServiceTier } from "@/api/db/schema";
-import { withSnapshotRunner } from "@/api/db/scoped";
+import { readInSnapshot, withSnapshotRunner } from "@/api/db/scoped";
 import { env } from "@/api/env";
 import type { RouteCachePolicy } from "@/api/http/cache";
 import type { ResponseSet } from "@/api/http/context";
@@ -1143,7 +1143,7 @@ type ScopedOperationInput<
 };
 
 const refuseSnapshotInReceipt = (): never =>
-  panic("A write with a request receipt cannot open a snapshot");
+  panic("A write inside its request receipt cannot open a snapshot");
 
 export const runCheckedScopedHandler = async <
   TConfig extends HandlerConfig,
@@ -1299,10 +1299,13 @@ export const runCheckedScopedHandler = async <
                 await run({
                   ...ctx,
                   scopedDb,
-                  // The receipt and the write share one open transaction.
+                  // Only a handler that commits its own receipt runs outside
+                  // the one transaction that holds receipt and write.
                   safeDb: withSnapshotRunner(
                     safeDbFromScoped(scopedDb),
-                    refuseSnapshotInReceipt,
+                    requestReceipt === undefined
+                      ? refuseSnapshotInReceipt
+                      : async (read) => await readInSnapshot(ctx.safeDb, read),
                   ),
                   ...(requestReceipt === undefined ? {} : { requestReceipt }),
                 }),
