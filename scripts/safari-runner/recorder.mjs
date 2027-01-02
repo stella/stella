@@ -67,9 +67,6 @@ export const RECORDER = `(() => {
       } catch (error) {
         const label = "no pixel: " + error.name + " " + error.message;
         counts[label] = (counts[label] || 0) + 1;
-        if (window.safariRunnerHelps) {
-          return new ImageData(new Uint8ClampedArray([255, 255, 255, 255]), 1, 1);
-        }
         throw error;
       }
     };
@@ -84,11 +81,36 @@ export const RECORDER = `(() => {
   }
 })();`;
 
-/** Gives the page a white pixel where this Mac cannot read one. */
-export const HELP = "window.safariRunnerHelps = true;";
+/**
+ * Answers the page's read of a single pixel in white where this Mac gives
+ * none. Every larger read keeps the answer of the machine. Also tells once the
+ * made-up long document is on the page.
+ */
+export const HELP = `(() => {
+  const read = CanvasRenderingContext2D.prototype.getImageData;
+  window.safariRunnerHelped = 0;
+  CanvasRenderingContext2D.prototype.getImageData = function (...args) {
+    try {
+      return read.apply(this, args);
+    } catch (error) {
+      if (args[2] !== 1 || args[3] !== 1) {
+        throw error;
+      }
+      window.safariRunnerHelped += 1;
+      return new ImageData(new Uint8ClampedArray([255, 255, 255, 255]), 1, 1);
+    }
+  };
+  const look = setInterval(() => {
+    const open = (document.body?.innerText ?? "").includes("Article 1 (test document");
+    if (open) {
+      clearInterval(look);
+      navigator.sendBeacon("/safari-runner/note", JSON.stringify({ documentOpen: true }));
+    }
+  }, 2000);
+})();`;
 
-/** Puts the recorder first in the page's head, under the page's own nonce. */
-export const withRecorder = (policy, help = "") => {
+/** Puts scripts first in the page's head, under the page's own nonce. */
+export const withScripts = (policy, scripts) => {
   const nonce = /'nonce-([^']+)'/u.exec(policy ?? "")?.[1] ?? "";
   let before = "";
   let placed = false;
@@ -109,7 +131,7 @@ export const withRecorder = (policy, help = "") => {
       done(
         null,
         Buffer.from(
-          `${before.slice(0, end)}<script nonce="${nonce}">${help}${RECORDER}</script>${before.slice(end)}`,
+          `${before.slice(0, end)}<script nonce="${nonce}">${scripts}</script>${before.slice(end)}`,
           "latin1",
         ),
       );

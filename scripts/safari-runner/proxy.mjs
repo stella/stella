@@ -3,7 +3,7 @@ import { createWriteStream, existsSync, readFileSync } from "node:fs";
 import { Agent, createServer, request as httpRequest } from "node:http";
 import { createSecureServer } from "node:http2";
 
-import { HELP, withRecorder } from "./recorder.mjs";
+import { HELP, RECORDER, withScripts } from "./recorder.mjs";
 
 const CONTROL_PORT = 3445;
 const API_PORT = 3444;
@@ -112,16 +112,16 @@ const forward = (door, ownPort) => (request, response) => {
       answer.on("error", () => response.destroy?.());
       if (!answer.headers["content-type"]?.includes("application/json")) {
         if (
-          recording &&
+          (recording || helping) &&
           answer.headers["content-type"]?.includes("text/html")
         ) {
           delete sent["content-length"];
           response.writeHead(answer.statusCode, sent);
           answer
             .pipe(
-              withRecorder(
+              withScripts(
                 answer.headers["content-security-policy"],
-                helping ? HELP : "",
+                `${recording ? RECORDER : ""}${helping ? HELP : ""}`,
               ),
             )
             .pipe(response);
@@ -180,7 +180,8 @@ serve("api", API_PORT, 3001);
 // /cut closes the lines to the API and storage, /join lets them in again,
 // /open tells what kinds of requests have no whole answer yet, /released and
 // /candidate choose the web build behind the same address, /record puts the
-// recorder into pages, /help also the white pixel, and /notes ends that and gives what it told.
+// recorder into pages and /help also a white pixel; /notes ends the recorder,
+// not the help, and gives what it told.
 createServer((request, response) => {
   if (request.url === "/open") {
     const now = Date.now();

@@ -16,7 +16,6 @@ import { openApi } from "./api.mjs";
 import {
   clickAt,
   openPlainSafari,
-  pageHolds,
   pressEscape,
   pressKey,
   quitPlainSafari,
@@ -94,6 +93,16 @@ await writeFile(
   `<!doctype html><title>Opening</title><script type="module">const args = ${JSON.stringify([PERSON, statement])}; const answer = await (async () => {${SIGN_IN}})(); document.title = "sign-in " + answer.join(" "); location.replace(${JSON.stringify(target)});</script>`,
 );
 
+const control = async (what) => {
+  const answer = await fetch(`http://127.0.0.1:3445/${what}`, {
+    signal: AbortSignal.timeout(5000),
+  });
+  return await answer.text();
+};
+await control("help");
+await control("notes");
+say("canvas helped");
+
 const tell = (what, answer) => say(`${what} ${JSON.stringify(answer)}`);
 await openPlainSafari(`${WEB}/safari-runner/open`);
 await wait(5000);
@@ -101,7 +110,8 @@ tell("resized", await resizeWindow(900, 640));
 let open = false;
 for (let attempt = 0; attempt < 3 && !open; attempt += 1) {
   await wait(15_000);
-  open = await pageHolds("Article 1 (test document");
+  open = (await control("notes")).includes("documentOpen");
+  say(`document on the page: ${open}`);
 }
 await screen("row-5-opened");
 tell("windows", await windowsOfSafari());

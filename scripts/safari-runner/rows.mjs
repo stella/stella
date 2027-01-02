@@ -37,6 +37,15 @@ const FIRST = "FIRSTWORDING";
 const LATER = "LATERWORDING";
 const ASLEEP_MS = 5 * 60_000 + 10_000;
 
+// The app cannot start where a pixel cannot be read, so the proxy helps there;
+// "canvas helped" stands over every result of this run.
+for (const what of ["help", "notes"]) {
+  await fetch(`http://127.0.0.1:3445/${what}`, {
+    signal: AbortSignal.timeout(5000),
+  });
+}
+say("canvas helped");
+
 const api = await openApi(PERSON);
 const page = await openPage();
 const { safari } = page;
@@ -265,17 +274,43 @@ const rows = {
   },
 };
 
+// Reading one pixel on a page without the app and without help.
+const CANVAS = `
+  const read = (size, options) => {
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = size;
+      canvas.height = size;
+      const context = canvas.getContext("2d", options);
+      if (context === null) return "no context";
+      context.fillStyle = "rgb(1 2 3)";
+      context.fillRect(0, 0, size, size);
+      return [...context.getImageData(0, 0, 1, 1).data].join(" ");
+    } catch (error) {
+      return error.name;
+    }
+  };
+  const webgl = document.createElement("canvas").getContext("webgl") === null ? "none" : "there";
+  return { onePixel: read(1), inMemory: read(1, { willReadFrequently: true }), large: read(300), largeInMemory: read(300, { willReadFrequently: true }), webgl };
+`;
+// Quick rows first; the one that leaves the signed-in page last.
+const ORDER = ["3", "6", "4", "1", "8", "2"];
 const wanted = process.env.ROWS?.split(",") ?? [];
 const results = [];
 try {
   say(`Safari ${safari.capabilities.browserVersion}`);
   await signIn(page, PERSON, STATEMENT);
-  for (const [name, row] of Object.entries(rows)) {
-    const number = name.split(" ").at(0);
+  say(
+    `canvas without the app ${JSON.stringify(await safari.evaluate(CANVAS))}`,
+  );
+  for (const number of ORDER) {
+    const [name, row] = Object.entries(rows).find(([key]) =>
+      key.startsWith(`${number} `),
+    );
     if (wanted.length > 0 && !wanted.includes(number)) {
       continue;
     }
-    say(`row ${number} starts`);
+    say(`row ${name} starts`);
     let result = "not ok";
     try {
       result = (await row()) ? "ok" : "not ok";

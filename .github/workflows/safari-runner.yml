@@ -162,7 +162,7 @@ jobs:
           bun scripts/safari-runner/busy.mjs
 
       - name: Sign in
-        if: env.PART != 'busy'
+        if: env.PART == 'sign-in'
         timeout-minutes: 5
         env:
           OUT_DIR: ${{ runner.temp }}/out
