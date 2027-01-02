@@ -547,7 +547,12 @@ const agentChoices = ({
     !showSetup &&
     option.state !== "ready" &&
     (!onComputer || selected.harness !== option.harness);
-  return { ready, collapsed, hiddenSetup };
+  const visible = options.filter(
+    (option) =>
+      !hiddenSetup(option) &&
+      (!collapsed || option.harness === selected.harness),
+  );
+  return { ready, collapsed, visible, canConnect: options.some(hiddenSetup) };
 };
 
 export const ChatRunTargetMenu = ({
@@ -593,7 +598,7 @@ export const ChatRunTargetMenu = ({
       ? CLOUD_PERMISSION_KEYS
       : LOCAL_RUN_PERMISSION_KEYS;
   const onComputer = selected.kind === CHAT_RUN_TARGET_KIND.local;
-  const { ready, collapsed, hiddenSetup } = agentChoices({
+  const { ready, collapsed, visible, canConnect } = agentChoices({
     options,
     selected,
     agentList,
@@ -657,13 +662,7 @@ export const ChatRunTargetMenu = ({
               <ReadinessRetry retry={runnersView.retry} />
             )}
             {showAgents &&
-              options.map((option) => {
-                if (
-                  hiddenSetup(option) ||
-                  (collapsed && option.harness !== selected.harness)
-                ) {
-                  return null;
-                }
+              visible.map((option) => {
                 const name = CHAT_LOCAL_HARNESS_NAMES[option.harness];
                 if (option.state === "offline") {
                   return (
@@ -790,7 +789,7 @@ export const ChatRunTargetMenu = ({
           selected={selected.approvals}
         />
       )}
-      {showAgents && options.some(hiddenSetup) && (
+      {showAgents && canConnect && (
         <MenuItem closeOnClick={false} onClick={() => setAgentList("setup")}>
           <PlusIcon aria-hidden="true" />
           {t("chat.runOn.connectAgent")}

@@ -496,7 +496,10 @@ test("a new cloud chat respects the organization's permission ceiling", async ()
     computers: () => ({ ...CODEX_READY, maxApprovals: "auto" }),
   });
   const { result } = renderNewChat(startsOn(IN_CLOUD));
-  const limited = { kind: "cloud", approvals: "auto" };
+  const limited = {
+    kind: "cloud",
+    approvals: "auto",
+  } as const satisfies ChatRunTarget;
   await waitFor(() => expect(result.current.runTarget).toEqual(limited));
   expect(await result.current.awaitRunTarget(canRunAnywhere)).toEqual(limited);
   act(() =>

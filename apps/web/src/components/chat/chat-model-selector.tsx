@@ -331,7 +331,7 @@ const ChatRunOnChip = ({
         appearance="caption"
         aria-label={name}
         className={STATUS_CHIP_TRIGGER_CLASS}
-        data-composer-chip="run-on"
+        data-composer-chip={permissionsOnly ? "permissions" : "run-on"}
         {...unavailableChip(disabled)}
         tooltip={disabled ? t("common.loading") : name}
       >
