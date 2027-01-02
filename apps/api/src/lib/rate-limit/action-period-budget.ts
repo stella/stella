@@ -189,6 +189,7 @@ export const actionPeriodArguments = (
 
 // Embedded in the concurrency acquire script after both pools have headroom.
 // KEYS[3] is the single period hash; ARGV[5..8] stay fixed for this admission.
+// A phase is kept as "1", and as "repeated" once it was admitted again.
 export const ACTION_PERIOD_ACQUIRE_SCRIPT = `
 if KEYS[3] then
   if now < tonumber(ARGV[5]) or now >= tonumber(ARGV[6]) then return {${STALE_PERIOD_STATUS}, now} end
@@ -198,7 +199,9 @@ if KEYS[3] then
   if replay and count < 1 then return -2 end
   if count > tonumber(ARGV[7]) then return -1 end
   if not replay and count >= tonumber(ARGV[7]) then return -1 end
-  if not replay then
+  if replay then
+    redis.call("HSET", KEYS[3], ARGV[8], "repeated")
+  else
     redis.call("HSET", KEYS[3], "count", count + 1, ARGV[8], "1")
   end
   redis.call("PEXPIREAT", KEYS[3], ARGV[6])
@@ -206,9 +209,11 @@ end
 `;
 
 // Gives a phase's action back to its count; a phase already given back, or one
-// whose period ended, changes nothing. KEYS[1] is the period hash.
+// whose period ended, changes nothing. One admitted again stays counted: either
+// attempt may have run, and this may arrive late. KEYS[1] is the period hash.
 export const RETURN_PERIOD_SCRIPT = `
-if redis.call("HDEL", KEYS[1], ARGV[1]) == 1 then
+if redis.call("HGET", KEYS[1], ARGV[1]) == "1" then
+  redis.call("HDEL", KEYS[1], ARGV[1])
   redis.call("HINCRBY", KEYS[1], "count", -1)
 end
 return 1
