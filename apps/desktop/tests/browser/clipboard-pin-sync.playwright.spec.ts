@@ -94,6 +94,9 @@ for (const [language, messages] of Object.entries({
         .getByRole("menuitem", { name: clipboard.pinSync.title })
         .click();
     };
+    const workChip = page.locator('[data-clipboard-group-id="work"]');
+    const notesChip = page.locator('[data-clipboard-group-id="notes"]');
+    await expect(workChip.locator(".clipboard-group-chip-dot")).toHaveCount(1);
     await open();
     const dialog = page.getByRole("dialog", { name: clipboard.pinSync.title });
     await expect(dialog.getByText("sam@example.test")).toBeVisible();
@@ -110,11 +113,17 @@ for (const [language, messages] of Object.entries({
     await expect(dialog.getByRole("alert")).toHaveText(
       clipboard.pinSync.retrying,
     );
+    await expect(workChip).toHaveAttribute("title", clipboard.pinSync.retrying);
     await emitTauriEvent(page, "clipboard-pin-sync-changed", null);
     await expect(dialog.getByRole("alert")).toHaveCount(0);
+    await expect(workChip).toHaveAttribute("title", clipboard.pinSync.title);
+    await expect(workChip.locator(".clipboard-group-chip-dot")).toHaveCount(0);
+    await expect(workChip.locator("svg.lucide-cloud")).toHaveCount(1);
+    await expect(notesChip.locator(".clipboard-group-chip-dot")).toHaveCount(1);
     await expect(work).toBeChecked();
     await toggle.click();
     await expect(work).toBeDisabled();
+    await expect(workChip.locator(".clipboard-group-chip-dot")).toHaveCount(1);
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
     await open();

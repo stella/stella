@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { invoke } from "@tauri-apps/api/core";
 import { Result } from "better-result";
@@ -25,13 +25,14 @@ import type { ClipboardGroup } from "./clipboard-types";
 
 export const ClipboardPinDialog = ({
   groups,
+  phase,
   onClose,
 }: {
   groups: readonly ClipboardGroup[];
+  phase: PinSyncPhase;
   onClose: () => void;
 }) => {
   const t = useTranslations("clipboard");
-  const phase = usePinSync(onClose);
   const ready = phase.status === "ready";
   return (
     <Dialog
@@ -127,7 +128,7 @@ export const ClipboardPinDialog = ({
 
 type PinSettings = { enabled: boolean; groupIds: string[] };
 type PinSync = PinSettings & { status: "pending" | "synced" | "failed" };
-type Phase =
+export type PinSyncPhase =
   | { status: "checking" }
   | {
       status: "error";
@@ -141,22 +142,30 @@ type Phase =
       save: (settings: PinSettings) => void;
     };
 
-const usePinSync = (onClose: () => void) => {
-  const [phase, setPhase] = useState<Phase>({ status: "checking" });
+export const usePinSync = (onAccountChange: () => void) => {
+  const reconnect = useRef<() => void>(null);
+  const [phase, setPhase] = useState<PinSyncPhase>({ status: "checking" });
   useMountEffect(() => {
-    let active = true;
-    const isActive = () => active;
-    const fail = (message: Extract<Phase, { status: "error" }>["message"]) => {
-      if (isActive()) {
-        active = false;
-        setPhase({ status: "error", message });
-      }
-    };
+    let connection = 0;
     let stopSync: (() => void) | undefined;
     const connect = async () => {
-      const account = await Result.tryPromise(async () =>
-        invoke<DesktopAccountSnapshot>("account_get_state"),
-      );
+      const session = ++connection;
+      stopSync?.();
+      stopSync = undefined;
+      const isActive = () => session === connection;
+      const fail = (
+        message: Extract<PinSyncPhase, { status: "error" }>["message"],
+      ) => {
+        if (isActive()) {
+          connection += 1;
+          setPhase({ status: "error", message });
+        }
+      };
+      const account = await Result.tryPromise(async () => {
+        const snapshot =
+          await invoke<DesktopAccountSnapshot>("account_get_state");
+        return snapshot.status === "connected" ? snapshot : null;
+      });
       if (!isActive()) {
         return;
       }
@@ -164,7 +173,7 @@ const usePinSync = (onClose: () => void) => {
         fail("accountFailed");
         return;
       }
-      if (account.value.status !== "connected") {
+      if (account.value === null) {
         fail("accountRequired");
         return;
       }
@@ -237,24 +246,33 @@ const usePinSync = (onClose: () => void) => {
         onError: () => fail("settingsFailed"),
       });
     };
+    const restart = () => {
+      setPhase({ status: "checking" });
+      void connect();
+    };
+    reconnect.current = restart;
     const stopAccount = subscribeDesktopEvent({
       event: "desktop-account-changed",
       handler: () => {
-        if (isActive()) {
-          active = false;
-          onClose();
-        }
+        onAccountChange();
+        restart();
       },
       onSubscribed: () => {
         void connect();
       },
-      onError: () => fail("accountFailed"),
+      onError: () => {
+        if (reconnect.current) {
+          connection += 1;
+          setPhase({ status: "error", message: "accountFailed" });
+        }
+      },
     });
     return () => {
-      active = false;
+      connection += 1;
+      reconnect.current = null;
       stopAccount();
       stopSync?.();
     };
   });
-  return phase;
+  return { phase, retry: () => reconnect.current?.() };
 };

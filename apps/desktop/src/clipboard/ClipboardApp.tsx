@@ -77,6 +77,7 @@ import {
   ShieldAlertIcon,
   TagsIcon,
   Trash2Icon,
+  TriangleAlertIcon,
   VideoIcon,
   XIcon,
 } from "@stll/ui/icons";
@@ -246,7 +247,11 @@ import {
 } from "./ClipboardGroupDialog";
 import { NewGroupRow, nextClipboardGroupColor } from "./ClipboardGroupFields";
 import type { ClipboardImagePreviewStatus } from "./ClipboardImagePreview";
-import { ClipboardPinDialog } from "./ClipboardPinDialog";
+import {
+  ClipboardPinDialog,
+  type PinSyncPhase,
+  usePinSync,
+} from "./ClipboardPinDialog";
 import {
   ClipboardRailDivider,
   clipboardRailDivider,
@@ -1157,6 +1162,7 @@ const ClipboardGroupDialog = ({
 };
 
 type ClipboardDialogProps = {
+  pinSync: PinSyncPhase;
   groups: readonly ClipboardGroup[];
   dialog: ClipboardDialogState;
   onChange: (dialog: ClipboardDialogState) => void;
@@ -1174,6 +1180,7 @@ type ClipboardDialogProps = {
 };
 
 const ClipboardDialog = ({
+  pinSync,
   groups,
   dialog,
   onChange,
@@ -1197,7 +1204,9 @@ const ClipboardDialog = ({
       // The registry search shows the question about disconnecting.
       return null;
     case "pinSync":
-      return <ClipboardPinDialog groups={groups} onClose={close} />;
+      return (
+        <ClipboardPinDialog phase={pinSync} groups={groups} onClose={close} />
+      );
     case "clearHistory":
       return (
         <DialogShell
@@ -1616,6 +1625,16 @@ const ClipboardApp = () => {
   const copyFailed = useClipsCopyFailed();
   const [dialog, setDialog] = useState<ClipboardDialogState>({
     type: "closed",
+  });
+  const syncLabels = {
+    failed: t("pinSync.retrying"),
+    pending: t("pinSync.pending"),
+    synced: t("pinSync.title"),
+  };
+  const { phase: pinSync, retry: retryPinSync } = usePinSync(() => {
+    setDialog((current) =>
+      current.type === "pinSync" ? { type: "closed" } : current,
+    );
   });
   const [contextMenu, setContextMenu] = useState<ClipboardContextMenuState>({
     type: "closed",
@@ -3026,6 +3045,7 @@ const ClipboardApp = () => {
       tabIndex={-1}
     >
       <ClipboardDialog
+        pinSync={pinSync}
         groups={snapshot.groups}
         dialog={dialog}
         onChange={setDialog}
@@ -3607,6 +3627,16 @@ const ClipboardApp = () => {
                     ref={fadeScrollEdges}
                   >
                     {snapshot.groups.map((group, groupIndex) => {
+                      const cloud =
+                        pinSync.status === "ready" &&
+                        pinSync.sync.enabled &&
+                        pinSync.sync.groupIds.includes(group.id)
+                          ? pinSync.sync.status
+                          : null;
+                      const CloudStatusIcon =
+                        cloud === "failed" ? TriangleAlertIcon : CloudIcon;
+                      const cloudLabel =
+                        cloud === null ? undefined : syncLabels[cloud];
                       const groupStyle: ClipboardGroupStyle = {
                         "--clipboard-group-accent": group.color,
                       };
@@ -3665,6 +3695,7 @@ const ClipboardApp = () => {
                           key={group.id}
                         >
                           <Button
+                            title={cloudLabel}
                             aria-pressed={activeGroupId === group.id}
                             className="clipboard-group-chip relative h-11 shrink-0 rounded-full px-3 text-xs"
                             data-clipboard-group-id={group.id}
@@ -3685,10 +3716,20 @@ const ClipboardApp = () => {
                             style={groupStyle}
                             variant="ghost"
                           >
-                            <span
-                              aria-hidden="true"
-                              className="clipboard-group-chip-dot size-2 shrink-0 rounded-full"
-                            />
+                            {cloud === null ? (
+                              <span
+                                aria-hidden="true"
+                                className="clipboard-group-chip-dot size-2 shrink-0 rounded-full"
+                              />
+                            ) : (
+                              <CloudStatusIcon
+                                aria-hidden="true"
+                                className="size-4 shrink-0"
+                                style={{
+                                  color: "var(--clipboard-group-accent)",
+                                }}
+                              />
+                            )}
                             {group.name}
                             <InlineDropIndicator
                               position={reorderPosition(group.id)}
@@ -3825,7 +3866,12 @@ const ClipboardApp = () => {
                     </MenuCheckboxItem>
                     <MenuItem
                       className="min-h-11 rounded-xl"
-                      onClick={() => setDialog({ type: "pinSync" })}
+                      onClick={() => {
+                        if (pinSync.status === "error") {
+                          retryPinSync();
+                        }
+                        setDialog({ type: "pinSync" });
+                      }}
                     >
                       <CloudIcon />
                       {t("pinSync.title")}
