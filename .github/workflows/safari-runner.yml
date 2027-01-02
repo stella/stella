@@ -142,24 +142,38 @@ jobs:
           bash scripts/safari-runner/wait-for.sh https 3444 /live
           bash scripts/safari-runner/wait-for.sh https 3443 /health
 
+      - name: Choose what runs
+        run: |
+          . scripts/safari-runner/target.env
+          echo "PART=$PART" >> "$GITHUB_ENV"
+
+      # Before the driver has touched this Safari.
+      - name: Name what keeps the page busy
+        if: env.PART == 'busy'
+        timeout-minutes: 7
+        env:
+          OUT_DIR: ${{ runner.temp }}/out
+        run: |
+          sw_vers
+          /usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" -c "Print CFBundleVersion" /Applications/Safari.app/Contents/Info.plist || true
+          system_profiler SPDisplaysDataType | grep -E "Chipset|Metal|Resolution|VRAM" || true
+          echo "languages $(defaults read -g AppleLanguages | tr -d '\n') zone $(readlink /etc/localtime)"
+          bun scripts/safari-runner/busy.mjs
+
       - name: Sign in
+        if: env.PART != 'busy'
         timeout-minutes: 5
         env:
           OUT_DIR: ${{ runner.temp }}/out
         run: bun scripts/safari-runner/sign-in.mjs
 
       - name: Look at the sign-in page with and without the driver
-        if: always()
+        if: always() && env.PART == 'sign-in'
         timeout-minutes: 9
         env:
           OUT_DIR: ${{ runner.temp }}/out
           OPEN_PAGE: ${{ runner.temp }}/open.html
         run: bun scripts/safari-runner/signed-out.mjs
-
-      - name: Choose what runs
-        run: |
-          . scripts/safari-runner/target.env
-          echo "PART=$PART" >> "$GITHUB_ENV"
 
       - name: Run the rows
         if: env.PART == 'rows'

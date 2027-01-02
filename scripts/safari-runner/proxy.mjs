@@ -3,6 +3,8 @@ import { createWriteStream, existsSync, readFileSync } from "node:fs";
 import { Agent, createServer, request as httpRequest } from "node:http";
 import { createSecureServer } from "node:http2";
 
+import { withRecorder } from "./recorder.mjs";
+
 const CONTROL_PORT = 3445;
 const API_PORT = 3444;
 const STORAGE_HOST = `127.0.0.1:${API_PORT}`;
@@ -47,6 +49,8 @@ const cuttable = new Set();
 const unanswered = new Set();
 let cut = false;
 let webPort = 3000;
+let recording = false;
+let notes = [];
 
 const forward = (door, ownPort) => (request, response) => {
   // A page at the web app's address, the only one the API signs people in from.
@@ -57,6 +61,16 @@ const forward = (door, ownPort) => (request, response) => {
         ? readFileSync(process.env.OPEN_PAGE)
         : "<!doctype html><title>Empty</title>",
     );
+    return;
+  }
+  if (door === "web" && request.url === "/safari-runner/note") {
+    const parts = [];
+    request.on("data", (part) => parts.push(part));
+    request.on("end", () => {
+      notes.push(Buffer.concat(parts).toString("utf8"));
+      response.writeHead(204);
+      response.end();
+    });
     return;
   }
   const kind = `${door} ${request.method} ${/\.\w+$/u.exec(request.url.split("?")[0])?.[0] ?? "page or call"}`;
@@ -96,6 +110,17 @@ const forward = (door, ownPort) => (request, response) => {
       }
       answer.on("error", () => response.destroy?.());
       if (!answer.headers["content-type"]?.includes("application/json")) {
+        if (
+          recording &&
+          answer.headers["content-type"]?.includes("text/html")
+        ) {
+          delete sent["content-length"];
+          response.writeHead(answer.statusCode, sent);
+          answer
+            .pipe(withRecorder(answer.headers["content-security-policy"]))
+            .pipe(response);
+          return;
+        }
         response.writeHead(answer.statusCode, sent);
         response.flushHeaders?.();
         answer.pipe(response);
@@ -148,7 +173,8 @@ serve("api", API_PORT, 3001);
 
 // /cut closes the lines to the API and storage, /join lets them in again,
 // /open tells what kinds of requests have no whole answer yet, /released and
-// /candidate choose the web build behind the same address.
+// /candidate choose the web build behind the same address, /record puts the
+// recorder into pages and /notes ends that and gives what it told.
 createServer((request, response) => {
   if (request.url === "/open") {
     const now = Date.now();
@@ -157,6 +183,17 @@ createServer((request, response) => {
         .map(({ kind, since }) => `${kind} ${now - since} ms`)
         .join("; "),
     );
+    return;
+  }
+  if (request.url === "/record") {
+    recording = true;
+    notes = [];
+    response.end("ok");
+    return;
+  }
+  if (request.url === "/notes") {
+    recording = false;
+    response.end(JSON.stringify(notes));
     return;
   }
   if (request.url === "/released" || request.url === "/candidate") {
