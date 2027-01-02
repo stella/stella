@@ -13,6 +13,7 @@ import path from "node:path";
 import * as v from "valibot";
 
 import { readDockedChatHosts } from "../apps/web/e2e/helpers/docked-chat-hosts";
+import { E2E_SHARD_WEIGHTS } from "../apps/web/e2e/shard-count";
 import { E2E_SHARD_COUNT } from "./e2e-spec-shards-core";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -42,7 +43,11 @@ const reportSchema = v.object({
   errors: v.array(v.unknown()),
 });
 
-const listCases = (specFile: string, args: string[]) => {
+const listCases = (
+  specFile: string,
+  args: string[],
+  extraEnv: Record<string, string> = {},
+) => {
   const reportFileEnv = new Set([
     "PLAYWRIGHT_JSON_OUTPUT_FILE",
     "PLAYWRIGHT_JSON_OUTPUT_NAME",
@@ -67,6 +72,7 @@ const listCases = (specFile: string, args: string[]) => {
         ...env,
         CI: "true",
         E2E_EXECUTION_PROFILE: "ci-production-parallel",
+        ...extraEnv,
       },
     },
   );
@@ -118,6 +124,34 @@ const productionShardRun = () => {
   }
   return run;
 };
+
+// Playwright reads the shares from an environment variable it does not document:
+// without it the shards would quietly go back to equal numbers of tests.
+// timeout: Playwright loads the whole suite twice to list it.
+test("the first shard of the general suite gets its smaller share", () => {
+  const general = [
+    "--grep-invert=route-smoke",
+    "--project=chromium",
+    "--project=heap-growth-canary",
+  ];
+  const weights = E2E_SHARD_WEIGHTS.join(":");
+  const all = listCases(".spec.ts", general);
+  const first = listCases(
+    ".spec.ts",
+    [...general, `--shard=1/${E2E_SHARD_COUNT}`],
+    { PWTEST_SHARD_WEIGHTS: weights },
+  );
+  const share =
+    E2E_SHARD_WEIGHTS[0] / E2E_SHARD_WEIGHTS.reduce((a, b) => a + b);
+  expect(first.length).toBeGreaterThan(0);
+  expect(Math.abs(first.length / all.length - share)).toBeLessThan(0.03);
+  expect(
+    readFileSync(
+      path.join(root, ".github/actions/setup-playwright/run-in-image.sh"),
+      "utf-8",
+    ),
+  ).toContain(" PWTEST_SHARD_WEIGHTS ");
+}, 60_000);
 
 // Measured p95 is 36.8 s; this test must enumerate the production Playwright suite.
 test("production shards split every geometry viewport evenly without losing hosts", () => {
@@ -235,19 +269,19 @@ test.each([
 set -euo pipefail
 case "$*" in
   *--project=docked-chat-geometry*)
-    echo geometry >> phases.log
+    echo "geometry \${PWTEST_SHARD_WEIGHTS:-even}" >> phases.log
     mkdir -p apps/web/e2e/test-results/geometry/blob-report
     echo geometry > apps/web/e2e/test-results/geometry/blob-report/report-geometry.zip
     exit "$GEOMETRY_STATUS"
     ;;
   *--project=steady-navigation*)
-    echo steady >> phases.log
+    echo "steady \${PWTEST_SHARD_WEIGHTS:-even}" >> phases.log
     mkdir -p apps/web/e2e/test-results/steady/blob-report
     echo steady > apps/web/e2e/test-results/steady/blob-report/report-steady.zip
     exit "$STEADY_STATUS"
     ;;
   *)
-    echo general >> phases.log
+    echo "general \${PWTEST_SHARD_WEIGHTS:-even}" >> phases.log
     mkdir -p apps/web/e2e/test-results/blob-report
     echo general > apps/web/e2e/test-results/blob-report/report-general.zip
     exit "$GENERAL_STATUS"
@@ -263,6 +297,9 @@ esac
             .replaceAll(`\${{ matrix.shard }}`, "1")
             .replaceAll(`\${{ steps.e2e-shards.outputs.count }}`, () =>
               String(E2E_SHARD_COUNT),
+            )
+            .replaceAll(`\${{ steps.e2e-shards.outputs.weights }}`, () =>
+              E2E_SHARD_WEIGHTS.join(":"),
             ),
         ],
         {
@@ -279,7 +316,7 @@ esac
       );
       expect(result.exitCode, result.stderr.toString()).toBe(expectedStatus);
       expect(readFileSync(path.join(workspace, "phases.log"), "utf-8")).toBe(
-        "general\ngeometry\nsteady\n",
+        `general ${E2E_SHARD_WEIGHTS.join(":")}\ngeometry even\nsteady even\n`,
       );
       for (const phase of ["general", "geometry", "steady"]) {
         expect(

@@ -2,7 +2,10 @@ import assert from "node:assert";
 import { readdirSync } from "node:fs";
 import path from "node:path";
 
-import { E2E_SHARD_COUNT } from "../apps/web/e2e/shard-count";
+import {
+  E2E_SHARD_COUNT,
+  E2E_SHARD_WEIGHTS,
+} from "../apps/web/e2e/shard-count";
 import { repoRelativePath } from "../packages/portable-path/src/index";
 
 export { E2E_SHARD_COUNT } from "../apps/web/e2e/shard-count";
@@ -55,6 +58,8 @@ if (import.meta.main) {
     process.stdout.write(JSON.stringify(allE2eMatrix()));
   } else if (command === "count") {
     process.stdout.write(String(E2E_SHARD_COUNT));
+  } else if (command === "weights") {
+    process.stdout.write(E2E_SHARD_WEIGHTS.join(":"));
   } else {
     assert.fail(`Unknown e2e shard command: ${command ?? "missing"}`);
   }

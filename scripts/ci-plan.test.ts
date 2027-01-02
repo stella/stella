@@ -4762,7 +4762,8 @@ const runPlaywrightSelection = ({
         .replaceAll(/\$\{\{ matrix\.shard \}\}/gu, () => String(shard))
         .replaceAll(`\${{ steps.e2e-shards.outputs.count }}`, () =>
           String(E2E_SHARD_COUNT),
-        )}`,
+        )
+        .replaceAll(`\${{ steps.e2e-shards.outputs.weights }}`, "1:1:1:1:1")}`,
     ],
     {
       env: {
@@ -4837,7 +4838,7 @@ test("every production Playwright shard total comes from the matrix shard source
     ({ name }) => name === "Read production E2E shard count",
   );
   expect(countStep?.run).toBe(
-    'echo "count=$(bun scripts/e2e-spec-shards-core.ts count)" >> "$GITHUB_OUTPUT"',
+    'echo "count=$(bun scripts/e2e-spec-shards-core.ts count)" >> "$GITHUB_OUTPUT"\necho "weights=$(bun scripts/e2e-spec-shards-core.ts weights)" >> "$GITHUB_OUTPUT"\n',
   );
   const shardArgument = `--shard=\${{ matrix.shard }}/\${{ steps.e2e-shards.outputs.count }}`;
   const invocationLines = steps.flatMap(({ run }) =>
